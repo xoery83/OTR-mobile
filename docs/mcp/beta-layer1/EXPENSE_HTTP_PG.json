@@ -1,0 +1,1326 @@
+{
+  "status": "EXPENSE_TYPED_CRUD_HTTP_PG_SCOPED_PASS",
+  "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses",
+      "request": {
+        "auditReason": null,
+        "envelope": {
+          "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "intentVersion": 2,
+          "intentSequence": 1,
+          "predecessorOperationId": null,
+          "observedServerRevision": 0,
+          "observedBase": null,
+          "patchOrIntent": {
+            "type": "CREATE",
+            "expense": {
+              "title": "Layer 1 Expense",
+              "description": "Preserve description",
+              "category": "food",
+              "occurredAt": "2026-12-01T09:00:00Z",
+              "economicDate": "2026-12-01",
+              "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "original": {
+                "minor": 100,
+                "currency": "NZD",
+                "scale": 2
+              },
+              "businessStatus": "DRAFT",
+              "settlementParticipation": "INCLUDED",
+              "participants": [
+                {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0",
+                  "householdIdSnapshot": null
+                }
+              ],
+              "splits": [
+                {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "method": "EQUAL_PERSON",
+                  "originalMinor": 100,
+                  "settlementMinor": null,
+                  "weightUnits": null,
+                  "percentageUnits": null,
+                  "roundingAdjustmentMinor": 0
+                }
+              ],
+              "valuation": null
+            }
+          },
+          "causalBaseReceipt": null,
+          "boundExecutionRevision": 0,
+          "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b"
+        }
+      },
+      "status": 200,
+      "response": {
+        "receipt": {
+          "operationId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "commandType": "CREATE",
+          "intentSequence": 1,
+          "disposition": "APPLIED",
+          "canonicalRevision": 1
+        },
+        "entity": {
+          "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "title": "Layer 1 Expense",
+          "description": "Preserve description",
+          "category": "food",
+          "occurredAt": "2026-12-01T09:00:00Z",
+          "economicDate": "2026-12-01",
+          "original": {
+            "minor": 100,
+            "currency": "NZD",
+            "scale": 2
+          },
+          "businessStatus": "DRAFT",
+          "settlementParticipation": "INCLUDED",
+          "revision": 1,
+          "deletedAt": null,
+          "createdAt": "2026-11-15T22:08:57.886Z",
+          "updatedAt": "2026-11-15T22:08:57.886Z",
+          "participants": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "householdIdSnapshot": null
+            }
+          ],
+          "splits": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "method": "EQUAL_PERSON",
+              "originalMinor": 100,
+              "settlementMinor": null,
+              "weightUnits": null,
+              "percentageUnits": null,
+              "roundingAdjustmentMinor": 0
+            }
+          ],
+          "valuation": null,
+          "paymentRecords": [],
+          "auditEvents": [
+            {
+              "id": "5492f697-706e-4742-87bc-63df98aae5b3",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": null,
+              "eventType": "CREATED",
+              "reason": null,
+              "changedGroups": [
+                "FINANCIAL_CORE",
+                "DESCRIPTIVE"
+              ],
+              "revision": 1,
+              "createdAt": "2026-11-15T22:08:57.886Z"
+            }
+          ]
+        },
+        "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "revision": 1,
+        "updatedAt": "2026-11-15T22:08:57.886Z",
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses",
+      "request": {
+        "auditReason": null,
+        "envelope": {
+          "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "intentVersion": 2,
+          "intentSequence": 1,
+          "predecessorOperationId": null,
+          "observedServerRevision": 0,
+          "observedBase": null,
+          "patchOrIntent": {
+            "type": "CREATE",
+            "expense": {
+              "title": "Layer 1 Expense",
+              "description": "Preserve description",
+              "category": "food",
+              "occurredAt": "2026-12-01T09:00:00Z",
+              "economicDate": "2026-12-01",
+              "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "original": {
+                "minor": 100,
+                "currency": "NZD",
+                "scale": 2
+              },
+              "businessStatus": "DRAFT",
+              "settlementParticipation": "INCLUDED",
+              "participants": [
+                {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0",
+                  "householdIdSnapshot": null
+                }
+              ],
+              "splits": [
+                {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "method": "EQUAL_PERSON",
+                  "originalMinor": 100,
+                  "settlementMinor": null,
+                  "weightUnits": null,
+                  "percentageUnits": null,
+                  "roundingAdjustmentMinor": 0
+                }
+              ],
+              "valuation": null
+            }
+          },
+          "causalBaseReceipt": null,
+          "boundExecutionRevision": 0,
+          "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b"
+        }
+      },
+      "status": 200,
+      "response": {
+        "receipt": {
+          "operationId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "commandType": "CREATE",
+          "intentSequence": 1,
+          "disposition": "APPLIED",
+          "canonicalRevision": 1
+        },
+        "entity": {
+          "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "title": "Layer 1 Expense",
+          "description": "Preserve description",
+          "category": "food",
+          "occurredAt": "2026-12-01T09:00:00Z",
+          "economicDate": "2026-12-01",
+          "original": {
+            "minor": 100,
+            "currency": "NZD",
+            "scale": 2
+          },
+          "businessStatus": "DRAFT",
+          "settlementParticipation": "INCLUDED",
+          "revision": 1,
+          "deletedAt": null,
+          "createdAt": "2026-11-15T22:08:57.886Z",
+          "updatedAt": "2026-11-15T22:08:57.886Z",
+          "participants": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "householdIdSnapshot": null
+            }
+          ],
+          "splits": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "method": "EQUAL_PERSON",
+              "originalMinor": 100,
+              "settlementMinor": null,
+              "weightUnits": null,
+              "percentageUnits": null,
+              "roundingAdjustmentMinor": 0
+            }
+          ],
+          "valuation": null,
+          "paymentRecords": [],
+          "auditEvents": [
+            {
+              "id": "5492f697-706e-4742-87bc-63df98aae5b3",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": null,
+              "eventType": "CREATED",
+              "reason": null,
+              "changedGroups": [
+                "FINANCIAL_CORE",
+                "DESCRIPTIVE"
+              ],
+              "revision": 1,
+              "createdAt": "2026-11-15T22:08:57.886Z"
+            }
+          ]
+        },
+        "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "revision": 1,
+        "updatedAt": "2026-11-15T22:08:57.886Z",
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses/7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "request": null,
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "FORBIDDEN"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses/7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "request": null,
+      "status": 200,
+      "response": {
+        "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+        "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+        "title": "Layer 1 Expense",
+        "description": "Preserve description",
+        "category": "food",
+        "occurredAt": "2026-12-01T09:00:00+00:00",
+        "economicDate": "2026-12-01",
+        "original": {
+          "minor": 100,
+          "currency": "NZD",
+          "scale": 2
+        },
+        "businessStatus": "DRAFT",
+        "settlementParticipation": "INCLUDED",
+        "revision": 1,
+        "deletedAt": null,
+        "createdAt": "2026-11-15T22:08:57.886+00:00",
+        "updatedAt": "2026-11-15T22:08:57.886+00:00",
+        "participants": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "displayNameSnapshot": "Layer 1 synthetic 0",
+            "householdIdSnapshot": null
+          }
+        ],
+        "splits": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "method": "EQUAL_PERSON",
+            "originalMinor": 100,
+            "settlementMinor": null,
+            "weightUnits": null,
+            "percentageUnits": null,
+            "roundingAdjustmentMinor": 0
+          }
+        ],
+        "valuation": null,
+        "paymentRecords": [],
+        "auditEvents": [
+          {
+            "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CREATED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE",
+              "DESCRIPTIVE"
+            ],
+            "revision": 1,
+            "createdAt": "2026-11-15T22:08:57.986169+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses/7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "request": {
+        "auditReason": null,
+        "envelope": {
+          "commandId": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+          "intentVersion": 2,
+          "intentSequence": 1,
+          "predecessorOperationId": null,
+          "observedServerRevision": 1,
+          "observedBase": {
+            "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "title": "Layer 1 Expense",
+            "description": "Preserve description",
+            "category": "food",
+            "occurredAt": "2026-12-01T09:00:00+00:00",
+            "economicDate": "2026-12-01",
+            "original": {
+              "minor": 100,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "businessStatus": "DRAFT",
+            "settlementParticipation": "INCLUDED",
+            "revision": 1,
+            "deletedAt": null,
+            "createdAt": "2026-11-15T22:08:57.886+00:00",
+            "updatedAt": "2026-11-15T22:08:57.886+00:00",
+            "participants": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "householdIdSnapshot": null
+              }
+            ],
+            "splits": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "method": "EQUAL_PERSON",
+                "originalMinor": 100,
+                "settlementMinor": null,
+                "weightUnits": null,
+                "percentageUnits": null,
+                "roundingAdjustmentMinor": 0
+              }
+            ],
+            "valuation": null,
+            "paymentRecords": [],
+            "auditEvents": [
+              {
+                "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CREATED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE",
+                  "DESCRIPTIVE"
+                ],
+                "revision": 1,
+                "createdAt": "2026-11-15T22:08:57.986169+00:00"
+              }
+            ]
+          },
+          "patchOrIntent": {
+            "type": "UPDATE",
+            "patch": {
+              "descriptive": {
+                "title": "Edited Expense"
+              }
+            }
+          },
+          "causalBaseReceipt": null,
+          "boundExecutionRevision": 1,
+          "idempotencyKey": "0d3b3267-0674-44c6-aaa0-fbbae812a793"
+        }
+      },
+      "status": 200,
+      "response": {
+        "receipt": {
+          "operationId": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+          "commandId": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+          "idempotencyKey": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+          "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "commandType": "UPDATE",
+          "intentSequence": 1,
+          "disposition": "APPLIED",
+          "canonicalRevision": 2
+        },
+        "entity": {
+          "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "title": "Edited Expense",
+          "description": "Preserve description",
+          "category": "food",
+          "occurredAt": "2026-12-01T09:00:00.000Z",
+          "economicDate": "2026-12-01",
+          "original": {
+            "minor": 100,
+            "currency": "NZD",
+            "scale": 2
+          },
+          "businessStatus": "DRAFT",
+          "settlementParticipation": "INCLUDED",
+          "revision": 2,
+          "deletedAt": null,
+          "createdAt": "2026-11-15T22:08:57.886+00:00",
+          "updatedAt": "2026-11-15T22:08:58.548Z",
+          "participants": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "householdIdSnapshot": null
+            }
+          ],
+          "splits": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "method": "EQUAL_PERSON",
+              "originalMinor": 100,
+              "settlementMinor": null,
+              "weightUnits": null,
+              "percentageUnits": null,
+              "roundingAdjustmentMinor": 0
+            }
+          ],
+          "valuation": null,
+          "paymentRecords": [],
+          "auditEvents": [
+            {
+              "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "CREATED",
+              "reason": null,
+              "changedGroups": [
+                "FINANCIAL_CORE",
+                "DESCRIPTIVE"
+              ],
+              "revision": 1,
+              "createdAt": "2026-11-15T22:08:57.986169+00:00"
+            },
+            {
+              "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "EDITED",
+              "reason": null,
+              "changedGroups": [
+                "DESCRIPTIVE"
+              ],
+              "revision": 2,
+              "createdAt": "2026-11-15T22:08:58.548Z"
+            }
+          ]
+        },
+        "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "revision": 2,
+        "updatedAt": "2026-11-15T22:08:58.548Z",
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=EXPENSE&targetId=7f97eb3f-3530-59a8-8454-d9c64fef75b2&limit=1",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "735ae4da11e1a60bee53786ea1b00a87f6d3980fd478712e710292bbdb566e96",
+        "nextCursor": "eyJzbmFwc2hvdCI6IjczNWFlNGRhMTFlMWE2MGJlZTUzNzg2ZWExYjAwYTg3ZjZkMzk4MGZkNDc4NzEyZTcxMDI5MmJiZGI1NjZlOTYiLCJvZmZzZXQiOjF9",
+        "targetId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "events": [
+          {
+            "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CREATED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE",
+              "DESCRIPTIVE"
+            ],
+            "revision": 1,
+            "createdAt": "2026-11-15T22:08:57.986169+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/export?scope=EXPENSES&format=JSON&targetId=7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "ae9ea0dfa38e82fb1b3c603b0001c9154c00486c487187fc3e2b87fd2e38b3da",
+        "nextCursor": null,
+        "format": "JSON",
+        "schemaVersion": "otr.ledger.export/1",
+        "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "scope": "EXPENSES",
+        "rows": [
+          {
+            "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "title": "Edited Expense",
+            "description": "Preserve description",
+            "category": "food",
+            "occurredAt": "2026-12-01T09:00:00+00:00",
+            "economicDate": "2026-12-01",
+            "original": {
+              "minor": 100,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "businessStatus": "DRAFT",
+            "settlementParticipation": "INCLUDED",
+            "revision": 2,
+            "deletedAt": null,
+            "createdAt": "2026-11-15T22:08:57.886+00:00",
+            "updatedAt": "2026-11-15T22:08:58.618167+00:00",
+            "participants": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "householdIdSnapshot": null
+              }
+            ],
+            "splits": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "method": "EQUAL_PERSON",
+                "originalMinor": 100,
+                "settlementMinor": null,
+                "weightUnits": null,
+                "percentageUnits": null,
+                "roundingAdjustmentMinor": 0
+              }
+            ],
+            "valuation": null,
+            "paymentRecords": [],
+            "auditEvents": [
+              {
+                "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CREATED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE",
+                  "DESCRIPTIVE"
+                ],
+                "revision": 1,
+                "createdAt": "2026-11-15T22:08:57.986169+00:00"
+              },
+              {
+                "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "DESCRIPTIVE"
+                ],
+                "revision": 2,
+                "createdAt": "2026-11-15T22:08:58.618167+00:00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses/7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "request": {
+        "auditReason": null,
+        "envelope": {
+          "commandId": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+          "intentVersion": 2,
+          "intentSequence": 1,
+          "predecessorOperationId": null,
+          "observedServerRevision": 2,
+          "observedBase": {
+            "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "title": "Edited Expense",
+            "description": "Preserve description",
+            "category": "food",
+            "occurredAt": "2026-12-01T09:00:00.000Z",
+            "economicDate": "2026-12-01",
+            "original": {
+              "minor": 100,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "businessStatus": "DRAFT",
+            "settlementParticipation": "INCLUDED",
+            "revision": 2,
+            "deletedAt": null,
+            "createdAt": "2026-11-15T22:08:57.886+00:00",
+            "updatedAt": "2026-11-15T22:08:58.548Z",
+            "participants": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "householdIdSnapshot": null
+              }
+            ],
+            "splits": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "method": "EQUAL_PERSON",
+                "originalMinor": 100,
+                "settlementMinor": null,
+                "weightUnits": null,
+                "percentageUnits": null,
+                "roundingAdjustmentMinor": 0
+              }
+            ],
+            "valuation": null,
+            "paymentRecords": [],
+            "auditEvents": [
+              {
+                "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CREATED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE",
+                  "DESCRIPTIVE"
+                ],
+                "revision": 1,
+                "createdAt": "2026-11-15T22:08:57.986169+00:00"
+              },
+              {
+                "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "DESCRIPTIVE"
+                ],
+                "revision": 2,
+                "createdAt": "2026-11-15T22:08:58.548Z"
+              }
+            ]
+          },
+          "patchOrIntent": {
+            "type": "DELETE"
+          },
+          "causalBaseReceipt": null,
+          "boundExecutionRevision": 2,
+          "idempotencyKey": "c55b1355-a81c-4155-a9e9-d57dcf905e94"
+        }
+      },
+      "status": 200,
+      "response": {
+        "receipt": {
+          "operationId": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+          "commandId": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+          "idempotencyKey": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+          "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "commandType": "DELETE",
+          "intentSequence": 1,
+          "disposition": "APPLIED",
+          "canonicalRevision": 3
+        },
+        "entity": {
+          "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "title": "Edited Expense",
+          "description": "Preserve description",
+          "category": "food",
+          "occurredAt": "2026-12-01T09:00:00+00:00",
+          "economicDate": "2026-12-01",
+          "original": {
+            "minor": 100,
+            "currency": "NZD",
+            "scale": 2
+          },
+          "businessStatus": "DELETED",
+          "settlementParticipation": "INCLUDED",
+          "revision": 3,
+          "deletedAt": "2026-11-15T22:08:58.954Z",
+          "createdAt": "2026-11-15T22:08:57.886+00:00",
+          "updatedAt": "2026-11-15T22:08:58.954Z",
+          "participants": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "householdIdSnapshot": null
+            }
+          ],
+          "splits": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "method": "EQUAL_PERSON",
+              "originalMinor": 100,
+              "settlementMinor": null,
+              "weightUnits": null,
+              "percentageUnits": null,
+              "roundingAdjustmentMinor": 0
+            }
+          ],
+          "valuation": null,
+          "paymentRecords": [],
+          "auditEvents": [
+            {
+              "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "CREATED",
+              "reason": null,
+              "changedGroups": [
+                "FINANCIAL_CORE",
+                "DESCRIPTIVE"
+              ],
+              "revision": 1,
+              "createdAt": "2026-11-15T22:08:57.986169+00:00"
+            },
+            {
+              "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "EDITED",
+              "reason": null,
+              "changedGroups": [
+                "DESCRIPTIVE"
+              ],
+              "revision": 2,
+              "createdAt": "2026-11-15T22:08:58.618167+00:00"
+            },
+            {
+              "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "DELETED",
+              "reason": null,
+              "changedGroups": [
+                "LIFECYCLE"
+              ],
+              "revision": 3,
+              "createdAt": "2026-11-15T22:08:58.954Z"
+            }
+          ]
+        },
+        "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "revision": 3,
+        "updatedAt": "2026-11-15T22:08:58.954Z",
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses/7f97eb3f-3530-59a8-8454-d9c64fef75b2/restore",
+      "request": {
+        "auditReason": null,
+        "envelope": {
+          "commandId": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+          "intentVersion": 2,
+          "intentSequence": 1,
+          "predecessorOperationId": null,
+          "observedServerRevision": 3,
+          "observedBase": {
+            "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "title": "Edited Expense",
+            "description": "Preserve description",
+            "category": "food",
+            "occurredAt": "2026-12-01T09:00:00+00:00",
+            "economicDate": "2026-12-01",
+            "original": {
+              "minor": 100,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "businessStatus": "DELETED",
+            "settlementParticipation": "INCLUDED",
+            "revision": 3,
+            "deletedAt": "2026-11-15T22:08:58.954Z",
+            "createdAt": "2026-11-15T22:08:57.886+00:00",
+            "updatedAt": "2026-11-15T22:08:58.954Z",
+            "participants": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "householdIdSnapshot": null
+              }
+            ],
+            "splits": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "method": "EQUAL_PERSON",
+                "originalMinor": 100,
+                "settlementMinor": null,
+                "weightUnits": null,
+                "percentageUnits": null,
+                "roundingAdjustmentMinor": 0
+              }
+            ],
+            "valuation": null,
+            "paymentRecords": [],
+            "auditEvents": [
+              {
+                "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CREATED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE",
+                  "DESCRIPTIVE"
+                ],
+                "revision": 1,
+                "createdAt": "2026-11-15T22:08:57.986169+00:00"
+              },
+              {
+                "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "DESCRIPTIVE"
+                ],
+                "revision": 2,
+                "createdAt": "2026-11-15T22:08:58.618167+00:00"
+              },
+              {
+                "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "DELETED",
+                "reason": null,
+                "changedGroups": [
+                  "LIFECYCLE"
+                ],
+                "revision": 3,
+                "createdAt": "2026-11-15T22:08:58.954Z"
+              }
+            ]
+          },
+          "patchOrIntent": {
+            "type": "RESTORE",
+            "businessStatus": "DRAFT"
+          },
+          "causalBaseReceipt": null,
+          "boundExecutionRevision": 3,
+          "idempotencyKey": "6661a98c-7765-4bed-a8f2-2c3a431f09c1"
+        }
+      },
+      "status": 200,
+      "response": {
+        "receipt": {
+          "operationId": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+          "commandId": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+          "idempotencyKey": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+          "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "commandType": "RESTORE",
+          "intentSequence": 1,
+          "disposition": "APPLIED",
+          "canonicalRevision": 4
+        },
+        "entity": {
+          "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "title": "Edited Expense",
+          "description": "Preserve description",
+          "category": "food",
+          "occurredAt": "2026-12-01T09:00:00+00:00",
+          "economicDate": "2026-12-01",
+          "original": {
+            "minor": 100,
+            "currency": "NZD",
+            "scale": 2
+          },
+          "businessStatus": "DRAFT",
+          "settlementParticipation": "INCLUDED",
+          "revision": 4,
+          "deletedAt": null,
+          "createdAt": "2026-11-15T22:08:57.886+00:00",
+          "updatedAt": "2026-11-15T22:08:59.197Z",
+          "participants": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "householdIdSnapshot": null
+            }
+          ],
+          "splits": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "method": "EQUAL_PERSON",
+              "originalMinor": 100,
+              "settlementMinor": null,
+              "weightUnits": null,
+              "percentageUnits": null,
+              "roundingAdjustmentMinor": 0
+            }
+          ],
+          "valuation": null,
+          "paymentRecords": [],
+          "auditEvents": [
+            {
+              "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "CREATED",
+              "reason": null,
+              "changedGroups": [
+                "FINANCIAL_CORE",
+                "DESCRIPTIVE"
+              ],
+              "revision": 1,
+              "createdAt": "2026-11-15T22:08:57.986169+00:00"
+            },
+            {
+              "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "EDITED",
+              "reason": null,
+              "changedGroups": [
+                "DESCRIPTIVE"
+              ],
+              "revision": 2,
+              "createdAt": "2026-11-15T22:08:58.618167+00:00"
+            },
+            {
+              "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "DELETED",
+              "reason": null,
+              "changedGroups": [
+                "LIFECYCLE"
+              ],
+              "revision": 3,
+              "createdAt": "2026-11-15T22:08:59.026451+00:00"
+            },
+            {
+              "id": "80919700-390f-4f28-9438-44a9442ec78f",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "eventType": "RESTORED",
+              "reason": null,
+              "changedGroups": [
+                "LIFECYCLE"
+              ],
+              "revision": 4,
+              "createdAt": "2026-11-15T22:08:59.197Z"
+            }
+          ]
+        },
+        "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "revision": 4,
+        "updatedAt": "2026-11-15T22:08:59.197Z",
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses",
+      "request": {
+        "auditReason": null,
+        "envelope": {
+          "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "intentVersion": 2,
+          "intentSequence": 1,
+          "predecessorOperationId": null,
+          "observedServerRevision": 0,
+          "observedBase": null,
+          "patchOrIntent": {
+            "type": "CREATE",
+            "expense": {
+              "title": "Layer 1 Expense",
+              "description": "Preserve description",
+              "category": "food",
+              "occurredAt": "2026-12-01T09:00:00Z",
+              "economicDate": "2026-12-01",
+              "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "original": {
+                "minor": 100,
+                "currency": "NZD",
+                "scale": 2
+              },
+              "businessStatus": "DRAFT",
+              "settlementParticipation": "INCLUDED",
+              "participants": [
+                {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0",
+                  "householdIdSnapshot": null
+                }
+              ],
+              "splits": [
+                {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "method": "EQUAL_PERSON",
+                  "originalMinor": 100,
+                  "settlementMinor": null,
+                  "weightUnits": null,
+                  "percentageUnits": null,
+                  "roundingAdjustmentMinor": 0
+                }
+              ],
+              "valuation": null
+            }
+          },
+          "causalBaseReceipt": null,
+          "boundExecutionRevision": 0,
+          "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b"
+        }
+      },
+      "status": 200,
+      "response": {
+        "receipt": {
+          "operationId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+          "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "commandType": "CREATE",
+          "intentSequence": 1,
+          "disposition": "APPLIED",
+          "canonicalRevision": 1
+        },
+        "entity": {
+          "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "title": "Layer 1 Expense",
+          "description": "Preserve description",
+          "category": "food",
+          "occurredAt": "2026-12-01T09:00:00Z",
+          "economicDate": "2026-12-01",
+          "original": {
+            "minor": 100,
+            "currency": "NZD",
+            "scale": 2
+          },
+          "businessStatus": "DRAFT",
+          "settlementParticipation": "INCLUDED",
+          "revision": 1,
+          "deletedAt": null,
+          "createdAt": "2026-11-15T22:08:57.886Z",
+          "updatedAt": "2026-11-15T22:08:57.886Z",
+          "participants": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "householdIdSnapshot": null
+            }
+          ],
+          "splits": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "method": "EQUAL_PERSON",
+              "originalMinor": 100,
+              "settlementMinor": null,
+              "weightUnits": null,
+              "percentageUnits": null,
+              "roundingAdjustmentMinor": 0
+            }
+          ],
+          "valuation": null,
+          "paymentRecords": [],
+          "auditEvents": [
+            {
+              "id": "5492f697-706e-4742-87bc-63df98aae5b3",
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": null,
+              "eventType": "CREATED",
+              "reason": null,
+              "changedGroups": [
+                "FINANCIAL_CORE",
+                "DESCRIPTIVE"
+              ],
+              "revision": 1,
+              "createdAt": "2026-11-15T22:08:57.886Z"
+            }
+          ]
+        },
+        "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "revision": 1,
+        "updatedAt": "2026-11-15T22:08:57.886Z",
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/expenses/7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "request": null,
+      "status": 200,
+      "response": {
+        "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+        "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+        "title": "Edited Expense",
+        "description": "Preserve description",
+        "category": "food",
+        "occurredAt": "2026-12-01T09:00:00+00:00",
+        "economicDate": "2026-12-01",
+        "original": {
+          "minor": 100,
+          "currency": "NZD",
+          "scale": 2
+        },
+        "businessStatus": "DRAFT",
+        "settlementParticipation": "INCLUDED",
+        "revision": 4,
+        "deletedAt": null,
+        "createdAt": "2026-11-15T22:08:57.886+00:00",
+        "updatedAt": "2026-11-15T22:08:59.271335+00:00",
+        "participants": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "displayNameSnapshot": "Layer 1 synthetic 0",
+            "householdIdSnapshot": null
+          }
+        ],
+        "splits": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "method": "EQUAL_PERSON",
+            "originalMinor": 100,
+            "settlementMinor": null,
+            "weightUnits": null,
+            "percentageUnits": null,
+            "roundingAdjustmentMinor": 0
+          }
+        ],
+        "valuation": null,
+        "paymentRecords": [],
+        "auditEvents": [
+          {
+            "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CREATED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE",
+              "DESCRIPTIVE"
+            ],
+            "revision": 1,
+            "createdAt": "2026-11-15T22:08:57.986169+00:00"
+          },
+          {
+            "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 2,
+            "createdAt": "2026-11-15T22:08:58.618167+00:00"
+          },
+          {
+            "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "DELETED",
+            "reason": null,
+            "changedGroups": [
+              "LIFECYCLE"
+            ],
+            "revision": 3,
+            "createdAt": "2026-11-15T22:08:59.026451+00:00"
+          },
+          {
+            "id": "80919700-390f-4f28-9438-44a9442ec78f",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "RESTORED",
+            "reason": null,
+            "changedGroups": [
+              "LIFECYCLE"
+            ],
+            "revision": 4,
+            "createdAt": "2026-11-15T22:08:59.271335+00:00"
+          }
+        ]
+      }
+    }
+  ],
+  "receipts": [
+    {
+      "operationId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+      "commandId": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+      "idempotencyKey": "4738ad71-9401-45d9-b5e9-e613d39fa57b",
+      "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "commandType": "CREATE",
+      "intentSequence": 1,
+      "disposition": "APPLIED",
+      "canonicalRevision": 1
+    },
+    {
+      "operationId": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+      "commandId": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+      "idempotencyKey": "0d3b3267-0674-44c6-aaa0-fbbae812a793",
+      "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "commandType": "UPDATE",
+      "intentSequence": 1,
+      "disposition": "APPLIED",
+      "canonicalRevision": 2
+    },
+    {
+      "operationId": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+      "commandId": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+      "idempotencyKey": "c55b1355-a81c-4155-a9e9-d57dcf905e94",
+      "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "commandType": "DELETE",
+      "intentSequence": 1,
+      "disposition": "APPLIED",
+      "canonicalRevision": 3
+    },
+    {
+      "operationId": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+      "commandId": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+      "idempotencyKey": "6661a98c-7765-4bed-a8f2-2c3a431f09c1",
+      "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "commandType": "RESTORE",
+      "intentSequence": 1,
+      "disposition": "APPLIED",
+      "canonicalRevision": 4
+    }
+  ],
+  "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+  "readback": {
+    "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+    "minor": 100,
+    "title": "Edited Expense",
+    "splits": 1,
+    "currency": "NZD",
+    "revision": 4,
+    "description": "Preserve description",
+    "participants": 1,
+    "businessStatus": "DRAFT"
+  },
+  "scope": "Typed Create/description-preserving Update/Delete/Restore; original receipt replay after drift; ordinary Get/History/Export, foreign denial and independent PG. Financial/FX/payment/conflict/links matrix remains."
+}

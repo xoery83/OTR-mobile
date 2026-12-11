@@ -131,6 +131,7 @@ it("expires rather than suppressing later responses", async () => {
   expect(existsSync(f.marker)).toBe(false);
 });
 it("rejects an expired, unbounded or non-isolated configuration", () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.now());
   const f = fixture();
   for (const config of [
     { ...f.config, expiresAt: Date.now() - 1 },

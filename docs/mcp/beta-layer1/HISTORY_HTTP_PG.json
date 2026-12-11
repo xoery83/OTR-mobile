@@ -1,0 +1,1760 @@
+{
+  "status": "HISTORY_APPROVED_DELTA_HTTP_PG_SCOPED_PASS",
+  "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/operations/0d157888-4716-46ef-92bb-921e8499c68d?kind=EXPENSE&targetId=7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "operationId": "0d157888-4716-46ef-92bb-921e8499c68d",
+        "actorAccountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+        "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "requestDigest": "dd432c9ce23271596ca1301335498b07bc267cb855f630ed6c1842e562187851",
+        "state": "CONFIRMED",
+        "receipt": {
+          "receipt": {
+            "operationId": "0d157888-4716-46ef-92bb-921e8499c68d",
+            "commandId": "0d157888-4716-46ef-92bb-921e8499c68d",
+            "idempotencyKey": "0d157888-4716-46ef-92bb-921e8499c68d",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "commandType": "UPDATE",
+            "intentSequence": 1,
+            "disposition": "KEPT_SERVER",
+            "canonicalRevision": 10
+          },
+          "entity": {
+            "id": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "creatorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "title": "Edited Expense",
+            "description": "Recovery identity 2b46d51f-c45b-4a79-b66c-57e20636f4f6",
+            "category": "food",
+            "occurredAt": "2026-12-01T09:00:00+00:00",
+            "economicDate": "2026-12-01",
+            "original": {
+              "minor": 150,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "businessStatus": "ACCEPTED",
+            "settlementParticipation": "INCLUDED",
+            "revision": 10,
+            "deletedAt": null,
+            "createdAt": "2026-11-15T22:08:57.886+00:00",
+            "updatedAt": "2026-11-15T23:09:46.057987+00:00",
+            "participants": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "householdIdSnapshot": null
+              }
+            ],
+            "splits": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "method": "EQUAL_PERSON",
+                "originalMinor": 150,
+                "settlementMinor": 150,
+                "weightUnits": null,
+                "percentageUnits": null,
+                "roundingAdjustmentMinor": 0
+              }
+            ],
+            "valuation": {
+              "policy": "SAME_CURRENCY",
+              "original": {
+                "minor": 150,
+                "currency": "NZD",
+                "scale": 2
+              },
+              "settlement": {
+                "minor": 150,
+                "currency": "NZD",
+                "scale": 2
+              },
+              "rateSnapshotId": null,
+              "paymentRecordId": null,
+              "reason": null,
+              "decimalRate": null,
+              "roundingMode": "HALF_UP",
+              "supersedesValuationId": null,
+              "referenceEvidence": null,
+              "id": "f622d8e5-462e-4284-bc4c-aded29dd877f"
+            },
+            "paymentRecords": [
+              {
+                "id": "d890e617-6314-4848-8285-83565528768b",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "expenseRevision": 9,
+                "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "instrumentLabel": "Synthetic bank evidence",
+                "authorization": null,
+                "posted": {
+                  "minor": 125,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "authorizedAt": null,
+                "postedAt": "2026-12-01T09:00:00+00:00",
+                "fee": null,
+                "bankFxRate": null,
+                "source": "USER_RECORDED",
+                "notes": "Task-owned synthetic acceptance",
+                "supersedesPaymentRecordId": null
+              },
+              {
+                "id": "ea67f16a-6b79-4420-b352-13d6d9ba7e03",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "expenseRevision": 7,
+                "payerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "instrumentLabel": "Synthetic bank evidence",
+                "authorization": null,
+                "posted": {
+                  "minor": 100,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "authorizedAt": null,
+                "postedAt": "2026-12-01T09:00:00+00:00",
+                "fee": null,
+                "bankFxRate": null,
+                "source": "USER_RECORDED",
+                "notes": "Task-owned synthetic acceptance",
+                "supersedesPaymentRecordId": null
+              }
+            ],
+            "auditEvents": [
+              {
+                "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CREATED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE",
+                  "DESCRIPTIVE"
+                ],
+                "revision": 1,
+                "createdAt": "2026-11-15T22:08:57.986169+00:00"
+              },
+              {
+                "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "DESCRIPTIVE"
+                ],
+                "revision": 2,
+                "createdAt": "2026-11-15T22:08:58.618167+00:00"
+              },
+              {
+                "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "DELETED",
+                "reason": null,
+                "changedGroups": [
+                  "LIFECYCLE"
+                ],
+                "revision": 3,
+                "createdAt": "2026-11-15T22:08:59.026451+00:00"
+              },
+              {
+                "id": "80919700-390f-4f28-9438-44a9442ec78f",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "RESTORED",
+                "reason": null,
+                "changedGroups": [
+                  "LIFECYCLE"
+                ],
+                "revision": 4,
+                "createdAt": "2026-11-15T22:08:59.271335+00:00"
+              },
+              {
+                "id": "4e40e461-681d-4c38-95d1-a2d30e15b418",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "DESCRIPTIVE"
+                ],
+                "revision": 5,
+                "createdAt": "2026-11-15T22:27:58.097973+00:00"
+              },
+              {
+                "id": "9699a27a-f5b3-4625-9adf-ac61abe1e1e4",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "DESCRIPTIVE"
+                ],
+                "revision": 6,
+                "createdAt": "2026-11-15T22:54:01.64129+00:00"
+              },
+              {
+                "id": "f1dba9bb-6c87-460f-8c47-e4044c1765ac",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "VALUATION_APPLIED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE"
+                ],
+                "revision": 7,
+                "createdAt": "2026-11-15T23:07:52.193825+00:00"
+              },
+              {
+                "id": "03b0c94b-3c42-4cc4-b72b-45aed65cc9a7",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "PAYMENT_RECORD_ADDED",
+                "reason": "Task-owned synthetic acceptance",
+                "changedGroups": [
+                  "EVIDENCE"
+                ],
+                "revision": 7,
+                "createdAt": "2026-11-15T23:07:52.473994+00:00"
+              },
+              {
+                "id": "1be19626-e85b-4969-93a2-9d3df11be572",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE"
+                ],
+                "revision": 8,
+                "createdAt": "2026-11-15T23:07:52.864794+00:00"
+              },
+              {
+                "id": "fa5f2b4d-6d52-40a9-9a8d-4a6e023a8b5e",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CONFLICT_RESOLVED",
+                "reason": "Synthetic stale financial conflict: keep independently verified current value",
+                "changedGroups": [],
+                "revision": 8,
+                "createdAt": "2026-11-15T23:07:52.967375+00:00"
+              },
+              {
+                "id": "f3f1b1ab-eccf-47e6-ad28-b32ccd8d385a",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "VALUATION_APPLIED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE"
+                ],
+                "revision": 9,
+                "createdAt": "2026-11-15T23:09:45.377217+00:00"
+              },
+              {
+                "id": "7174c6f0-03ab-44cf-83d5-7bef31fc9785",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "PAYMENT_RECORD_ADDED",
+                "reason": "Task-owned synthetic acceptance",
+                "changedGroups": [
+                  "EVIDENCE"
+                ],
+                "revision": 9,
+                "createdAt": "2026-11-15T23:09:45.62547+00:00"
+              },
+              {
+                "id": "86328615-6abf-4def-9676-86fc484fe9f8",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "EDITED",
+                "reason": null,
+                "changedGroups": [
+                  "FINANCIAL_CORE"
+                ],
+                "revision": 10,
+                "createdAt": "2026-11-15T23:09:46.057987+00:00"
+              },
+              {
+                "id": "6a3cc8e9-d0bd-4d04-89f8-cb45466a6222",
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "eventType": "CONFLICT_RESOLVED",
+                "reason": "Synthetic stale financial conflict: keep independently verified current value",
+                "changedGroups": [],
+                "revision": 10,
+                "createdAt": "2026-11-15T23:09:46.319067+00:00"
+              }
+            ]
+          },
+          "serverId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+          "revision": 10,
+          "updatedAt": "2026-11-15T23:09:46.057987+00:00",
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/settlements/preview",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": {
+        "throughTimestamp": "2026-12-31T00:00:00Z"
+      },
+      "status": 200,
+      "response": {
+        "state": "PREVIEW_READY",
+        "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "throughTimestamp": "2026-12-31T00:00:00+00:00",
+        "settlementCurrency": "NZD",
+        "settlementScale": 2,
+        "settingsRevision": 3,
+        "algorithmVersion": "ledger-settlement-greedy-v1",
+        "members": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "displayNameSnapshot": "Layer 1 synthetic 0"
+          },
+          {
+            "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+            "displayNameSnapshot": "Layer 1 linked synthetic member"
+          }
+        ],
+        "inputs": [
+          {
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "expenseRevision": 10,
+            "settlementParticipation": "INCLUDED",
+            "payer": {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0"
+            },
+            "original": {
+              "minor": 150,
+              "scale": 2,
+              "currency": "NZD"
+            },
+            "settlement": {
+              "minor": 150,
+              "scale": 2,
+              "currency": "NZD"
+            },
+            "valuation": {
+              "id": "f622d8e5-462e-4284-bc4c-aded29dd877f",
+              "policy": "SAME_CURRENCY",
+              "rateSnapshotId": null,
+              "paymentRecordId": null,
+              "decimalRate": null,
+              "roundingMode": "HALF_UP"
+            },
+            "splits": [
+              {
+                "member": {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0"
+                },
+                "originalMinor": 150,
+                "settlementMinor": 150,
+                "roundingAdjustmentMinor": 0
+              }
+            ]
+          }
+        ],
+        "blockers": [],
+        "exclusions": [],
+        "balances": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "displayNameSnapshot": "Layer 1 synthetic 0",
+            "currency": "NZD",
+            "scale": 2,
+            "paidMinor": 150,
+            "owedMinor": 150,
+            "transferredMinor": 0,
+            "netMinor": 0
+          },
+          {
+            "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+            "displayNameSnapshot": "Layer 1 linked synthetic member",
+            "currency": "NZD",
+            "scale": 2,
+            "paidMinor": 0,
+            "owedMinor": 0,
+            "transferredMinor": 0,
+            "netMinor": 0
+          }
+        ],
+        "transfers": [],
+        "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4",
+        "sourceAsOf": "2026-12-31T00:00:00+00:00",
+        "sourceFingerprintPolicy": "SETTLEMENT_SOURCE_V1",
+        "sourceFingerprint": "2c3de29a6ce9fd011280e4eb7e8466e34fc7c3be61a66fd0a8f7211f50d4506e",
+        "confirmedSettlement": null,
+        "confirmationDiff": [
+          {
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "change": "ADDED"
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/settlements",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": {
+        "throughTimestamp": "2026-12-31T00:00:00Z",
+        "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4"
+      },
+      "status": 201,
+      "response": {
+        "entity": {
+          "id": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "kind": "ROOT",
+          "rootSettlementId": null,
+          "parentAdjustmentId": null,
+          "lineageSequence": 0,
+          "priorInputDigest": null,
+          "adjustmentReason": null,
+          "correctionSourceExpenseId": null,
+          "correctionSuccessorExpenseId": null,
+          "eligibilityVersion": "ledger-settlement-eligibility-v1",
+          "status": "FINALIZED",
+          "throughTimestamp": "2026-12-31T00:00:00+00:00",
+          "settlementCurrency": "NZD",
+          "settlementScale": 2,
+          "settingsRevision": 3,
+          "algorithmVersion": "ledger-settlement-greedy-v1",
+          "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4",
+          "revision": 1,
+          "finalizedBy": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+          "finalizedAt": "2026-11-15T23:45:15.245777+00:00",
+          "inputs": [
+            {
+              "payer": {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0"
+              },
+              "splits": [
+                {
+                  "member": {
+                    "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                    "displayNameSnapshot": "Layer 1 synthetic 0"
+                  },
+                  "originalMinor": 150,
+                  "settlementMinor": 150,
+                  "roundingAdjustmentMinor": 0
+                }
+              ],
+              "original": {
+                "minor": 150,
+                "scale": 2,
+                "currency": "NZD"
+              },
+              "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+              "valuation": {
+                "id": "f622d8e5-462e-4284-bc4c-aded29dd877f",
+                "policy": "SAME_CURRENCY",
+                "decimalRate": null,
+                "roundingMode": "HALF_UP",
+                "rateSnapshotId": null,
+                "paymentRecordId": null
+              },
+              "settlement": {
+                "minor": 150,
+                "scale": 2,
+                "currency": "NZD"
+              },
+              "expenseRevision": 10,
+              "settlementParticipation": "INCLUDED"
+            }
+          ],
+          "balances": [
+            {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0",
+              "paidMinor": 150,
+              "owedMinor": 150,
+              "transferredMinor": 0,
+              "netMinor": 0,
+              "currency": "NZD",
+              "scale": 2
+            },
+            {
+              "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+              "displayNameSnapshot": "Layer 1 linked synthetic member",
+              "paidMinor": 0,
+              "owedMinor": 0,
+              "transferredMinor": 0,
+              "netMinor": 0,
+              "currency": "NZD",
+              "scale": 2
+            }
+          ],
+          "adjustmentDeltas": [],
+          "transfers": [],
+          "auditEvents": [
+            {
+              "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+              "eventType": "FINALIZED",
+              "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+              "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "reason": null,
+              "transferId": null,
+              "paymentId": null,
+              "dischargeId": null,
+              "authority": null,
+              "revision": 1,
+              "createdAt": "2026-11-15T23:45:15.245777+00:00"
+            }
+          ]
+        },
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/personal-payments",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": {
+        "id": "4461fe23-a871-49e8-8bc8-4cc9877a670d",
+        "counterpartyMemberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+        "direction": "PAID",
+        "amountMinor": 25,
+        "currency": "NZD",
+        "scale": 2,
+        "occurredAt": "2026-12-01T09:00:00Z",
+        "economicDate": "2026-12-01",
+        "note": "Synthetic own read fixture"
+      },
+      "status": 201,
+      "response": {
+        "record": {
+          "id": "4461fe23-a871-49e8-8bc8-4cc9877a670d",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "ownerUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+          "ownerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "counterpartyMemberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+          "direction": "PAID",
+          "amountMinor": 25,
+          "currency": "NZD",
+          "scale": 2,
+          "occurredAt": "2026-12-01T09:00:00+00:00",
+          "economicDate": "2026-12-01",
+          "economicDateSource": "EXPLICIT",
+          "note": "Synthetic own read fixture",
+          "recordedEquivalentMinor": null,
+          "recordedEquivalentCurrency": null,
+          "recordedEquivalentScale": null,
+          "referenceRateDecimal": null,
+          "referenceRateDate": null,
+          "referenceSource": null,
+          "referenceProvenance": null,
+          "revision": 1,
+          "createdAt": "2026-11-15T23:45:15.359284+00:00",
+          "updatedAt": "2026-11-15T23:45:15.359284+00:00",
+          "deletedAt": null
+        },
+        "projections": [
+          {
+            "id": "31f9b4c3-51dc-4c72-b87a-16ea500b1d30",
+            "paymentId": "4461fe23-a871-49e8-8bc8-4cc9877a670d",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "targetCurrency": "NZD",
+            "targetScale": 2,
+            "policyVersion": "ECB_DAILY_V1",
+            "sourcePaymentRevision": 1,
+            "inputDigest": "c88b5ef077a87515c6d159088bb03a8b",
+            "economicDate": "2026-12-01",
+            "originalAmountMinor": 25,
+            "originalCurrency": "NZD",
+            "originalScale": 2,
+            "state": "CONFIRMED",
+            "equivalentMinor": 25,
+            "decimalRate": "1",
+            "rateQuoteId": null,
+            "referenceDate": null,
+            "provider": null,
+            "providerReference": null,
+            "sourceReference": null,
+            "failureCategory": null,
+            "revision": 1,
+            "createdAt": "2026-11-15T23:45:15.468517+00:00",
+            "updatedAt": "2026-11-15T23:45:15.468517+00:00"
+          }
+        ],
+        "idempotentReplay": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=EXPENSE&targetId=7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "6a603777241c9c3b7ae826952c92c9d5b5d1a736d06cd221d5c04325b64418ea",
+        "nextCursor": null,
+        "targetKind": "EXPENSE",
+        "targetId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "events": [
+          {
+            "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CREATED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE",
+              "DESCRIPTIVE"
+            ],
+            "revision": 1,
+            "createdAt": "2026-11-15T22:08:57.986169+00:00"
+          },
+          {
+            "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 2,
+            "createdAt": "2026-11-15T22:08:58.618167+00:00"
+          },
+          {
+            "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "DELETED",
+            "reason": null,
+            "changedGroups": [
+              "LIFECYCLE"
+            ],
+            "revision": 3,
+            "createdAt": "2026-11-15T22:08:59.026451+00:00"
+          },
+          {
+            "id": "80919700-390f-4f28-9438-44a9442ec78f",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "RESTORED",
+            "reason": null,
+            "changedGroups": [
+              "LIFECYCLE"
+            ],
+            "revision": 4,
+            "createdAt": "2026-11-15T22:08:59.271335+00:00"
+          },
+          {
+            "id": "4e40e461-681d-4c38-95d1-a2d30e15b418",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 5,
+            "createdAt": "2026-11-15T22:27:58.097973+00:00"
+          },
+          {
+            "id": "9699a27a-f5b3-4625-9adf-ac61abe1e1e4",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 6,
+            "createdAt": "2026-11-15T22:54:01.64129+00:00"
+          },
+          {
+            "id": "f1dba9bb-6c87-460f-8c47-e4044c1765ac",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "VALUATION_APPLIED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 7,
+            "createdAt": "2026-11-15T23:07:52.193825+00:00"
+          },
+          {
+            "id": "03b0c94b-3c42-4cc4-b72b-45aed65cc9a7",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "PAYMENT_RECORD_ADDED",
+            "reason": "Task-owned synthetic acceptance",
+            "changedGroups": [
+              "EVIDENCE"
+            ],
+            "revision": 7,
+            "createdAt": "2026-11-15T23:07:52.473994+00:00"
+          },
+          {
+            "id": "1be19626-e85b-4969-93a2-9d3df11be572",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 8,
+            "createdAt": "2026-11-15T23:07:52.864794+00:00"
+          },
+          {
+            "id": "fa5f2b4d-6d52-40a9-9a8d-4a6e023a8b5e",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CONFLICT_RESOLVED",
+            "reason": "Synthetic stale financial conflict: keep independently verified current value",
+            "changedGroups": [],
+            "revision": 8,
+            "createdAt": "2026-11-15T23:07:52.967375+00:00"
+          },
+          {
+            "id": "f3f1b1ab-eccf-47e6-ad28-b32ccd8d385a",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "VALUATION_APPLIED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 9,
+            "createdAt": "2026-11-15T23:09:45.377217+00:00"
+          },
+          {
+            "id": "7174c6f0-03ab-44cf-83d5-7bef31fc9785",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "PAYMENT_RECORD_ADDED",
+            "reason": "Task-owned synthetic acceptance",
+            "changedGroups": [
+              "EVIDENCE"
+            ],
+            "revision": 9,
+            "createdAt": "2026-11-15T23:09:45.62547+00:00"
+          },
+          {
+            "id": "86328615-6abf-4def-9676-86fc484fe9f8",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 10,
+            "createdAt": "2026-11-15T23:09:46.057987+00:00"
+          },
+          {
+            "id": "6a3cc8e9-d0bd-4d04-89f8-cb45466a6222",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CONFLICT_RESOLVED",
+            "reason": "Synthetic stale financial conflict: keep independently verified current value",
+            "changedGroups": [],
+            "revision": 10,
+            "createdAt": "2026-11-15T23:09:46.319067+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=SETTLEMENT&targetId=1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "7477573602951d9f43b774bde086e0c6c9be8467b1701c97b6712c8a56a34edc",
+        "nextCursor": null,
+        "targetKind": "SETTLEMENT",
+        "targetId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+        "events": [
+          {
+            "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+            "eventType": "FINALIZED",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "reason": null,
+            "transferId": null,
+            "paymentId": null,
+            "dischargeId": null,
+            "authority": null,
+            "revision": 1,
+            "createdAt": "2026-11-15T23:45:15.245777+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=EXPENSE&targetId=7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "accountId": "6da50737-4a8d-4a26-88e5-c4fcc6ca41e2",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "3abd7687eb64877ab38ead9de76a9f5dfd480f6c885f9dbe9f5e68681e326d40",
+        "nextCursor": null,
+        "targetKind": "EXPENSE",
+        "targetId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+        "events": [
+          {
+            "id": "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CREATED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE",
+              "DESCRIPTIVE"
+            ],
+            "revision": 1,
+            "createdAt": "2026-11-15T22:08:57.986169+00:00"
+          },
+          {
+            "id": "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 2,
+            "createdAt": "2026-11-15T22:08:58.618167+00:00"
+          },
+          {
+            "id": "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "DELETED",
+            "reason": null,
+            "changedGroups": [
+              "LIFECYCLE"
+            ],
+            "revision": 3,
+            "createdAt": "2026-11-15T22:08:59.026451+00:00"
+          },
+          {
+            "id": "80919700-390f-4f28-9438-44a9442ec78f",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "RESTORED",
+            "reason": null,
+            "changedGroups": [
+              "LIFECYCLE"
+            ],
+            "revision": 4,
+            "createdAt": "2026-11-15T22:08:59.271335+00:00"
+          },
+          {
+            "id": "4e40e461-681d-4c38-95d1-a2d30e15b418",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 5,
+            "createdAt": "2026-11-15T22:27:58.097973+00:00"
+          },
+          {
+            "id": "9699a27a-f5b3-4625-9adf-ac61abe1e1e4",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "DESCRIPTIVE"
+            ],
+            "revision": 6,
+            "createdAt": "2026-11-15T22:54:01.64129+00:00"
+          },
+          {
+            "id": "f1dba9bb-6c87-460f-8c47-e4044c1765ac",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "VALUATION_APPLIED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 7,
+            "createdAt": "2026-11-15T23:07:52.193825+00:00"
+          },
+          {
+            "id": "03b0c94b-3c42-4cc4-b72b-45aed65cc9a7",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "PAYMENT_RECORD_ADDED",
+            "reason": "Task-owned synthetic acceptance",
+            "changedGroups": [
+              "EVIDENCE"
+            ],
+            "revision": 7,
+            "createdAt": "2026-11-15T23:07:52.473994+00:00"
+          },
+          {
+            "id": "1be19626-e85b-4969-93a2-9d3df11be572",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 8,
+            "createdAt": "2026-11-15T23:07:52.864794+00:00"
+          },
+          {
+            "id": "fa5f2b4d-6d52-40a9-9a8d-4a6e023a8b5e",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CONFLICT_RESOLVED",
+            "reason": "Synthetic stale financial conflict: keep independently verified current value",
+            "changedGroups": [],
+            "revision": 8,
+            "createdAt": "2026-11-15T23:07:52.967375+00:00"
+          },
+          {
+            "id": "f3f1b1ab-eccf-47e6-ad28-b32ccd8d385a",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "VALUATION_APPLIED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 9,
+            "createdAt": "2026-11-15T23:09:45.377217+00:00"
+          },
+          {
+            "id": "7174c6f0-03ab-44cf-83d5-7bef31fc9785",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "PAYMENT_RECORD_ADDED",
+            "reason": "Task-owned synthetic acceptance",
+            "changedGroups": [
+              "EVIDENCE"
+            ],
+            "revision": 9,
+            "createdAt": "2026-11-15T23:09:45.62547+00:00"
+          },
+          {
+            "id": "86328615-6abf-4def-9676-86fc484fe9f8",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "EDITED",
+            "reason": null,
+            "changedGroups": [
+              "FINANCIAL_CORE"
+            ],
+            "revision": 10,
+            "createdAt": "2026-11-15T23:09:46.057987+00:00"
+          },
+          {
+            "id": "6a3cc8e9-d0bd-4d04-89f8-cb45466a6222",
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "eventType": "CONFLICT_RESOLVED",
+            "reason": "Synthetic stale financial conflict: keep independently verified current value",
+            "changedGroups": [],
+            "revision": 10,
+            "createdAt": "2026-11-15T23:09:46.319067+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=SETTLEMENT&targetId=1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+      "accountId": "6da50737-4a8d-4a26-88e5-c4fcc6ca41e2",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "ea9b716733fbdabd1d13efa4c8a30bf0832cb8447fe5f7f933155558b765305a",
+        "nextCursor": null,
+        "targetKind": "SETTLEMENT",
+        "targetId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+        "events": [
+          {
+            "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+            "eventType": "FINALIZED",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "reason": null,
+            "transferId": null,
+            "paymentId": null,
+            "dischargeId": null,
+            "authority": null,
+            "revision": 1,
+            "createdAt": "2026-11-15T23:45:15.245777+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=PERSONAL_PAYMENT&targetId=4461fe23-a871-49e8-8bc8-4cc9877a670d",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 503,
+      "response": {
+        "error": {
+          "code": "PERSONAL_PAYMENT_AUDIT_SCHEMA_UNAVAILABLE",
+          "message": "PERSONAL_PAYMENT_AUDIT_SCHEMA_UNAVAILABLE"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=EXPENSE&targetId=7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+      "accountId": "633869a2-9451-43a5-93e1-05055832296c",
+      "request": null,
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "FORBIDDEN"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=SETTLEMENT&targetId=1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+      "accountId": "633869a2-9451-43a5-93e1-05055832296c",
+      "request": null,
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "FORBIDDEN"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/history?targetKind=PERSONAL_PAYMENT&targetId=4461fe23-a871-49e8-8bc8-4cc9877a670d",
+      "accountId": "633869a2-9451-43a5-93e1-05055832296c",
+      "request": null,
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "FORBIDDEN"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/settlements/1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "id": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+        "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "kind": "ROOT",
+        "rootSettlementId": null,
+        "parentAdjustmentId": null,
+        "lineageSequence": 0,
+        "priorInputDigest": null,
+        "adjustmentReason": null,
+        "correctionSourceExpenseId": null,
+        "correctionSuccessorExpenseId": null,
+        "eligibilityVersion": "ledger-settlement-eligibility-v1",
+        "status": "FINALIZED",
+        "throughTimestamp": "2026-12-31T00:00:00+00:00",
+        "settlementCurrency": "NZD",
+        "settlementScale": 2,
+        "settingsRevision": 3,
+        "algorithmVersion": "ledger-settlement-greedy-v1",
+        "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4",
+        "revision": 1,
+        "finalizedBy": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+        "finalizedAt": "2026-11-15T23:45:15.245777+00:00",
+        "inputs": [
+          {
+            "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+            "expenseRevision": 10,
+            "settlementParticipation": "INCLUDED",
+            "payer": {
+              "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+              "displayNameSnapshot": "Layer 1 synthetic 0"
+            },
+            "original": {
+              "minor": 150,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "settlement": {
+              "minor": 150,
+              "currency": "NZD",
+              "scale": 2
+            },
+            "valuation": {
+              "id": "f622d8e5-462e-4284-bc4c-aded29dd877f",
+              "policy": "SAME_CURRENCY",
+              "rateSnapshotId": null,
+              "paymentRecordId": null,
+              "decimalRate": null,
+              "roundingMode": "HALF_UP"
+            },
+            "splits": [
+              {
+                "member": {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0"
+                },
+                "originalMinor": 150,
+                "settlementMinor": 150,
+                "roundingAdjustmentMinor": 0
+              }
+            ]
+          }
+        ],
+        "balances": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "currency": "NZD",
+            "scale": 2,
+            "displayNameSnapshot": "Layer 1 synthetic 0",
+            "paidMinor": 150,
+            "owedMinor": 150,
+            "transferredMinor": 0,
+            "netMinor": 0
+          },
+          {
+            "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+            "currency": "NZD",
+            "scale": 2,
+            "displayNameSnapshot": "Layer 1 linked synthetic member",
+            "paidMinor": 0,
+            "owedMinor": 0,
+            "transferredMinor": 0,
+            "netMinor": 0
+          }
+        ],
+        "adjustmentDeltas": [],
+        "adjustmentState": "CURRENT",
+        "lineageHeadId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+        "outstandingBalances": [
+          {
+            "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "displayNameSnapshot": "Layer 1 synthetic 0",
+            "amount": {
+              "minor": 0,
+              "currency": "NZD",
+              "scale": 2
+            }
+          },
+          {
+            "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+            "displayNameSnapshot": "Layer 1 linked synthetic member",
+            "amount": {
+              "minor": 0,
+              "currency": "NZD",
+              "scale": 2
+            }
+          }
+        ],
+        "transfers": [],
+        "auditEvents": [
+          {
+            "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+            "eventType": "FINALIZED",
+            "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+            "reason": null,
+            "transferId": null,
+            "paymentId": null,
+            "dischargeId": null,
+            "authority": null,
+            "revision": 1,
+            "createdAt": "2026-11-15T23:45:15.245777+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/settlements/1c1e5c56-f87c-47f8-b200-f6cf20b5aed1/history",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "87efe7dae33c6dfd484abf999312e1d79186c7478e78350b0059247f113f2710",
+        "nextCursor": null,
+        "rootSettlementId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+        "items": [
+          {
+            "id": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "kind": "ROOT",
+            "rootSettlementId": null,
+            "parentAdjustmentId": null,
+            "lineageSequence": 0,
+            "priorInputDigest": null,
+            "adjustmentReason": null,
+            "correctionSourceExpenseId": null,
+            "correctionSuccessorExpenseId": null,
+            "eligibilityVersion": "ledger-settlement-eligibility-v1",
+            "status": "FINALIZED",
+            "throughTimestamp": "2026-12-31T00:00:00+00:00",
+            "settlementCurrency": "NZD",
+            "settlementScale": 2,
+            "settingsRevision": 3,
+            "algorithmVersion": "ledger-settlement-greedy-v1",
+            "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4",
+            "revision": 1,
+            "finalizedBy": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "finalizedAt": "2026-11-15T23:45:15.245777+00:00",
+            "inputs": [
+              {
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "expenseRevision": 10,
+                "settlementParticipation": "INCLUDED",
+                "payer": {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0"
+                },
+                "original": {
+                  "minor": 150,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "settlement": {
+                  "minor": 150,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "valuation": {
+                  "id": "f622d8e5-462e-4284-bc4c-aded29dd877f",
+                  "policy": "SAME_CURRENCY",
+                  "rateSnapshotId": null,
+                  "paymentRecordId": null,
+                  "decimalRate": null,
+                  "roundingMode": "HALF_UP"
+                },
+                "splits": [
+                  {
+                    "member": {
+                      "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                      "displayNameSnapshot": "Layer 1 synthetic 0"
+                    },
+                    "originalMinor": 150,
+                    "settlementMinor": 150,
+                    "roundingAdjustmentMinor": 0
+                  }
+                ]
+              }
+            ],
+            "balances": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "currency": "NZD",
+                "scale": 2,
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "paidMinor": 150,
+                "owedMinor": 150,
+                "transferredMinor": 0,
+                "netMinor": 0
+              },
+              {
+                "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+                "currency": "NZD",
+                "scale": 2,
+                "displayNameSnapshot": "Layer 1 linked synthetic member",
+                "paidMinor": 0,
+                "owedMinor": 0,
+                "transferredMinor": 0,
+                "netMinor": 0
+              }
+            ],
+            "adjustmentDeltas": [],
+            "adjustmentState": "CURRENT",
+            "lineageHeadId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+            "outstandingBalances": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "amount": {
+                  "minor": 0,
+                  "currency": "NZD",
+                  "scale": 2
+                }
+              },
+              {
+                "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+                "displayNameSnapshot": "Layer 1 linked synthetic member",
+                "amount": {
+                  "minor": 0,
+                  "currency": "NZD",
+                  "scale": 2
+                }
+              }
+            ],
+            "transfers": [],
+            "auditEvents": [
+              {
+                "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+                "eventType": "FINALIZED",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "reason": null,
+                "transferId": null,
+                "paymentId": null,
+                "dischargeId": null,
+                "authority": null,
+                "revision": 1,
+                "createdAt": "2026-11-15T23:45:15.245777+00:00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/settlements/1c1e5c56-f87c-47f8-b200-f6cf20b5aed1/payments",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "c1ded5a393657b786348b4559261031ade28d5797772e48faffe1cd7a923dc53",
+        "nextCursor": null,
+        "settlementId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+        "items": []
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/settlements?includeHistory=true",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "a36e4745e74957477548de3af7b41ab0bd111e8272dad3ec53e0fb5685c22021",
+        "nextCursor": null,
+        "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "items": [
+          {
+            "id": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "kind": "ROOT",
+            "rootSettlementId": null,
+            "parentAdjustmentId": null,
+            "lineageSequence": 0,
+            "priorInputDigest": null,
+            "adjustmentReason": null,
+            "correctionSourceExpenseId": null,
+            "correctionSuccessorExpenseId": null,
+            "eligibilityVersion": "ledger-settlement-eligibility-v1",
+            "status": "FINALIZED",
+            "throughTimestamp": "2026-12-31T00:00:00+00:00",
+            "settlementCurrency": "NZD",
+            "settlementScale": 2,
+            "settingsRevision": 3,
+            "algorithmVersion": "ledger-settlement-greedy-v1",
+            "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4",
+            "revision": 1,
+            "finalizedBy": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "finalizedAt": "2026-11-15T23:45:15.245777+00:00",
+            "inputs": [
+              {
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "expenseRevision": 10,
+                "settlementParticipation": "INCLUDED",
+                "payer": {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0"
+                },
+                "original": {
+                  "minor": 150,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "settlement": {
+                  "minor": 150,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "valuation": {
+                  "id": "f622d8e5-462e-4284-bc4c-aded29dd877f",
+                  "policy": "SAME_CURRENCY",
+                  "rateSnapshotId": null,
+                  "paymentRecordId": null,
+                  "decimalRate": null,
+                  "roundingMode": "HALF_UP"
+                },
+                "splits": [
+                  {
+                    "member": {
+                      "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                      "displayNameSnapshot": "Layer 1 synthetic 0"
+                    },
+                    "originalMinor": 150,
+                    "settlementMinor": 150,
+                    "roundingAdjustmentMinor": 0
+                  }
+                ]
+              }
+            ],
+            "balances": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "currency": "NZD",
+                "scale": 2,
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "paidMinor": 150,
+                "owedMinor": 150,
+                "transferredMinor": 0,
+                "netMinor": 0
+              },
+              {
+                "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+                "currency": "NZD",
+                "scale": 2,
+                "displayNameSnapshot": "Layer 1 linked synthetic member",
+                "paidMinor": 0,
+                "owedMinor": 0,
+                "transferredMinor": 0,
+                "netMinor": 0
+              }
+            ],
+            "adjustmentDeltas": [],
+            "adjustmentState": "CURRENT",
+            "lineageHeadId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+            "outstandingBalances": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "amount": {
+                  "minor": 0,
+                  "currency": "NZD",
+                  "scale": 2
+                }
+              },
+              {
+                "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+                "displayNameSnapshot": "Layer 1 linked synthetic member",
+                "amount": {
+                  "minor": 0,
+                  "currency": "NZD",
+                  "scale": 2
+                }
+              }
+            ],
+            "transfers": [],
+            "auditEvents": [
+              {
+                "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+                "eventType": "FINALIZED",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "reason": null,
+                "transferId": null,
+                "paymentId": null,
+                "dischargeId": null,
+                "authority": null,
+                "revision": 1,
+                "createdAt": "2026-11-15T23:45:15.245777+00:00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/export?scope=SETTLEMENT&format=JSON&targetId=1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "snapshot": "a1438f6dd842d6c839d29c1584253498c18b60c4f7034464ba276460763218e9",
+        "nextCursor": null,
+        "format": "JSON",
+        "schemaVersion": "otr.ledger.export/1",
+        "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "scope": "SETTLEMENT",
+        "rows": [
+          {
+            "id": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "kind": "ROOT",
+            "rootSettlementId": null,
+            "parentAdjustmentId": null,
+            "lineageSequence": 0,
+            "priorInputDigest": null,
+            "adjustmentReason": null,
+            "correctionSourceExpenseId": null,
+            "correctionSuccessorExpenseId": null,
+            "eligibilityVersion": "ledger-settlement-eligibility-v1",
+            "status": "FINALIZED",
+            "throughTimestamp": "2026-12-31T00:00:00+00:00",
+            "settlementCurrency": "NZD",
+            "settlementScale": 2,
+            "settingsRevision": 3,
+            "algorithmVersion": "ledger-settlement-greedy-v1",
+            "inputDigest": "bf267d2d1142b0db76dacad369f8a13a856a584ace481c8e7642473ee956b0e4",
+            "revision": 1,
+            "finalizedBy": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+            "finalizedAt": "2026-11-15T23:45:15.245777+00:00",
+            "inputs": [
+              {
+                "expenseId": "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+                "expenseRevision": 10,
+                "settlementParticipation": "INCLUDED",
+                "payer": {
+                  "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                  "displayNameSnapshot": "Layer 1 synthetic 0"
+                },
+                "original": {
+                  "minor": 150,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "settlement": {
+                  "minor": 150,
+                  "currency": "NZD",
+                  "scale": 2
+                },
+                "valuation": {
+                  "id": "f622d8e5-462e-4284-bc4c-aded29dd877f",
+                  "policy": "SAME_CURRENCY",
+                  "rateSnapshotId": null,
+                  "paymentRecordId": null,
+                  "decimalRate": null,
+                  "roundingMode": "HALF_UP"
+                },
+                "splits": [
+                  {
+                    "member": {
+                      "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                      "displayNameSnapshot": "Layer 1 synthetic 0"
+                    },
+                    "originalMinor": 150,
+                    "settlementMinor": 150,
+                    "roundingAdjustmentMinor": 0
+                  }
+                ]
+              }
+            ],
+            "balances": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "currency": "NZD",
+                "scale": 2,
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "paidMinor": 150,
+                "owedMinor": 150,
+                "transferredMinor": 0,
+                "netMinor": 0
+              },
+              {
+                "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+                "currency": "NZD",
+                "scale": 2,
+                "displayNameSnapshot": "Layer 1 linked synthetic member",
+                "paidMinor": 0,
+                "owedMinor": 0,
+                "transferredMinor": 0,
+                "netMinor": 0
+              }
+            ],
+            "adjustmentDeltas": [],
+            "adjustmentState": "CURRENT",
+            "lineageHeadId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+            "outstandingBalances": [
+              {
+                "memberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "displayNameSnapshot": "Layer 1 synthetic 0",
+                "amount": {
+                  "minor": 0,
+                  "currency": "NZD",
+                  "scale": 2
+                }
+              },
+              {
+                "memberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+                "displayNameSnapshot": "Layer 1 linked synthetic member",
+                "amount": {
+                  "minor": 0,
+                  "currency": "NZD",
+                  "scale": 2
+                }
+              }
+            ],
+            "transfers": [],
+            "auditEvents": [
+              {
+                "id": "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7",
+                "eventType": "FINALIZED",
+                "actorUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+                "actorMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+                "reason": null,
+                "transferId": null,
+                "paymentId": null,
+                "dischargeId": null,
+                "authority": null,
+                "revision": 1,
+                "createdAt": "2026-11-15T23:45:15.245777+00:00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/ledger/personal-payments/4461fe23-a871-49e8-8bc8-4cc9877a670d",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "request": null,
+      "status": 200,
+      "response": {
+        "record": {
+          "id": "4461fe23-a871-49e8-8bc8-4cc9877a670d",
+          "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+          "ownerUserId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+          "ownerMemberId": "549dd418-b0e1-4e05-9242-ae54c0ca6122",
+          "counterpartyMemberId": "b05b630a-624c-4009-9b59-411b686f36d8",
+          "direction": "PAID",
+          "amountMinor": 25,
+          "currency": "NZD",
+          "scale": 2,
+          "occurredAt": "2026-12-01T09:00:00+00:00",
+          "economicDate": "2026-12-01",
+          "economicDateSource": "EXPLICIT",
+          "note": "Synthetic own read fixture",
+          "recordedEquivalentMinor": null,
+          "recordedEquivalentCurrency": null,
+          "recordedEquivalentScale": null,
+          "referenceRateDecimal": null,
+          "referenceRateDate": null,
+          "referenceSource": null,
+          "referenceProvenance": null,
+          "revision": 1,
+          "createdAt": "2026-11-15T23:45:15.359284+00:00",
+          "updatedAt": "2026-11-15T23:45:15.359284+00:00",
+          "deletedAt": null
+        },
+        "projections": [
+          {
+            "id": "31f9b4c3-51dc-4c72-b87a-16ea500b1d30",
+            "paymentId": "4461fe23-a871-49e8-8bc8-4cc9877a670d",
+            "journeyId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+            "targetCurrency": "NZD",
+            "targetScale": 2,
+            "policyVersion": "ECB_DAILY_V1",
+            "sourcePaymentRevision": 1,
+            "inputDigest": "c88b5ef077a87515c6d159088bb03a8b",
+            "economicDate": "2026-12-01",
+            "originalAmountMinor": 25,
+            "originalCurrency": "NZD",
+            "originalScale": 2,
+            "state": "CONFIRMED",
+            "equivalentMinor": 25,
+            "decimalRate": "1",
+            "rateQuoteId": null,
+            "referenceDate": null,
+            "provider": null,
+            "providerReference": null,
+            "sourceReference": null,
+            "failureCategory": null,
+            "revision": 1,
+            "createdAt": "2026-11-15T23:45:15.468517+00:00",
+            "updatedAt": "2026-11-15T23:45:15.468517+00:00"
+          }
+        ]
+      }
+    }
+  ],
+  "settlementId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+  "personalId": "4461fe23-a871-49e8-8bc8-4cc9877a670d",
+  "readback": {
+    "settlementId": "1c1e5c56-f87c-47f8-b200-f6cf20b5aed1",
+    "expenseEvents": [
+      "817a0cce-3871-40dc-85a0-0a2db8054bdc",
+      "d3844a80-1d6d-4fe5-b3c6-5484c9977958",
+      "34bd1aa2-3877-48ce-a00c-8bc3575fdfce",
+      "80919700-390f-4f28-9438-44a9442ec78f",
+      "4e40e461-681d-4c38-95d1-a2d30e15b418",
+      "9699a27a-f5b3-4625-9adf-ac61abe1e1e4",
+      "f1dba9bb-6c87-460f-8c47-e4044c1765ac",
+      "03b0c94b-3c42-4cc4-b72b-45aed65cc9a7",
+      "1be19626-e85b-4969-93a2-9d3df11be572",
+      "fa5f2b4d-6d52-40a9-9a8d-4a6e023a8b5e",
+      "f3f1b1ab-eccf-47e6-ad28-b32ccd8d385a",
+      "7174c6f0-03ab-44cf-83d5-7bef31fc9785",
+      "86328615-6abf-4def-9676-86fc484fe9f8",
+      "6a3cc8e9-d0bd-4d04-89f8-cb45466a6222"
+    ],
+    "personalOwner": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+    "settlementEvents": [
+      "8fb7b1ac-80ac-4c9e-95a3-e7877850fdd7"
+    ],
+    "personalAuditCount": 1
+  },
+  "scope": "Expense/Settlement authorized normal Owner and Member readers with unchanged formal event schemas and independent audit IDs; actual Personal event exists but branch precisely BLOCKED_BY_OWNING_INTERFACE; outside denied for all three; genuine closed-conflict outcome recovery; read-only Settlement routes/export. Native writes solely own synthetic fixtures."
+}
