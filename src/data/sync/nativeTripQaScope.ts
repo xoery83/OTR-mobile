@@ -105,11 +105,16 @@ function readConfiguration(accountId?: string | null) {
   }
 }
 
+function syncOriginMatches(scope: ReturnType<typeof readConfiguration>) {
+  if (scope && "manualOnly" in scope) return isGeneralAccountCloudSyncEnabled();
+  return process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art";
+}
+
 function scopeEnabled(scope: NonNullable<ReturnType<typeof readConfiguration>>) {
   const now = Date.now();
   return (
     process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
-    process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art" &&
+    syncOriginMatches(scope) &&
     (scope.version === 2 ||
       (now >= Date.parse(scope.startsAt) && now < Date.parse(scope.expiresAt)))
   );
@@ -283,7 +288,7 @@ export async function readNativeTripQaDiagnostic() {
     version: scope?.version ?? null,
     accountMatches,
     transportMatches: process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev",
-    apiMatches: process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art",
+    apiMatches: syncOriginMatches(scope),
     enabled: !!scope && scopeEnabled(scope),
     sessionState: stateFromSessionAndNetwork(session, true),
     paused: isLedgerOperationalSyncPaused(),

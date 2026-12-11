@@ -32,7 +32,12 @@ const state = vi.hoisted(() => ({
   token: vi.fn(),
   network: vi.fn(),
   activity: vi.fn(),
+  isolatedApiOrigin: undefined as string | undefined,
   database: { getAllAsync: vi.fn() },
+}));
+vi.mock("../operations/isolatedNativeQa", () => ({
+  readIsolatedNativeQa: () =>
+    state.isolatedApiOrigin ? { apiOrigin: state.isolatedApiOrigin } : undefined,
 }));
 vi.mock("expo-network", () => ({ getNetworkStateAsync: state.network }));
 vi.mock("./ledgerOperationalSync", () => ({
@@ -87,6 +92,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-23T03:01:00Z"));
   state.account = a;
   state.principalKind = "ACCOUNT";
+  state.isolatedApiOrigin = undefined;
   state.database.getAllAsync.mockResolvedValue([]);
   state.normalFactory.mockReturnValue(state.normal);
   state.enroll.mockResolvedValue(0);
@@ -918,6 +924,33 @@ it.each([a, trip, edit])(
     expect(state.confirm).not.toHaveBeenCalled();
   },
 );
+it("opens ordinary queue dispatch on the validated isolated API only without a replay scope", async () => {
+  const apiOrigin = "https://api-consumer-qa.example.invalid";
+  state.isolatedApiOrigin = apiOrigin;
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", apiOrigin);
+
+  expect(await runNativeTripQaSync()).toBeNull();
+  expect(state.normalFactory).not.toHaveBeenCalled();
+
+  vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
+  await runNativeTripQaSync();
+  expect(state.normalFactory).toHaveBeenCalledExactlyOnceWith(
+    { accountId: a, newTripsFrom: "1970-01-01T00:00:00.000Z", manualOnly: true },
+    expect.any(Function),
+    false,
+    expect.any(Function),
+  );
+  const enabled = state.normalFactory.mock.calls[0][1];
+  expect(enabled()).toBe(true);
+  expect((await readNativeTripQaDiagnostic()).gate).toMatchObject({
+    apiMatches: true,
+    enabled: true,
+  });
+
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://other.example.invalid");
+  expect(enabled()).toBe(false);
+});
+
 it("general DEV sync rejects Guest, other transports and hosts, and quarantines a malformed replay scope", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
   state.principalKind = "GUEST";
