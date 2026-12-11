@@ -70,6 +70,47 @@ ID to the old Hook would perpetuate the same limit, not solve general interopera
   audiences. It also has a reported migration-version collision. It is a useful
   owning design reference, **not** a merged, deployed or qualified OTR fix.
 
+## Claude issuer qualification · 11 December 2026 NZDT
+
+An isolated PostgreSQL 16.16 run used the exact [upstream candidate](https://github.com/supabase/auth/pull/2894)
+`e26fc1e25cb4411a23a8b0832ecfe1a6b2067e39` and the public
+[Auth v2.199.0 release](https://github.com/supabase/auth/releases/tag/v2.199.0).
+The release is a compatibility baseline for this test. The Sydney issuer version
+and rollout path require separate owning readback.
+
+| Check | Result |
+| --- | --- |
+| Fresh database, exact upstream candidate | All 8 token resource cases and the OAuth Server package passed. The package reported 168 passing named tests and subtests. Code exchange and refresh retained the issued resource in a two-entry audience. |
+| Upgrade from v2.199.0, upstream migration ID unchanged | The migration command exited successfully. Catalog readback still showed no `auth.sessions.resource`. Version `20261030120000` was already recorded by the release's SAML migration. |
+| v2.199.0 plus upstream diff with a provisional unique migration ID | Readback showed both original release migration versions, the new migration and nullable `auth.sessions.resource`. The OAuth Server package passed all 168 named tests and subtests. |
+| Resource-only signing experiment on the upgraded database | The managed MCP verifier contract requires the exact signed resource. This probe tested issuer signing only. Issuing the session's resource as the sole audience passed the OAuth Server package again. The ordinary unbound audience regression also passed. |
+| Issuer routes with resource-only tokens | A manually registered public fixture client with dynamic registration disabled used the actual `POST /oauth/token` route for an S256 code exchange and refresh. Both tokens had the singleton signed resource. Real `GET /oauth/userinfo` and `GET /user` handlers accepted each token and returned the same synthetic Account. The authorization approval row was a local fixture. The test used the issuer's asymmetric test configuration for OpenID signing. |
+
+The reproducible upstream checks use the package
+`go test -count=1 ./internal/api/oauthserver` against an isolated database
+initialized with `hack/init_postgres.sql` and migrated with
+`go run main.go migrate -c hack/test.env`. The temporary release-based
+variant applies the recorded upstream diff, then renumbers only the new
+resource migration and its SQL markers. The signing experiment replaces the
+addition of the persisted resource to the audience with a singleton resource
+audience. Only its four resource-bearing audience assertions change. The
+unbound assertion retains the normal audience.
+
+Independent Auth review confirmed that the upstream dual audience deliberately
+retains ordinary Data API compatibility and is incompatible with the current
+managed MCP exact-audience profile. The issuer identity reads identify the
+Account. They do not prove eligibility for a first-party business route.
+The publication catalog's separate token validation uses issuer `getUser`
+and needs qualification alongside Core, Consent, Reader and direct Data API
+policies with actual issuer-signed tokens.
+
+**Shared DEV gate remains open.** The resource-only experiment did not exercise
+the real Claude client, Sydney deployment, Cloud Consent, revoke, or Trip access.
+An owning candidate must scope the audience policy to the canonical resource
+bound by the issuer, qualify first-party and Data API isolation, and prove
+existing ChatGPT compatibility before activation. The provisional migration
+identifier is for the isolated experiment only.
+
 ## Actual isolated reproduction
 
 `mcp/managedNativeAvailability.test.ts` uses the real

@@ -47,6 +47,13 @@ rules and separate trusted L3 approval. No DCR or issuer replacement.
 See the [owning issuer evidence](../ops/mcp-resource-audience-20261130/HANDOFF.md)
 and [upstream resource-binding status](https://github.com/supabase/auth/pull/2894).
 
+The issuer qualification reproduced the upstream migration collision on an
+upgraded local database. A release-based candidate with a unique migration
+number passed the OAuth Server suite. A separate resource-only issuance
+experiment passed public-client S256 exchange, refresh and both issuer
+identity reads. Exact Sydney rollout and first-party endpoint isolation
+remain open. [Issuer qualification evidence](../ops/mcp-resource-audience-20261130/HANDOFF.md#claude-issuer-qualification--11-december-2026-nzdt).
+
 ### Claude Free setup after Auth readiness
 
 1. Use a fresh Claude Free identity with zero connectors in macOS web.
