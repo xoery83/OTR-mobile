@@ -1872,8 +1872,8 @@ The original Native write receipt was not independently read.
 A new desktop Trip.XO conversation requested current dates, arrival,
 property check-in window and address by stay and Trip names. The user
 did not supply the expected new date. It first returned
-OTR_CONSENT_REQUIRED without business data. An independent Native
-session's Reader returned UNKNOWN for ChatGPT in that interval. The
+OTR_CONSENT_REQUIRED without business data. A separate first-party
+Auth Reader query returned UNKNOWN for ChatGPT in that interval. The
 official continue link opened Trip.XO sign-in. An initial OTP request
 was rate-limited, and one retry after cooldown delivered a code. One
 normal C04 OTP sign-in and one Allow Connection completed the formal
