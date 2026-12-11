@@ -55,11 +55,13 @@ does not enable Claude or change token issuance.
 
 The separately gated issuer forward changes the existing signed-claims Hook
 only after the session resource column and both Data API and Storage denies
-are in place. It preserves the historical ChatGPT branch and reduces the
+are in place. It preserves historical, unbound ChatGPT tokens with the default audience
+and reduces the
 qualified issuer's exact dual audience to the canonical singleton for a
 non-Guest authenticated OAuth session with client and session identity.
-Only the issuer-provided audience can trigger this normalization. It never
-derives resource authority from a client ID, scope, email or callback.
+Only the issuer-provided audience can trigger this normalization. The legacy exception applies only to the original client and its unbound
+default audience. It cannot retarget an explicitly foreign resource. The
+general path never derives authority from a client ID, scope, email or callback.
 
 On 11 December the Sydney Hook owner, invoker mode, ACL and body hash matched
 the archived baseline. The session resource column was still absent, so the
@@ -77,11 +79,17 @@ refresh reached the two issuer identity routes. The historical ChatGPT
 client without a stored resource retained its singleton on exchange and
 refresh. Ordinary login retained the original first-party audience.
 
-After the issuer is qualified, coordinate the protected guard forward first,
-then the Hook forward. Verify signed claims and live Data API and Storage
+Coordinate the provider transition with the protection forwards. If the
+provider cannot attest that the old ChatGPT client is confined to the
+canonical resource, fence legacy OAuth issuance and MCP admission while
+the resource-aware issuer still has the historical Hook. Install the
+protected guard forward first, then the Hook forward, before reopening. Verify signed claims and live Data API and Storage
 rejection, ordinary App access and existing ChatGPT access before enabling
 the persistent registered-client configuration. Retain the original
 ChatGPT status binding and use the independently registered Claude client
 for its own status binding. Only then run the new Claude Account’s first
 authorization and read. The issuer rollback restores only the exact prior
-Hook. Keep the Data API and Storage denies for the token drain described above.
+Hook. Keep the hardened Hook during a Writer-only rollback. Restore the old
+Hook only after the Auth owner has reverted the issuer to its pre-resource
+behavior. The rollback refuses a remaining session resource column. Keep the
+Data API and Storage denies for the token drain described above.

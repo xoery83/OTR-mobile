@@ -8,10 +8,14 @@ BEGIN
     OR NOT EXISTS (
       SELECT 1 FROM pg_proc
       WHERE oid = 'public.otr_mcp_managed_resource_aud(jsonb)'::regprocedure
-        AND md5(prosrc) = '076a30b982a5e73ef3fdcd28f084bcd6'
+        AND md5(prosrc) = '63c2d91439b87adf5288105a7484540f'
         AND proowner = 'postgres'::regrole AND NOT prosecdef AND provolatile = 's'
         AND proconfig = ARRAY['search_path=pg_catalog']
         AND proacl::text = '{postgres=X/postgres,supabase_auth_admin=X/postgres}'
+    )
+    OR EXISTS (
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = 'auth.sessions'::regclass AND attname = 'resource' AND NOT attisdropped
     )
   THEN RAISE EXCEPTION 'MCP_RESOURCE_ISSUER_ROLLBACK_DRIFT';
   END IF;

@@ -51,8 +51,10 @@ BEGIN
  IF jsonb_typeof(claims) IS DISTINCT FROM 'object' THEN
    RAISE EXCEPTION 'MCP_AUD_HOOK_INVALID_INPUT';
  END IF;
- IF claims->>'client_id' = '83504d3f-59d4-43fd-99b1-bebc54c40f7d'
-   OR (
+ IF (
+     claims->>'client_id' = '83504d3f-59d4-43fd-99b1-bebc54c40f7d'
+     AND claims->'aud' IN ('"authenticated"'::jsonb, '["authenticated"]'::jsonb)
+   ) OR (
      nullif(claims->>'client_id', '') IS NOT NULL
      AND nullif(claims->>'session_id', '') IS NOT NULL
      AND claims->>'role' = 'authenticated'
