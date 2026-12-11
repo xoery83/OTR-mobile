@@ -113,6 +113,7 @@ BEGIN
 END;
 $assert_delegate$;
 
+COMMIT;
 RESET SESSION AUTHORIZATION;
 DO $assert_one$
 BEGIN
@@ -123,4 +124,3 @@ BEGIN
   END IF;
 END;
 $assert_one$;
-ROLLBACK;

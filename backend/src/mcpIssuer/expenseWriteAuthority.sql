@@ -46,6 +46,8 @@ CREATE FUNCTION mcp_oauth_state.mcp_issuer_execute_typed_expense(
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
+DECLARE
+  result jsonb;
 BEGIN
   IF session_user <> 'otr_mcp_expense_writer_gateway' THEN
     RAISE EXCEPTION 'MCP_EXPENSE_WRITER_REQUIRED' USING ERRCODE = '42501';
@@ -59,10 +61,23 @@ BEGIN
     RAISE EXCEPTION 'INVALID_TYPED_COMMAND';
   END IF;
 
-  RETURN public.ledger_execute_expense_v2(
+  result := public.ledger_execute_expense_v2(
     p_actor, p_trip, p_expense, p_envelope, p_reason, p_prepared_revision,
     p_historical_base, p_eligibility, p_response_body, p_rate_snapshot, NULL::jsonb
   );
+
+  -- Run the canonical deferred Expense checks with the writer's existing DB
+  -- privileges, after all Ledger updates and before returning to the scoped login.
+  SET CONSTRAINTS
+    public.expenses_validate_deferred,
+    public.expense_participants_validate_deferred,
+    public.expense_splits_validate_deferred,
+    public.settlement_valuations_validate_deferred,
+    public.expenses_stage5_rate_state,
+    public.expense_splits_stage5_rate_state,
+    public.valuations_stage5_rate_state
+  IMMEDIATE;
+  RETURN result;
 END;
 $function$;
 
