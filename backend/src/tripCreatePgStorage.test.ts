@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import type { ManagedWriteAdmission } from "./managedWriteAdmission";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
 import {
   createTripPgStorage,
@@ -88,6 +89,66 @@ it("rolls back SQL collision and maps it to a bounded response", async () => {
     "ROLLBACK",
   ]);
 });
+
+it.each(["allow", "deny", "missing"] as const)(
+  "candidate Trip Create holds the original transaction through %s",
+  async (decision) => {
+    const actor = randomUUID();
+    const request = { ...input(), formatVersion: 2 as const, destinations: [] };
+    const result = {
+      ...request,
+      metadataRevision: 0,
+      actorAccountId: actor,
+      ownerPersonId: randomUUID(),
+      coreEpoch: randomUUID(),
+      coreRevision: 1,
+      coreAccessRevision: 1,
+    };
+    const calls: string[] = [];
+    const lease = {
+      retire: vi.fn(),
+      query: vi.fn(async (sql: string) => {
+        calls.push(sql);
+        if (sql.includes("finite_scope_allowed")) return { rows: [{ allowed: true }] };
+        if (sql.includes("trip_create_command")) return { rows: [{ result }] };
+        return { rows: [] };
+      }),
+    };
+    const connection: CorePgConnection = {
+      withLease: async (work) => work(lease),
+    };
+    const admit = vi.fn(async (...args: Parameters<ManagedWriteAdmission>) => {
+      expect(args).toEqual([actor, request, request, lease]);
+      await args[3]?.query("SELECT candidate_grant_and_consent_locks");
+      return decision === "allow";
+    });
+    const write = createTripPgStorage(connection, {
+      managedAdmissionUsesWriterTransaction: true,
+    }).create(actor, request, decision === "missing" ? undefined : admit);
+    if (decision === "allow") {
+      expect(await write).toEqual(result);
+      expect(calls).toEqual([
+        "BEGIN",
+        expect.stringContaining("trip_create_finite_scope_allowed"),
+        "SET LOCAL idle_in_transaction_session_timeout='20s'",
+        "SELECT candidate_grant_and_consent_locks",
+        "SET LOCAL idle_in_transaction_session_timeout TO DEFAULT",
+        expect.stringContaining("trip_create_command"),
+        expect.stringContaining("trip_create_finite_scope_allowed"),
+        "COMMIT",
+      ]);
+    } else {
+      await expect(write).rejects.toMatchObject({
+        status: 401,
+        code: "MCP_WRITE_ADMISSION_DENIED",
+      });
+      expect(calls.at(-1)).toBe("ROLLBACK");
+      expect(calls.some((sql) => sql.includes("trip_create_command"))).toBe(false);
+      expect(calls).not.toContain("COMMIT");
+    }
+    expect(admit).toHaveBeenCalledTimes(decision === "missing" ? 0 : 1);
+  },
+);
 
 it("denies a revoked Managed grant before issuing the Trip create command", async () => {
   const actor = randomUUID();

@@ -29,6 +29,7 @@ type TripQuery = (
 
 async function queryTripOnLease(
   lease: CorePgLease,
+  managedAdmissionUsesWriterTransaction: boolean,
   ...[
     sql,
     parameters,
@@ -49,11 +50,15 @@ async function queryTripOnLease(
     if (allowed !== true) throw new TripCreateError(503, "TRIP_CREATE_CLOSED");
   };
   await finiteScope();
+  if (request && managedAdmissionUsesWriterTransaction && !admit)
+    throw new TripCreateError(401, "MCP_WRITE_ADMISSION_DENIED");
   if (request && admit) {
     // OAuth and Consent readback can outlast the ordinary PG idle timeout.
     await lease.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
-    if (!(await admit(actorAccountId, request)))
-      throw new TripCreateError(401, "MCP_WRITE_ADMISSION_DENIED");
+    const admitted = managedAdmissionUsesWriterTransaction
+      ? await admit(actorAccountId, request, request, lease)
+      : await admit(actorAccountId, request);
+    if (!admitted) throw new TripCreateError(401, "MCP_WRITE_ADMISSION_DENIED");
     await lease.query("SET LOCAL idle_in_transaction_session_timeout TO DEFAULT");
   }
   const rows = (await lease.query(sql, parameters)).rows;
@@ -119,13 +124,20 @@ function tripStorage(query: TripQuery): TripCreatePort {
   };
 }
 
-export function createTripPgStorage(connection: CorePgConnection): TripCreatePort {
+export function createTripPgStorage(
+  connection: CorePgConnection,
+  options?: Readonly<{ managedAdmissionUsesWriterTransaction: true }>,
+): TripCreatePort {
   const query: TripQuery = async (...args) => {
     try {
       return await connection.withLease(async (lease) => {
         await lease.query("BEGIN");
         try {
-          const result = await queryTripOnLease(lease, ...args);
+          const result = await queryTripOnLease(
+            lease,
+            options?.managedAdmissionUsesWriterTransaction === true,
+            ...args,
+          );
           await lease.query("COMMIT");
           return result;
         } catch (error) {
@@ -255,7 +267,7 @@ export async function withTripPgStorageOnTransaction<T>(
   }
   const query: TripQuery = async (...args) => {
     try {
-      return await queryTripOnLease(scopedLease, ...args);
+      return await queryTripOnLease(scopedLease, false, ...args);
     } catch (error) {
       if (error instanceof TripCreateError) throw error;
       classify(error);

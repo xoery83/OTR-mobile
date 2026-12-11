@@ -11,7 +11,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
 BEGIN
-  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_mcp_operation_approval_gateway') THEN
+  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_trip_create_gateway', 'otr_mcp_operation_approval_gateway') THEN
     RETURN false;
   END IF;
 
@@ -35,10 +35,10 @@ $function$;
 
 REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_binding(
   text,text,uuid,text,text,uuid,text,uuid,uuid,text,text,bigint,bigint,bigint,bigint) FROM PUBLIC;
-GRANT USAGE ON SCHEMA mcp_oauth_state TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway, otr_mcp_operation_approval_gateway;
+GRANT USAGE ON SCHEMA mcp_oauth_state TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway, otr_trip_create_gateway, otr_mcp_operation_approval_gateway;
 GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_binding(
   text,text,uuid,text,text,uuid,text,uuid,uuid,text,text,bigint,bigint,bigint,bigint)
-TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway, otr_mcp_operation_approval_gateway;
+TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway, otr_trip_create_gateway, otr_mcp_operation_approval_gateway;
 
 -- Used by the owning writer transaction after the OAuth Grant lock.
 CREATE FUNCTION mcp_oauth_state.mcp_issuer_lock_write_consent(
@@ -50,7 +50,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
 BEGIN
-  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_mcp_operation_approval_gateway') THEN
+  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_trip_create_gateway', 'otr_mcp_operation_approval_gateway') THEN
     RETURN false;
   END IF;
 
@@ -82,6 +82,6 @@ REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_consent(
   text,uuid,text,uuid,uuid,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_consent(
   text,uuid,text,uuid,uuid,text,text,text)
-TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway, otr_mcp_operation_approval_gateway;
+TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway, otr_trip_create_gateway, otr_mcp_operation_approval_gateway;
 
 COMMIT;
