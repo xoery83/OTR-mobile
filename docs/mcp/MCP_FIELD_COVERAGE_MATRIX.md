@@ -1,5 +1,24 @@
 # P1–P6 field maintenance — Phase4 local candidate
 
+## Unified OAuth candidate evidence — 12 December 2026 NZDT
+
+The exact candidate runtime at `2bddbcfcf0c0b748940049aaf01583d6062107c7` used two HTTPS processes, isolated PostgreSQL, official GoTrue Email OTP and the existing canonical Core writer. The synthetic Owner had no seeded per-account admission policy. Each of the six family cases used the frozen Create and Update Capability IDs and the original Core receipt.
+
+| Capability IDs | Representative values read back after Create and Notes Edit |
+| --- | --- |
+| `otr.p1.create`, `otr.p1.update` | Place, address, authored local time and Notes. |
+| `otr.p2.create`, `otr.p2.update` | Sparse flight number and Notes. A separate authorized edit added both airport codes, retained Notes and kept the same flight sparse. |
+| `otr.p3.create`, `otr.p3.update` | Property, permitted check-in and check-out times, room category, quantity and capacity, and Notes. The next MCP read also reflected an ordinary App API edit on the same Item. |
+| `otr.p4.create`, `otr.p4.update` | Supplier, reserved category, actual vehicle, plate, pick-up and return labels, addresses and times, and Notes. |
+| `otr.p5.create`, `otr.p5.update` | Both endpoints, service number, operator, departure and arrival times, check-in time and place, and Notes. |
+| `otr.p6.create`, `otr.p6.update` | Session, admission note, authored start and end times, and Notes. |
+
+For P1, P2 and P4–P6, MCP read the exact Create receipt and each Notes edit produced a database-backed `APPLIED` receipt. A stale Notes edit produced a `CONFLICT` receipt and kept the current Item record. The ordinary App HTTPS Reader returned the exact Notes-edit receipt and returned the edited Item in its Core Collection response for all five cases. P3 separately verified exact replay, preserved stay details through Notes editing, both API directions, and denial of a pending Apply after OAuth revocation.
+
+These are isolated runtime results for the listed capabilities and fields. Other field mutators, real Claude and ChatGPT Consumer workflows, physical iOS rendering and the ≤15-second frontend timing remain open. The frozen 103-capability catalog remains the scope for formal acceptance. [Redacted qualification record](acceptance/MCP_AUTH_V2_CORE_FAMILY_COVERAGE.json)
+
+## Phase4 local candidate
+
 | Family | Existing MCP                            | New isolated adapter                                                        | Remaining formal limit                                                                                                            |
 | ------ | --------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | P1     | Create schedule/place; text/date edits  | Explicit participation; place intent validation                             | Place replacement blocked pending field/provenance preservation                                                                   |

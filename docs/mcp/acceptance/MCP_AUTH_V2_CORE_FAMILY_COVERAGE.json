@@ -1,0 +1,135 @@
+{
+  "runtime_main": "2bddbcfcf0c0b748940049aaf01583d6062107c7",
+  "runtime_auth_ci": "https://github.com/xoery83/OTR-mobile/actions/runs/48822230654",
+  "environment": "Disposable loopback HTTPS; official GoTrue OTP; canonical Core SQL; ordinary synthetic Owner; no preseeded per-account admission policy",
+  "run_log_sha256": "fc4bdba8c6f1efb36906bb05c1f580e76e8840add147b404a4178682763fb8c7",
+  "p3_log_sha256": "cc037d5ed1dca61f172af2384e63573e3fde62efc2b5da470e2f132d7067decf",
+  "cases": [
+    {
+      "family": "P1",
+      "capabilities": [
+        "otr.p1.create",
+        "otr.p1.update"
+      ],
+      "create_receipt": "APPLIED",
+      "edit_receipt": "APPLIED",
+      "stale_edit_receipt": "CONFLICT",
+      "ordinary_app_readback": "EXACT_RECEIPT_AND_EDITED_ITEM",
+      "verified_fields": [
+        "place",
+        "address",
+        "local_time",
+        "notes"
+      ]
+    },
+    {
+      "family": "P2",
+      "capabilities": [
+        "otr.p2.create",
+        "otr.p2.update"
+      ],
+      "create_receipt": "APPLIED",
+      "edit_receipt": "APPLIED",
+      "stale_edit_receipt": "CONFLICT",
+      "ordinary_app_readback": "EXACT_RECEIPT_AND_EDITED_ITEM",
+      "verified_fields": [
+        "flight_number",
+        "sparse_qualification",
+        "notes",
+        "authored_origin_airport",
+        "authored_destination_airport"
+      ]
+    },
+    {
+      "family": "P3",
+      "capabilities": [
+        "otr.p3.create",
+        "otr.p3.update"
+      ],
+      "create_receipt": "APPLIED",
+      "edit_receipt": "APPLIED",
+      "exact_replay": "SAME_RECEIPT",
+      "ordinary_app_readback": "EXACT_RECEIPT_AND_EDITED_ITEM",
+      "app_to_mcp": "SAME_ITEM_UPDATED_NOTES",
+      "oauth_revoke_after_preview": "DENIED_WITH_NO_ITEM_OR_RECEIPT",
+      "verified_fields": [
+        "property_name",
+        "permitted_check_in_and_check_out",
+        "room_category",
+        "room_quantity",
+        "room_capacity",
+        "notes"
+      ]
+    },
+    {
+      "family": "P4",
+      "capabilities": [
+        "otr.p4.create",
+        "otr.p4.update"
+      ],
+      "create_receipt": "APPLIED",
+      "edit_receipt": "APPLIED",
+      "stale_edit_receipt": "CONFLICT",
+      "ordinary_app_readback": "EXACT_RECEIPT_AND_EDITED_ITEM",
+      "verified_fields": [
+        "supplier",
+        "reserved_category",
+        "actual_vehicle_model",
+        "verified_plate",
+        "pickup_label",
+        "return_label",
+        "notes",
+        "pickup_address",
+        "return_address",
+        "pickup_local_time",
+        "return_local_time"
+      ]
+    },
+    {
+      "family": "P5",
+      "capabilities": [
+        "otr.p5.create",
+        "otr.p5.update"
+      ],
+      "create_receipt": "APPLIED",
+      "edit_receipt": "APPLIED",
+      "stale_edit_receipt": "CONFLICT",
+      "ordinary_app_readback": "EXACT_RECEIPT_AND_EDITED_ITEM",
+      "verified_fields": [
+        "origin",
+        "destination",
+        "operator",
+        "service_number",
+        "check_in",
+        "notes",
+        "departure_local_time",
+        "arrival_local_time",
+        "check_in_local_time",
+        "check_in_place"
+      ]
+    },
+    {
+      "family": "P6",
+      "capabilities": [
+        "otr.p6.create",
+        "otr.p6.update"
+      ],
+      "create_receipt": "APPLIED",
+      "edit_receipt": "APPLIED",
+      "stale_edit_receipt": "CONFLICT",
+      "ordinary_app_readback": "EXACT_RECEIPT_AND_EDITED_ITEM",
+      "verified_fields": [
+        "session",
+        "admission_note",
+        "local_time",
+        "notes",
+        "end_local_time"
+      ]
+    }
+  ],
+  "pending": [
+    "Additional field mutations",
+    "External Claude and ChatGPT Consumer runs",
+    "Physical iOS rendering and timing"
+  ]
+}
