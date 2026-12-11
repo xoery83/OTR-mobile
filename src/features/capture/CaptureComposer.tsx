@@ -810,6 +810,9 @@ export function CaptureComposer({
     onPress: () => {
       if (locked || previewBusy) return;
       Keyboard.dismiss();
+      // The editor unmounts on the AI page, so native blur/hide events may not arrive.
+      setEditorFocused(false);
+      setKeyboardHeight(0);
       setMenu(false);
       setPage("ai");
     },
