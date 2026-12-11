@@ -41,3 +41,12 @@ rich P6 read confirmed revision, schedule, venue/address, entry, session,
 category, separate notes, visibility and participation against the prior
 owning Backend record. No write or new first-user coverage is implied.
 [Exact evidence and timing](MCP_CONSUMER_TASK_E2E.md#c04-returning-connection-read-control--11-december-2026-nzdt)
+
+The authorized Codex P6 notes edit separately verified one appended Trip
+note, preserved other fields, and recovered the original receipt by
+Operation ID. After the #496 owning projection fix, the independent
+first-party read matched all 19 business field groups, including the exact
+revision, category and note. The original receipt matched. Native visibility
+and timing remain open.
+[First-party parity readback](MCP_CONSUMER_TASK_E2E.md#sydney-refreshed-bearer-status-rollout--11-december-2026-nzdt)
+[Original MCP edit and receipt](MCP_CONSUMER_TASK_E2E.md#c04-p6-notes-edit-control--11-december-2026-nzdt)
