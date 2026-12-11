@@ -37,7 +37,7 @@ await build({
       .map((file) => "export * from " + JSON.stringify("./" + file))
       .concat(
         'export { createManagedOAuthConsent } from "../auth/managedOAuthConsent.ts"',
-        'export { createTripPgConnection, createTripMetadataPgConnection, createCorePgConnection, createMcpOperationApprovalPgConnection, createMcpExpenseWriterPgConnection } from "../tripCoreV2PgConnection.ts"',
+        'export { createTripPgConnection, createTripMetadataPgConnection, createCorePgConnection, createMcpOperationApprovalPgConnection, createMcpExpenseWriterPgConnection, createMcpCandidateConsentPgConnection } from "../tripCoreV2PgConnection.ts"',
         'export { createTripPgStorage, createTripParentReceiptPgReader } from "../tripCreatePgStorage.ts"',
         'export { createTripMetadataV2PgStorage } from "../tripMetadataV2PgStorage.ts"',
         'export { createCorePgHttpConnection } from "../tripCoreV2PgHttpConnection.ts"',
