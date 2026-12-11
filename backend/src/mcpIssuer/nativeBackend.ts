@@ -50,7 +50,10 @@ export async function createMcpIssuerNativeBackend(options: {
               AND has_table_privilege('public.trip_core_read_state', 'SELECT')
               AND has_function_privilege('public.trip_sustained_core_read_scope_allowed(uuid,uuid)', 'EXECUTE')
               AND has_function_privilege('public.trip_core_lock_actor_scope(uuid,uuid)', 'EXECUTE')
-              AND has_function_privilege('public.trip_core_read_person_bindings(uuid,uuid)', 'EXECUTE') AS ready`,
+              AND has_function_privilege('public.trip_core_read_person_bindings(uuid,uuid)', 'EXECUTE')
+              AND coalesce(has_function_privilege(
+                to_regprocedure('public.trip_core_member_access(uuid,uuid,text,jsonb)'), 'EXECUTE'
+              ), false) AS ready`,
           [corePg.database],
         );
         if (rows.length !== 1 || rows[0].ready !== true)

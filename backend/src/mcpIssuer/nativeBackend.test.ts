@@ -100,6 +100,16 @@ it("closes the Core connection and withholds the handler when Reader authority i
   expect(pg.close).toHaveBeenCalledOnce();
 });
 
+it("checks the scoped member-access entry point used by original receipt reads", async () => {
+  pg.read.mockResolvedValueOnce({ rows: [{ ready: false }] });
+  await expect(createMcpIssuerNativeBackend(config)).rejects.toThrow("NATIVE_CANDIDATE_CORE_READER_UNAVAILABLE");
+  expect(pg.query).toHaveBeenCalledWith(
+    expect.stringContaining("to_regprocedure('public.trip_core_member_access(uuid,uuid,text,jsonb)'), 'EXECUTE'"),
+    [config.corePg.database],
+  );
+  expect(pg.close).toHaveBeenCalledOnce();
+});
+
 it("withholds the handler if the deployed Core graph lacks a required column", async () => {
   const missingColumn = Object.assign(Error("missing Core column"), { code: "42703" });
   pg.query.mockImplementationOnce(async () => ({ rows: [] }))
