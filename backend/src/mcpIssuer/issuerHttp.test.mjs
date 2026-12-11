@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import createMountedCandidate from "../../../deploy/mcp-issuer-candidate/config.mjs";
+
 import { createMcpIssuerHttp } from "./issuerHttp.mjs";
 
 const issuer = "https://issuer.example.invalid";
@@ -69,4 +74,30 @@ test("browser POST rejects foreign and opaque origins and external resume URLs",
   });
   assert.equal(result.status, 503);
   assert.equal(result.body, undefined);
+});
+
+test("mounted candidate checks identity and the approved Gateway pin before opening dependencies", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "otr-issuer-mounted-"));
+  const file = join(directory, "owner.mjs");
+  const key = "OTR_MCP_ISSUER_OWNING_CONFIG_MODULE";
+  const previous = process.env[key];
+  process.env[key] = file;
+  t.after(async () => {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+    await rm(directory, { recursive: true });
+  });
+  await writeFile(file, `export default async () => ({
+    options: { readiness: async () => true, authIssuer: 'https://identity.example.invalid/auth/v1' },
+    supabaseGateway: { pin: { approvedIsolatedAuthIssuer: 'https://different.example.invalid/auth/v1' } }
+  });`);
+  let created = 0;
+  await assert.rejects(
+    () => createMountedCandidate({
+      createSupabaseMcpCandidateGateway() { created++; },
+      createMcpIssuerDeploymentPorts() { created++; },
+    }),
+    /identity and data Gateway must share the approved Supabase origin/,
+  );
+  assert.equal(created, 0);
 });

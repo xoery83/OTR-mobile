@@ -1,6 +1,7 @@
 import { generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { describe, expect, it, vi } from "vitest";
 import { createMcpIssuerContinuityRead, createSupabaseMcpIdentity } from "./identity";
+import { createMcpIssuerResourceHost } from "./resourceHost";
 
 const issuer = "https://auth.example.invalid/auth/v1";
 const accountId = "53924c92-e104-4b90-bc4c-cb21fce5a935";
@@ -53,6 +54,39 @@ async function fixture() {
 }
 
 describe("MCP issuer Supabase identity continuity", () => {
+  it("never forwards an opaque MCP token from the Native Reader to Supabase", async () => {
+    const f = await fixture();
+    const resource = "https://resource.example.invalid/mcp";
+    const readConnections = vi.fn(async (account: string) => ({
+      accountId: account,
+      providers: { chatgpt: "NOT_CONNECTED", claude: "UNKNOWN" } as const,
+    }));
+    const host = createMcpIssuerResourceHost({
+      issuer: "https://issuer.example.invalid",
+      resource,
+      identity: f.identity,
+      authorizer: Object.assign(vi.fn(), { observeSuccessfulRead: vi.fn() }),
+      operationApproval: { prepare: vi.fn(), check: vi.fn() },
+      riskAdmission: vi.fn(),
+      enabled: () => true,
+      readConnections,
+    });
+    const read = (token: string) => host(new Request(resource + "/connections", {
+      headers: { Authorization: "Bearer " + token },
+    }));
+    expect((await read("opaque-mcp-access-token"))?.status).toBe(401);
+    expect(f.request).not.toHaveBeenCalled();
+    expect(readConnections).not.toHaveBeenCalled();
+    const reply = await read(await f.token());
+    expect(reply?.status).toBe(200);
+    expect(await reply?.json()).toEqual({
+      accountId,
+      providers: { chatgpt: "NOT_CONNECTED", claude: "UNKNOWN" },
+    });
+    expect(f.request).toHaveBeenCalledTimes(1);
+    expect(readConnections).toHaveBeenCalledWith(accountId, expect.any(AbortSignal));
+  });
+
   it("binds the verified first-party session without persisting its token", async () => {
     const f = await fixture();
     const bearer = await f.token();

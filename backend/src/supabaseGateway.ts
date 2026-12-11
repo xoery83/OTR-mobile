@@ -267,9 +267,10 @@ function assertApprovedDevUrl(url: string) {
   }
 }
 
-function client(url: string, key: string) {
+function client(url: string, key: string, fetchImplementation?: typeof fetch) {
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
+    ...(fetchImplementation ? { global: { fetch: fetchImplementation } } : {}),
   });
 }
 
@@ -626,8 +627,37 @@ async function findOne(
 
 export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendGateway {
   assertApprovedDevUrl(config.url);
-  const auth = client(config.url, config.publishableKey);
-  const service = client(config.url, config.secretKey);
+  return createSupabaseGateway(config);
+}
+
+export function createSupabaseMcpCandidateGateway(
+  config: SupabaseDevConfig,
+  deploymentPin: Readonly<{
+    approvedIsolatedAuthIssuer: string;
+    protectedSupabaseOrigins: readonly string[];
+  }>,
+): DevBackendGateway {
+  const target = new URL(config.url);
+  const origin = target.origin;
+  if (
+    target.protocol !== "https:" || (config.url !== origin && config.url !== origin + "/") ||
+    deploymentPin.approvedIsolatedAuthIssuer !== origin + "/auth/v1" ||
+    target.hostname === `${approvedDevProjectRef}.supabase.co` ||
+    deploymentPin.protectedSupabaseOrigins.some((protectedOrigin) => new URL(protectedOrigin).origin === origin)
+  )
+    throw new TypeError("The MCP candidate requires its separately approved isolated Supabase origin.");
+
+  return createSupabaseGateway(config, (input, init) => {
+    const destination = new URL(input instanceof Request ? input.url : input);
+    if (destination.protocol !== "https:" || destination.origin !== origin || destination.username || destination.password)
+      return Promise.reject(new TypeError("The MCP candidate Supabase origin does not match."));
+    return fetch(input, { ...init, redirect: "error" });
+  });
+}
+
+function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: typeof fetch): DevBackendGateway {
+  const auth = client(config.url, config.publishableKey, fetchImplementation);
+  const service = client(config.url, config.secretKey, fetchImplementation);
   const tripMembershipAllowed = async (userId: string, tripId: string, requireWriteRole: boolean) => {
     const linked = service.from("journey_members").select("id")
       .eq("trip_id", tripId).eq("user_id", userId).eq("status", "linked");

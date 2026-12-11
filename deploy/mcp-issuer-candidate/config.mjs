@@ -10,10 +10,13 @@ export default async function createMountedCandidate(api) {
   if (typeof module.default !== "function")
     throw new TypeError("Invalid candidate owning configuration");
 
-  const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness } =
+  const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway } =
     await module.default(api);
   if (typeof options.readiness !== "function")
     throw new TypeError("Candidate owning readiness check is required");
+  if (!supabaseGateway || supabaseGateway.pin?.approvedIsolatedAuthIssuer !== options.authIssuer)
+    throw new TypeError("Candidate identity and data Gateway must share the approved Supabase origin");
+  const gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
   const ports = api.createMcpIssuerDeploymentPorts({
     authIssuer: options.authIssuer,
     publishableKey: options.browserUi?.publishableKey,
@@ -27,6 +30,10 @@ export default async function createMountedCandidate(api) {
     resourceEndpoint,
     options: {
       ...options,
+      resourcePorts: {
+        ...options.resourcePorts,
+        dependencies: { ...options.resourcePorts?.dependencies, gateway },
+      },
       persistence: { ...options.persistence, pool: ports.statePool },
       identity: ports.identity,
       statusQuery: ports.statusQuery,
