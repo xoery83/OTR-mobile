@@ -1801,6 +1801,63 @@ the original text and PDF. This is a post-rollout returning-account read
 and draft control. A true iPad consent timeout, positive Native Connected
 and zero-install acceptance are still open.
 
+### Owner ChatGPT P3 creation and foreground iPad timeline
+
+On 11 December 2026 NZDT a fresh desktop conversation in the existing
+private Trip.XO plugin used one natural-language synthetic stay confirmation:
+Fern QA Lodge P3, 1 Example Road, Nelson, New Zealand, check-in 10 December
+and checkout 12 December 2026, expected arrival 15:00 Nelson time,
+hotel-permitted check-in 14:00–20:00, group sharing and no expense.
+The tester supplied no schema, tool name or identifier. An independent
+normal C04 OTP session verified zero exact matches in the owning
+collection before Apply, then closed its own session.
+
+ChatGPT displayed one platform Allow Once card for PREVIEW. The tool
+reported PREVIEW and L1_NORMAL_WRITE with digest
+`82b5a6d4661d39b7161bf500fa86ee96a575ea940d62bf9304561957301700a1`.
+The preview labelled group visibility and whole-group participation
+separately, but inferred the latter from sharing. The tester explicitly
+confirmed that everyone was staying there before saving. The second
+platform Allow Once card was APPLY with the same digest and operation
+`87d2cc41-7e32-4d61-8ba7-3b88c993df62`. No OAuth or Consent prompt was
+observed. Two platform approvals were still required.
+
+The owning receipt `a0d4f946-898b-4be0-b4eb-6ddb9da1a2bf` was APPLIED,
+with one created item `cf95c72e-1ab7-4a25-95ab-3e92d311cf81` at revision 1.
+The independent authenticated collection contained exactly one matching
+record. The object and original-operation routes both returned HTTP 200
+(178 and 161 ms respectively). The independent receipt hash matched the
+owning command ledger. Readback preserved the title, property name,
+authored address and locality, both civil dates, the ESTIMATED 15:00
+arrival in Pacific/Auckland, and the separate 14:00–20:00 property policy.
+Checkout time and rooms stayed unset. Two nights were derived. Group
+visibility and all three participants matched. Booking summaries and
+expense links were empty. Only the independent login session was closed.
+
+Sydney logged eight successful tools. The initial sequence was operating
+guide, Trip list, capability schema, Trip detail and a second capability
+schema. PREVIEW took 413 ms and APPLY 754 ms. One subsequent item read
+took 294 ms. ChatGPT displayed 13 seconds of thinking in the saving turn.
+This instrumented qualification included manual inspection of both
+approval payloads. Tokens and database-only execution latency were
+unavailable.
+
+The physical QA1054 iPad stayed on the same Trip timeline without a tap,
+refresh, or navigation from before Apply until the new item rendered.
+The authoritative ledger recorded the write at 06:30:47.320039 UTC.
+The first positive frame ended at 06:30:55.581700 UTC, a raw difference of
+8.262 s. Independently of the server clock, that frame ended 11.263 s after
+the Mac timestamp taken before the single Allow Once click. That provides
+a conservative within-15-seconds foreground bound for this creation.
+The detail page subsequently displayed the dates, two nights, time zone,
+arrival, separate policy window, address and group participation.
+[P3 timeline](acceptance/NATIVE_V4_QA1054_P3_CREATE_LIVE_TIMELINE.png) ·
+[P3 detail](acceptance/NATIVE_V4_QA1054_P3_CREATE_DETAIL.png).
+
+This case is evidence for otr.p3.create, the same-item read, and
+foreground Native visibility. Same-object P3 amendment, room
+add/update/remove and P3 Native-to-MCP edit remain open.
+
 ### Owner desktop empty finance case with a Writer trace
 
 On 11 December 2026 NZDT the Owner's existing private Trip.XO installation
@@ -2234,7 +2291,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | --- | --- | --- |
 | P1 Plan | Dated plan and scheduled plan, Notes, authored Place and address, category, grouping/order, status, visibility and participation. Change schedule, place and Notes separately. | Created title and civil date, preserving unknown clock/zone. Edits and reverse sync verified for title. |
 | P2 Flight | Two segments as distinct items, actual flight literals and civil dates, a later authored endpoint patch with airport, terminal and applicable civil time and zone. Verify the result remains SPARSE and preserves unknown or protected facts. | No current family write pass. |
-| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Historical Notes-only ChatGPT edit. Current family write pass remains open. |
+| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. Same-object amendment and room changes remain open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
 | P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
