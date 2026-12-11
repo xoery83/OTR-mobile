@@ -134,6 +134,24 @@ still apply.
 
 The post-deploy Auth and managed MCP suites passed 65 tests.
 
+**Independent first-party verification.** Using the publishable key from
+Sydney's current public Consent config and one normal registered QA email
+OTP, an independent first-party session verified the exact C04 Account.
+The Auth-owned Reader returned HTTP 200 in 357 ms with ChatGPT CONNECTED
+and Claude UNAVAILABLE. This happened while the original snapshot bearer
+was still valid, so refreshed-bearer behavior and the positive iPad tag
+remain open. Only the newly established first-party QA session was closed;
+its refresh revocation was confirmed.
+
+The same first-party session read the exact revision-2 P6 object (HTTP 200,
+733 ms), including the appended Trip note. It also matched the original
+Operation, receipt ID, receipt hash and APPLIED outcome (HTTP 200, 177 ms).
+A grouped assertion for unchanged surrounding DTO fields failed without
+identifying the individual mismatch. A separate diagnostic login stopped
+before identity verification; no independent field-level parity pass is
+claimed. The current ordinary MCP read still returned the expected rich
+P6 fields. No additional business mutation was submitted.
+
 ## C04 P6 notes edit control — 11 December 2026 NZDT
 
 Before the rollout, the authorized live Codex connector on the existing
