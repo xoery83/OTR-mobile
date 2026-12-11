@@ -1001,6 +1001,59 @@ it.each(["CONNECTED", "REVOKED", "UNAVAILABLE"] as const)(
   },
 );
 
+it.each(["NOT_CONNECTED", "CONNECTED"] as const)(
+  "refreshes Claude Connector setup on return and keeps ordinary Claude chat local (%s)",
+  async (saved) => {
+    const renderConnections = () => {
+      state.cursor = 0;
+      state.buttons = [];
+      return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+    };
+    state.readCommittedSession.mockResolvedValue({ identity: { userId: "synthetic-account" } });
+    state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "UNAVAILABLE", claude: saved });
+    state.readConnectionStatus.mockResolvedValue({ chatgpt: "UNAVAILABLE", claude: "CONNECTED" });
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    await vi.waitFor(() => {
+      renderConnections();
+      expect(provider("Claude").disabled).toBe(false);
+    });
+    expect(state.readConnectionStatus).not.toHaveBeenCalled();
+
+    // Use the same rendered refs for the provider press and its AppState subscription.
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    const onAppState = state.connectionAppStateListener!;
+    provider("Claude").onPress();
+    const opening = saved === "CONNECTED"
+      ? `claude://claude.ai/new?q=${encodeURIComponent(t("capture.connections.tripXoDraft"))}`
+      : "https://claude.ai/customize/connectors";
+    expect(state.openURL).toHaveBeenCalledExactlyOnceWith(opening);
+    onAppState("background");
+    onAppState("active");
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    // Wait for both local repository reads before judging whether the Reader ran.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    renderConnections();
+    if (saved === "CONNECTED") {
+      expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.LAST_CONNECTED"));
+      expect(state.readConnectionStatus).not.toHaveBeenCalled();
+    } else {
+      expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.CONNECTED"));
+      expect(state.readConnectionStatus).toHaveBeenCalledOnce();
+      onAppState("background");
+      onAppState("active");
+      renderConnections();
+      expect(provider("Claude").accessibilityState.busy).toBe(false);
+      expect(state.readConnectionStatus).toHaveBeenCalledOnce();
+    }
+  },
+);
+
 it("opens the approved private ChatGPT plugin directly from an Import draft with an attachment", async () => {
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;

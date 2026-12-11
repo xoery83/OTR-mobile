@@ -1,5 +1,7 @@
 ## MCP-AUTH-V2 isolated integration — 12 December 2026 NZDT
 
+Auth qualification runs the Native Reader's disposable PostgreSQL fixture. It covers Account and Client isolation, independently expired and revoked identity, an unproven replacement access token, renewed observation after a successful read, and late observations after revocation. Native sheet tests cover exactly one Reader request after Claude Connector setup and zero after ordinary chat handoff.
+
 The packaged candidate drains both HTTPS listeners on planned shutdown. It stops accepting connections, lets accepted requests finish within five seconds, and then closes remaining sockets. Partial bind failure closes the other listener and initialized dependencies. Verify supervisor grace and traffic detachment in the approved deployment.
 
 The packaged candidate checks the actual scoped Expense writer before binding either listener. Isolated PostgreSQL runs blocked startup for a missing typed Expense recovery entry point, missing execution permission and a read-only role. Both candidate processes started over loopback TLS after the authority was restored. Both OAuth pools also confirm the same transient lock held by the scoped writer before listeners open. A separate PostgreSQL instance with matching database name, OAuth schemas and runtime roles was refused. The approved endpoint and failover remain deployment evidence.

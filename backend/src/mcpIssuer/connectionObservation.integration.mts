@@ -21,6 +21,7 @@ const authSessionId = randomUUID();
 const policyHash = "a".repeat(64);
 const grantKey = "b".repeat(64);
 const accessKey = "c".repeat(64);
+const replacementKey = "e".repeat(64);
 const scope = "openid offline_access";
 const now = Date.now();
 const expiresAt = now + 600_000;
@@ -78,12 +79,16 @@ try {
   );
 
   await pg.query("SET ROLE otr_mcp_oauth_state");
-  const makeStatus = (db = pg, authIssuer = "https://native.example.invalid/auth/v1") =>
+  const makeStatus = (
+    db = pg,
+    authIssuer = "https://native.example.invalid/auth/v1",
+    registeredClientId = clientId,
+  ) =>
     createMcpIssuerConnectionObservations({
       authIssuer,
       issuer,
-      clients: { chatgpt: clientId },
-      accessTokenKey: () => accessKey,
+      clients: { chatgpt: registeredClientId },
+      accessTokenKey: (tokenId) => tokenId === "replacement" ? replacementKey : accessKey,
       pin: {
         contractVersion: 1,
         policyHash,
@@ -119,6 +124,11 @@ try {
   assert.equal(await current(), "UNKNOWN");
   await status.observe(proof, signal);
   assert.equal(await current(), "CONNECTED");
+  assert.equal(
+    (await makeStatus(pg, undefined, randomUUID()).readConnections(accountId, signal)).providers.chatgpt,
+    "NOT_CONNECTED",
+    "the same account under a different registered client cannot inherit observed status",
+  );
   await pg.query("RESET ROLE");
   const overlap = "d".repeat(64);
   await pg.query(
@@ -294,6 +304,14 @@ try {
   await pg.query("RESET ROLE");
   await pg.query("UPDATE auth.users SET banned_until = NULL WHERE id=$1", [accountId]);
   await pg.query(
+    "UPDATE auth.sessions SET not_after=statement_timestamp()-interval '1 second' WHERE id=$1",
+    [authSessionId],
+  );
+  await pg.query("SET ROLE otr_mcp_oauth_state");
+  assert.equal(await current(), "EXPIRED", "a formerly observed bearer does not hide expiry of the owning session");
+  await pg.query("RESET ROLE");
+  await pg.query("UPDATE auth.sessions SET not_after=NULL WHERE id=$1", [authSessionId]);
+  await pg.query(
     "UPDATE public.otr_mcp_managed_consents SET state='REVOKED' WHERE id=$1",
     [evidenceId],
   );
@@ -308,15 +326,28 @@ try {
     "DELETE FROM mcp_oauth_state.artifacts WHERE issuer=$1 AND lookup_key=$2",
     [issuer, accessKey],
   );
+  const replacementExpiresAt = expiresAt - 60_000;
+  await pg.query(
+    `INSERT INTO mcp_oauth_state.artifacts
+      (issuer,model,lookup_key,grant_key,key_id,ciphertext,expires_at)
+      VALUES ($1,'AccessToken',$2,$3,'fixture','fixture',to_timestamp($4::double precision/1000))`,
+    [issuer, replacementKey, grantKey, replacementExpiresAt],
+  );
   await pg.query("SET ROLE otr_mcp_oauth_state");
-  assert.equal(await current(), "UNKNOWN");
+  assert.equal(await current(), "UNKNOWN", "issuing a replacement access token is not evidence of usability");
+  await status.observe(proof, signal);
+  assert.equal(await current(), "UNKNOWN", "late evidence for the removed access token is rejected");
+  await status.observe({ ...proof, tokenId: "replacement", expiresAt: replacementExpiresAt }, signal);
+  assert.equal(await current(), "CONNECTED", "a successful read with the replacement establishes new evidence");
+  assert.equal(await current(randomUUID()), "NOT_CONNECTED");
   await pg.query(
     "UPDATE mcp_oauth_state.artifacts SET revoked_at=clock_timestamp() WHERE issuer=$1 AND lookup_key=$2",
     [issuer, grantKey],
   );
-  assert.equal(await current(), "REVOKED");
+  await status.observe({ ...proof, tokenId: "replacement", expiresAt: replacementExpiresAt }, signal);
+  assert.equal(await current(), "REVOKED", "late observation of a revoked Grant cannot restore connection status");
   console.log(
-    "PASS scoped positive observation, current Consent and identity, exact token removal and grant revocation",
+    "PASS scoped positive observation, current Consent and identity, session expiry, replacement access evidence and grant revocation",
   );
 } finally {
   pg.release();
