@@ -590,5 +590,24 @@
     "otherFrozenCapabilityIds": 84,
     "otherCapabilityDisposition": "EXISTING_DISCOVERY_AND_CONTRACT_EVIDENCE_ONLY_IN_THIS_OVERLAY",
     "releaseQualification": "SCOPED_OBSERVATIONS; NOT_FULL_CONSUMER_ACCEPTANCE"
+  },
+  "connectedCodexSchemaReadback20261211": {
+    "observedAt": "2026-12-11T08:18:02Z",
+    "clientSurface": "EXISTING_CONNECTED_CODEX_OTP_QA_APP",
+    "method": "NORMALIZED_CLIENT_TOOL_NAMES_AND_EXPLICIT_CAPABILITY_ENUMS",
+    "uniqueToolNames": 58,
+    "missingNames": [],
+    "extraNames": [],
+    "mappedBusinessToolNames": 53,
+    "mappedCapabilityIdsInToolArgumentEnums": 103,
+    "missingMappedCapabilityIds": [],
+    "schemaHelperCapabilityIds": 103,
+    "otherUnexpectedCapabilityEnums": [],
+    "syntheticC04AccountContext": "OTR_CONSENT_REQUIRED",
+    "syntheticC04BusinessCallsDispatched": 0,
+    "sydneyUnauthenticatedToolsListHttpStatus": 401,
+    "sydneyUnauthenticatedToolsListAuthChallengePresent": true,
+    "rawAuthenticatedMcpTransportCaptured": false,
+    "independentNewConsumerVerified": false
   }
 }
