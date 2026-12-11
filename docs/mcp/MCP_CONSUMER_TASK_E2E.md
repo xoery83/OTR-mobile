@@ -109,6 +109,25 @@ on the capture host can also provide a conservative monotonic bound. A
 result is eligible only if the upper bound is at most 15 seconds. The
 preflight alone establishes no elapsed time for an MCP write.
 
+### QA1065 iPad Import attachment return
+
+On the physical iPad, QA1064 retained the synthetic note through Safari
+return but left the PDF tray and Trip target hidden in the old editor
+state. [PR #564](https://github.com/xoery83/OTR-mobile/pull/564) fixed the
+shared return handler used by the Import sheet header and its native child
+return. The regression includes a delayed keyboard event on the AI page.
+
+Signed QA1065 at reviewed head `cc3ecbcc43a2` updated the isolated bundle in
+place on the same iPad. Its source tree matched merged Main `7f025657f12f`.
+The existing draft reopened with its local PDF, note and selected synthetic
+Trip. With the note field focused, the tester opened Import → AI
+Connections → Claude in Safari, used the system Trip.XO return link, and
+went back from AI Connections to the composer. The same note, Trip target
+and one PDF card reappeared. The card opened the original one-page
+synthetic PDF in the Native preview. Nothing was submitted. This checks
+this Import draft and the Safari return on physical iPad. Claude platform
+authorization and provider connection-state refresh remain separate.
+
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
 existing Shared DEV path. This control did not exercise the isolated issuer
