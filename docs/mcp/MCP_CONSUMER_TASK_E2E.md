@@ -54,8 +54,11 @@ Attachment retention and a fresh Connected badge remain open on QA1063.
 A Native attempt to rename that P3 stay returned to the detail with the
 original name. Independent PostgreSQL reads confirmed a single Item still
 at revision 2, the original property name, and the same two APPLIED
-receipts. The Native edit and Claude reverse readback remain open. No
-automatic replay was sent.
+receipts. The isolated device SQLite contained one matching
+`SET_ITEM_TEXT` queue entry in `DEPENDENCY_BLOCKED`, with zero dispatch
+attempts and no predecessor operation recorded. The tester sent no repeat.
+The Native edit and Claude reverse readback remain open. The focused P3 editor,
+hosted editor and stay repository suites passed 92 tests.
 
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
