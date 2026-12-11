@@ -724,6 +724,68 @@ function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: 
     return result;
   }
 
+  async function executeExpenseResolution(
+    userId: string,
+    tripId: string,
+    expenseId: string,
+    key: string,
+    input: ExpenseConflictChainResolutionRequest,
+    execute?: PreparedExpenseExecutor,
+  ) {
+    const chain = await service.rpc("ledger_expense_chain_v2", {
+      target_journey: tripId,
+      target_expense: expenseId,
+    });
+    if (chain.error) throw new Error("Expense conflict chain read failed.");
+    const stored = chain.data as {
+      records: {
+        conflictId: string;
+        lifecycle: string;
+        body: { error?: { commandId?: string; envelope?: unknown } };
+      }[];
+    };
+    const primary = stored.records.find(
+      (record) =>
+        (execute || record.lifecycle === "OPEN") &&
+        input.coveredConflictIds.includes(record.conflictId) &&
+        record.body.error?.commandId === input.commandId,
+    );
+    const originalEnvelope = expenseIntentEnvelopeSchema.safeParse(
+      primary?.body.error?.envelope,
+    );
+    const result = await executeExpenseCommand(
+      service,
+      userId,
+      tripId,
+      expenseId,
+      key,
+      {
+        envelope: resolutionEnvelope(
+          key,
+          input,
+          originalEnvelope.success ? originalEnvelope.data : null,
+        ),
+        auditReason: input.reason,
+      },
+      input,
+      true,
+      execute,
+    );
+    // Candidate replay can finish without entering the owning write lease.
+    if (!execute) await tryEvaluateLedgerReviewV2(service, tripId);
+    const response = expenseConflictChainResolutionResponseSchema.parse(result);
+    if (
+      response.resolutionReceipt.commandId !== input.commandId ||
+      response.resolutionReceipt.operationId !== input.commandId ||
+      response.resolutionReceipt.commandType !== input.intentType ||
+      response.resolutionReceipt.idempotencyKey !== key ||
+      (execute && (response.resolutionReceipt.expenseId !== expenseId ||
+        response.canonical.id !== expenseId || response.canonical.journeyId !== tripId))
+    )
+      throw new Error("Expense resolution receipt correlation failed.");
+    return response;
+  }
+
   return {
     async observeCanonicalEventCollection(userId, tripId) {
       const connection = config.canonicalCollectionConnection;
@@ -1694,55 +1756,8 @@ function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: 
     async readExpenseConflictChain(userId, tripId, expenseId) {
       return readExpenseConflictChain(service, userId, tripId, expenseId);
     },
-    async resolveExpenseConflictChain(userId, tripId, expenseId, key, input) {
-      const chain = await service.rpc("ledger_expense_chain_v2", {
-        target_journey: tripId,
-        target_expense: expenseId,
-      });
-      if (chain.error) throw new Error("Expense conflict chain read failed.");
-      const stored = chain.data as {
-        records: {
-          conflictId: string;
-          lifecycle: string;
-          body: { error?: { commandId?: string; envelope?: unknown } };
-        }[];
-      };
-      const primary = stored.records.find(
-        (record) =>
-          record.lifecycle === "OPEN" &&
-          input.coveredConflictIds.includes(record.conflictId) &&
-          record.body.error?.commandId === input.commandId,
-      );
-      const originalEnvelope = expenseIntentEnvelopeSchema.safeParse(
-        primary?.body.error?.envelope,
-      );
-      const result = await executeExpenseCommand(
-        service,
-        userId,
-        tripId,
-        expenseId,
-        key,
-        {
-          envelope: resolutionEnvelope(
-            key,
-            input,
-            originalEnvelope.success ? originalEnvelope.data : null,
-          ),
-          auditReason: input.reason,
-        },
-        input,
-      );
-      await tryEvaluateLedgerReviewV2(service, tripId);
-      const response = expenseConflictChainResolutionResponseSchema.parse(result);
-      if (
-        response.resolutionReceipt.commandId !== input.commandId ||
-        response.resolutionReceipt.operationId !== input.commandId ||
-        response.resolutionReceipt.commandType !== input.intentType ||
-        response.resolutionReceipt.idempotencyKey !== key
-      )
-        throw new Error("Expense resolution receipt correlation failed.");
-      return response;
-    },
+    resolveExpenseConflictChain: executeExpenseResolution,
+    executeCandidateExpenseResolution: executeExpenseResolution,
 
     async updateLedgerExpense(userId, tripId, expenseId, idempotencyKey, input) {
       const result = await mutateLedgerExpenseAggregate(
@@ -1855,7 +1870,7 @@ function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: 
       const result = await addLedgerPaymentRecord(
         service, userId, tripId, expenseId, idempotencyKey, input, execute,
       );
-      await tryEvaluateLedgerReviewV2(service, tripId);
+      if (result.idempotentReplay === false) await tryEvaluateLedgerReviewV2(service, tripId);
       return result;
     },
 

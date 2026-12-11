@@ -40,6 +40,7 @@ type WriterContext = {
   admit: ManagedWriteAdmission;
   wireBody: unknown;
   signal: AbortSignal;
+  resolution?: true;
 };
 
 async function runLockedWriter(
@@ -97,7 +98,7 @@ export function bindMcpIssuerExpenseWriter(
 ): PreparedExpenseExecutor {
   return async (args) => {
     context.signal.throwIfAborted();
-    if (args.resolution_value !== null)
+    if ((args.resolution_value !== null) !== (context.resolution === true))
       throw new BackendError(
         403,
         "MCP_EXPENSE_WRITER_CONTEXT_INVALID",
@@ -111,9 +112,13 @@ export function bindMcpIssuerExpenseWriter(
       args.envelope_value.idempotencyKey,
       async (lease) => {
         const result = await lease.query(
-          `SELECT mcp_oauth_state.mcp_issuer_execute_typed_expense(
-              $1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::text,$6::bigint,$7::jsonb,$8::text,$9::jsonb,$10::jsonb
-            ) AS result`,
+          context.resolution
+            ? `SELECT mcp_oauth_state.mcp_issuer_resolve_typed_expense(
+                $1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::text,$6::bigint,$7::jsonb,$8::text,$9::jsonb,$10::jsonb,$11::jsonb
+              ) AS result`
+            : `SELECT mcp_oauth_state.mcp_issuer_execute_typed_expense(
+                $1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::text,$6::bigint,$7::jsonb,$8::text,$9::jsonb,$10::jsonb
+              ) AS result`,
           [
             args.actor_user,
             args.target_journey,
@@ -129,6 +134,7 @@ export function bindMcpIssuerExpenseWriter(
             args.rate_snapshot_value === null
               ? null
               : JSON.stringify(args.rate_snapshot_value),
+            ...(context.resolution ? [JSON.stringify(args.resolution_value)] : []),
           ],
         );
         return result.rows[0]?.result;

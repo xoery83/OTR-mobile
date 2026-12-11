@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  createSupabaseMcpCandidateGateway,
   executeExpenseCommand,
   readExpenseConflictChain,
   resolutionEnvelope,
@@ -768,4 +769,50 @@ it("prepares an unnamed participant by stable identity without rewriting the fro
       splits: base.splits,
     },
   });
+});
+
+it("replays a closed candidate resolution from its original causal envelope with no review writes", async () => {
+  const key = "original-resolution-key";
+  const choice = { ...resolution, choice: "KEEP_SERVER" as const };
+  const original = { ...command().envelope, intentSequence: 7, predecessorOperationId: "earlier-command" };
+  const receipt = {
+    commandId: choice.commandId, operationId: choice.commandId,
+    idempotencyKey: key, expenseId, commandType: "UPDATE",
+    intentSequence: 7, disposition: "KEPT_SERVER", canonicalRevision: 2,
+  };
+  const saved = {
+    resolutionReceipt: receipt, canonical: { ...base, revision: 2 },
+    openConflictIds: [], conflictOutcomes: [],
+  };
+  const reads: string[] = [];
+  const endpoint = "https://isolated-expense.example.invalid";
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const name = new URL(input).pathname.split("/").at(-1)!;
+    reads.push(name);
+    if (name === "ledger_expense_chain_v2")
+      return Response.json({ records: [{
+        conflictId: expenseId, lifecycle: "RESOLVED",
+        body: { error: { commandId: choice.commandId, envelope: original } },
+      }] });
+    expect(name).toBe("ledger_replay_expense_v2");
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      target_journey: tripId, target_expense: expenseId, actor_user: userId,
+      envelope_value: resolutionEnvelope(key, choice, original), resolution_value: choice,
+    });
+    return Response.json(saved);
+  });
+  try {
+    const gateway = createSupabaseMcpCandidateGateway(
+      { url: endpoint, publishableKey: "synthetic-public", secretKey: "synthetic-private" },
+      { approvedIsolatedAuthIssuer: endpoint + "/auth/v1", protectedSupabaseOrigins: [] },
+    );
+    const execute = vi.fn();
+    expect(await gateway.executeCandidateExpenseResolution!(
+      userId, tripId, expenseId, key, choice, execute,
+    )).toEqual(saved);
+    expect(execute).not.toHaveBeenCalled();
+    expect(reads).toEqual(["ledger_expense_chain_v2", "ledger_replay_expense_v2"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -151,7 +151,8 @@ export function createMcpIssuerCandidate({
       typeof resourcePorts.tripCreateConnection?.withLease !== "function" ||
       typeof resourcePorts.expenseConnection?.withLease !== "function" ||
       typeof resourcePorts.dependencies.gateway.executeCandidateExpenseCommand !== "function" ||
-      typeof resourcePorts.dependencies.gateway.executeCandidatePaymentRecord !== "function")
+      typeof resourcePorts.dependencies.gateway.executeCandidatePaymentRecord !== "function" ||
+      typeof resourcePorts.dependencies.gateway.executeCandidateExpenseResolution !== "function")
     throw new TypeError("Candidate owning Backend services, Metadata, Trip Create and prepared Expense connections are required");
   const tripCreatePort = {
     ...resourcePorts.dependencies.tripCreatePort,

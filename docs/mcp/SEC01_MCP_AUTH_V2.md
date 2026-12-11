@@ -8,3 +8,4 @@ Track against the MCP-AUTH-V2 deployment gate. Actual evidence is required befor
 - Verify App API, PostgREST and real Storage policies with ordinary credentials as positive controls and MCP credentials as denials.
 - Verify encryption, versioned signing and storage keys, split custody, rotation, restore safety and log redaction. Never retain browser proof credentials in OAuth protocol state.
 - Rehearse startup checks, alerting, disable switch, cross-node revoke, interrupted transactions, restart and restore, and optionally drain old connections through their own qualified path.
+- Audit typed Expense command recovery for derived Review and rate wake side effects. Correlate them with an independently confirmed fresh commit or existing repair. The original typed command receipt does not currently distinguish recovery from first commit.

@@ -517,6 +517,14 @@ export type DevBackendGateway = {
     key: string,
     input: ExpenseConflictChainResolutionRequest,
   ): Promise<ExpenseConflictChainResolutionResponse>;
+  executeCandidateExpenseResolution?(
+    userId: string,
+    tripId: string,
+    expenseId: string,
+    key: string,
+    input: ExpenseConflictChainResolutionRequest,
+    execute: PreparedExpenseExecutor,
+  ): Promise<ExpenseConflictChainResolutionResponse>;
   createLedgerExpense(
     userId: string,
     tripId: string,
