@@ -114,6 +114,26 @@ was retained stopped for rollback. Public health, resource discovery and
 Consent returned 200. Anonymous MCP and connection Reader returned 401.
 Authenticated refreshed-bearer status and Native UI readback remain open.
 
+**Post-deploy controls.** The existing synthetic C04 Codex connection
+returned the expected Account from a normal context read in 2.129 seconds.
+The same Account and verified client had one current approval, an unexpired
+original bearer snapshot, zero issuer refreshes after Consent and zero new
+proofs. This is a positive baseline check and a wait for natural issuer
+refresh. The observed snapshot had about 39 minutes left, with about 2.5
+additional minutes before business Consent expiry. No grant, token TTL or
+authorization setting was modified.
+
+On physical iPad QA1053, ChatGPT's independent account hit `Plugin not found`
+on a fresh launch from the Native AI Connections sheet. Returning to the App
+reopened the same sheet over My Trips and left the ChatGPT connected tag
+absent. First install and OAuth remain blocked at private distribution.
+The live C04 control used Codex and does not establish a positive iPad
+ChatGPT return. The Claude resource-binding upstream change remained open
+at the time of this check. The issuer/resource admission prerequisites above
+still apply.
+
+The post-deploy Auth and managed MCP suites passed 65 tests.
+
 ## C04 P6 notes edit control — 11 December 2026 NZDT
 
 Before the rollout, the authorized live Codex connector on the existing
