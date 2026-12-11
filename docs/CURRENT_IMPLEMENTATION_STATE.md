@@ -8,7 +8,9 @@ The Owner approved formal integration of oidc-provider 9.16.1. [PR #516](https:/
 
 [PR #522](https://github.com/xoery83/OTR-mobile/pull/522) merged at `a33c4166a174f74dbf6080a4fbc56349cb43daaa` after [Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48783169408) and independent review. The candidate launch assembly now requires Auth and its data Gateway to share the independently approved Supabase origin. The Native wire Reader validates first-party identity before any Supabase user lookup. A mounted loopback candidate verified the pinned Gateway against real GoTrue and PostgREST without a Gateway fetch replacement. Real externally reachable HTTPS ingress, platform registrations and physical Native QA remain pending.
 
-The isolated Native QA source variant uses a distinct iOS bundle and an independently pinned Auth/API pair for the existing Email OTP, Reader and foreground synchronization paths. A signed build and an isolated ordinary Backend serving App bootstrap and synchronization APIs are pending.
+[PR #524](https://github.com/xoery83/OTR-mobile/pull/524) merged at `41c2faba74ee349f87ca3705dc1d934e5ce9b39c`. The isolated iOS QA source uses a distinct bundle and independently pinned Auth/API pair. Offline Expo introspection and Auth CI passed. The signed physical build remains pending.
+
+The isolated Native companion candidate assembles the existing App Gateway, same-Account profile RLS round trip and sustained Core Reader against separately approved endpoints. A loopback HTTPS candidate verified ordinary GoTrue OTP, own-profile RLS write and replay, and empty Trip discovery over real PostgREST. Its dedicated Core TLS startup probe committed cleanly and withheld startup when Reader SELECT was revoked. The Core probe used a deny-all fixture. A real certified Core collection, physical Native build and external-commit-to-render timing remain pending. See the [isolated Native companion setup](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#isolated-ordinary-native-backend).
 
 ## MCP client admission and resource binding — 11 December 2026 NZDT
 

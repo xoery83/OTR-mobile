@@ -32,6 +32,7 @@ await build({
       "identity.ts",
       "l3Authority.ts",
       "deploymentPorts.ts",
+      "nativeBackend.ts",
     ]
       .map((file) => "export * from " + JSON.stringify("./" + file))
       .concat(

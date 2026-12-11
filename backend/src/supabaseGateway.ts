@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { approvedDevProjectRef, createIsolatedSupabaseTransport, type IsolatedSupabasePin } from "./isolatedSupabase";
 import type { PreparedExpenseExecutor, PreparedExpenseWrite, PreparedPaymentRecordExecutor, PreparedPaymentRecordWrite } from "./mcpIssuer/expenseWriter";
 import { isOAuthResourceToken } from "./authResourceTokenBoundary";
 import {
@@ -195,8 +196,6 @@ import {
 } from "./receiptOcrProvider";
 
 export { personalPaymentRowToDto };
-
-const approvedDevProjectRef = "tuqigdxrvrerfewsxqgm";
 
 export type SupabaseDevConfig = {
   publicationCatalogConnection?: PublicationCatalogConnection;
@@ -632,27 +631,9 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
 
 export function createSupabaseMcpCandidateGateway(
   config: SupabaseDevConfig,
-  deploymentPin: Readonly<{
-    approvedIsolatedAuthIssuer: string;
-    protectedSupabaseOrigins: readonly string[];
-  }>,
+  deploymentPin: IsolatedSupabasePin,
 ): DevBackendGateway {
-  const target = new URL(config.url);
-  const origin = target.origin;
-  if (
-    target.protocol !== "https:" || (config.url !== origin && config.url !== origin + "/") ||
-    deploymentPin.approvedIsolatedAuthIssuer !== origin + "/auth/v1" ||
-    target.hostname === `${approvedDevProjectRef}.supabase.co` ||
-    deploymentPin.protectedSupabaseOrigins.some((protectedOrigin) => new URL(protectedOrigin).origin === origin)
-  )
-    throw new TypeError("The MCP candidate requires its separately approved isolated Supabase origin.");
-
-  return createSupabaseGateway(config, (input, init) => {
-    const destination = new URL(input instanceof Request ? input.url : input);
-    if (destination.protocol !== "https:" || destination.origin !== origin || destination.username || destination.password)
-      return Promise.reject(new TypeError("The MCP candidate Supabase origin does not match."));
-    return fetch(input, { ...init, redirect: "error" });
-  });
+  return createSupabaseGateway(config, createIsolatedSupabaseTransport(config.url, deploymentPin).fetch);
 }
 
 function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: typeof fetch): DevBackendGateway {

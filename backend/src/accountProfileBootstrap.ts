@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { approvedDevProjectRef, createIsolatedSupabaseTransport, isIsolatedSupabaseUserBearer, type IsolatedSupabasePin } from "./isolatedSupabase";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   accountProfileBootstrapPath,
@@ -22,21 +23,44 @@ export type AccountProfileBootstrapPort = {
 };
 const ownProfile = z.strictObject({ id: coreUuid });
 
-// Same normal JWT for Auth validation and PostgREST; never a service-role mutation.
-export function createAccountProfileBootstrapPort(config: {
+type ProfileBootstrapConfig = {
   url: string;
   publishableKey: string;
   fetchImplementation?: typeof fetch;
-}): AccountProfileBootstrapPort {
-  const origin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
+};
+
+export function createAccountProfileBootstrapPort(config: ProfileBootstrapConfig): AccountProfileBootstrapPort {
+  const origin = `https://${approvedDevProjectRef}.supabase.co`;
   if (![origin, origin + "/"].includes(config.url) || !config.publishableKey)
     throw Error("ACCOUNT_PROFILE_DEV_CONFIG_REQUIRED");
+  return ownProfileBootstrap(origin, config.publishableKey, config.fetchImplementation);
+}
+
+export function createIsolatedAccountProfileBootstrapPort(
+  config: Pick<ProfileBootstrapConfig, "url" | "publishableKey">,
+  pin: IsolatedSupabasePin,
+): AccountProfileBootstrapPort {
+  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishableKey))
+    throw Error("ACCOUNT_PROFILE_ISOLATED_CONFIG_REQUIRED");
+  const transport = createIsolatedSupabaseTransport(config.url, pin);
+  return ownProfileBootstrap(transport.origin, config.publishableKey, transport.fetch,
+    (token) => isIsolatedSupabaseUserBearer(token, pin.approvedIsolatedAuthIssuer));
+}
+
+// The same normal JWT verifies the identity and performs the RLS-protected profile operation.
+function ownProfileBootstrap(
+  origin: string,
+  publishableKey: string,
+  fetchImplementation?: typeof fetch,
+  acceptsBearer?: (token: string) => boolean,
+): AccountProfileBootstrapPort {
   return {
     async ensure(accountId, accessToken, signal) {
       coreUuid.parse(accountId);
       if (!accessToken || signal.aborted) throw Error("ACCOUNT_PROFILE_UNAVAILABLE");
-      const wire = config.fetchImplementation ?? fetch;
-      const client = createClient(origin, config.publishableKey, {
+      if (acceptsBearer && !acceptsBearer(accessToken)) throw Error("ACCOUNT_PROFILE_IDENTITY_REQUIRED");
+      const wire = fetchImplementation ?? fetch;
+      const client = createClient(origin, publishableKey, {
         auth: {
           persistSession: false,
           autoRefreshToken: false,
