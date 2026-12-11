@@ -11,7 +11,7 @@ The Owner approved formal integration of oidc-provider 9.16.1. The issuer and tr
 - Reader reuses the current Native wire format and first-party Account guard. The Reader consumes current exact grant, Consent, issuer and MCP usability evidence. Missing evidence remains UNKNOWN.
 - Separate public issuer routing, store and signing material from the existing managed issuer. Register exact client callbacks through protected configuration. Keep the existing issuer route and verify unchanged default startup before any merge. Keep MCP reference tokens out of Supabase, ordinary App APIs and Storage.
 
-The candidate Resource host serves the existing first-party Operation Approval interface under its own HTTPS origin. The browser uses the pinned Supabase Auth origin for sign-in and the exact Resource origin for approval requests. The owning approval service checks the candidate Grant as well as the existing Consent and lifecycle SQL. Isolated qualification uses its own protected role/profile with the candidate Resource pinned.
+The candidate Resource host serves the existing first-party Operation Approval interface under its own HTTPS origin. The browser uses the pinned Supabase Auth origin for sign-in and the exact Resource origin for approval requests. The owning approval service checks the candidate Grant as well as the existing Consent and lifecycle SQL. Isolated qualification uses its own protected role/profile with the candidate Resource pinned. The candidate lifecycle writer checks live issuer authority on the original Metadata transaction and holds the exact Grant and Consent through the lifecycle command and Receipt commit.
 
 ## Evidence required before a switch
 

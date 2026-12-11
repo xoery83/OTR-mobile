@@ -160,6 +160,48 @@ it("checks current Managed OAuth before locking the exact local Consent for dele
   expect(query.mock.calls.some(([sql]) => sql.includes("trip_lifecycle_command("))).toBe(false);
 });
 
+it("uses the candidate Metadata transaction for issuer authority before approval and Apply", async () => {
+  const deletion = { ...input, action: "DELETE" as const };
+  const applied = { ...receipt, request: deletion, state: "DELETED" as const };
+  const query = vi.fn(async (sql: string, _params?: readonly unknown[]) => ({
+    rows: sql.includes("trip_lifecycle_command")
+      ? [{ result: applied }]
+      : sql.includes("mcp_managed_l3_assert_lifecycle") ? [{ allowed: true }] : [],
+  }));
+  const lease = { query, retire: vi.fn() };
+  const admission = vi.fn(async () => false);
+  const port = createMcpL3LifecyclePort(
+    { withLease: (work) => work(lease) },
+    {
+      accountId: actor,
+      clientId: randomUUID(),
+      resource: "https://synthetic.example.invalid/mcp",
+      managedConsent: { sessionId: randomUUID(), evidenceId: randomUUID(), policyHash: "a".repeat(64) },
+    },
+    { managedAdmissionUsesWriterTransaction: true },
+  );
+
+  expect((await tripLifecycleBoundary(post(deletion), actor, port, admission)).status).toBe(401);
+  expect(admission).toHaveBeenCalledWith(actor, deletion, undefined, lease);
+  expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN", "SET LOCAL idle_in_transaction_session_timeout='20s'", "ROLLBACK",
+  ]);
+
+  query.mockClear();
+  admission.mockResolvedValueOnce(true);
+  const response = await tripLifecycleBoundary(post(deletion), actor, port, admission);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(applied);
+  expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN",
+    "SET LOCAL idle_in_transaction_session_timeout='20s'",
+    "SET LOCAL idle_in_transaction_session_timeout TO DEFAULT",
+    expect.stringContaining("mcp_managed_l3_assert_lifecycle"),
+    expect.stringContaining("trip_lifecycle_command"),
+    "COMMIT",
+  ]);
+});
+
 it("isolates confirmed first-party DELETE from Managed MCP lifecycle admission", async () => {
   const deleted = { ...input, action: "DELETE" as const };
   const applied = { ...receipt, request: deleted, state: "DELETED" as const };

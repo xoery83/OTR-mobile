@@ -141,6 +141,7 @@ export function createTripLifecyclePgStorage(
     request: TripLifecycleRequest,
   ) => Promise<void>,
   firstPartyDeleteTripIds: ReadonlySet<string> = new Set(),
+  managedAdmissionUsesWriterTransaction = false,
 ): TripLifecyclePort {
   async function query<T>(
     actor: string,
@@ -164,11 +165,14 @@ export function createTripLifecyclePgStorage(
             throw new TripMetadataError(403, "L3_TRUSTED_APPROVAL_REQUIRED");
           if (mutation && managedWriteAdmission) {
             await lease.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
-            if (!(await managedWriteAdmission(actor, mutation)))
+            const authorized = managedAdmissionUsesWriterTransaction
+              ? await managedWriteAdmission(actor, mutation, undefined, lease)
+              : await managedWriteAdmission(actor, mutation);
+            if (!authorized)
               throw new TripMetadataError(401, "MCP_WRITE_ADMISSION_DENIED");
             await lease.query("SET LOCAL idle_in_transaction_session_timeout TO DEFAULT");
           }
-          // Take the Consent lock after the Managed Auth call has released its separate Core lease.
+          // Trusted approval is checked after the request authority has been established.
           if (mutation && admit) await admit(lease, actor, mutation);
           const result = schema.parse(
             (await lease.query(sql, parameters)).rows[0]?.result,

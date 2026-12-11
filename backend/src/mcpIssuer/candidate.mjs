@@ -158,7 +158,9 @@ export function createMcpIssuerCandidate({
       { ...resourcePorts.dependencies, managedWriteAdmissionVersion: 2 },
       verify,
       undefined,
-      (grant) => createMcpL3LifecyclePort(resourcePorts.metadataConnection, grant),
+      (grant) => createMcpL3LifecyclePort(resourcePorts.metadataConnection, grant, {
+        managedAdmissionUsesWriterTransaction: true,
+      }),
       undefined,
       undefined,
       true,

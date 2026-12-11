@@ -7,6 +7,7 @@ export function createMcpL3LifecyclePort(
     accountId: string; clientId: string; resource: string;
     managedConsent?: { evidenceId: string; sessionId: string; policyHash: string };
   },
+  options?: { managedAdmissionUsesWriterTransaction: true },
 ) {
   return createTripLifecyclePgStorage(connection, async (lease, actor, input) => {
     if (input.action !== "DELETE") return;
@@ -23,5 +24,5 @@ export function createMcpL3LifecyclePort(
         );
     if (result.rows[0]?.allowed !== true)
       throw new TripMetadataError(403, "L3_TRUSTED_APPROVAL_REQUIRED");
-  });
+  }, undefined, options?.managedAdmissionUsesWriterTransaction);
 }
