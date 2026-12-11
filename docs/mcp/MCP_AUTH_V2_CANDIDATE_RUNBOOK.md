@@ -2,6 +2,10 @@
 
 Published acceptance requires separate Owner authorization. Use synthetic Accounts and trips in the approved isolated environment. Record the effective source SHA and image digest from the deployed environment. Keep the existing Sydney deployment and its clients on the existing route during qualification.
 
+## Fresh isolated MemberAccess Reader
+
+The Native companion uses the Core gateway for original MemberAccess receipt recovery and self access-loss. On an empty Consumer QA database, install `isolated-member-reader.sql` after the canonical Core tables and candidate OAuth/Consent profile. It supports both existing MemberAccess receipt types and preserves the ordinary receipt fallback. Member management capability is closed on this profile. The Native input query offers no management action, and the owning function rejects EXECUTE. The Reader uses the original Trip and Account locks. Member management uses its own release procedure and guarded write functions.
+
 ## Candidate configuration record
 
 Capture the issuer and exact MCP Resource URIs, published discovery and protected-resource-metadata addresses, immutable registration IDs, exact callbacks, client authentication methods and scope sets. Record secret references and key IDs only. Inventory OAuth state DB role, restore generation, redacted log sink and health probe. The issuer uses a separate HTTPS listener. A build or local port cannot provide a public connector address.
