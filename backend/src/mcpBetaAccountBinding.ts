@@ -45,6 +45,7 @@ export function createMcpBetaAccountBinding(
     admit: ManagedWriteAdmission;
     wireBody: unknown;
     signal: AbortSignal;
+    resolution?: true;
   }) => PreparedExpenseExecutor,
   candidatePaymentRecordWriter?: (context: {
     admit: ManagedWriteAdmission;
@@ -110,11 +111,14 @@ export function createMcpBetaAccountBinding(
         if (preserveReceipt && !writeAllowed())
           return fail(403, "MCP_WRITE_ADMISSION_CLOSED");
         const candidatePayment = route.capabilityId === "otr.expense.payment_record" && candidatePaymentRecordWriter;
+        const candidateResolution = route.capabilityId === "otr.expense.resolve" &&
+          typeof input.body === "object" && input.body !== null &&
+          "contractVersion" in input.body && input.body.contractVersion === 2 && candidateExpenseWriter;
         if (write && (candidateExpenseWriter || candidatePaymentRecordWriter)) {
           const ledgerRoute = /^\/v2\/trips\/[^/]+\/(expenses(?:\/.*)?|ledger\/journey-currency\/commit)$/.exec(url.pathname)?.[1];
           const typedRoute = ledgerRoute && /^expenses(?:\/[^/]+(?:\/(?:restore|valuations))?)?$/.test(ledgerRoute);
           // These remaining writers do not share the candidate Grant and Consent transaction.
-          if (ledgerRoute && !candidatePayment && (!candidateExpenseWriter || !typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
+          if (ledgerRoute && !candidatePayment && !candidateResolution && (!candidateExpenseWriter || !typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
             return fail(403, "MCP_WRITE_ADMISSION_CLOSED");
         }
         if (
@@ -202,6 +206,19 @@ export function createMcpBetaAccountBinding(
               }));
             }
           : undefined;
+        const resolveExpenseConflictChain = candidateResolution
+          ? (...args: Parameters<BackendDependencies["gateway"]["resolveExpenseConflictChain"]>) => {
+              const execute = dependencies.gateway.executeCandidateExpenseResolution;
+              if (!execute || !managedWriteAdmission)
+                throw new BackendError(503, "MCP_EXPENSE_WRITER_UNAVAILABLE", "The candidate Expense writer is unavailable.");
+              return execute.call(dependencies.gateway, ...args, candidateResolution({
+                admit: managedWriteAdmission,
+                wireBody: input.body,
+                signal: combined,
+                resolution: true,
+              }));
+            }
+          : undefined;
         // Reuse every formal HTTP route, domain validator, ACL, CAS and immutable receipt.
         const handle = buildBackend({
           ...backendDependencies,
@@ -213,6 +230,7 @@ export function createMcpBetaAccountBinding(
             ...dependencies.gateway,
             ...(executeExpenseCommand ? { executeExpenseCommand } : {}),
             ...(addLedgerPaymentRecord ? { addLedgerPaymentRecord } : {}),
+            ...(resolveExpenseConflictChain ? { resolveExpenseConflictChain } : {}),
             validateAccessToken: async (token) => {
               if (token !== evidence.accessToken) return null;
               if (!write || managedMetadataWrite) {

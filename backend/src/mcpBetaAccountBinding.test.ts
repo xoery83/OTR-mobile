@@ -456,3 +456,49 @@ it("selects only the candidate Payment Record port and leaves other closed route
   expect((await ports.betaBackend({ ...request, path: `/v2/trips/${f.trip}/ledger/journey-currency/commit` }, signal)).status).toBe(403);
   expect(original).not.toHaveBeenCalled();
 });
+
+it("keeps the original v2 decision on the candidate chain resolution port", async () => {
+  const f = fixture();
+  const signal = new AbortController().signal;
+  const operationId = randomUUID();
+  const body = {
+    contractVersion: 2 as const, commandId: randomUUID(), intentType: "DELETE" as const,
+    submittedIntent: { type: "DELETE" as const }, observedBaseRevision: 1,
+    currentServerRevision: 2, coveredConflictIds: [randomUUID()],
+    expectedChainDigest: "a".repeat(64), choice: "KEEP_SERVER" as const, reason: "Use stored evidence",
+  };
+  const delegate = vi.fn();
+  const writer = vi.fn<NonNullable<Parameters<typeof createMcpBetaAccountBinding>[8]>>(() => delegate);
+  const original = vi.fn();
+  const candidate = vi.fn().mockResolvedValue({ resolutionReceipt: { disposition: "KEPT_SERVER" } });
+  const owner: typeof import("./app").createDevBackendHandler = (dependencies) => async () =>
+    Response.json(await dependencies.gateway.resolveExpenseConflictChain(
+      f.grant.accountId, f.trip, f.expense.id, operationId, body,
+    ));
+  const bind = createMcpBetaAccountBinding({
+    ...f.dependencies, managedWriteAdmissionVersion: 2,
+    gateway: {
+      ...f.dependencies.gateway,
+      resolveExpenseConflictChain: original,
+      executeCandidateExpenseResolution: candidate,
+    },
+  }, f.verify, undefined, undefined, undefined, owner, true, undefined, writer);
+  const ports = await bind(f.grant, signal, { accessToken: "bound-token" });
+  const request = {
+    method: "POST" as const,
+    path: `/v2/trips/${f.trip}/expenses/${f.expense.id}/conflict-resolution`,
+    headers: { "Idempotency-Key": operationId }, body,
+  };
+  expect((await ports.betaBackend(request, signal)).status).toBe(200);
+  expect(candidate).toHaveBeenCalledExactlyOnceWith(
+    f.grant.accountId, f.trip, f.expense.id, operationId, body, delegate,
+  );
+  expect(writer).toHaveBeenCalledExactlyOnceWith({
+    admit: expect.any(Function), wireBody: body, signal: expect.any(AbortSignal), resolution: true,
+  });
+  expect(await writer.mock.calls[0][0].admit(
+    f.grant.accountId, { tripId: f.trip, operationId }, { ...body, reason: "Different decision" },
+  )).toBe(false);
+  expect((await ports.betaBackend({ ...request, body: { ...body, contractVersion: 1 } }, signal)).status).toBe(403);
+  expect(original).not.toHaveBeenCalled();
+});

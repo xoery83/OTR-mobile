@@ -99,3 +99,31 @@ it.each([true, false])("binds the original Payment Record key to the owning writ
     operationId: "original-payment-key", tripId: "trip",
   }, payment.payment_value, lease);
 });
+
+it("delegates typed chain resolution only using its matched write lease", async () => {
+  const decision = { contractVersion: 2, choice: "KEEP_SERVER", reason: "Verify original decision" };
+  const returned = { resolutionReceipt: { operationId: "command-id", disposition: "KEPT_SERVER" } };
+  const query = vi.fn(async (sql: string, _params?: readonly unknown[]) => ({
+    rows: sql.includes("mcp_issuer_resolve_typed_expense") ? [{ result: returned }] : [],
+  }));
+  const lease = { query, retire: vi.fn() };
+  const admit = vi.fn(async () => true);
+  const connection = { withLease: <T>(fn: (tx: typeof lease) => Promise<T>) => fn(lease) };
+  const plain = bindMcpIssuerExpenseWriter(connection, { admit, wireBody, signal });
+  const resolve = bindMcpIssuerExpenseWriter(connection, {
+    admit, wireBody: decision, signal, resolution: true,
+  });
+  await expect(plain({ ...args, resolution_value: decision })).rejects.toMatchObject({
+    code: "MCP_EXPENSE_WRITER_CONTEXT_INVALID",
+  });
+  await expect(resolve(args)).rejects.toMatchObject({ code: "MCP_EXPENSE_WRITER_CONTEXT_INVALID" });
+  expect(query).not.toHaveBeenCalled();
+  expect(await resolve({ ...args, resolution_value: decision })).toEqual({ data: returned, error: null });
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    "subject", { operationId: "original-key", tripId: "trip" }, decision, lease,
+  );
+  expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN", expect.stringContaining("mcp_issuer_resolve_typed_expense"), "COMMIT",
+  ]);
+  expect(query.mock.calls[1][1]?.at(-1)).toBe(JSON.stringify(decision));
+});

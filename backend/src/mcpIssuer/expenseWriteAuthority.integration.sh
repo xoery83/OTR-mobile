@@ -46,7 +46,9 @@ for fixture in \
   backend/src/mcpIssuer/writeAuthority.sql \
   backend/src/mcpIssuer/expenseWriteAuthority.sql \
   backend/src/mcpIssuer/paymentRecordWriteAuthority.sql \
+  backend/src/mcpIssuer/expenseResolutionWriteAuthority.sql \
   backend/src/mcpIssuer/expenseWriteAuthority.integration.sql \
+  backend/src/mcpIssuer/expenseResolutionWriteAuthority.integration.sql \
   backend/src/mcpIssuer/paymentRecordWriteAuthority.integration.sql
 do
   run < "$fixture"
