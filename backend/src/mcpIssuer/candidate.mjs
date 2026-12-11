@@ -30,7 +30,6 @@ export function createMcpIssuerCandidate({
   signing,
   identity,
   consentStore,
-  browserFactory,
   browserUi,
   resourcePorts,
   approval,
@@ -42,29 +41,24 @@ export function createMcpIssuerCandidate({
   if (typeof enabled !== "function" || typeof readiness !== "function") {
     throw new TypeError("Candidate enable and readiness controls are required");
   }
+  if (!browserUi || authIssuer !== browserUi.authOrigin + "/auth/v1")
+    throw new TypeError("Candidate browser Auth origin must match the verified identity issuer");
+  const browserAssets = createMcpIssuerBrandedBrowser(browserUi);
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
-  const browserAssets = browserUi && createMcpIssuerBrandedBrowser(browserUi);
-  if (Boolean(browserFactory) === Boolean(browserAssets))
-    throw new TypeError("Exactly one OAuth browser configuration is required");
-  if (browserUi && authIssuer !== browserUi.authOrigin + "/auth/v1")
-    throw new TypeError("Browser Auth origin must match the verified identity issuer");
   const browserOwners = Object.fromEntries(
     clients.map((client) => [
       client.client_id,
       { name: client.client_name ?? "Trip.XO", redirects: client.redirect_uris },
     ]),
   );
-  const browser = (
-    browserFactory ??
-    createMcpIssuerBrowserSession({
-      issuer,
-      pin,
-      identity,
-      consent: consentStore,
-      clients: browserOwners,
-      ...browserAssets,
-    })
-  ).bindStore(store);
+  const browser = createMcpIssuerBrowserSession({
+    issuer,
+    pin,
+    identity,
+    consent: consentStore,
+    clients: browserOwners,
+    ...browserAssets,
+  }).bindStore(store);
   for (const id of Object.values(nativeClients)) {
     if (!clients.some((client) => client.client_id === id))
       throw new TypeError("Native provider must match an admitted OAuth client");
@@ -189,7 +183,7 @@ export function createMcpIssuerCandidate({
       operationApproval: approvalService.port,
       riskAdmission: createMcpRiskAdmission(approval.connection, true),
       approvalHttp,
-      approvalPage: browserAssets?.approvalPage(resourceOrigin),
+      approvalPage: browserAssets.approvalPage(resourceOrigin),
       enabled,
       readConnections: readback.readConnections,
     }),
