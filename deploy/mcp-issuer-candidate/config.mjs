@@ -12,18 +12,29 @@ export default async function createMountedCandidate(api) {
 
   const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway } =
     await module.default(api);
-  if (typeof options.readiness !== "function")
-    throw new TypeError("Candidate owning readiness check is required");
-  if (!supabaseGateway || supabaseGateway.pin?.approvedIsolatedAuthIssuer !== options.authIssuer)
-    throw new TypeError("Candidate identity and data Gateway must share the approved Supabase origin");
-  const gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
-  const ports = api.createMcpIssuerDeploymentPorts({
-    authIssuer: options.authIssuer,
-    publishableKey: options.browserUi?.publishableKey,
-    maxIdentityLifetimeMs: databases.maxIdentityLifetimeMs,
-    state: databases.state,
-    authority: databases.authority,
-  });
+  let ports;
+  let gateway;
+  try {
+    if (typeof options.readiness !== "function")
+      throw new TypeError("Candidate owning readiness check is required");
+    if (!supabaseGateway || supabaseGateway.pin?.approvedIsolatedAuthIssuer !== options.authIssuer)
+      throw new TypeError("Candidate identity and data Gateway must share the approved Supabase origin");
+    gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
+    ports = api.createMcpIssuerDeploymentPorts({
+      authIssuer: options.authIssuer,
+      publishableKey: options.browserUi?.publishableKey,
+      maxIdentityLifetimeMs: databases.maxIdentityLifetimeMs,
+      state: databases.state,
+      authority: databases.authority,
+    });
+    await api.assertMcpIssuerExpenseWriterReady(options.resourcePorts?.expenseConnection, databases.state.database);
+  } catch (error) {
+    await Promise.allSettled([
+      Promise.resolve().then(() => ports?.close()),
+      Promise.resolve().then(() => closeBusiness?.()),
+    ]);
+    throw error;
+  }
 
   return {
     issuerEndpoint,

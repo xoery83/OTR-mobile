@@ -49,6 +49,57 @@ type WriterContext = {
   resolution?: true;
 };
 
+const expenseWriterProcedures = [
+  "mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(uuid,uuid,uuid,jsonb,text,bigint,jsonb,text,jsonb,jsonb)",
+  "mcp_oauth_state.mcp_issuer_add_payment_record(uuid,uuid,uuid,text,text,jsonb,jsonb)",
+  "mcp_oauth_state.mcp_issuer_resolve_typed_expense(uuid,uuid,uuid,jsonb,text,bigint,jsonb,text,jsonb,jsonb,jsonb)",
+  "mcp_oauth_state.mcp_issuer_lock_write_binding(text,text,uuid,text,text,uuid,text,uuid,uuid,text,text,bigint,bigint,bigint,bigint)",
+  "mcp_oauth_state.mcp_issuer_lock_write_consent(text,uuid,text,uuid,uuid,text,text,text)",
+];
+
+export async function assertMcpIssuerExpenseWriterReady(
+  connection: CorePgConnection,
+  database: string,
+): Promise<void> {
+  try {
+    await connection.withLease(async (lease) => {
+      try {
+        await lease.query("BEGIN READ ONLY");
+        const { rows } = await lease.query(
+          `SELECT session_user = 'otr_mcp_expense_writer_gateway'
+            AND current_user = session_user
+            AND current_database() = $1
+            AND NOT pg_is_in_recovery()
+            AND current_setting('default_transaction_read_only') = 'off'
+            AND NOT (r.rolsuper OR r.rolbypassrls)
+            AND has_schema_privilege('mcp_oauth_state', 'USAGE')
+            AND NOT EXISTS (
+              SELECT 1 FROM unnest($2::text[]) AS expected(signature)
+              LEFT JOIN pg_proc p ON p.oid = to_regprocedure(expected.signature)
+              WHERE p.oid IS NULL OR NOT p.prosecdef
+                OR pg_get_userbyid(p.proowner) <> 'postgres'
+                OR NOT has_function_privilege(p.oid, 'EXECUTE')
+            ) AS ready
+          FROM pg_roles r WHERE r.rolname = current_user`,
+          [database, expenseWriterProcedures],
+        );
+        if (rows.length !== 1 || rows[0].ready !== true)
+          throw Error("Expected isolated Expense writer authority is missing.");
+        await lease.query("COMMIT");
+      } catch (error) {
+        try {
+          await lease.query("ROLLBACK");
+        } catch {
+          lease.retire();
+        }
+        throw error;
+      }
+    }, { signal: AbortSignal.timeout(5000) });
+  } catch (cause) {
+    throw new Error("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY", { cause });
+  }
+}
+
 async function runLockedWriter(
   connection: CorePgConnection,
   context: WriterContext,

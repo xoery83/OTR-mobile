@@ -101,3 +101,52 @@ test("mounted candidate checks identity and the approved Gateway pin before open
   );
   assert.equal(created, 0);
 });
+
+test("mounted candidate preflights Expense once and closes owning resources on rejection", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "otr-issuer-expense-preflight-"));
+  const file = join(directory, "owner.mjs");
+  const key = "OTR_MCP_ISSUER_OWNING_CONFIG_MODULE";
+  const previous = process.env[key];
+  process.env[key] = file;
+  t.after(async () => {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+    await rm(directory, { recursive: true });
+  });
+  await writeFile(file, `export default async (api) => ({
+    options: {
+      authIssuer: 'https://identity.example.invalid/auth/v1', readiness: async () => true,
+      resourcePorts: { expenseConnection: api.expenseConnection },
+    },
+    databases: { state: { database: 'isolated' }, authority: { database: 'isolated' } },
+    supabaseGateway: { pin: { approvedIsolatedAuthIssuer: 'https://identity.example.invalid/auth/v1' } },
+    closeBusiness: api.closeBusiness,
+  });`);
+  const expenseConnection = {};
+  const calls = [];
+  let ready = true;
+  const api = {
+    expenseConnection,
+    createSupabaseMcpCandidateGateway: () => ({}),
+    createMcpIssuerDeploymentPorts: () => ({
+      readiness: async () => true,
+      close: async () => { calls.push("close-pools"); },
+    }),
+    closeBusiness: async () => { calls.push("close-business"); },
+    async assertMcpIssuerExpenseWriterReady(connection, database) {
+      assert.equal(connection, expenseConnection);
+      assert.equal(database, "isolated");
+      calls.push("probe");
+      if (!ready) throw Error("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
+    },
+  };
+  const mounted = await createMountedCandidate(api);
+  assert.equal(await mounted.options.readiness(), true);
+  assert.equal(await mounted.options.readiness(), true);
+  assert.deepEqual(calls, ["probe"]);
+  await mounted.closeDependencies();
+  calls.length = 0;
+  ready = false;
+  await assert.rejects(() => createMountedCandidate(api), /MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY/);
+  assert.deepEqual(calls, ["probe", "close-pools", "close-business"]);
+});
