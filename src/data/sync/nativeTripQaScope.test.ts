@@ -946,6 +946,8 @@ it("opens ordinary queue dispatch on the validated isolated API only without a r
     apiMatches: true,
     enabled: true,
   });
+  expect(nativeTripAuthoredCloudTravelers(a)).toBe(false);
+  expect(nativeTripQaFormalManualFlightScope(a)).toBeNull();
 
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://other.example.invalid");
   expect(enabled()).toBe(false);
