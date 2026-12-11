@@ -123,7 +123,7 @@ jobs:
       - run: npm run ui:guard
       - name: MCP OAuth issuer candidate checks
         run: |
-          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts backend/src/auth/managedOAuthConsent.ts mcp/beta.ts deploy/mcp-issuer-candidate browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
+          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts backend/src/auth/managedOAuthConsent.ts src/data/api/client.ts src/data/operations/isolatedNativeQa.js src/data/operations/isolatedNativeQaFetch.ts mcp/beta.ts deploy/mcp-issuer-candidate browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
             exit 0
           fi
           npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts backend/src/expenseConsistency.test.ts backend/src/mcpBetaAccountBinding.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
