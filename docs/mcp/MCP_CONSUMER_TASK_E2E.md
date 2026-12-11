@@ -198,8 +198,8 @@ DeviceHub captures showed the old note in frame 026 (05:21:09.356873 to
 05:21:09.500791) and the appended note in frame 027 (05:21:09.806173 to
 05:21:09.943873). The conservative upper bound is 3.42 s including up to
 1.087 s of database/Mac clock offset bounded by the bracketing request
-timestamps. No refresh, navigation, or background/foreground cycle
-occurs within the capture window. This passes the 15-second target for
+timestamps. No manual refresh, navigation, or background/foreground cycle
+occurred within the capture window. This passes the 15-second target for
 this Codex-to-Native P6 sample, covering actual rendered visibility.
 Independent ChatGPT/Claude consumer runs, other fields/families and the
 reverse update remain separate.
