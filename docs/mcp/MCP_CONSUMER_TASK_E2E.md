@@ -1988,6 +1988,30 @@ write case and verify the server digest before applying any change.
 [OpenAI connection and refresh guide](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata) ·
 [OpenAI App management controls](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
+**Owner desktop recheck — 11 December 2026 NZDT.** The personal Trip.XO
+plugin settings opened the same underlying legacy App. Its App settings
+showed Allow low-risk actions, existing account connections and the linked
+legacy plugin. The legacy plugin editor exposed wrapper fields and an
+Advanced view, where .app.json contained the same App reference. Neither
+screen exposed an underlying App rename, tool scan or Refresh action.
+OpenAI documents workspace-admin refresh and App rename where the relevant
+controls are available. The desktop checks found no such action for this
+personal installation.
+
+At 06:13:58 UTC a fresh desktop ChatGPT chat explicitly selected Trip.XO
+and requested an unsaved server preview of a synthetic C04 P6 notes
+change without requesting write access. ChatGPT reported the read-only
+server preview unavailable and showed 8 seconds of thinking. From
+06:13:57 UTC through the completed response, the Sydney managed MCP log
+recorded one operating-guide call, HTTP 200 in 247 ms. It recorded no
+tools/list, Preview or Apply. The exact running MCP artifact was checked
+separately using an isolated signed fixture, where tools/list exposed
+preview_otr_write as read-only among 59 tools and preserved the 103
+frozen Capability mappings. The browser result describes what this
+conversation could use. The raw ChatGPT tool inventory and the cause of
+any platform metadata divergence remain unverified. No write approval
+was submitted.
+
 **Second-account diagnostic on the existing installation.** The Owner
 opened Connect another account on iPad; DeviceHub showed Sydney's connection
 page. One normal Email OTP send reached the dedicated QA receiver. The
