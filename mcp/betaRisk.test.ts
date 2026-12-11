@@ -205,7 +205,24 @@ it("offers read-only L1 previews that match existing Apply without touching owni
     })).structuredContent).toMatchObject({
       error: { code: "ORDINARY_PREVIEW_UNAVAILABLE" },
     });
-    expect((await readonlyPreview({ ...args, idempotencyKey: randomUUID() })).isError).toBe(true);
+    const mismatched = { ...args, idempotencyKey: randomUUID() };
+    const previewRejection = await readonlyPreview(mismatched);
+    expect(previewRejection.isError).toBe(true);
+    expect(previewRejection.structuredContent).toMatchObject({
+      outcome: "REJECTED",
+      error: {
+        code: "OPERATION_IDENTITY_MISMATCH",
+        guidance: expect.stringContaining("Use the same UUID"),
+      },
+    });
+    const originalRejection = await client.callTool({
+      name: "update_trip", arguments: mismatched,
+    });
+    expect(originalRejection.isError).toBe(true);
+    expect(originalRejection.structuredContent).toEqual(previewRejection.structuredContent);
+    expect(helper?.inputSchema.properties?.idempotencyKey).toMatchObject({
+      description: expect.stringContaining("Use the same UUID"),
+    });
     const preview = await readonlyPreview(args);
     expect(preview.structuredContent).toMatchObject({
       outcome: "PREVIEW",
