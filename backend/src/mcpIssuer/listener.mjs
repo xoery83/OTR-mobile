@@ -7,9 +7,22 @@ export async function startMcpIssuerCandidateListeners({
   candidate,
   issuerEndpoint,
   resourceEndpoint,
+  drainTimeoutMs = 5000,
 }) {
   const resource = new URL(resourceEndpoint.url);
+  let accepting = false;
+  function admit(res, server) {
+    if (!accepting) {
+      res.writeHead(503, { Connection: "close", "Cache-Control": "no-store" }).end();
+      return false;
+    }
+    res.once("finish", () => {
+      if (!accepting) setImmediate(() => server.closeIdleConnections());
+    });
+    return true;
+  }
   const resourceServer = createServer(resourceEndpoint.tls, async (req, res) => {
+    if (!admit(res, resourceServer)) return;
     const controller = new AbortController();
     const closed = () => controller.abort();
     res.once("close", closed);
@@ -54,36 +67,46 @@ export async function startMcpIssuerCandidateListeners({
       res.off("close", closed);
     }
   });
-  const issuerServer = createServer(issuerEndpoint.tls, candidate.issuerHttp);
+  const issuerServer = createServer(issuerEndpoint.tls, (req, res) => {
+    if (admit(res, issuerServer)) return candidate.issuerHttp(req, res);
+  });
   const servers = [issuerServer, resourceServer];
-  async function close() {
-    await Promise.all(
-      servers.map(
-        (server) =>
-          new Promise((resolve) => {
-            server.close(resolve);
-            server.closeAllConnections();
-          }),
-      ),
-    );
+  const sockets = new Set();
+  for (const server of servers) {
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
+    });
+    server.requestTimeout = 30000;
+    server.headersTimeout = 8000;
   }
+
+  let closing;
+  function close(timeout) {
+    if (closing) return closing;
+    accepting = false;
+    const deadline = setTimeout(() => {
+      for (const socket of sockets) socket.destroy();
+    }, timeout);
+    closing = Promise.all(servers.map((server) =>
+      new Promise((resolve) => server.close(() => resolve())),
+    )).finally(() => clearTimeout(deadline));
+    return closing;
+  }
+
   try {
-    await Promise.all(
-      servers.map(async (server, i) => {
-        const endpoint = i === 0 ? issuerEndpoint : resourceEndpoint;
-        server.requestTimeout = 30000;
-        server.headersTimeout = 8000;
-        server.listen(endpoint.port, endpoint.bindHost);
-        await once(server, "listening");
-      }),
-    );
+    issuerServer.listen(issuerEndpoint.port, issuerEndpoint.bindHost);
+    await once(issuerServer, "listening");
+    resourceServer.listen(resourceEndpoint.port, resourceEndpoint.bindHost);
+    await once(resourceServer, "listening");
+    accepting = true;
     return {
-      close,
+      close: () => close(drainTimeoutMs),
       issuerAddress: issuerServer.address(),
       resourceAddress: resourceServer.address(),
     };
   } catch (error) {
-    await close();
+    await close(0);
     throw error;
   }
 }

@@ -9,10 +9,12 @@ if (!filename || !isAbsolute(filename)) {
   process.exit(78);
 }
 
+let closeDependencies;
 try {
   const config = await import(pathToFileURL(filename).href);
-  const { options, issuerEndpoint, resourceEndpoint, closeDependencies } =
-    await config.default(api);
+  const mounted = await config.default(api);
+  const { options, issuerEndpoint, resourceEndpoint } = mounted;
+  closeDependencies = mounted.closeDependencies;
 
   const candidate = api.createMcpIssuerCandidate({
     ...options,
@@ -30,8 +32,11 @@ try {
   async function close() {
     if (closed) return;
     closed = true;
-    await listeners.close();
-    await closeDependencies?.();
+    try {
+      await listeners.close();
+    } finally {
+      await closeDependencies?.();
+    }
   }
   const stop = () => {
     void close().catch(() => {
@@ -42,6 +47,7 @@ try {
   process.once("SIGINT", stop);
   console.info(JSON.stringify({ event: "mcp_issuer_listeners_ready" }));
 } catch (error) {
+  await Promise.resolve().then(() => closeDependencies?.()).catch(() => {});
   const reason = error?.message === "MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY"
     ? "MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY"
     : undefined;

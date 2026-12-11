@@ -1,5 +1,7 @@
 ## MCP-AUTH-V2 isolated integration — 12 December 2026 NZDT
 
+The packaged candidate drains both HTTPS listeners on planned shutdown. It stops accepting connections, lets accepted requests finish within five seconds, and then closes remaining sockets. Partial bind failure closes the other listener and initialized dependencies. Verify supervisor grace and traffic detachment in the approved deployment.
+
 The packaged candidate checks the actual scoped Expense writer before binding either listener. Isolated PostgreSQL runs blocked startup for a missing typed Expense recovery entry point, missing execution permission and a read-only role. Both candidate processes started over loopback TLS after the authority was restored. The approved endpoint and same-cluster placement remain deployment evidence.
 
 The isolated two-process typed Expense drill stopped the writer before PostgreSQL COMMIT and just after COMMIT before the HTTP response. The surviving MCP Reader returned UNKNOWN while the ordinary App exact-key reader reported no committed result for the interrupted transaction. After commit, both returned the exact original receipt. The App bootstrap and original-cursor delta exposed one Expense at the same revision. Read recovery sent no repeat write. A separate explicit replay was immutable, and the existing App refresh repaired derived Review. The existing scanner found the committed demand at startup without a wake and applied a separate valuation using a synthetic quote. Signed Native rendering and hosted worker recovery remain pending.
