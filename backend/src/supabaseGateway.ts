@@ -783,6 +783,7 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
     },
     async validatePublicationAccessToken(token, signal) {
       if (signal.aborted) return { disposition: "UNAVAILABLE" };
+      if (isOAuthResourceToken(token)) return { disposition: "REJECTED" };
       try {
         const { data, error } = await auth.auth.getUser(token);
         if (signal.aborted) return { disposition: "UNAVAILABLE" };

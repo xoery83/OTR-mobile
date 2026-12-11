@@ -1460,9 +1460,11 @@ read-only SQL in the DEV runbook; no application grants are widened.
 GET `/v2/trips/:tripId/source-import-catalogs` requires bearer Auth and
 `X-OTR-Publication-Catalog-Version: 1` or explicit `2`. V1 retains its READY/FAILED projection; V2 uses the existing Universal snapshot including PENDING/RUNNING, with identical verified Actor/Trip/owning Reader permission and bounds. No Task is required for this Source-only read. No body/query/pagination/actor parameter;
 unsupported method/UUID/request/version returns405/400/400/426 before SQL. Server
-actor comes only from verified Supabase Auth; definitive recognized invalid-session
-codes return401, transient or unknown Auth failure returns503. Existing Trip read
-admission is followed by independent current protected SQL admission.
+actor comes only from verified Supabase Auth. This route requires a first-party
+Account session and rejects OAuth resource tokens before issuer lookup. Definitive
+recognized invalid-session codes return401, transient or unknown Auth failure
+returns503. Existing Trip read admission is followed by independent current
+protected SQL admission.
 
 An optional trusted connection leases one primary SQL session. The helper issues
 fixed READ COMMITTED READ ONLY BEGIN, transaction-local5s statement/1s lock timeouts,
