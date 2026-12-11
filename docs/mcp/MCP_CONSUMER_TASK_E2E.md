@@ -1941,6 +1941,54 @@ explicit null clearing and REMOVE remain open, as does confirmation
 behavior on subsequent writes.
 [ChatGPT saved room and preserved details](acceptance/NATIVE_V4_CHATGPT_P3_ROOM_ADD.png).
 
+#### QA1055 P3 room capacity change and foreground iPad display
+
+[PR #506](https://github.com/xoery83/OTR-mobile/pull/506) carries Core room
+facts into the existing Stay detail with localized room quantity and
+per-room capacity. Independent review, 52 focused tests, typecheck,
+UI guard, scoped ESLint, and [Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48733025315)
+passed. The QA1055 signature contains the reviewed source
+`a213f8279da1495d7fdab94bb69db9cd33a101ed`, with tree
+`2530ca11e370a0608db2ee0251a2ed46f0f6e900` identical to merged Main
+`a92a3c9471996a7cd95ae352727b2398e2d8f72a`. CoreDevice confirmed the
+in-place iPad upgrade from QA1054. QA1054 remains available for rollback.
+The existing C04 Account opened the same stay, and the Chinese detail
+showed Twin, quantity 2 and capacity 2 per room.
+
+A fresh actual private ChatGPT conversation received a natural-language
+hotel amendment: an extra bed increased capacity per Twin room from
+two to three. It targeted the existing room group and retained room
+quantity and category. The approved PREVIEW carried a sparse PATCH of
+capacity only at base revision 3, operation
+`f8a19c3e-9e2d-4c21-a1b8-5f8b23e917ac` and digest
+`556ad24e71bfc726be3a13afccd272fde9187df3efdcb014de7d1a64fb62e587`.
+One platform Allow Once appeared for PREVIEW. After a single explicit
+save message, APPLY ran without another platform card. The two P3
+samples thus place the platform prompt at different phases.
+
+The original APPLIED receipt `91304462-f6c6-4965-92a9-6f7a1facef16`
+matches the same Item with base revision 3 and committed revision 4.
+An independent normal C04 session found exactly one stay and read the
+owning item and receipt over HTTP 200 in 168 and 137 ms. A recursive
+comparison found only capacity 2→3 and revision 3→4. The same room
+identity, category and quantity remained, along with every other field.
+The independent first-party login session was closed.
+
+Sydney logged nine successful tool calls, including one guide, one
+capability schema, PREVIEW in 98 ms, APPLY in 1007 ms and one post-save
+item read in 466 ms. ChatGPT displayed 21 seconds of thinking on the
+save turn. The physical iPad remained on the same detail with no tap,
+manual refresh or navigation. The receipt recorded commit at
+07:10:05.516715 UTC. The first positive frame ended at
+07:10:07.415517 UTC. The raw clock difference was 1.899 s. The Mac
+recorded the send lower bound at 07:09:58.050855 UTC on the same
+clock as image capture, providing an upper bound of 9.365 s for the
+commit-to-visible path, inside 15 seconds. This qualifies the affirmative
+capacity PATCH under F301. Explicit null clearing, REMOVE and ChatGPT's
+own schedule amendment still need separate cases.
+[Room before](acceptance/NATIVE_V4_QA1055_P3_ROOM_BEFORE.png) ·
+[Room after](acceptance/NATIVE_V4_QA1055_P3_ROOM_UPDATED.png).
+
 ### Owner desktop empty finance case with a Writer trace
 
 On 11 December 2026 NZDT the Owner's existing private Trip.XO installation
@@ -2374,7 +2422,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | --- | --- | --- |
 | P1 Plan | Dated plan and scheduled plan, Notes, authored Place and address, category, grouping/order, status, visibility and participation. Change schedule, place and Notes separately. | Created title and civil date, preserving unknown clock/zone. Edits and reverse sync verified for title. |
 | P2 Flight | Two segments as distinct items, actual flight literals and civil dates, a later authored endpoint patch with airport, terminal and applicable civil time and zone. Verify the result remains SPARSE and preserves unknown or protected facts. | No current family write pass. |
-| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP room ADD passed with an exact receipt and preserved other fields. Native room display, room PATCH/REMOVE and a consumer schedule amendment remain open. |
+| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP room ADD passed with an exact receipt and preserved other fields. On QA1055 a ChatGPT room capacity PATCH preserved all other facts and automatically rendered within 15 seconds. Room clearing/REMOVE and a Consumer schedule amendment remain open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
 | P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
