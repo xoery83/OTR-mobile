@@ -53,6 +53,15 @@ export const mcpConsentConfigSchema = z.object({
   businessAccess: z.literal("READ_WRITE").optional(),
 });
 export type McpConsentConfig = z.infer<typeof mcpConsentConfigSchema>;
+const managedRedirectUri = z.url().refine((value) => {
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+});
+const managedClientAdmission = z.array(z.strictObject({
+  clientId: z.uuid(),
+  redirectUri: managedRedirectUri,
+})).min(1).max(32).refine((clients) => new Set(clients.map(({ clientId }) => clientId)).size === clients.length);
+
 export const mcpBetaConsentConfigSchema = z
   .strictObject({
     authOrigin: z.url().refine((value) => {
@@ -89,12 +98,11 @@ export const mcpBetaConsentConfigSchema = z
       .strictObject({
         clientId: z.uuid().optional(),
         accountId: z.uuid().nullable(),
-        redirectUri: z.url().refine((value) => {
-          const u = new URL(value);
-          return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash;
-        }).optional(),
+        redirectUri: managedRedirectUri.optional(),
+        clients: managedClientAdmission.optional(),
       })
-      .refine((v) => (v.clientId === undefined) === (v.redirectUri === undefined))
+      .refine((v) => (v.clientId === undefined) === (v.redirectUri === undefined) &&
+        (!v.clients || v.clientId === undefined))
       .optional(),
     consentPolicy: mcpConsentPolicyPinSchema.optional(),
     identityLinkEnabled: z.literal(true).optional(),
@@ -108,6 +116,7 @@ export const mcpBetaConsentConfigSchema = z
   .refine(
     (v) =>
       (!v.managedNativeOAuth || !!v.managedDev) &&
+      (!v.managedDev?.clients || v.managedNativeOAuth === true) &&
       (!v.managedDev || !!v.managedDev.clientId || v.managedNativeOAuth === true) &&
       (!v.browserProviders || !!v.consentPolicy) &&
       (!v.identityLinkEnabled || !!v.browserProviders) &&
@@ -213,8 +222,9 @@ export function createMcpOAuthConsentRepository(
       issuerDecision === "SENT" ? "DECISION_UNKNOWN" : "REQUEST_CHANGED",
     );
   }
-  const configuredCallbacks = beta?.managedDev?.redirectUri
-    ? [beta.managedDev.redirectUri] : legacy?.redirectUris ?? [];
+  const admittedClients = beta?.managedDev?.clients;
+  const configuredCallbacks = admittedClients?.map(({ redirectUri }) => redirectUri) ??
+    (beta?.managedDev?.redirectUri ? [beta.managedDev.redirectUri] : legacy?.redirectUris ?? []);
   const platforms = new Set(configuredCallbacks.map(mcpConsentPlatform));
   const configuredPlatform = platforms.size === 1 ? [...platforms][0] : undefined;
   const write = beta !== null || legacy?.businessAccess === "READ_WRITE";
@@ -347,10 +357,9 @@ export function createMcpOAuthConsentRepository(
       else if (actual.searchParams.getAll(key).length !== 1)
         throw new McpConsentError("REQUEST_CHANGED");
     }
-    const trustedIssuerRedirect = standardManagedClient && issuerAlreadyApproved && !expectedRedirect;
-    const matching = (
-      legacy?.redirectUris ?? (expectedRedirect ? [expectedRedirect] : [])
-    ).find((value) => {
+    const trustedIssuerRedirect =
+      standardManagedClient && !admittedClients && issuerAlreadyApproved && !expectedRedirect;
+    const matching = (expectedRedirect ? [expectedRedirect] : configuredCallbacks).find((value) => {
       const expected = new URL(value);
       return expected.origin === actual.origin && expected.pathname === actual.pathname &&
         expected.searchParams.toString() === fixedQuery.toString();
@@ -449,8 +458,10 @@ export function createMcpOAuthConsentRepository(
       });
     }
     if ("redirect_url" in data) {
-      // Managed Supabase may already have a native OAuth grant. OTR Consent is checked after exchange.
-      if (write && !beta?.managedNativeOAuth) throw new McpConsentError("REQUEST_CHANGED");
+      // A fresh managed response can omit the client identity when reusing an issuer grant.
+      if ((write && !beta?.managedNativeOAuth) ||
+          (admittedClients && (!expectedClient || !expectedRedirect)))
+        throw new McpConsentError("REQUEST_CHANGED");
       return redirect(data.redirect_url, true);
     }
     if (
@@ -458,7 +469,9 @@ export function createMcpOAuthConsentRepository(
       (legacy !== null && data.client.id !== legacy.clientId) ||
       (beta !== null &&
         (!z.uuid().safeParse(data.client.id).success ||
-          (expectedClient !== undefined && data.client.id !== expectedClient))) ||
+          (expectedClient !== undefined && data.client.id !== expectedClient) ||
+          (admittedClients && !admittedClients.some(({ clientId, redirectUri }) =>
+            clientId === data.client.id && redirectUri === data.redirect_uri)))) ||
       data.user.id !== identity.user.id ||
       (legacy !== null
         ? !legacy.redirectUris.includes(data.redirect_uri)
