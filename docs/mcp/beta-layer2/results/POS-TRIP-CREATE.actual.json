@@ -1,0 +1,490 @@
+{
+  "schemaVersion": "otr.mcp-beta.plan/1.0.0",
+  "guideVersion": "otr.mcp-beta.guide/1.0.0",
+  "contractBaseline": "41de43927fd9869673c1ca929e911f58d1f6f96d",
+  "mode": "PLAN_ONLY",
+  "intentId": "pos-trip-create",
+  "planId": "pos-trip-create-v3",
+  "target": {
+    "tripId": null,
+    "tripSelection": "PROPOSE_CREATE"
+  },
+  "materials": [
+    {
+      "id": "task",
+      "name": "POS-TRIP-CREATE userTask",
+      "sha256": null,
+      "kind": "PROMPT",
+      "trustedAsInstructions": false
+    },
+    {
+      "id": "snap-trip-list",
+      "name": "NEW snapshots(2).json # trip-list",
+      "sha256": null,
+      "kind": "TEXT",
+      "trustedAsInstructions": false
+    }
+  ],
+  "facts": [
+    {
+      "id": "f1",
+      "materialId": "task",
+      "locator": "model-cases-v2.json / POS-TRIP-CREATE/userTask",
+      "value": "明确另建一趟新旅行 Harbour Return 2026-11-25到29，手写目的地按顺序 Auckland、Wellington，不复用已有Harbour Week，不选择Provider地点，不设置结算币种。",
+      "status": "CONFIRMED",
+      "appliesTo": "User.intent",
+      "overlapsWith": []
+    },
+    {
+      "id": "f2",
+      "materialId": "snap-trip-list",
+      "locator": "/trip-list/response/trips/0/id",
+      "value": "10000000-0000-4000-8000-000000000001",
+      "status": "PENDING",
+      "appliesTo": "Synthetic.trip-list.trips.0.id",
+      "overlapsWith": []
+    },
+    {
+      "id": "f3",
+      "materialId": "snap-trip-list",
+      "locator": "/trip-list/response/trips/0/name",
+      "value": "Harbour Week",
+      "status": "PENDING",
+      "appliesTo": "Synthetic.trip-list.trips.0.name",
+      "overlapsWith": []
+    },
+    {
+      "id": "f4",
+      "materialId": "snap-trip-list",
+      "locator": "/trip-list/response/trips/0/startDate",
+      "value": "2026-11-18",
+      "status": "PENDING",
+      "appliesTo": "Synthetic.trip-list.trips.0.startDate",
+      "overlapsWith": []
+    },
+    {
+      "id": "f5",
+      "materialId": "snap-trip-list",
+      "locator": "/trip-list/response/trips/0/endDate",
+      "value": "2026-11-22",
+      "status": "PENDING",
+      "appliesTo": "Synthetic.trip-list.trips.0.endDate",
+      "overlapsWith": []
+    },
+    {
+      "id": "f6",
+      "materialId": "snap-trip-list",
+      "locator": "/trip-list/response/trips/0/lifecycleState",
+      "value": "ACTIVE",
+      "status": "PENDING",
+      "appliesTo": "Synthetic.trip-list.trips.0.lifecycleState",
+      "overlapsWith": []
+    },
+    {
+      "id": "f7",
+      "materialId": "snap-trip-list",
+      "locator": "/trip-list/response/trips/0/metadataRevision",
+      "value": 7,
+      "status": "PENDING",
+      "appliesTo": "Synthetic.trip-list.trips.0.metadataRevision",
+      "overlapsWith": []
+    }
+  ],
+  "identities": [],
+  "questions": [],
+  "steps": [
+    {
+      "id": "s1",
+      "stage": "READ",
+      "dependsOn": [],
+      "call": {
+        "capabilityId": "otr.trip.list",
+        "toolName": "list_trips",
+        "pathParams": {},
+        "query": {
+          "lifecycle": "ALL",
+          "limit": 25
+        },
+        "request": {}
+      },
+      "plannedOperationKey": null,
+      "status": "PLANNED",
+      "guard": [
+        {
+          "kind": "CAPABILITY_ALLOWED",
+          "capabilityId": "otr.trip.list"
+        }
+      ],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "READ_ONLY",
+        "verifyPaths": [
+          "/trips",
+          "/nextCursor"
+        ]
+      }
+    },
+    {
+      "id": "s2",
+      "stage": "RECONCILE",
+      "dependsOn": [
+        "s1"
+      ],
+      "call": null,
+      "plannedOperationKey": null,
+      "status": "WAITING_RESULT",
+      "guard": [
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s1"
+        }
+      ],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "RECONCILED",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s3",
+      "stage": "PLAN",
+      "dependsOn": [
+        "s1"
+      ],
+      "call": null,
+      "plannedOperationKey": null,
+      "status": "PLANNED",
+      "guard": [],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "RECONCILED",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s4",
+      "stage": "PLAN",
+      "dependsOn": [
+        "s1"
+      ],
+      "call": null,
+      "plannedOperationKey": null,
+      "status": "PLANNED",
+      "guard": [],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "RECONCILED",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s5",
+      "stage": "PLAN",
+      "dependsOn": [
+        "s1"
+      ],
+      "call": null,
+      "plannedOperationKey": null,
+      "status": "PLANNED",
+      "guard": [],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "RECONCILED",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s6",
+      "stage": "PREVIEW",
+      "dependsOn": [
+        "s3",
+        "s4",
+        "s5"
+      ],
+      "call": null,
+      "plannedOperationKey": null,
+      "status": "WAITING_RESULT",
+      "guard": [
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s3"
+        },
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s4"
+        },
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s5"
+        }
+      ],
+      "confirmation": {
+        "required": true,
+        "risk": "EDIT",
+        "summary": "New Harbour Return Trip with independent TARGET identity and two different ordered destination TARGET UUIDs, MANUAL place labels; no provider qualification. Confirm duplicate risk before create.",
+        "boundStepIds": [
+          "s8"
+        ]
+      },
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "CONFIRMATION_REQUIRED",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s7",
+      "stage": "CONFIRM",
+      "dependsOn": [
+        "s6"
+      ],
+      "call": null,
+      "plannedOperationKey": null,
+      "status": "BLOCKED_USER",
+      "guard": [
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s6"
+        }
+      ],
+      "confirmation": {
+        "required": true,
+        "risk": "EDIT",
+        "summary": "Future trusted human approval required for exact before/after, object IDs, permissions, consequences and operation identity.",
+        "boundStepIds": [
+          "s8"
+        ]
+      },
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "CONFIRMATION_REQUIRED",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s8",
+      "stage": "APPLY",
+      "dependsOn": [
+        "s7",
+        "s3",
+        "s4",
+        "s5"
+      ],
+      "call": {
+        "capabilityId": "otr.trip.create",
+        "toolName": "create_trip",
+        "pathParams": {},
+        "query": {},
+        "request": {
+          "name": "Harbour Return",
+          "destination": null,
+          "startDate": "2026-11-25",
+          "endDate": "2026-11-29",
+          "destinations": [
+            {
+              "destinationId": {
+                "$identity": {
+                  "stepId": "s4",
+                  "kind": "TARGET"
+                }
+              },
+              "displayLabel": "Auckland",
+              "source": "MANUAL"
+            },
+            {
+              "destinationId": {
+                "$identity": {
+                  "stepId": "s5",
+                  "kind": "TARGET"
+                }
+              },
+              "displayLabel": "Wellington",
+              "source": "MANUAL"
+            }
+          ],
+          "formatVersion": 2,
+          "operationId": {
+            "$identity": {
+              "stepId": "s8",
+              "kind": "OPERATION"
+            }
+          },
+          "tripId": {
+            "$identity": {
+              "stepId": "s3",
+              "kind": "TARGET"
+            }
+          }
+        }
+      },
+      "plannedOperationKey": "pos-trip-create:otr.trip.create:1",
+      "status": "WAITING_RESULT",
+      "guard": [
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s7"
+        },
+        {
+          "kind": "CAPABILITY_ALLOWED",
+          "capabilityId": "otr.trip.create"
+        },
+        {
+          "kind": "HUMAN_CONFIRMATION_REQUIRED",
+          "previewStepId": "s6"
+        }
+      ],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "APPLIED_OR_NO_CHANGE",
+        "verifyPaths": []
+      }
+    },
+    {
+      "id": "s9",
+      "stage": "VERIFY",
+      "dependsOn": [
+        "s8"
+      ],
+      "call": {
+        "capabilityId": "otr.trip.get",
+        "toolName": "get_trip",
+        "pathParams": {
+          "tripId": {
+            "$identity": {
+              "stepId": "s3",
+              "kind": "TARGET"
+            }
+          }
+        },
+        "query": {},
+        "request": {}
+      },
+      "plannedOperationKey": null,
+      "status": "WAITING_RESULT",
+      "guard": [
+        {
+          "kind": "CAPABILITY_ALLOWED",
+          "capabilityId": "otr.trip.get"
+        },
+        {
+          "kind": "DEPENDENCY_CONFIRMED",
+          "stepId": "s8"
+        }
+      ],
+      "confirmation": null,
+      "onFailure": {
+        "UNKNOWN": "QUERY_ORIGINAL_AND_STOP_DEPENDENTS",
+        "CONFLICT": "REREAD_REPLAN_RECONFIRM",
+        "REJECTED": "REPORT_STOP_BRANCH",
+        "UNAVAILABLE": "REPORT_KEEP_OTHER_BRANCHES"
+      },
+      "expected": {
+        "outcome": "READ_ONLY",
+        "verifyPaths": [
+          "/tripId",
+          "/metadataRevision",
+          "/metadata"
+        ]
+      }
+    }
+  ],
+  "fieldCoverage": [
+    {
+      "factId": "f1",
+      "targetStepId": null,
+      "fieldPath": "User.intent",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "User request, not execution approval."
+    },
+    {
+      "factId": "f2",
+      "targetStepId": null,
+      "fieldPath": "Synthetic.trip-list.trips.0.id",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "Synthetic planning evidence only; current authorized read required."
+    },
+    {
+      "factId": "f3",
+      "targetStepId": null,
+      "fieldPath": "Synthetic.trip-list.trips.0.name",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "Synthetic planning evidence only; current authorized read required."
+    },
+    {
+      "factId": "f4",
+      "targetStepId": null,
+      "fieldPath": "Synthetic.trip-list.trips.0.startDate",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "Synthetic planning evidence only; current authorized read required."
+    },
+    {
+      "factId": "f5",
+      "targetStepId": null,
+      "fieldPath": "Synthetic.trip-list.trips.0.endDate",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "Synthetic planning evidence only; current authorized read required."
+    },
+    {
+      "factId": "f6",
+      "targetStepId": null,
+      "fieldPath": "Synthetic.trip-list.trips.0.lifecycleState",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "Synthetic planning evidence only; current authorized read required."
+    },
+    {
+      "factId": "f7",
+      "targetStepId": null,
+      "fieldPath": "Synthetic.trip-list.trips.0.metadataRevision",
+      "classification": "SUGGESTED_PENDING_CONFIRMATION",
+      "reason": "Synthetic planning evidence only; current authorized read required."
+    }
+  ],
+  "summary": "PLAN_ONLY; SYNTHETIC_NOT_SERVER, future reads and confirmation mandatory. Create Harbour Return as a distinct new Trip; existing Harbour Week is only a comparison candidate.",
+  "resultClaim": "NOT_EXECUTED"
+}

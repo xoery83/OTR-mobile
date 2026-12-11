@@ -1,0 +1,1350 @@
+{
+  "status": "CAPABILITIES_103_AUTHORIZED_READER_HTTP_PG_PASS",
+  "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "status": 200,
+      "response": {
+        "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "actorAccountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+        "accessRevision": 4,
+        "observedAt": "2026-11-16T00:00:16.276Z",
+        "capabilities": [
+          {
+            "id": "otr.trip.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.archive",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.unarchive",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.currency.preview",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.currency.update",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "JOURNEY_CURRENCY_FINALIZED_LOCK"
+          },
+          {
+            "id": "otr.p1.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.people.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.valuation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.payment_record",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.conflicts",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.resolve",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.fx.lookup",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.fx.snapshots",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.link",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.unlink",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.preview",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.history",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.payments.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.personal_payment.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.personal_payment.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.personal_review.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.ledger.history",
+            "implemented": false,
+            "allowed": false,
+            "reasonCode": "PERSONAL_PAYMENT_AUDIT_SCHEMA_UNAVAILABLE"
+          },
+          {
+            "id": "otr.ledger.export",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.core.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.metadata.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.ledger.operation.get",
+            "implemented": false,
+            "allowed": false,
+            "reasonCode": "LEDGER_REJECTED_RECEIPT_SCHEMA_UNAVAILABLE"
+          },
+          {
+            "id": "otr.trip.lifecycle.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.permissions.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.core.collection.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.item.lifecycle.base",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.lifecycle.base",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities",
+      "accountId": "6da50737-4a8d-4a26-88e5-c4fcc6ca41e2",
+      "status": 200,
+      "response": {
+        "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+        "actorAccountId": "6da50737-4a8d-4a26-88e5-c4fcc6ca41e2",
+        "accessRevision": 4,
+        "observedAt": "2026-11-16T00:00:16.618Z",
+        "capabilities": [
+          {
+            "id": "otr.trip.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.update",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          },
+          {
+            "id": "otr.trip.archive",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          },
+          {
+            "id": "otr.trip.unarchive",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          },
+          {
+            "id": "otr.trip.delete",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          },
+          {
+            "id": "otr.trip.currency.preview",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          },
+          {
+            "id": "otr.trip.currency.update",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          },
+          {
+            "id": "otr.p1.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p1.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p2.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p3.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p4.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p5.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.search",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.hide",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.visibility",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.p6.participation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.people.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.create",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.update",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.delete",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.restore",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.valuation",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.payment_record",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.conflicts",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.resolve",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.fx.lookup",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.fx.snapshots",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.link",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.expense.unlink",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.preview",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.history",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.settlement.payments.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.personal_payment.list",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.personal_payment.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.personal_review.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.ledger.history",
+            "implemented": false,
+            "allowed": false,
+            "reasonCode": "PERSONAL_PAYMENT_AUDIT_SCHEMA_UNAVAILABLE"
+          },
+          {
+            "id": "otr.ledger.export",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.core.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.metadata.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.ledger.operation.get",
+            "implemented": false,
+            "allowed": false,
+            "reasonCode": "LEDGER_REJECTED_RECEIPT_SCHEMA_UNAVAILABLE"
+          },
+          {
+            "id": "otr.trip.lifecycle.operation.get",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.permissions.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.core.collection.read",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.item.lifecycle.base",
+            "implemented": true,
+            "allowed": true,
+            "reasonCode": null
+          },
+          {
+            "id": "otr.trip.lifecycle.base",
+            "implemented": true,
+            "allowed": false,
+            "reasonCode": "OWNING_AUTHORITY_REQUIRED"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities",
+      "accountId": "633869a2-9451-43a5-93e1-05055832296c",
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "FORBIDDEN"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities",
+      "accountId": null,
+      "status": 401,
+      "response": {
+        "error": {
+          "code": "AUTH_REQUIRED",
+          "message": "Authentication is required.",
+          "requestId": "62c06f96-30fd-45e8-a37d-e40ae6e59b56"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities?actor=forged",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "status": 400,
+      "response": {
+        "error": {
+          "code": "INVALID_PAYLOAD",
+          "message": "INVALID_PAYLOAD"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities?family=P1&family=P2",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "status": 400,
+      "response": {
+        "error": {
+          "code": "INVALID_PAYLOAD",
+          "message": "INVALID_PAYLOAD"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/trips/6ffcd45c-d0eb-45aa-b11b-849fd01a95a0/capabilities",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "FORBIDDEN"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/trips/654150f2-c0fd-48fc-9309-ad34748e8f57/capabilities",
+      "accountId": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+      "status": 405,
+      "response": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "METHOD_NOT_ALLOWED"
+        }
+      }
+    }
+  ],
+  "readback": {
+    "tripId": "654150f2-c0fd-48fc-9309-ad34748e8f57",
+    "creator": "e57ec61a-676c-4383-8341-13c3c9eadb98",
+    "accessRevision": 4,
+    "finalizedCount": 1
+  },
+  "scope": "Exactly frozen103 informational capabilities, current Core/Ledger authorities and finalized currency guard; actor/access/schema/strict/foreign isolation; partial History and rejected Receipt contract branches explicitly implemented=false. Target ACL/CAS always independently rechecked on execution."
+}
