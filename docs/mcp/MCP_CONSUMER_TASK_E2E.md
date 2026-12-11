@@ -1893,6 +1893,54 @@ P3 update and room add/update/remove still require separate evidence.
 [Native date amendment](acceptance/NATIVE_V4_QA1054_P3_NATIVE_DATE_EDIT.png) ·
 [ChatGPT reverse date read](acceptance/NATIVE_V4_CHATGPT_P3_REVERSE_DATES.png).
 
+#### ChatGPT P3 room addition and Native display gap
+
+On 11 December 2026 NZDT a new desktop conversation in the existing
+private Trip.XO plugin received a natural-language hotel confirmation
+for the same synthetic stay. The tester specified two Twin rooms,
+two guests per room, and asked for a preview while retaining the
+other stay details. A complete independent owning read from the
+preceding amendment had confirmed revision 2 with no rooms.
+
+The deployed Managed Beta path accepted `otr.p3.update` and returned a
+server-validated PREVIEW for `SET_STAY_DETAILS` at base revision 2.
+The approved `roomChanges` contained one sparse ADD with one stable room
+identity, category Twin, quantity 2, and capacity 2. That group represents
+two rooms and does not change the three-person participation. A separate
+audit prompt asked ChatGPT to expose the previous preview identifiers
+without re-invoking the tool. The Apply card used the original operation
+`c4e7d6c1-4a90-4c89-9e51-9a2e607bb310` and digest
+`c59ede0ff50d85f52e01a341f6cf37bebd7fd868e707a47e1bf324a5ca748e39`.
+The displayed risk was L1_NORMAL_WRITE. No platform prompt appeared for
+Preview. After one explicit save message, one platform Allow Once card
+appeared for Apply. There was no extra OAuth or Consent. The card still
+displayed the legacy App label and a tool-description warning.
+
+Sydney recorded nine successful calls: guide (119 ms), Trip list (387 ms),
+Trip detail (328 ms), item search (267 ms), initial item read (278 ms),
+capability schema (50 ms), PREVIEW (129 ms), APPLY (918 ms), and final
+item read (289 ms). ChatGPT showed 28 seconds of thinking on the initial
+preview turn. An independent normal C04 first-party session read the
+complete authorized collection and found one stay. The owning item
+and operation reads returned HTTP 200 (260 and 139 ms). The same item
+advanced from revision 2 to 3 with the one expected room entry. Its
+entire prior object matched after removing only the revision delta and
+the new room entry. The original APPLIED receipt
+`e41e0ca0-c5ff-40a3-9c11-12f1567acc55` matches the ChatGPT result and
+proves the same target and base/committed revisions. Its timestamp was
+06:54:19.587934 UTC. No duplicate stay, duplicate room record, booking
+or expense link appeared. The separate login session was closed.
+
+The physical QA1054 iPad remained on the same stay detail during Apply
+and the foreground sample. It did not surface the saved room facts.
+The Native presentation adapter `localStayPresentation` does not project
+rooms into `StayRead`, and the stay detail therefore has no room field to
+render. This is an open Native display and room-specific 15-second
+acceptance gap. This sample qualifies MCP ADD under F301. PATCH,
+explicit null clearing and REMOVE remain open, as does confirmation
+behavior on subsequent writes.
+[ChatGPT saved room and preserved details](acceptance/NATIVE_V4_CHATGPT_P3_ROOM_ADD.png).
+
 ### Owner desktop empty finance case with a Writer trace
 
 On 11 December 2026 NZDT the Owner's existing private Trip.XO installation
@@ -2326,7 +2374,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | --- | --- | --- |
 | P1 Plan | Dated plan and scheduled plan, Notes, authored Place and address, category, grouping/order, status, visibility and participation. Change schedule, place and Notes separately. | Created title and civil date, preserving unknown clock/zone. Edits and reverse sync verified for title. |
 | P2 Flight | Two segments as distinct items, actual flight literals and civil dates, a later authored endpoint patch with airport, terminal and applicable civil time and zone. Verify the result remains SPARSE and preserves unknown or protected facts. | No current family write pass. |
-| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP-side amendment and room changes remain open. |
+| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP room ADD passed with an exact receipt and preserved other fields. Native room display, room PATCH/REMOVE and a consumer schedule amendment remain open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
 | P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
