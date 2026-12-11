@@ -1,4 +1,4 @@
-import { darkPalette, lightPalette } from "@/ui/palette";
+import { mcpBrowserAppearance } from "./mcpBrowserAppearance.mjs";
 import { mcpProviderCallbackPath } from "@/data/auth/mcpBrowserProvider";
 import {
   mcpConsentConfigSchema,
@@ -54,7 +54,7 @@ export function createMcpConsentPage(
       });
     return new Response(
       `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trip.XO</title>
-<style>html,body,#root{height:100%;margin:0}html{color-scheme:light dark}body{background:linear-gradient(160deg,${lightPalette.tripIntroduction},${lightPalette.background} 72%)}@media(prefers-color-scheme:dark){body{background:linear-gradient(160deg,${darkPalette.tripIntroduction},${darkPalette.background} 72%)}}#root{display:flex;flex-direction:column}</style>
+${mcpBrowserAppearance}
 </head><body><div id="root"></div><script type="module" src="/oauth/consent/app.js"></script></body></html>`,
       { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } },
     );
