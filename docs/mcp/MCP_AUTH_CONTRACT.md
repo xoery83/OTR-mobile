@@ -34,7 +34,7 @@ For a configured client, validate the issuer's exact, unique active grant
 and its OIDC scopes. The existing Auth-managed consent store may prove
 Connected through the restricted `mcp_managed_connection_is_current`
 function. It requires the identical Account, Client, issuer-held session,
-current policy, unexpired originally verified bearer window, approval at or
+current policy, an unexpired verified bearer window, approval at or
 after the current issuer grant, and no managed revocation. An ended issuer
 session cannot qualify. The function returns one boolean to the existing
 gateway from a read-only transaction. Missing, older or ambiguous evidence
@@ -86,6 +86,14 @@ with a live refreshed token are still permitted within the Consent
 lifetime. A different OAuth session or an expired business Consent
 requires its own eligible decision. Verify these as separate outcomes
 during the fresh-user run.
+
+The refresh-proof candidate observes a newer expiry only from the same
+configured client's live resource bearer after issuer and exact Consent
+checks. It records that expiry on the approved row for status only. The
+original signed approval and Consent deadline remain authoritative. No token
+is stored. Missing or failed observation has no effect on tool admission.
+A different or ended session, revocation, expired Consent and ambiguous
+issuer sessions still cannot produce Connected.
 
 Private ChatGPT verification uses the Sydney-managed resource and its existing
 issuer. An archived connector that sends authorization and the MCP resource

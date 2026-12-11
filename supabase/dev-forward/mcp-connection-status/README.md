@@ -47,3 +47,59 @@ verified authorization-ID-to-session link for one-screen consent.
 
 [Grant and revoke source](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go) ·
 [Session lookup source](https://github.com/supabase/auth/blob/v2.199.0/internal/api/auth.go)
+
+
+## Same-session refreshed bearer proof
+
+**Column ACL candidate.** The 11 December Sydney read-only catalog sample
+confirmed the 12 original columns, RLS enabled, and only owner-issued,
+non-grantable table-wide SELECT, INSERT and UPDATE for the existing Core
+gateway. No other explicit table or column grants were present. The exact
+forward migration locks the table for a bounded transaction and preserves
+each existing gateway permission on those 12 columns. It aborts on ACL or
+column drift, including effective inherited table rights. No RLS policy or
+Consent decision data changes. The new expiry is inaccessible directly to
+the gateway and is observed only through the owning function.
+
+The isolated forward and reverse test starts from that broad-grant layout.
+It compares each original column's effective rights before and after, exercises
+explicit-column binding, insert, row lock and update/returning under the old
+gateway, and denies direct proof reads, inserts and updates. It verifies the
+stored decision does not change and checks exact ACL round-trip and drift
+rejection in both directions.
+
+The candidate depends on the existing signed-window Reader migration,
+Managed Consent table and gateway role. Before protected apply, verify the
+actual table and function ownership, gateway ACLs and the prior Writer's
+exact statements against this baseline. Install as postgres only through
+the Auth owning path after the exact release is approved. Verify the two
+definer functions are gateway-execute-only and the gateway has no direct
+access to the new evidence field or Auth sessions. No SQL is installed by
+the candidate build.
+
+```sql
+SELECT relowner::regrole AS owner, relrowsecurity AS rls, relacl
+FROM pg_catalog.pg_class
+WHERE oid = 'public.otr_mcp_managed_consents'::regclass;
+SELECT attname, attacl
+FROM pg_catalog.pg_attribute
+WHERE attrelid = 'public.otr_mcp_managed_consents'::regclass
+  AND attnum > 0 AND NOT attisdropped
+ORDER BY attnum;
+```
+
+The new nullable column has no historical backfill. Deploy the matching
+gateway code after SQL and retain the prior Writer runtime for rollback.
+No provider binding or issuer setting changes.
+
+Verify the exact registered test Account and configured Client after an
+actual same-session refresh while the original signed window has ended and
+the original Consent remains valid. Check a normal tool call, the same-Account
+Reader result, and that the original decision and expiry are unchanged.
+An ambiguous, ended or revoked session still cannot become Connected.
+
+For rollback, restore the previous Writer runtime first. Apply
+`20261210000100_mcp_refreshed_status_bearer.rollback.sql` as postgres.
+It restores the original read function and removes only the optional
+observation function and its status column, then restores the exact former
+table ACL. Keep the original Consent rows and issuer sessions. The Reader again uses only the signed expiry.

@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
-  "include": ["*.ts", "fixtures/*.ts"],
+  "include": ["*.ts", "fixtures/*.ts", "../src/types/images.d.ts"],
   "exclude": ["node_modules"]
 }

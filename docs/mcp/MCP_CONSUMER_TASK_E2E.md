@@ -35,7 +35,11 @@ exact client–callback binding, account, active grant and the authorized MCP re
 code exchange and refresh. Keep the Native provider status mapping
 separate from MCP access. An identity token or an issuer client registration
 alone does not confer MCP access, and the provider row must not infer a
-connection from that data. The archived audience hook is client-specific.
+connection from that data. A live Sydney catalog readback confirmed the historical hook function still
+matches the original ChatGPT client and does not match Claude. The deployed
+Auth Session relation has no resource column. This checks the installed
+definition and schema, without observing a Claude-issued token or asserting
+which hook is invoked by a particular request.
 The live issuer binding and callback safety of the unpinned path need
 Auth-owned qualification before changing Shared DEV. Preserve the same
 business ACL, exact resource audience, current scopes, replay/revocation

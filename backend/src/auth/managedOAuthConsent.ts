@@ -24,6 +24,7 @@ type ManagedOAuthReadPort = {
 export type ManagedConsentConnection = {
   withLease<T>(
     work: (lease: ManagedOAuthReadPort & { retire(): void }) => Promise<T>,
+    options?: { signal: AbortSignal },
   ): Promise<T>;
 };
 const policySchema = z.object({
@@ -88,7 +89,7 @@ export function createManagedOAuthConsent(
   const transaction = async <T>(
     signal: AbortSignal,
     work: (lease: ManagedOAuthReadPort & { retire(): void }) => Promise<T>,
-    options?: { decisionId?: string; readOnly?: boolean; retryBusyLease?: boolean },
+    options?: { decisionId?: string; readOnly?: boolean; retryBusyLease?: boolean; statusObservation?: boolean },
   ): Promise<T> => {
     const decisionId = options?.decisionId;
     let stage = "lease";
@@ -114,8 +115,12 @@ export function createManagedOAuthConsent(
         try {
           if (!options?.readOnly) {
             await lease.query("SET LOCAL lock_timeout='3s'", []);
-            await lease.query("SET LOCAL statement_timeout='10s'", []);
+            await lease.query(
+              options?.statusObservation ? "SET LOCAL statement_timeout='200ms'" : "SET LOCAL statement_timeout='10s'",
+              [],
+            );
           }
+          if (options?.statusObservation) signal.throwIfAborted();
           stage = options?.readOnly ? "read" : "work";
           const result = await work(lease);
           stage = "before_commit";
@@ -130,7 +135,7 @@ export function createManagedOAuthConsent(
           await lease.query("ROLLBACK", []).catch(() => lease.retire());
           throw error;
         }
-      });
+      }, options?.statusObservation ? { signal } : undefined);
     } catch (error) {
       const leaseBusy =
         stage === "lease" && (error as { code?: string } | null)?.code === "53300";
@@ -481,16 +486,32 @@ export function createManagedOAuthConsent(
         return z.object({ connected: z.boolean() }).parse(result.rows[0]).connected;
       }, { readOnly: true });
     },
+    async observeConnectionBearer(
+      session: VerifiedManagedOAuthSession, evidenceId: string, signal: AbortSignal,
+    ) {
+      session = verifiedManagedOAuthSessionSchema.parse(session);
+      const id = z.uuid().parse(evidenceId);
+      const current = policy();
+      await transaction(signal, async (lease) => {
+        await lease.query(
+          "SELECT public.mcp_managed_observe_status_bearer($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7::bigint)",
+          [id, session.accountId, session.clientId, session.sessionId, session.issuer,
+            current.policyHash, String(session.expiresAt)],
+        );
+      }, { statusObservation: true });
+    },
     async readBinding(
       session: VerifiedManagedOAuthSession,
       signal: AbortSignal,
       consentQuery?: ManagedConsentQuery,
+      includeStatusProof = false,
     ) {
       try {
         session = verifiedManagedOAuthSessionSchema.parse(session);
         const current = policy();
         const readApproval = async (lease: ManagedOAuthReadPort) => {
           signal.throwIfAborted();
+          const readStatusProof = includeStatusProof && !consentQuery;
           const result = await lease.query(
             select +
               ` WHERE oauth_session->>'issuer'=$1
@@ -514,11 +535,17 @@ export function createManagedOAuthConsent(
           const saved = rowSchema.parse(result.rows[0]);
           const native = checkSession(saved, session);
           if (saved.state !== "APPROVED") return failure();
+          const initial = readStatusProof
+            ? verifiedManagedOAuthSessionSchema.safeParse(saved.oauth_session).data?.expiresAt
+            : undefined;
           const binding = {
             ...native,
             ...saved.policy,
             evidenceId: saved.id,
             expiresAt: saved.consent_expires_ms,
+            ...(initial !== undefined && {
+              originalBearerExpiresAt: initial,
+            }),
           };
           return binding.expiresAt > Date.now() ? binding : null;
         };
