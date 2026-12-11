@@ -38,14 +38,17 @@ export function createTripCanonicalReadTransport(
       const api = createAuthenticatedApiClient(
         {
           ...options,
-          fetchImplementation: async (...args) => {
-            const response = await (options.fetchImplementation ?? fetch)(...args);
-            if (
-              response.ok &&
-              utf8Length(await response.clone().text()) > 4 * 1024 * 1024
-            )
-              throw new EventCollectionError(503, "CANONICAL_EVENT_SNAPSHOT_LIMIT");
-            return response;
+          wrapFetch: (send) => {
+            const wrapped = options.wrapFetch?.(send) ?? send;
+            return async (url, init) => {
+              const response = await wrapped(url, init);
+              if (
+                response.ok &&
+                utf8Length(await response.clone().text()) > 4 * 1024 * 1024
+              )
+                throw new EventCollectionError(503, "CANONICAL_EVENT_SNAPSHOT_LIMIT");
+              return response;
+            };
           },
         },
         tokenProvider,

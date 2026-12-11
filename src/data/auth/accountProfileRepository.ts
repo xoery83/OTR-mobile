@@ -41,12 +41,12 @@ export function createAccountProfileRepository(
       {
         ...options,
         maxResponseBytes: 65536,
-        fetchImplementation: async (target, init) => {
-          await assertAccountRequestContext(scope, account);
-          return (options.fetchImplementation ?? fetch)(target, {
-            ...init,
-            redirect: "error",
-          });
+        wrapFetch: (send) => {
+          const wrapped = options.wrapFetch?.(send) ?? send;
+          return async (target, init) => {
+            await assertAccountRequestContext(scope, account);
+            return wrapped(target, { ...init, redirect: "error" });
+          };
         },
       },
       tokenProvider,

@@ -1,3 +1,5 @@
+import { readIsolatedNativeQa } from "../operations/isolatedNativeQa";
+import { isolatedNativeQaFetch } from "../operations/isolatedNativeQaFetch";
 import { reserveNativeQaGet, QaReadBudgetError } from "./nativeQaReadBudget";
 import {
   nativeFetchDiagnostic,
@@ -12,6 +14,7 @@ import {
 import { z } from "zod";
 
 const apiBaseUrlSchema = z.string().url();
+type ApiFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export type ApiClientOptions = {
   baseUrl?: string;
@@ -21,6 +24,7 @@ export type ApiClientOptions = {
     rejectedToken?: string,
   ) => Promise<string>;
   fetchImplementation?: typeof fetch;
+  wrapFetch?: (send: ApiFetch) => ApiFetch;
   timeoutMs?: number;
   signal?: AbortSignal;
   maxResponseBytes?: number;
@@ -79,7 +83,17 @@ export function createApiClient(options: ApiClientOptions = {}) {
   const baseUrl = apiBaseUrlSchema.parse(
     options.baseUrl ?? process.env.EXPO_PUBLIC_OTR_API_BASE_URL,
   );
-  const fetchImplementation = options.fetchImplementation ?? fetch;
+  const isolatedQa = readIsolatedNativeQa();
+  if (isolatedQa && baseUrl !== isolatedQa.apiOrigin)
+    throw Error("MCP_ISOLATED_QA_API_ORIGIN_MISMATCH");
+  // An unreviewed transport may contain dispatch guards. Refuse it rather than dropping them.
+  if (isolatedQa && options.fetchImplementation)
+    throw Error("MCP_ISOLATED_QA_FETCH_OVERRIDE_FORBIDDEN");
+  const send: ApiFetch = isolatedQa
+    ? (url: string, init: RequestInit) =>
+      isolatedNativeQaFetch(isolatedQa.apiOrigin, url, init, options.assertRequestCurrent)
+    : options.fetchImplementation ?? fetch;
+  const fetchImplementation = options.wrapFetch?.(send) ?? send;
   const timeoutMs = options.timeoutMs ?? 15_000;
 
   async function request<T>(

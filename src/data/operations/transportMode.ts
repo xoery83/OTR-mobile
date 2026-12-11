@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readIsolatedNativeQa } from "./isolatedNativeQa";
 const transportModeSchema = z.enum(["fake", "dev"]);
 export function getSyncTransportMode() {
   return transportModeSchema.parse(process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT ?? "fake");
@@ -14,7 +15,11 @@ export function hasNativeTripQaScope() {
 }
 
 export function isGeneralAccountCloudSyncEnabled() {
-  return !hasNativeTripQaScope() &&
-    isDevSyncTransport() &&
-    process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art";
+  if (hasNativeTripQaScope() || !isDevSyncTransport()) return false;
+  try {
+    const origin = readIsolatedNativeQa()?.apiOrigin ?? "https://api-dev.xoery.art";
+    return process.env.EXPO_PUBLIC_OTR_API_BASE_URL === origin;
+  } catch {
+    return false;
+  }
 }

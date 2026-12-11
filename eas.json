@@ -23,6 +23,14 @@
         "EXPO_PUBLIC_OTR_DEV_SUPABASE_URL": "https://tuqigdxrvrerfewsxqgm.supabase.co"
       }
     },
+    "mcp-isolated-qa": {
+      "extends": "preview",
+      "env": {
+        "OTR_IOS_VARIANT": "mcp-isolated-qa",
+        "EXPO_PUBLIC_OTR_MCP_ISOLATED_QA": "1",
+        "EXPO_PUBLIC_OTR_SYNC_TRANSPORT": "dev"
+      }
+    },
     "production": {
       "env": {
         "OTR_IOS_VARIANT": "production"

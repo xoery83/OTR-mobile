@@ -108,11 +108,11 @@ export function createCoreV2Transport(
   CoreCandidatePublicationTransport &
   CoreSourcePlanTransport &
   CoreSourcePlanReadTransport {
-  const api = (ctx: AccountRequestContext, maximum = 1048576, fetchImplementation = options.fetchImplementation) =>
+  const api = (ctx: AccountRequestContext, maximum = 1048576, wrapFetch = options.wrapFetch) =>
     createAuthenticatedApiClient(
       {
         ...options,
-        fetchImplementation,
+        wrapFetch,
         maxResponseBytes: maximum,
         parseBoundedResponseText: (text) => parseCoreJson(text, maximum),
       },
@@ -390,65 +390,68 @@ export function createCoreV2Transport(
       const command = validateCoreCommand(input);
       if (command.tripId !== ctx.tripId) throw new Error("CORE_SCOPE_MISMATCH");
       // The authenticated client resolves the token and checks its bounded request before fetch.
-      const fetchCommand: typeof fetch = async (input, init) => {
-        const assertCurrent = () => {
-          assertAccountRequestGeneration(ctx);
-          if (init?.signal?.aborted) throw Error("CORE_REQUEST_CANCELED");
-        };
-        assertCurrent();
-        await beforeFetch?.(assertCurrent);
-        assertCurrent();
-        const response = await (options.fetchImplementation ?? fetch)(input, init);
-        if ((response.status === 401 || response.status === 503) && afterConfirmedRejection) {
-          const authenticationRejected = response.status === 401;
-          const codes = authenticationRejected
-            ? z.enum(["AUTH_REQUIRED", "INVALID_SESSION"])
-            : z.literal(coreCommandLockRolledBackCode);
-          const boundary = createRequestBoundary(options.timeoutMs ?? 15000, init?.signal ?? undefined, assertCurrent);
-          try {
-            let payload: unknown;
+      const wrapCommand: NonNullable<ApiClientOptions["wrapFetch"]> = (send) => {
+        const wrapped = options.wrapFetch?.(send) ?? send;
+        return async (input, init) => {
+          const assertCurrent = () => {
+            assertAccountRequestGeneration(ctx);
+            if (init?.signal?.aborted) throw Error("CORE_REQUEST_CANCELED");
+          };
+          assertCurrent();
+          await beforeFetch?.(assertCurrent);
+          assertCurrent();
+          const response = await wrapped(input, init);
+          if ((response.status === 401 || response.status === 503) && afterConfirmedRejection) {
+            const authenticationRejected = response.status === 401;
+            const codes = authenticationRejected
+              ? z.enum(["AUTH_REQUIRED", "INVALID_SESSION"])
+              : z.literal(coreCommandLockRolledBackCode);
+            const boundary = createRequestBoundary(options.timeoutMs ?? 15000, init?.signal ?? undefined, assertCurrent);
             try {
-              payload = await readBoundedJson(response.clone(), 8192, boundary);
-            } catch (error) {
-              if (authenticationRejected) throw error;
-              boundary.assertCurrent();
-              // An unreadable body cannot clear the dispatch marker. Preserve HTTP retry advice.
-              void response.body?.cancel().catch(() => undefined);
-              return boundedJsonResponse(null, { status: response.status, headers: response.headers });
-            }
-            const proof = z.object({
-              error: z.object({
-                code: codes,
-                requestId: coreUuid,
-              }),
-            }).safeParse(payload);
-            if (proof.success && proof.data.error.requestId === response.headers.get("x-request-id")) {
-              await afterConfirmedRejection(boundary.assertCurrent);
-              if (!authenticationRejected) {
-                throw new ConfirmedRollbackError(
-                  "Core command transaction rolled back.",
-                  "http",
-                  503,
-                  coreCommandLockRolledBackCode,
-                  undefined,
-                  proof.data.error.requestId,
-                );
+              let payload: unknown;
+              try {
+                payload = await readBoundedJson(response.clone(), 8192, boundary);
+              } catch (error) {
+                if (authenticationRejected) throw error;
+                boundary.assertCurrent();
+                // An unreadable body cannot clear the dispatch marker. Preserve HTTP retry advice.
+                void response.body?.cancel().catch(() => undefined);
+                return boundedJsonResponse(null, { status: response.status, headers: response.headers });
               }
-            } else if (authenticationRejected) {
-              throw new ApiClientError("Core authentication outcome is unknown.", "http", 401);
+              const proof = z.object({
+                error: z.object({
+                  code: codes,
+                  requestId: coreUuid,
+                }),
+              }).safeParse(payload);
+              if (proof.success && proof.data.error.requestId === response.headers.get("x-request-id")) {
+                await afterConfirmedRejection(boundary.assertCurrent);
+                if (!authenticationRejected) {
+                  throw new ConfirmedRollbackError(
+                    "Core command transaction rolled back.",
+                    "http",
+                    503,
+                    coreCommandLockRolledBackCode,
+                    undefined,
+                    proof.data.error.requestId,
+                  );
+                }
+              } else if (authenticationRejected) {
+                throw new ApiClientError("Core authentication outcome is unknown.", "http", 401);
+              }
+            } catch (error) {
+              void response.body?.cancel().catch(() => undefined);
+              throw error;
+            } finally {
+              boundary.close();
             }
-          } catch (error) {
-            void response.body?.cancel().catch(() => undefined);
-            throw error;
-          } finally {
-            boundary.close();
           }
-        }
-        return response;
+          return response;
+        };
       };
       return validate(
         ctx,
-        await api(ctx, undefined, beforeFetch ? fetchCommand : undefined)
+        await api(ctx, undefined, beforeFetch ? wrapCommand : undefined)
           .post(path(ctx) + "/commands", command, z.unknown(), headers),
         command.operationId,
       );
