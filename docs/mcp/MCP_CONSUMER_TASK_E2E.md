@@ -67,8 +67,12 @@ zero attempts and no server receipt. After launch, with no new form
 submission, isolated PostgreSQL matched the original operation and intent
 digest to one APPLIED receipt. The same P3 Item advanced from revision 2 to
 3, with the edited Item title, original property name, and 10:30 checkout.
-The existing QA1055 bundle remained installed. An actual Claude tool read of
-revision 3 and timed foreground MCP-to-Native sync remain to be verified.
+A separate first-party Email OTP session read the updated Collection and
+original receipt over HTTPS. The address and notes remained present. At that
+time the Reader returned Claude EXPIRED and ChatGPT UNAVAILABLE. The test
+logged out only its first-party session. The existing QA1055 bundle remained
+installed. An actual Claude tool read of revision 3 and timed foreground
+MCP-to-Native sync remain to be verified.
 
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
