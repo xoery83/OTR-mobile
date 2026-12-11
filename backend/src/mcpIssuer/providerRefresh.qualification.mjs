@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const candidatePath = pathToFileURL(resolve(process.argv[2]));
+const { createMcpIssuer, createMcpIssuerAuthority, createSupabaseMcpIdentity } =
+  await import(candidatePath);
+// This test uses the pinned provider's in-memory adapter. Persistence is tested
+// separately by the PostgreSQL qualifications.
+const { default: MemoryAdapter } = await import(
+  new URL("./node_modules/oidc-provider/lib/adapters/memory_adapter.js", candidatePath)
+);
+
+const issuer = "https://127.0.0.1";
+const resource = "https://mcp.example.invalid/mcp";
+const authIssuer = "https://auth.example.invalid/auth/v1";
+const accountId = randomUUID();
+const clientId = randomUUID();
+const authSessionId = randomUUID();
+const jwk = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" });
+const rows = new Map();
+let continuityAvailable = true;
+const identity = createSupabaseMcpIdentity({
+  issuer: authIssuer,
+  publishableKey: "sb_publishable_fixture",
+  maxLifetimeMs: 120_000,
+  key: async () => { throw Error("No login token in this fixture"); },
+  readContinuity: async () => continuityAvailable ? "ACTIVE" : "UNKNOWN",
+});
+const verifyActiveGrant = createMcpIssuerAuthority({
+  read: async ({ grantId }) => rows.get(grantId) ?? null,
+  checkIdentity: identity.check,
+  verifyConsent: async ({ grantId }) => {
+    const row = rows.get(grantId);
+    return {
+      accountId: row.accountId,
+      sessionId: row.sessionId,
+      evidenceId: row.consentEvidenceId,
+      policyHash: row.policyHash,
+      expiresAt: row.expiresAt,
+      scopes: ["otr.trips.read"],
+    };
+  },
+});
+const provider = createMcpIssuer({
+  issuer,
+  resource,
+  clients: [{
+    client_id: clientId,
+    client_name: "Isolated qualification",
+    token_endpoint_auth_method: "none",
+    redirect_uris: ["https://client.example.invalid/callback"],
+  }],
+  jwks: { keys: [{ ...jwk, kid: "qualification" }] },
+  cookieKeys: [randomBytes(32).toString("hex")],
+  adapter: { Adapter: MemoryAdapter, transaction: run => run() },
+  verifyBrowserAccount: async () => null,
+  verifyActiveGrant,
+});
+const client = await provider.Client.find(clientId);
+
+async function issue(authorityExpiry) {
+  const grant = new provider.Grant({ clientId, accountId });
+  grant.addOIDCScope("openid offline_access");
+  grant.addResourceScope(resource, "openid");
+  const grantId = await grant.save();
+  rows.set(grantId, {
+    issuer, resource, clientId, accountId, grantId, authIssuer, authSessionId,
+    sessionId: randomUUID(),
+    consentEvidenceId: randomUUID(),
+    policyHash: "a".repeat(64),
+    authenticatedAt: authorityExpiry - 120_000,
+    loginExpiresAt: authorityExpiry,
+    identityExpiresAt: authorityExpiry,
+    expiresAt: authorityExpiry,
+  });
+  return new provider.RefreshToken({
+    client, accountId, grantId, resource,
+    scope: "openid offline_access",
+    gty: "authorization_code",
+  }).save();
+}
+
+const expired = await issue(Date.now() - 10_000);
+const current = await issue(Date.now() + 60_000);
+const interrupted = await issue(Date.now() + 60_000);
+const server = createServer(provider.callback());
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", resolve);
+});
+
+try {
+  async function refresh(refreshToken) {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + "/token", {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: clientId,
+        refresh_token: refreshToken,
+      }),
+    });
+    return { status: response.status, body: await response.json() };
+  }
+
+  assert.equal((await provider.RefreshToken.find(expired))?.isExpired, false);
+  const denied = await refresh(expired);
+  assert.equal(denied.status, 400);
+  assert.equal(denied.body.error, "invalid_grant");
+  assert.equal("access_token" in denied.body, false);
+  assert.equal(Boolean((await provider.RefreshToken.find(expired))?.consumed), false);
+
+  const accepted = await refresh(current);
+  assert.equal(accepted.status, 200);
+  assert.equal(typeof accepted.body.refresh_token, "string");
+  assert.notEqual(accepted.body.refresh_token, current);
+  assert.equal(Boolean((await provider.RefreshToken.find(current))?.consumed), true);
+  const access = await provider.AccessToken.find(accepted.body.access_token);
+  assert.equal(access.aud, resource);
+  assert.equal(access.clientId, clientId);
+  assert.equal(access.accountId, accountId);
+
+  continuityAvailable = false;
+  const unavailable = await refresh(interrupted);
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.body.error, "temporarily_unavailable");
+  assert.equal("access_token" in unavailable.body, false);
+  assert.equal(Boolean((await provider.RefreshToken.find(interrupted))?.consumed), false);
+  continuityAvailable = true;
+  const recovered = await refresh(interrupted);
+  assert.equal(recovered.status, 200);
+  assert.equal(typeof recovered.body.refresh_token, "string");
+  assert.notEqual(recovered.body.refresh_token, interrupted);
+  console.log("MCP issuer refresh expiry, Resource inheritance and continuity recovery passed");
+} finally {
+  await new Promise(resolve => server.close(resolve));
+}
