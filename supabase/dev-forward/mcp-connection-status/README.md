@@ -47,3 +47,58 @@ verified authorization-ID-to-session link for one-screen consent.
 
 [Grant and revoke source](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go) ·
 [Session lookup source](https://github.com/supabase/auth/blob/v2.199.0/internal/api/auth.go)
+
+
+## Same-session refreshed bearer proof
+
+**Sydney Shared DEV deployment is blocked on storage and privilege design.**
+Read-only inspection found gateway-wide SELECT and UPDATE on
+`public.otr_mcp_managed_consents`, effective on all 12 current columns.
+PostgreSQL would extend both privileges to the new column. The candidate
+SQL rejects table-wide SELECT, UPDATE or INSERT before changing the table.
+The fixture permits isolated use under restricted column grants.
+
+Two viable options need a separate Auth decision.
+
+1. Convert the gateway's table-wide privileges to the exact existing columns
+   before adding the proof column. Qualify all managed consent readers and
+   writers, including any whole-row selects, and preserve all other grants.
+2. Put the minimal proof in an Auth-owned relation accessible through
+   restricted functions only. That introduces durable storage and needs
+   explicit approval under the current scope.
+
+This forward change depends on the existing signed-window Reader migration
+and the deployed Managed Consent table and gateway role. Apply as postgres
+through the protected Auth path. Verify postgres ownership of both functions,
+SECURITY DEFINER, gateway-only execute, and no gateway SELECT on auth.sessions.
+Capture the existing table ACL and column ACLs before and after the migration
+with the read-only queries below. Keep the existing consent grants exactly
+as found. The ordinary tool binding selects only the previously used columns.
+The observer uses only its function grant. No table or column grant is needed.
+
+```sql
+SELECT relowner::regrole AS owner, relacl
+FROM pg_catalog.pg_class
+WHERE oid = 'public.otr_mcp_managed_consents'::regclass;
+SELECT attname, attacl
+FROM pg_catalog.pg_attribute
+WHERE attrelid = 'public.otr_mcp_managed_consents'::regclass
+  AND attnum > 0 AND NOT attisdropped
+ORDER BY attnum;
+```
+
+The new nullable column has no historical backfill. Deploy the matching
+gateway code after SQL and retain the prior Writer runtime for rollback.
+No provider binding or issuer setting changes.
+
+Verify the exact registered test Account and configured Client after an
+actual same-session refresh while the original signed window has ended and
+the original Consent remains valid. Check a normal tool call, the same-Account
+Reader result, and that the original decision and expiry are unchanged.
+An ambiguous, ended or revoked session still cannot become Connected.
+
+For rollback, restore the previous Writer runtime first. Apply
+`20261210000100_mcp_refreshed_status_bearer.rollback.sql` as postgres.
+It restores the original read function and removes only the optional
+observation function and its status column. Keep the original Consent rows
+and issuer sessions. The Reader again uses only the signed expiry.

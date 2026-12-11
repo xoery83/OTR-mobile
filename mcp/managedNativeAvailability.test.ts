@@ -26,6 +26,8 @@ async function fixture(
     audience?: string | string[];
     connectionClients?: boolean | "mismatch" | "mixed";
     verifiedConnection?: boolean;
+    originalBearerExpiresAt?: number;
+    observeConnectionBearer?: ManagedNativeConsent["observeConnectionBearer"];
     grants?: unknown;
   } = {},
 ) {
@@ -81,6 +83,7 @@ async function fixture(
   };
   const consent: ManagedNativeConsent = {
     version: "managed-api-v1",
+    observeConnectionBearer: overrides.observeConnectionBearer,
     ...(overrides.verifiedConnection !== undefined && {
       isConnectionCurrent: vi.fn(async () => overrides.verifiedConnection!),
     }),
@@ -104,6 +107,7 @@ async function fixture(
       clientId,
       sessionId,
       evidenceId: randomUUID(),
+      originalBearerExpiresAt: overrides.originalBearerExpiresAt,
       policyId: policy.policy.id,
       policyVersion: policy.policy.version,
       policyHash: policy.policyHash,
@@ -510,3 +514,28 @@ it.each([false, true])("scopes a mixed provider map to a pinned client when stan
     standardRegistration ? [f.clientId, f.otherClientId] : [f.clientId],
   );
 });
+
+it.each(["newer", "same-or-older-expiry", "other-client", "observation-failed", "issuer-rejected"] as const)(
+  "records status evidence only after successful configured-client authorization (%s)",
+  async (kind) => {
+    const observe = vi.fn(async () => {
+      if (kind === "observation-failed") throw Error("synthetic unavailable");
+    });
+    const f = await fixture({
+      connectionClients: kind === "other-client" ? "mismatch" : true,
+      originalBearerExpiresAt: kind === "same-or-older-expiry" ? Date.now() + 120_000 : Date.now() - 60_000,
+      observeConnectionBearer: observe,
+      ...(kind === "issuer-rejected" && { issuerRevoked: () => true }),
+    });
+
+    expect((await f.host(f.request()))?.status).toBe(kind === "issuer-rejected" ? 401 : 200);
+    if (kind === "newer" || kind === "observation-failed") {
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(observe).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId: f.accountId, clientId: f.clientId }),
+        expect.any(String),
+        expect.any(AbortSignal),
+      );
+    } else expect(observe).not.toHaveBeenCalled();
+  },
+);

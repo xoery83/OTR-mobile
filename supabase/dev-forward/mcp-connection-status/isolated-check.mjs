@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 assert(process.argv[2], "Pass the isolated PGlite module path");
 const { PGlite } = await import(pathToFileURL(process.argv[2]).href);
 const db = new PGlite();
+const grantBindingColumns = `GRANT SELECT (
+  id, secret_hash, oauth_session, native_snapshot, policy, state,
+  challenge_expires_at, consent_expires_at, session_key
+) ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway`;
 try {
   await db.exec(`
  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -12,8 +16,10 @@ try {
  CREATE TABLE auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, oauth_client_id uuid, not_after timestamptz);
  CREATE TABLE public.otr_mcp_managed_consents (
    state text, session_key text, oauth_session jsonb, policy jsonb,
-   decided_at timestamptz, consent_expires_at timestamptz
+   decided_at timestamptz, consent_expires_at timestamptz, id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+   secret_hash text, native_snapshot jsonb, challenge_expires_at timestamptz
  );
+ ${grantBindingColumns};
  `);
   await db.exec(
     await readFile(
@@ -119,8 +125,104 @@ try {
     "DELETE FROM public.otr_mcp_managed_consents WHERE state='REVOKED'; UPDATE public.otr_mcp_managed_consents SET oauth_session=jsonb_set(oauth_session,'{expiresAt}','10'::jsonb);",
   );
   assert.equal(await read(), false);
+  const forward = await readFile(
+    new URL("./20261210000100_mcp_refreshed_status_bearer.sql", import.meta.url),
+    "utf8",
+  );
+  await db.exec("GRANT SELECT, UPDATE ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway");
+  await assert.rejects(db.exec(forward), /requires no table-wide gateway SELECT, UPDATE or INSERT/);
+  await db.exec(`ROLLBACK;
+    REVOKE SELECT, UPDATE ON public.otr_mcp_managed_consents FROM otr_trip_core_v2_gateway;
+    ${grantBindingColumns};`);
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM pg_attribute
+    WHERE attrelid='public.otr_mcp_managed_consents'::regclass
+      AND attname='status_bearer_expires_ms'`)).rows[0].n, 0);
+  await db.exec(forward);
+  const readBinding = `SELECT id::text, secret_hash, oauth_session, native_snapshot, policy, state,
+   (extract(epoch FROM challenge_expires_at)*1000)::bigint::text AS challenge_expires_ms,
+   (extract(epoch FROM consent_expires_at)*1000)::bigint::text AS consent_expires_ms
+   FROM public.otr_mcp_managed_consents
+   WHERE oauth_session->>'issuer'=$1
+   AND oauth_session->>'accountId'=$2 AND oauth_session->>'clientId'=$3
+   AND oauth_session->>'sessionId'=$4 AND policy->>'policyHash'=$5
+   AND state='APPROVED' AND consent_expires_at>clock_timestamp()
+   AND NOT EXISTS (
+     SELECT 1 FROM public.otr_mcp_managed_consents AS revoked
+     WHERE revoked.session_key=$2 || ':' || $4 AND revoked.state='REVOKED'
+   ) LIMIT 2`;
+  assert.equal((await asGateway((tx) => tx.query(
+    readBinding, [issuer, actor, client, session, policy],
+  ))).rows.length, 1, "ordinary binding is read under existing column-level privileges");
+  for (const denied of [
+    "SELECT to_jsonb(consent) FROM public.otr_mcp_managed_consents AS consent",
+    "SELECT status_bearer_expires_ms FROM public.otr_mcp_managed_consents",
+    "UPDATE public.otr_mcp_managed_consents SET status_bearer_expires_ms=1",
+  ]) {
+    await assert.rejects(asGateway((tx) => tx.query(denied)), { code: "42501" });
+  }
+  const approval = (await db.query(
+    "SELECT id, oauth_session, decided_at, consent_expires_at FROM public.otr_mcp_managed_consents WHERE state='APPROVED'",
+  )).rows[0];
+  const proof = Date.now() + 180_000;
+  const observe = "SELECT public.mcp_managed_observe_status_bearer($1,$2,$3,$4,$5,$6,$7)";
+  const call = (args = [approval.id, actor, client, session, issuer, policy, proof]) =>
+    asGateway((tx) => tx.query(observe, args));
+  assert.equal(await read(), false);
+  await call();
+  assert.equal(await read(), false, "no open Managed session lock row");
+  await db.query(
+    "INSERT INTO public.otr_mcp_managed_consents (state,session_key) VALUES ('SESSION_OPEN',$1)",
+    [actor + ":" + session],
+  );
+  await call([approval.id, actor, foreign, session, issuer, policy, proof]);
+  await call([approval.id, actor, client, secondSession, issuer, policy, proof]);
+  await call([approval.id, foreign, client, session, issuer, policy, proof]);
+  await call([approval.id, actor, client, session, issuer, "b".repeat(64), proof]);
+  assert.equal(await read(), false, "mismatched proofs do not advance status");
+  await call();
+  assert.equal(await read(), true, "live newer bearer restores status on the approved session");
+  await call([approval.id, actor, client, session, issuer, policy, proof - 1000]);
+  const unchanged = (await db.query(
+    "SELECT id, oauth_session, decided_at, consent_expires_at, status_bearer_expires_ms FROM public.otr_mcp_managed_consents WHERE id=$1",
+    [approval.id],
+  )).rows[0];
+  assert.equal(Number(unchanged.status_bearer_expires_ms), proof);
+  delete unchanged.status_bearer_expires_ms;
+  assert.deepEqual(unchanged, approval, "original signed expiry and approval are immutable");
+  await db.query("UPDATE auth.sessions SET user_id=$1, oauth_client_id=$2 WHERE id=$3", [actor, client, secondSession]);
+  assert.equal(await read(), false, "refreshed evidence cannot promote ambiguous sessions");
+  await db.query("DELETE FROM auth.sessions WHERE id=$1", [secondSession]);
+  await db.exec("UPDATE public.otr_mcp_managed_consents SET state='REVOKED' WHERE state='SESSION_OPEN'");
+  await call([approval.id, actor, client, session, issuer, policy, proof + 1000]);
+  assert.equal(await read(), false, "revoked session cannot be restored");
+  await db.exec(`UPDATE public.otr_mcp_managed_consents SET state='SESSION_OPEN' WHERE state='REVOKED';
+    UPDATE public.otr_mcp_managed_consents SET consent_expires_at=now() WHERE state='APPROVED'`);
+  await call([approval.id, actor, client, session, issuer, policy, proof + 1000]);
+  assert.equal(await read(), false, "expired consent cannot be restored");
+  assert.equal(Number((await db.query(
+    "SELECT status_bearer_expires_ms FROM public.otr_mcp_managed_consents WHERE id=$1", [approval.id],
+  )).rows[0].status_bearer_expires_ms), proof);
+  for (const role of ["anon", "authenticated", "service_role"])
+    await assert.rejects(withRole(role, (tx) => tx.query(observe, [
+      approval.id, actor, client, session, issuer, policy, proof,
+    ])), { code: "42501" });
+  const owner = (await db.query(`SELECT pg_get_userbyid(proowner) AS owner, prosecdef
+    FROM pg_proc WHERE oid='public.mcp_managed_observe_status_bearer(uuid,uuid,uuid,uuid,text,text,bigint)'::regprocedure`)).rows[0];
+  assert.deepEqual(owner, { owner: "postgres", prosecdef: true });
+  await db.exec(await readFile(
+    new URL("./20261210000100_mcp_refreshed_status_bearer.rollback.sql", import.meta.url),
+    "utf8",
+  ));
+  assert.equal(await read(), false, "rollback restores the signed-expiry-only Reader");
+  const rolledBack = (await db.query(
+    "SELECT id, oauth_session, decided_at FROM public.otr_mcp_managed_consents WHERE id=$1",
+    [approval.id],
+  )).rows[0];
+  assert.deepEqual(rolledBack, {
+    id: approval.id, oauth_session: approval.oauth_session, decided_at: approval.decided_at,
+  });
   console.log(
-    "Auth SQL candidate PASS: exact session, ambiguous same-client sessions, foreign account/client/issuer/policy, future grant, privilege boundary, issuer expiry, revocation, signed expiry",
+    "Auth SQL candidate PASS: exact session, ambiguous same-client sessions, foreign account/client/issuer/policy, future grant, privilege boundary, issuer expiry, revocation, signed expiry, monotonic refreshed proof, immutable approval",
   );
 } catch (error) {
   console.error(
