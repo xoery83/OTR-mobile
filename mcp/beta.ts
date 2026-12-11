@@ -258,6 +258,7 @@ export function createBetaMcpHandler(
     ) => ReturnType<NonNullable<McpOptions["authorize"]>>;
     evidence?: (event: BetaEvidence) => void;
     observeRpc?: (event: BetaRpcObservation) => void;
+    observeSuccessfulRead?: (authorization: McpAuthorization, signal: AbortSignal) => Promise<void>;
     acceptanceCaptureReady?: (event: BetaEvidence) => boolean;
     preserveCompletedWriteReceipt?: boolean;
     legacyTripRead?: boolean;
@@ -328,6 +329,18 @@ export function createBetaMcpHandler(
       });
     } catch {
       /* observation cannot change execution */
+    }
+  };
+  const observeSuccessfulRead = async () => {
+    if (!options.observeSuccessfulRead) return;
+    const { auth, boundary } = requestContext();
+    const observation = createRequestBoundary(250, boundary.signal);
+    try {
+      await observation.run(() => options.observeSuccessfulRead!(auth, observation.signal));
+    } catch {
+      // Losing status evidence does not change a validated tool response.
+    } finally {
+      observation.close();
     }
   };
   const buildServer = () => {
@@ -457,7 +470,7 @@ export function createBetaMcpHandler(
               scopes: [...requestContext().auth.scopes],
             },
           });
-        return active()
+        const response = active()
           ? result({
               accountId: requestContext().auth.accountId,
               clientId: requestContext().auth.clientId,
@@ -465,6 +478,8 @@ export function createBetaMcpHandler(
               scopes: [...requestContext().auth.scopes],
             })
           : result({ error: { code: "AUTH_REQUIRED" } }, true);
+        if (options.observeSuccessfulRead && !response.isError) await observeSuccessfulRead();
+        return response;
       },
     );
     server.registerTool(
@@ -1195,6 +1210,7 @@ export function createBetaMcpHandler(
               );
             // Validate without replacing the original owning receipt with a parsed/model result.
             betaResponseSchema(c.capabilityId).parse(body);
+            if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
               outcome: "SERVER_RESPONSE",
               capabilityId: c.capabilityId,

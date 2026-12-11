@@ -78,6 +78,7 @@ try {
 
   await pg.query("SET ROLE otr_mcp_oauth_state");
   const status = createMcpIssuerConnectionObservations({
+    authIssuer: "https://native.example.invalid/auth/v1",
     issuer,
     clients: { chatgpt: clientId },
     accessTokenKey: () => accessKey,

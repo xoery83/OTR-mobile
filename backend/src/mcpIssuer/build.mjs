@@ -16,6 +16,7 @@ await build({
   stdin: {
     contents: [
       "provider.mjs",
+      "candidate.mjs",
       "issuerHttp.mjs",
       "bearer.mjs",
       "interaction.mjs",
@@ -58,10 +59,15 @@ await build({
           );
           // The existing validator loads AJV v6 through createRequire. Bundle that exact dependency.
           if (path.endsWith("/docs/mcp/beta-layer2/schema/validate.ts")) {
-            contents = contents.replace(
-              /const require = createRequire\(import\.meta\.url\),\s*Ajv = require\("ajv"\);/,
-              'import Ajv from "ajv";',
-            );
+            contents = contents
+              .replace(
+                /const require = createRequire\(import\.meta\.url\),\s*Ajv = require\("ajv"\);/,
+                'import Ajv from "ajv";',
+              )
+              .replace(
+                "if (process.argv[1] === fileURLToPath(import.meta.url)) {",
+                "if (false) {",
+              );
           }
           if (contents !== input) return { contents, loader: "ts" };
         });

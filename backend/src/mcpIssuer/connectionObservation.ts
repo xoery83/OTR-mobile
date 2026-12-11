@@ -26,6 +26,7 @@ export type McpIssuerObservedRead = Readonly<z.infer<typeof proofSchema>>;
 
 export function createMcpIssuerConnectionObservations(options: {
   issuer: string;
+  authIssuer: string;
   pin: McpConsentPolicyPin;
   clients: Readonly<{ chatgpt?: string; claude?: string }>;
   query: (
@@ -35,12 +36,12 @@ export function createMcpIssuerConnectionObservations(options: {
   ) => Promise<{ rows: unknown[] }>;
   accessTokenKey: (opaqueTokenId: string) => string;
 }) {
-  const { issuer, pin, query, accessTokenKey } = options;
+  const { issuer, authIssuer, pin, query, accessTokenKey } = options;
   const clients = { ...options.clients };
   const read: McpIssuerConnectionRead = async ({ signal, ...wanted }) => {
     signal.throwIfAborted();
     const result = await query(
-      'SELECT state, scope, "expiresAt"::text, "usableUntil"::text FROM mcp_oauth_state.mcp_issuer_connection_snapshot($1,$2,$3::uuid,$4,$5,$6,$7)',
+      'SELECT state, scope, "expiresAt"::text, "usableUntil"::text FROM mcp_oauth_state.mcp_issuer_connection_snapshot($1,$2,$3::uuid,$4,$5,$6,$7,$8)',
       [
         wanted.issuer,
         wanted.resource,
@@ -49,6 +50,7 @@ export function createMcpIssuerConnectionObservations(options: {
         pin.policy.id,
         pin.policy.version,
         wanted.policyHash,
+        authIssuer,
       ],
       signal,
     );
