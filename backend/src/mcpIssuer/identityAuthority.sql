@@ -27,5 +27,8 @@ REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)
 FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)
 TO otr_mcp_oauth_state;
+-- The connection snapshot can be owned by postgres while this helper is owned by supabase_admin.
+GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)
+TO postgres;
 
 COMMIT;

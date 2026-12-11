@@ -85,9 +85,18 @@ export function createMcpIssuerDeploymentPorts(options: {
       SELECT pg_has_role(current_user, 'otr_mcp_oauth_state', 'USAGE')
           AND NOT (r.rolsuper OR r.rolbypassrls)
           AND to_regclass('mcp_oauth_state.grant_observations') IS NOT NULL
-          AND to_regprocedure('mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)') IS NOT NULL
-          AND to_regprocedure('mcp_oauth_state.mcp_issuer_connection_snapshot(text,text,uuid,text,text,text,text,text)') IS NOT NULL AS ok
-        FROM pg_roles r WHERE r.rolname = current_user
+          AND identity.prosecdef AND snapshot.prosecdef
+          AND has_schema_privilege(r.oid, snapshot.pronamespace, 'USAGE')
+          AND has_schema_privilege(snapshot.proowner, identity.pronamespace, 'USAGE')
+          AND has_function_privilege(r.oid, identity.oid, 'EXECUTE')
+          AND has_function_privilege(r.oid, snapshot.oid, 'EXECUTE')
+          AND has_function_privilege(snapshot.proowner, identity.oid, 'EXECUTE') AS ok
+        FROM pg_roles r
+        JOIN pg_proc identity ON identity.oid =
+          to_regprocedure('mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)')
+        JOIN pg_proc snapshot ON snapshot.oid =
+          to_regprocedure('mcp_oauth_state.mcp_issuer_connection_snapshot(text,text,uuid,text,text,text,text,text)')
+        WHERE r.rolname = current_user
     `);
     return rows.length === 1 && rows[0].ok === true;
   }
