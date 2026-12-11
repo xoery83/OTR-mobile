@@ -50,3 +50,38 @@ These are local Data API and Storage policy results. The Shared DEV gate
 requires checks through the actual hosted Data API and Storage API and the
 existing ChatGPT connection, with the qualified Hosted issuer. This candidate
 does not enable Claude or change token issuance.
+
+## Existing issuer Hook
+
+The separately gated issuer forward changes the existing signed-claims Hook
+only after the session resource column and both Data API and Storage denies
+are in place. It preserves the historical ChatGPT branch and reduces the
+qualified issuer's exact dual audience to the canonical singleton for a
+non-Guest authenticated OAuth session with client and session identity.
+Only the issuer-provided audience can trigger this normalization. It never
+derives resource authority from a client ID, scope, email or callback.
+
+On 11 December the Sydney Hook owner, invoker mode, ACL and body hash matched
+the archived baseline. The session resource column was still absent, so the
+issuer forward is intentionally ineligible. A column alone is insufficient
+to approve production of the dual audience. The owning Auth readback must
+confirm actual resource binding on code exchange and refresh for the
+qualified hosted release before the forward is authorized.
+
+The exact SQL was checked against PostgreSQL 16.16 for both missing
+prerequisites, additional audiences, foreign resource, missing identity,
+service and Guest claims, ordinary login, and exact rollback. The actual
+issuer Hook invocation was also exercised over the existing GoTrue API on
+the isolated release-based upstream candidate. Both S256 code exchange and
+refresh reached the two issuer identity routes. The historical ChatGPT
+client without a stored resource retained its singleton on exchange and
+refresh. Ordinary login retained the original first-party audience.
+
+After the issuer is qualified, coordinate the protected guard forward first,
+then the Hook forward. Verify signed claims and live Data API and Storage
+rejection, ordinary App access and existing ChatGPT access before enabling
+the persistent registered-client configuration. Retain the original
+ChatGPT status binding and use the independently registered Claude client
+for its own status binding. Only then run the new Claude Account’s first
+authorization and read. The issuer rollback restores only the exact prior
+Hook. Keep the Data API and Storage denies for the token drain described above.
