@@ -26,7 +26,7 @@ SELECT set_config('otr.test.candidate_expense',
 
 DO $assert_acl$
 DECLARE
-  entry_point regprocedure := 'mcp_oauth_state.mcp_issuer_execute_typed_expense(uuid,uuid,uuid,jsonb,text,bigint,jsonb,text,jsonb,jsonb)'::regprocedure;
+  entry_point regprocedure := 'mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(uuid,uuid,uuid,jsonb,text,bigint,jsonb,text,jsonb,jsonb)'::regprocedure;
   original regprocedure := 'public.ledger_execute_expense_v2(uuid,uuid,uuid,jsonb,text,bigint,jsonb,text,jsonb,jsonb,jsonb)'::regprocedure;
   writer constant text := 'otr_mcp_expense_writer_gateway';
 BEGIN
@@ -74,12 +74,14 @@ DECLARE
   );
   result jsonb;
   replay jsonb;
+  previous_candidate_replay jsonb;
+  equivalent jsonb;
 BEGIN
   IF session_user <> 'otr_mcp_expense_writer_gateway' THEN
     RAISE EXCEPTION 'Fixture did not use the dedicated Expense gateway session';
   END IF;
   BEGIN
-    PERFORM mcp_oauth_state.mcp_issuer_execute_typed_expense(
+    PERFORM mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(
       stranger, trip, expense, envelope, 'Synthetic actor denial', 0,
       NULL, 'DIRECT', prepared, NULL
     );
@@ -88,7 +90,7 @@ BEGIN
     IF SQLERRM <> 'TRIP_WRITE_FORBIDDEN' THEN RAISE; END IF;
   END;
   BEGIN
-    PERFORM mcp_oauth_state.mcp_issuer_execute_typed_expense(
+    PERFORM mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(
       actor, trip, expense, jsonb_set(envelope, '{patchOrIntent,type}', '"RESOLVE"'),
       'Synthetic scope denial', 0, NULL, 'DIRECT', prepared, NULL
     );
@@ -97,18 +99,39 @@ BEGIN
     IF SQLERRM <> 'INVALID_TYPED_COMMAND' THEN RAISE; END IF;
   END;
 
-  result := mcp_oauth_state.mcp_issuer_execute_typed_expense(
+  result := mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(
     actor, trip, expense, envelope, 'Synthetic Expense CREATE', 0, NULL, 'DIRECT', prepared, NULL
   );
-  replay := mcp_oauth_state.mcp_issuer_execute_typed_expense(
+  replay := mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(
     actor, trip, expense, envelope, 'Synthetic Expense CREATE', 0, NULL, 'DIRECT', prepared, NULL
   );
-  IF result #>> '{receipt,operationId}' IS DISTINCT FROM command
-    OR result #>> '{receipt,expenseId}' IS DISTINCT FROM expense::text
-    OR result #>> '{receipt,disposition}' IS DISTINCT FROM 'APPLIED'
-    OR replay IS DISTINCT FROM result
+  previous_candidate_replay := mcp_oauth_state.mcp_issuer_execute_typed_expense(
+    actor, trip, expense, envelope, 'Synthetic Expense CREATE', 0, NULL, 'DIRECT', prepared, NULL
+  );
+  IF result #>> '{data,receipt,operationId}' IS DISTINCT FROM command
+    OR result #>> '{data,receipt,expenseId}' IS DISTINCT FROM expense::text
+    OR result #>> '{data,receipt,disposition}' IS DISTINCT FROM 'APPLIED'
+    OR result -> 'freshBusinessMutation' IS DISTINCT FROM 'true'::jsonb
+    OR replay -> 'freshBusinessMutation' IS DISTINCT FROM 'false'::jsonb
+    OR replay -> 'data' IS DISTINCT FROM result -> 'data'
+    OR previous_candidate_replay IS DISTINCT FROM result -> 'data'
   THEN
     RAISE EXCEPTION 'Candidate Expense receipt or replay mismatch';
+  END IF;
+
+  equivalent := mcp_oauth_state.mcp_issuer_execute_typed_expense_with_evidence(
+    actor, trip, expense, envelope || jsonb_build_object(
+      'commandId', 'synthetic-equivalent-operation', 'idempotencyKey', 'synthetic-equivalent-operation',
+      'observedServerRevision', 1, 'boundExecutionRevision', 1,
+      'patchOrIntent', jsonb_build_object('type', 'UPDATE', 'patch', jsonb_build_object(
+        'descriptive', jsonb_build_object('title', prepared #>> '{entity,title}')))
+    ), NULL, 1, NULL, 'EQUIVALENT', result -> 'data', NULL
+  );
+  IF equivalent #>> '{data,receipt,operationId}' IS DISTINCT FROM 'synthetic-equivalent-operation'
+    OR equivalent #>> '{data,receipt,canonicalRevision}' IS DISTINCT FROM '1'
+    OR equivalent -> 'freshBusinessMutation' IS DISTINCT FROM 'false'::jsonb
+  THEN
+    RAISE EXCEPTION 'Equivalent intent produced new business mutation evidence';
   END IF;
 END;
 $assert_delegate$;

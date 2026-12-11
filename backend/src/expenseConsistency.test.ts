@@ -816,3 +816,53 @@ it("replays a closed candidate resolution from its original causal envelope with
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["candidate", "ordinary"] as const)(
+  "preserves the %s response on early replay and limits candidate side effects",
+  async (lane) => {
+    const input = command();
+    const saved = {
+      entity: base,
+      serverId: expenseId,
+      revision: base.revision,
+      updatedAt: base.updatedAt,
+      idempotentReplay: false,
+      receipt: {
+        commandId: input.envelope.commandId, operationId: input.envelope.commandId,
+        idempotencyKey: input.envelope.idempotencyKey, commandType: input.envelope.patchOrIntent.type,
+        intentSequence: input.envelope.intentSequence, expenseId,
+        canonicalRevision: base.revision, disposition: "APPLIED",
+      },
+    };
+    const paths: string[] = [];
+    const endpoint = "https://isolated-expense.example.invalid";
+    const onRateDemand = vi.fn();
+    vi.stubGlobal("fetch", async (input: string) => {
+      const name = new URL(input).pathname.split("/").at(-1)!;
+      paths.push(name);
+      return Response.json(name === "ledger_replay_expense_v2" ? saved : []);
+    });
+    try {
+      const gateway = createSupabaseMcpCandidateGateway(
+        { url: endpoint, publishableKey: "synthetic-public", secretKey: "synthetic-private", onRateDemand },
+        { approvedIsolatedAuthIssuer: endpoint + "/auth/v1", protectedSupabaseOrigins: [] },
+      );
+      const execute = vi.fn();
+      const params = [userId, tripId, expenseId, input.envelope.idempotencyKey, input] as const;
+      const result = lane === "candidate"
+        ? await gateway.executeCandidateExpenseCommand!(...params, execute)
+        : await gateway.executeExpenseCommand(...params);
+      expect(result).toEqual(saved);
+      expect(execute).not.toHaveBeenCalled();
+      if (lane === "candidate") {
+        expect(paths).toEqual(["ledger_replay_expense_v2"]);
+        expect(onRateDemand).not.toHaveBeenCalled();
+      } else {
+        expect(paths).toContain("reconcile_ledger_review_v2");
+        expect(onRateDemand).toHaveBeenCalledOnce();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

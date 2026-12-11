@@ -20,18 +20,18 @@ const signal = new AbortController().signal;
 it("checks the raw owner admission on the exact transaction and commits returned durable conflicts", async () => {
   const returned = { error: { code: "REVISION_CONFLICT" } };
   const query = vi.fn(async (sql: string) => ({
-    rows: sql.includes("mcp_issuer_execute_typed_expense") ? [{ result: returned }] : [],
+    rows: sql.includes("mcp_issuer_execute_typed_expense_with_evidence") ? [{ result: { data: returned, freshBusinessMutation: false } }] : [],
   }));
   const lease = { query, retire: vi.fn() };
   const admit = vi.fn(async () => true);
   const writer = bindMcpIssuerExpenseWriter({ withLease: (fn) => fn(lease) }, { admit, wireBody, signal });
-  expect(await writer(args)).toEqual({ data: returned, error: null });
+  expect(await writer(args)).toEqual({ data: returned, error: null, freshBusinessMutation: false });
   expect(admit).toHaveBeenCalledExactlyOnceWith("subject", {
     operationId: "original-key",
     tripId: "trip",
   }, wireBody, lease);
   expect(query.mock.calls.map(([sql]) => sql)).toEqual([
-    "BEGIN", expect.stringContaining("mcp_issuer_execute_typed_expense"), "COMMIT",
+    "BEGIN", expect.stringContaining("mcp_issuer_execute_typed_expense_with_evidence"), "COMMIT",
   ]);
 });
 
@@ -50,8 +50,8 @@ it("does not invoke the Expense SQL when live authorization refuses the owning w
 it("distinguishes a pre-commit CAS rejection from an uncertain commit response", async () => {
   const pg = Object.assign(new Error("REVISION_CONFLICT"), { code: "P0001" });
   const query = vi.fn(async (sql: string) => {
-    if (sql.includes("mcp_issuer_execute_typed_expense"))
-      return { rows: [{ result: { receipt: "original" } }] };
+    if (sql.includes("mcp_issuer_execute_typed_expense_with_evidence"))
+      return { rows: [{ result: { data: { receipt: "original" }, freshBusinessMutation: true } }] };
     if (sql === "COMMIT") throw pg;
     return { rows: [] };
   });
