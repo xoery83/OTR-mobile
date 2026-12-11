@@ -1,4 +1,43 @@
 BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '10s';
+LOCK TABLE public.otr_mcp_managed_consents IN ACCESS EXCLUSIVE MODE;
+
+DO $preflight$
+DECLARE
+  consent_table regclass := 'public.otr_mcp_managed_consents'::regclass;
+  gateway oid := 'otr_trip_core_v2_gateway'::regrole;
+  columns text[] := ARRAY[
+    'id', 'session_key', 'secret_hash', 'oauth_session', 'native_snapshot',
+    'policy', 'state', 'created_at', 'challenge_expires_at', 'consent_expires_at',
+    'decided_at', 'revoked_at', 'status_bearer_expires_ms'
+  ];
+BEGIN
+  IF current_user <> 'postgres'
+    OR NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid = consent_table
+        AND c.relowner = 'postgres'::regrole AND c.relrowsecurity
+        AND NOT EXISTS (SELECT 1 FROM pg_catalog.aclexplode(c.relacl) a WHERE a.grantee <> c.relowner)
+    )
+    OR (SELECT array_agg(attname::text ORDER BY attnum)
+        FROM pg_catalog.pg_attribute WHERE attrelid = consent_table AND attnum > 0 AND NOT attisdropped)
+        IS DISTINCT FROM columns
+    OR EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = consent_table AND a.attnum > 0 AND NOT a.attisdropped
+        AND CASE WHEN a.attname = 'status_bearer_expires_ms' THEN a.attacl IS NOT NULL
+          ELSE (SELECT array_agg(p.privilege_type ORDER BY p.privilege_type)
+                FROM pg_catalog.aclexplode(a.attacl) p
+                WHERE p.grantee = gateway AND p.grantor = 'postgres'::regrole AND NOT p.is_grantable)
+                IS DISTINCT FROM ARRAY['INSERT', 'SELECT', 'UPDATE']
+            OR (SELECT count(*) FROM pg_catalog.aclexplode(a.attacl)) <> 3
+        END
+    )
+  THEN
+    RAISE EXCEPTION 'Managed Consent proof rollback ACL drifted from the reviewed migration';
+  END IF;
+END;
+$preflight$;
 
 -- Expose a scoped boolean to the existing verified Managed gateway only.
 CREATE OR REPLACE FUNCTION public.mcp_managed_connection_is_current(
@@ -45,5 +84,21 @@ GRANT EXECUTE ON FUNCTION public.mcp_managed_connection_is_current(uuid,uuid,tex
 
 DROP FUNCTION public.mcp_managed_observe_status_bearer(uuid,uuid,uuid,uuid,text,text,bigint);
 ALTER TABLE public.otr_mcp_managed_consents DROP COLUMN status_bearer_expires_ms;
+DO $restore$
+DECLARE
+  column_list text;
+BEGIN
+  SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO column_list
+  FROM pg_catalog.pg_attribute
+  WHERE attrelid = 'public.otr_mcp_managed_consents'::regclass
+    AND attnum > 0 AND NOT attisdropped;
+  EXECUTE format(
+    'REVOKE SELECT (%1$s), INSERT (%1$s), UPDATE (%1$s) ON public.otr_mcp_managed_consents
+       FROM otr_trip_core_v2_gateway',
+    column_list
+  );
+  GRANT SELECT, INSERT, UPDATE ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway;
+END;
+$restore$;
 
 COMMIT;

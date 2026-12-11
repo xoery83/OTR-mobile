@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 assert(process.argv[2], "Pass the isolated PGlite module path");
 const { PGlite } = await import(pathToFileURL(process.argv[2]).href);
 const db = new PGlite();
-const grantBindingColumns = `GRANT SELECT (
-  id, secret_hash, oauth_session, native_snapshot, policy, state,
-  challenge_expires_at, consent_expires_at, session_key
-) ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway`;
+const tableAcl = `SELECT a.grantee::regrole::text AS grantee, a.privilege_type, a.is_grantable
+  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+  WHERE c.oid='public.otr_mcp_managed_consents'::regclass
+  ORDER BY a.grantee, a.privilege_type`;
 try {
   await db.exec(`
  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -15,11 +15,15 @@ try {
  CREATE SCHEMA auth;
  CREATE TABLE auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, oauth_client_id uuid, not_after timestamptz);
  CREATE TABLE public.otr_mcp_managed_consents (
-   state text, session_key text, oauth_session jsonb, policy jsonb,
-   decided_at timestamptz, consent_expires_at timestamptz, id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-   secret_hash text, native_snapshot jsonb, challenge_expires_at timestamptz
+   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), session_key text UNIQUE, secret_hash text,
+   oauth_session jsonb, native_snapshot jsonb, policy jsonb, state text,
+   created_at timestamptz DEFAULT now(), challenge_expires_at timestamptz,
+   consent_expires_at timestamptz, decided_at timestamptz, revoked_at timestamptz
  );
- ${grantBindingColumns};
+ ALTER TABLE public.otr_mcp_managed_consents ENABLE ROW LEVEL SECURITY;
+ CREATE POLICY fixture_gateway ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway
+   USING (session_user='otr_trip_core_v2_gateway') WITH CHECK (session_user='otr_trip_core_v2_gateway');
+ GRANT SELECT, INSERT, UPDATE ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway;
  `);
   await db.exec(
     await readFile(
@@ -41,7 +45,9 @@ try {
     client,
   ]);
   await db.query(
-    "INSERT INTO public.otr_mcp_managed_consents VALUES ('APPROVED',NULL,$1,$2,now(),now()+interval '5 min')",
+    `INSERT INTO public.otr_mcp_managed_consents
+       (state,session_key,oauth_session,policy,decided_at,consent_expires_at)
+       VALUES ('APPROVED',NULL,$1,$2,now(),now()+interval '5 min')`,
     [
       JSON.stringify({
         issuer,
@@ -129,15 +135,44 @@ try {
     new URL("./20261210000100_mcp_refreshed_status_bearer.sql", import.meta.url),
     "utf8",
   );
-  await db.exec("GRANT SELECT, UPDATE ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway");
-  await assert.rejects(db.exec(forward), /requires no table-wide gateway SELECT, UPDATE or INSERT/);
+  const originalAcl = (await db.query(tableAcl)).rows;
+  await db.exec("REVOKE INSERT ON public.otr_mcp_managed_consents FROM otr_trip_core_v2_gateway");
+  await assert.rejects(db.exec(forward), /drifted from the reviewed baseline/);
   await db.exec(`ROLLBACK;
-    REVOKE SELECT, UPDATE ON public.otr_mcp_managed_consents FROM otr_trip_core_v2_gateway;
-    ${grantBindingColumns};`);
+    GRANT INSERT ON public.otr_mcp_managed_consents TO otr_trip_core_v2_gateway;`);
+  assert.deepEqual((await db.query(tableAcl)).rows, originalAcl);
   assert.equal((await db.query(`SELECT count(*)::int AS n FROM pg_attribute
     WHERE attrelid='public.otr_mcp_managed_consents'::regclass
       AND attname='status_bearer_expires_ms'`)).rows[0].n, 0);
+  const columns = `SELECT attname,
+    has_column_privilege('otr_trip_core_v2_gateway',attrelid,attnum,'SELECT') AS can_read,
+    has_column_privilege('otr_trip_core_v2_gateway',attrelid,attnum,'INSERT') AS can_insert,
+    has_column_privilege('otr_trip_core_v2_gateway',attrelid,attnum,'UPDATE') AS can_update
+    FROM pg_attribute WHERE attrelid='public.otr_mcp_managed_consents'::regclass
+      AND attnum>0 AND NOT attisdropped ORDER BY attnum`;
+  const originalColumns = (await db.query(columns)).rows;
+  assert.equal(originalColumns.length, 12);
   await db.exec(forward);
+  assert.deepEqual((await db.query(columns)).rows, [
+    ...originalColumns,
+    { attname: "status_bearer_expires_ms", can_read: false, can_insert: false, can_update: false },
+  ]);
+  await asGateway(async (tx) => {
+    const scratch = "acl-fixture";
+    const consent = await tx.query(`INSERT INTO public.otr_mcp_managed_consents
+       (id,secret_hash,session_key,oauth_session,native_snapshot,policy,state,challenge_expires_at,consent_expires_at)
+       VALUES (gen_random_uuid(),$1,$1,'{}','{}','{}','SESSION_OPEN',now(),now())
+       ON CONFLICT (session_key) DO NOTHING RETURNING id`, [scratch]);
+    assert.equal(consent.rows.length, 1);
+    const locked = await tx.query(
+      "SELECT state FROM public.otr_mcp_managed_consents WHERE session_key=$1 FOR UPDATE", [scratch],
+    );
+    assert.equal(locked.rows[0].state, "SESSION_OPEN");
+    const changed = await tx.query(`UPDATE public.otr_mcp_managed_consents
+       SET state='REVOKED',decided_at=clock_timestamp(),revoked_at=clock_timestamp()
+       WHERE session_key=$1 RETURNING id`, [scratch]);
+    assert.deepEqual(changed.rows, consent.rows);
+  });
   const readBinding = `SELECT id::text, secret_hash, oauth_session, native_snapshot, policy, state,
    (extract(epoch FROM challenge_expires_at)*1000)::bigint::text AS challenge_expires_ms,
    (extract(epoch FROM consent_expires_at)*1000)::bigint::text AS consent_expires_ms
@@ -157,6 +192,7 @@ try {
     "SELECT to_jsonb(consent) FROM public.otr_mcp_managed_consents AS consent",
     "SELECT status_bearer_expires_ms FROM public.otr_mcp_managed_consents",
     "UPDATE public.otr_mcp_managed_consents SET status_bearer_expires_ms=1",
+    "INSERT INTO public.otr_mcp_managed_consents (status_bearer_expires_ms) VALUES (1)",
   ]) {
     await assert.rejects(asGateway((tx) => tx.query(denied)), { code: "42501" });
   }
@@ -209,10 +245,20 @@ try {
   const owner = (await db.query(`SELECT pg_get_userbyid(proowner) AS owner, prosecdef
     FROM pg_proc WHERE oid='public.mcp_managed_observe_status_bearer(uuid,uuid,uuid,uuid,text,text,bigint)'::regprocedure`)).rows[0];
   assert.deepEqual(owner, { owner: "postgres", prosecdef: true });
-  await db.exec(await readFile(
+  const rollback = await readFile(
     new URL("./20261210000100_mcp_refreshed_status_bearer.rollback.sql", import.meta.url),
     "utf8",
-  ));
+  );
+  await db.exec("GRANT SELECT (status_bearer_expires_ms) ON public.otr_mcp_managed_consents TO authenticated");
+  await assert.rejects(db.exec(rollback), /rollback ACL drifted/);
+  await db.exec(`ROLLBACK;
+    REVOKE SELECT (status_bearer_expires_ms) ON public.otr_mcp_managed_consents FROM authenticated;`);
+  await db.exec(rollback);
+  assert.deepEqual((await db.query(tableAcl)).rows, originalAcl, "rollback restores exact table-wide grants");
+  assert.deepEqual((await db.query(columns)).rows, originalColumns, "rollback removes proof column");
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM pg_attribute
+    WHERE attrelid='public.otr_mcp_managed_consents'::regclass
+      AND attnum>0 AND NOT attisdropped AND attacl IS NOT NULL`)).rows[0].n, 0);
   assert.equal(await read(), false, "rollback restores the signed-expiry-only Reader");
   const rolledBack = (await db.query(
     "SELECT id, oauth_session, decided_at FROM public.otr_mcp_managed_consents WHERE id=$1",

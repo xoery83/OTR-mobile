@@ -51,33 +51,34 @@ verified authorization-ID-to-session link for one-screen consent.
 
 ## Same-session refreshed bearer proof
 
-**Sydney Shared DEV deployment is blocked on storage and privilege design.**
-Read-only inspection found gateway-wide SELECT and UPDATE on
-`public.otr_mcp_managed_consents`, effective on all 12 current columns.
-PostgreSQL would extend both privileges to the new column. The candidate
-SQL rejects table-wide SELECT, UPDATE or INSERT before changing the table.
-The fixture permits isolated use under restricted column grants.
+**Column ACL candidate.** The 11 December Sydney read-only catalog sample
+confirmed the 12 original columns, RLS enabled, and only owner-issued,
+non-grantable table-wide SELECT, INSERT and UPDATE for the existing Core
+gateway. No other explicit table or column grants were present. The exact
+forward migration locks the table for a bounded transaction and preserves
+each existing gateway permission on those 12 columns. It aborts on ACL or
+column drift, including effective inherited table rights. No RLS policy or
+Consent decision data changes. The new expiry is inaccessible directly to
+the gateway and is observed only through the owning function.
 
-Two viable options need a separate Auth decision.
+The isolated forward and reverse test starts from that broad-grant layout.
+It compares each original column's effective rights before and after, exercises
+explicit-column binding, insert, row lock and update/returning under the old
+gateway, and denies direct proof reads, inserts and updates. It verifies the
+stored decision does not change and checks exact ACL round-trip and drift
+rejection in both directions.
 
-1. Convert the gateway's table-wide privileges to the exact existing columns
-   before adding the proof column. Qualify all managed consent readers and
-   writers, including any whole-row selects, and preserve all other grants.
-2. Put the minimal proof in an Auth-owned relation accessible through
-   restricted functions only. That introduces durable storage and needs
-   explicit approval under the current scope.
-
-This forward change depends on the existing signed-window Reader migration
-and the deployed Managed Consent table and gateway role. Apply as postgres
-through the protected Auth path. Verify postgres ownership of both functions,
-SECURITY DEFINER, gateway-only execute, and no gateway SELECT on auth.sessions.
-Capture the existing table ACL and column ACLs before and after the migration
-with the read-only queries below. Keep the existing consent grants exactly
-as found. The ordinary tool binding selects only the previously used columns.
-The observer uses only its function grant. No table or column grant is needed.
+The candidate depends on the existing signed-window Reader migration,
+Managed Consent table and gateway role. Before protected apply, verify the
+actual table and function ownership, gateway ACLs and the prior Writer's
+exact statements against this baseline. Install as postgres only through
+the Auth owning path after the exact release is approved. Verify the two
+definer functions are gateway-execute-only and the gateway has no direct
+access to the new evidence field or Auth sessions. No SQL is installed by
+the candidate build.
 
 ```sql
-SELECT relowner::regrole AS owner, relacl
+SELECT relowner::regrole AS owner, relrowsecurity AS rls, relacl
 FROM pg_catalog.pg_class
 WHERE oid = 'public.otr_mcp_managed_consents'::regclass;
 SELECT attname, attacl
@@ -100,5 +101,5 @@ An ambiguous, ended or revoked session still cannot become Connected.
 For rollback, restore the previous Writer runtime first. Apply
 `20261210000100_mcp_refreshed_status_bearer.rollback.sql` as postgres.
 It restores the original read function and removes only the optional
-observation function and its status column. Keep the original Consent rows
-and issuer sessions. The Reader again uses only the signed expiry.
+observation function and its status column, then restores the exact former
+table ACL. Keep the original Consent rows and issuer sessions. The Reader again uses only the signed expiry.

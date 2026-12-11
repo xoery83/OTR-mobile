@@ -1,16 +1,24 @@
--- Candidate only. Sydney currently grants table-wide access to the gateway.
--- A separately reviewed storage or privilege decision is required before applying.
+-- Candidate only. Preserve access to the existing approval columns while isolating the new proof.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
+LOCK TABLE public.otr_mcp_managed_consents IN ACCESS EXCLUSIVE MODE;
 
 DO $preflight$
+DECLARE
+  consent_table regclass := 'public.otr_mcp_managed_consents'::regclass;
+  gateway oid := 'otr_trip_core_v2_gateway'::regrole;
+  columns text[] := ARRAY[
+    'id', 'session_key', 'secret_hash', 'oauth_session', 'native_snapshot',
+    'policy', 'state', 'created_at', 'challenge_expires_at', 'consent_expires_at',
+    'decided_at', 'revoked_at'
+  ];
+  column_list text := array_to_string(columns, ', ');
 BEGIN
   IF current_user <> 'postgres'
     OR NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_class
-      WHERE oid = pg_catalog.to_regclass('public.otr_mcp_managed_consents')
-        AND pg_catalog.pg_get_userbyid(relowner) = 'postgres'
+      WHERE oid = consent_table AND relowner = 'postgres'::regrole AND relrowsecurity
     )
     OR pg_catalog.has_table_privilege('otr_trip_core_v2_gateway', 'auth.sessions', 'SELECT')
     OR NOT EXISTS (
@@ -24,10 +32,35 @@ BEGIN
   THEN
     RAISE EXCEPTION 'Managed connection status baseline is unavailable or not owned by postgres';
   END IF;
-  IF pg_catalog.has_table_privilege(
-    'otr_trip_core_v2_gateway', 'public.otr_mcp_managed_consents', 'SELECT,UPDATE,INSERT'
-  ) THEN
-    RAISE EXCEPTION 'Managed connection proof requires no table-wide gateway SELECT, UPDATE or INSERT';
+  IF (SELECT array_agg(attname::text ORDER BY attnum)
+      FROM pg_catalog.pg_attribute WHERE attrelid = consent_table AND attnum > 0 AND NOT attisdropped)
+      IS DISTINCT FROM columns
+    OR EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute
+      WHERE attrelid = consent_table AND attnum > 0 AND NOT attisdropped AND attacl IS NOT NULL
+    )
+    OR (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type)
+        FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+        WHERE c.oid = consent_table AND a.grantee <> c.relowner)
+        IS DISTINCT FROM ARRAY['INSERT', 'SELECT', 'UPDATE']
+    OR EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+      WHERE c.oid = consent_table AND a.grantee <> c.relowner
+        AND (a.grantee <> gateway OR a.grantor <> c.relowner OR a.is_grantable)
+    )
+  THEN
+    RAISE EXCEPTION 'Managed Consent shape or gateway privileges drifted from the reviewed baseline';
+  END IF;
+
+  -- Table-level REVOKE also removes matching column grants.
+  REVOKE SELECT, INSERT, UPDATE ON public.otr_mcp_managed_consents FROM otr_trip_core_v2_gateway;
+  EXECUTE format(
+    'GRANT SELECT (%1$s), INSERT (%1$s), UPDATE (%1$s) ON %2$s TO otr_trip_core_v2_gateway',
+    column_list, consent_table
+  );
+  IF pg_catalog.has_table_privilege(gateway, consent_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+  THEN
+    RAISE EXCEPTION 'Unexpected inherited table-wide gateway privilege';
   END IF;
 END;
 $preflight$;
