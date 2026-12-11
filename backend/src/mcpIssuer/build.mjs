@@ -31,10 +31,16 @@ await build({
       "consent.ts",
       "identity.ts",
       "l3Authority.ts",
+      "deploymentPorts.ts",
     ]
       .map((file) => "export * from " + JSON.stringify("./" + file))
       .concat(
         'export { createManagedOAuthConsent } from "../auth/managedOAuthConsent.ts"',
+        'export { createTripPgConnection, createTripMetadataPgConnection, createCorePgConnection, createMcpOperationApprovalPgConnection } from "../tripCoreV2PgConnection.ts"',
+        'export { createTripPgStorage, createTripParentReceiptPgReader } from "../tripCreatePgStorage.ts"',
+        'export { createTripMetadataV2PgStorage } from "../tripMetadataV2PgStorage.ts"',
+        'export { createCorePgHttpConnection } from "../tripCoreV2PgHttpConnection.ts"',
+        'export { betaCapabilities } from "../../../mcp/beta.ts"',
       )
       .join("\n"),
     resolveDir: directory,

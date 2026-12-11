@@ -14,6 +14,18 @@ The loopback Chrome qualification used the packaged UI, official GoTrue, a persi
 
 Configure `resourcePorts.dependencies` from the existing Backend composition and provide the owning `resourcePorts.metadataConnection`. Provide the separate `approval.connection` for the existing operation approval role and a distinct `approval.csrfSecret`. Use the candidate Resource pin and the original standing approval SQL in the isolated database profile. Install the candidate writer authority SQL after those roles and the OAuth-state migration. The candidate never borrows the previous deployment's active Resource setting.
 
+## Mounted runtime
+
+The image is inert without an absolute `OTR_MCP_ISSUER_CONFIG_MODULE` path. Set it to `/artifact/config.mjs` to use the packaged assembly. Mount a reviewed owning configuration read-only at the absolute path in `OTR_MCP_ISSUER_OWNING_CONFIG_MODULE`. Its default export receives the image API and returns `{ options, databases, issuerEndpoint, resourceEndpoint, closeBusiness }`. The `databases` object contains `state`, `authority` and `maxIdentityLifetimeMs`. An equivalent reviewed assembly may also use the launcher contract directly. Pin both HTTPS origins and provide the two certificates, listening addresses and ports. Reverse proxies must preserve the registered request host. Keep credentials and private keys in their separate mounted references.
+
+The packaged assembly uses `createMcpIssuerDeploymentPorts` for OAuth state, separate Auth continuity and observation query capacity, and exact HTTPS JWKS. Supply the scoped database roles and verified TLS settings through `databases`. The separately bounded pools must target the same writable database. The assembly accepts verified TLS with system trust or supplied CA and client material. Only a loopback-only lab may omit PostgreSQL TLS. Set `options.readiness` to qualify the owning Backend and approval readiness. The launcher closes the state and authority pools plus the optional `closeBusiness` callback.
+
+The mounted module can import the existing Trip, Core, Metadata and approval connection factories from the image API. Supply the isolated Backend gateway and its current business ports through `resourcePorts.dependencies`. The existing Shared DEV gateway stays under its current environment pin. The policy pin must include the same 103 Capability IDs exported by `betaCapabilities` and must be approved for the exact candidate Resource. Point the Consent service at that same policy and issuer.
+
+Apply the two candidate state migrations to an approved isolated database, followed by `identityAuthority.sql`, `connectionObservationAuthority.sql` and `writeAuthority.sql` after the owning role and Consent tables exist. Confirm independent data, index, signing, cookie and approval secrets. Exercise the fail-closed startup, probe `/healthz` and protected-resource metadata, then enable the isolated instance. Keep the disabled state recoverable without rotating or reusing legacy secrets.
+
+For the Native test build, route only `/mcp/connections` on its isolated ordinary API base to the candidate MCP Resource host. Ordinary App routes continue to use the owning Backend. Build with the matching isolated Supabase and test entry links, then measure the actual Settings and Import status behavior. The corresponding Sydney routes and existing installations remain protected.
+
 ## Consumer evidence
 
 For each platform, use a distinct synthetic Trip.XO account and newly registered test connector. Confirm the registration and callback in that platform's UI before applying configuration. Point the connector at the confirmed candidate MCP Resource URL. Verify the provider uses candidate metadata and exact client registration.

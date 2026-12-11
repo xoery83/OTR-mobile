@@ -1,6 +1,6 @@
 # MCP-AUTH-V2 integration
 
-The Owner approved formal integration of oidc-provider 9.16.1. Main baseline is `236db9f2cca4ed5736d99849ae2e84312f6b1ada`. The existing Sydney deployment continues with its current configuration pending a separate decision.
+The Owner approved formal integration of oidc-provider 9.16.1. The issuer and trusted approval integration reached Main in #516 and #517 at `a6457244d81bb305c66e0e5a4fba2bcbe6c16a2b`. The existing Sydney deployment continues with its current configuration pending a separate decision.
 
 ## Boundaries
 
@@ -31,9 +31,12 @@ Current recommendation is DEPLOY_NO_GO until the evidence above is recorded.
 
 ## Local qualification
 
+- The assembled HTTPS candidate exposed the frozen 59 tools after real GoTrue Email OTP, one explicit Consent and PKCE callback in Chrome. It rendered the trusted approval page and rejected an MCP credential on its first-party API. The Native wire Reader showed NOT_CONNECTED, UNKNOWN before use, CONNECTED after Account read, and REVOKED after Consent withdrawal. An independent Account stayed NOT_CONNECTED. The installed Native UI and actual consumer platforms remain separate.
+- The isolated approval role held exact Grant and Consent locks without direct table privileges. Concurrent revocation waited for commit, then refused a new authorization check. The real platform L3 Apply and its owning Receipt still require verification.
+
 - Real GoTrue v2.199.0 created an ES256 Email OTP session. The formal identity port verified the signed subject and live GET /user against the disposable instance. The Auth-owned query accepted the existing session after the access-JWT clock advanced past expiry, then returned REVOKED after deleting that exact Auth session. Hosted session settings and real browser logout remain separate acceptance.
 - The isolated PostgreSQL test verified concurrent Consent revocation waits on the exact decision row held by the writer transaction, and that the writer role has no direct Consent table access.
 - Native status integration accepted exact proven connection evidence despite another unproven grant for the same Account/client. Two distinct pools read the same qualifying status. No App or actual marketplace connector result is implied.
 
-- The built candidate completed one full HTTPS authorizing interaction with the real GoTrue ES256 identity proof, a persistent browser session, the existing managed Consent service on an isolated schema, a durable Grant, code exchange and the MCP bearer verified against its exact Account. The tester submitted the page fields and pre-obtained local OTP proof. This confirms server-side flow, with the existing branded sign-in renderer and actual AI platforms still pending.
+- The built candidate completed one full HTTPS authorizing interaction with the real GoTrue ES256 identity proof, a persistent browser session, the existing managed Consent service on an isolated schema, a durable Grant, code exchange and the MCP bearer verified against its exact Account. The tester submitted the page fields and pre-obtained local OTP proof. This measured the server-side interaction before the subsequent packaged Chrome run.
 - The full upstream Storage API v1.109.0 compiled under temporary Node 26 and passed all 15 real owner, RLS and credential denial cases. See [Storage evidence](MCP_AUTH_V2_LOCAL_STORAGE.json).
