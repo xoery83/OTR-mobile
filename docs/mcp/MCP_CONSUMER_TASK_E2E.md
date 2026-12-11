@@ -262,9 +262,9 @@ web reverse read for the existing Owner installation.
 In a separate fresh private ChatGPT conversation, one natural-language request
 appended a single line to the same Activity's Trip notes. ChatGPT selected
 the original write tool in PREVIEW mode and then used the unchanged call,
-operation and digest in APPLY. Both platform cards required Allow Once and
-displayed the warning about risk and approval instructions in the tool
-description. Standalone read-only preview was not invoked. Two platform
+operation and digest in APPLY. Both platform cards required confirmation, and the operator selected Allow
+Once each time. Both displayed the warning about risk and approval instructions
+in the tool description. Standalone read-only preview was not invoked. Two platform
 confirmations were needed; the single-confirmation UX therefore failed this
 case. No new Trip.XO Consent, clarification or trusted L3 approval was needed.
 The private plugin metadata remained USER/PRIVATE. The plugin update path
