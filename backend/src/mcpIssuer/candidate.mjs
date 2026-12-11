@@ -4,6 +4,7 @@ import {
   createMcpOperationApprovalStore,
 } from "../mcpOperationApproval.ts";
 import { createMcpBetaAccountBinding } from "../mcpBetaAccountBinding.ts";
+import { bindMcpIssuerExpenseWriter } from "./expenseWriter.ts";
 import { createTripPgStorage } from "../tripCreatePgStorage.ts";
 import { createMcpL3LifecyclePort } from "../mcpL3LifecycleAdmission.ts";
 import { createMcpRiskAdmission } from "../mcpRiskAdmission.ts";
@@ -147,8 +148,10 @@ export function createMcpIssuerCandidate({
   });
   if (!resourcePorts?.dependencies?.gateway ||
       typeof resourcePorts.metadataConnection?.withLease !== "function" ||
-      typeof resourcePorts.tripCreateConnection?.withLease !== "function")
-    throw new TypeError("Candidate owning Backend services, Metadata and Trip Create connections are required");
+      typeof resourcePorts.tripCreateConnection?.withLease !== "function" ||
+      typeof resourcePorts.expenseConnection?.withLease !== "function" ||
+      typeof resourcePorts.dependencies.gateway.executeCandidateExpenseCommand !== "function")
+    throw new TypeError("Candidate owning Backend services, Metadata, Trip Create and prepared Expense connections are required");
   const tripCreatePort = {
     ...resourcePorts.dependencies.tripCreatePort,
     ...createTripPgStorage(resourcePorts.tripCreateConnection, {
@@ -172,6 +175,8 @@ export function createMcpIssuerCandidate({
       undefined,
       undefined,
       true,
+      undefined,
+      (context) => bindMcpIssuerExpenseWriter(resourcePorts.expenseConnection, context),
     ),
     observe: readback.observe,
   });

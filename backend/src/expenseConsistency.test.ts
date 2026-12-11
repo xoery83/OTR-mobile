@@ -290,6 +290,23 @@ it.each([false, true])(
 );
 
 describe("Backend typed Expense evidence gate", () => {
+  it("keeps the original candidate execution strategy and envelope on the one pre-commit CAS retry", async () => {
+    const mocked = service();
+    const input = command();
+    const executePrepared = vi.fn(async (prepared: Parameters<NonNullable<Parameters<typeof executeExpenseCommand>[8]>>[0]) => {
+      if (executePrepared.mock.calls.length === 1)
+        return { data: null, error: { code: "P0001", message: "REVISION_CONFLICT" } };
+      return { data: prepared.response_body_value, error: null };
+    });
+    await executeExpenseCommand(mocked.client, userId, tripId, expenseId, "command", input, null, true, executePrepared);
+    expect(executePrepared).toHaveBeenCalledTimes(2);
+    for (const [prepared] of executePrepared.mock.calls) {
+      expect(prepared.actor_user).toBe(userId);
+      expect(prepared.envelope_value).toEqual(input.envelope);
+      expect(prepared.resolution_value).toBeNull();
+    }
+    expect(mocked.rpc.mock.calls.map(([name]) => name)).not.toContain("ledger_execute_expense_v2");
+  });
   it("retains the verified predecessor receipt for a conflict decision", () => {
     const original = command().envelope;
     original.intentSequence = 3;

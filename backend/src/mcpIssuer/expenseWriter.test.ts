@@ -1,0 +1,67 @@
+import { expect, it, vi } from "vitest";
+import { bindMcpIssuerExpenseWriter, type PreparedExpenseWrite } from "./expenseWriter";
+
+const args = {
+  actor_user: "subject",
+  target_journey: "trip",
+  target_expense: "expense",
+  envelope_value: { idempotencyKey: "original-key", commandId: "command-id" },
+  reason_value: null,
+  prepared_revision: 4,
+  historical_base_value: null,
+  eligibility_value: "DIRECT",
+  response_body_value: { canonical: true },
+  rate_snapshot_value: null,
+  resolution_value: null,
+} as PreparedExpenseWrite;
+const wireBody = { envelope: args.envelope_value };
+const signal = new AbortController().signal;
+
+it("checks the raw owner admission on the exact transaction and commits returned durable conflicts", async () => {
+  const returned = { error: { code: "REVISION_CONFLICT" } };
+  const query = vi.fn(async (sql: string) => ({
+    rows: sql.includes("mcp_issuer_execute_typed_expense") ? [{ result: returned }] : [],
+  }));
+  const lease = { query, retire: vi.fn() };
+  const admit = vi.fn(async () => true);
+  const writer = bindMcpIssuerExpenseWriter({ withLease: (fn) => fn(lease) }, { admit, wireBody, signal });
+  expect(await writer(args)).toEqual({ data: returned, error: null });
+  expect(admit).toHaveBeenCalledExactlyOnceWith("subject", {
+    operationId: "original-key",
+    tripId: "trip",
+  }, wireBody, lease);
+  expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN", expect.stringContaining("mcp_issuer_execute_typed_expense"), "COMMIT",
+  ]);
+});
+
+it("does not invoke the Expense SQL when live authorization refuses the owning write", async () => {
+  const query = vi.fn(async (_sql: string) => ({ rows: [] }));
+  const lease = { query, retire: vi.fn() };
+  const writer = bindMcpIssuerExpenseWriter({ withLease: (fn) => fn(lease) }, {
+    admit: async () => false, wireBody, signal,
+  });
+  await expect(writer(args)).rejects.toMatchObject({
+    status: 401, code: "MCP_WRITE_ADMISSION_DENIED",
+  });
+  expect(query.mock.calls).toEqual([["BEGIN"], ["ROLLBACK"]]);
+});
+
+it("distinguishes a pre-commit CAS rejection from an uncertain commit response", async () => {
+  const pg = Object.assign(new Error("REVISION_CONFLICT"), { code: "P0001" });
+  const query = vi.fn(async (sql: string) => {
+    if (sql.includes("mcp_issuer_execute_typed_expense"))
+      return { rows: [{ result: { receipt: "original" } }] };
+    if (sql === "COMMIT") throw pg;
+    return { rows: [] };
+  });
+  const lease = { query, retire: vi.fn() };
+  const writer = bindMcpIssuerExpenseWriter({ withLease: (fn) => fn(lease) }, {
+    admit: async () => true, wireBody, signal,
+  });
+  query.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(pg);
+  expect(await writer(args)).toEqual({ data: null, error: { code: "P0001", message: "REVISION_CONFLICT" } });
+  expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
+  await expect(writer(args)).rejects.toBe(pg);
+  expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
+});

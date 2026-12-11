@@ -11,7 +11,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
 BEGIN
-  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_trip_create_gateway', 'otr_mcp_operation_approval_gateway') THEN
+  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_trip_create_gateway', 'otr_mcp_operation_approval_gateway', 'otr_mcp_expense_writer_gateway') THEN
     RETURN false;
   END IF;
 
@@ -50,7 +50,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog
 AS $function$
 BEGIN
-  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_trip_create_gateway', 'otr_mcp_operation_approval_gateway') THEN
+  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway', 'otr_trip_create_gateway', 'otr_mcp_operation_approval_gateway', 'otr_mcp_expense_writer_gateway') THEN
     RETURN false;
   END IF;
 

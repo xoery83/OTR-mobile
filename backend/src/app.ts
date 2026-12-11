@@ -55,6 +55,7 @@ import { createFlightEnrichmentBoundary } from "./flight-enrichment/hostBoundary
 import type { createFlightEnrichmentService } from "./flight-enrichment/service";
 import { tripMetadataV2Boundary, type TripMetadataV2Port } from "./tripMetadataV2";
 import type { ManagedWriteAdmission } from "./managedWriteAdmission";
+import type { PreparedExpenseExecutor } from "./mcpIssuer/expenseWriter";
 import { universalBoundary, type UniversalPort } from "./universalImport";
 import { captureCustodyBoundary } from "./captureCustodyHttp";
 import type { CaptureMaterialCustody } from "../../src/domain/capture/captureCustody";
@@ -495,6 +496,14 @@ export type DevBackendGateway = {
     expenseId: string,
     key: string,
     input: ExpenseCommandRequest,
+  ): Promise<LedgerExpenseMutationResponse>;
+  executeCandidateExpenseCommand?(
+    userId: string,
+    tripId: string,
+    expenseId: string,
+    key: string,
+    input: ExpenseCommandRequest,
+    execute: PreparedExpenseExecutor,
   ): Promise<LedgerExpenseMutationResponse>;
   readExpenseConflictChain(
     userId: string,
