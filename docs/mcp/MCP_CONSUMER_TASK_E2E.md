@@ -57,8 +57,22 @@ at revision 2, the original property name, and the same two APPLIED
 receipts. The isolated device SQLite contained one matching
 `SET_ITEM_TEXT` queue entry in `DEPENDENCY_BLOCKED`, with zero dispatch
 attempts and no predecessor operation recorded. The tester sent no repeat.
-The Native edit and Claude reverse readback remain open. The focused P3 editor,
-hosted editor and stay repository suites passed 92 tests.
+The focused P3 editor, hosted editor and stay repository suites passed 92 tests.
+
+[PR #560](https://github.com/xoery83/OTR-mobile/pull/560) fixed the Native
+dispatch gate for the signed isolation origin. On the same iPad and same
+synthetic Account, signed QA1064 from exact Main `ff27fb026376` updated the
+isolation bundle in place. Before the upgrade, the original queued intent had
+zero attempts and no server receipt. After launch, with no new form
+submission, isolated PostgreSQL matched the original operation and intent
+digest to one APPLIED receipt. The same P3 Item advanced from revision 2 to
+3, with the edited Item title, original property name, and 10:30 checkout.
+A separate first-party Email OTP session read the updated Collection and
+original receipt over HTTPS. The address and notes remained present. At that
+time the Reader returned Claude EXPIRED and ChatGPT UNAVAILABLE. The test
+logged out only its first-party session. The existing QA1055 bundle remained
+installed. An actual Claude tool read of revision 3 and timed foreground
+MCP-to-Native sync remain to be verified.
 
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
