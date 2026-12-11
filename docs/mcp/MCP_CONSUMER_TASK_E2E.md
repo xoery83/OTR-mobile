@@ -8,15 +8,15 @@
 | Sydney | `/mcp` returned the protected-resource challenge. The issuer advertises authorization code, S256 and refresh. The existing Sydney-bound private App returned the normal OTR Consent challenge for the synthetic account. | Exact authorization, refresh, revoke and account isolation through the installed ChatGPT plugin. |
 | Private Trip.XO plugin | Private release and ChatGPT plugin page verified. Owner reported completing Google login and observed tool discovery followed by a real tool call returning `OTR_CONSENT_REQUIRED` without a visible link. | Complete OTR Consent, confirm Account binding and read an authorized Trip. |
 | Native | Both entries share provider management and the build-scoped ChatGPT entry. The physical iPhone returned to Import with its text draft intact. The candidate queries on entry, refresh, account switch and return. | Verify attachments separately, configure reviewed provider bindings, and verify authoritative status with the same Trip.XO Account in Native and ChatGPT. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
-| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | All actual Consumer runs remain pending. Claude is first for independent new-user acceptance. ChatGPT private distribution stays a separate gate. |
+| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | Independent new-user Consumer runs remain pending. Claude is first for independent new-user acceptance. ChatGPT private distribution stays a separate gate. |
 
 ## Claude First independent account — 11 December 2026 NZDT
 
 **GO for Free connector setup preparation. BLOCKED at Shared DEV OAuth
 resource admission.** On current Main `43654578c2e1`, the existing managed
 runtime has a persistent deployment, no fixed Account, Trip or historical
-Session, and no legacy QA override. Its one exact client/callback pair is
-ChatGPT, and the Auth Reader config has no Claude entry. The current resource
+Session, and no legacy QA override. Ordinary authorization, token and Consent lifetimes still apply. Its one
+exact client/callback pair is ChatGPT, and the Auth Reader config has no Claude entry. The current resource
 server will reject a Claude client even if the issuer can start authorization.
 
 A fresh unauthenticated authorization request with a new S256 challenge, the
@@ -31,8 +31,8 @@ finite prior Claude grant.
 
 The current runtime already has a platform-neutral registered-client mode.
 Target a standard issuer-backed OAuth flow that verifies client registration,
-exact redirect, account, active grant and the authorized MCP resource on
-code exchange and refresh. Keep the Swift/Native provider display mapping
+exact client–callback binding, account, active grant and the authorized MCP resource on
+code exchange and refresh. Keep the Native provider status mapping
 separate from MCP access. An identity token or an issuer client registration
 alone does not confer MCP access, and the provider row must not infer a
 connection from that data. The archived audience hook is client-specific.
@@ -45,7 +45,7 @@ and [upstream resource-binding status](https://github.com/supabase/auth/pull/289
 
 ### Claude Free setup after Auth readiness
 
-1. Use a fresh or verified zero-connector Claude Free identity in macOS web.
+1. Use a fresh Claude Free identity with zero connectors in macOS web.
    Free provides one custom remote connector. In Customize → Connectors,
    choose Add → Custom → Web or Add custom connector.
 2. Name it Trip.XO and enter `https://api-dev.xoery.art/mcp`. Select OAuth
@@ -74,7 +74,8 @@ and [upstream resource-binding status](https://github.com/supabase/auth/pull/289
   exact Preview/Digest, risk tier, revision, original Operation, unique Receipt,
   owning Backend readback, no duplicates and reverse Native-to-Claude read.
   Time server commit to visible foreground Native render on one aligned clock
-  including discovery, Reader, SQLite and rendering. Keep Shared DEV writes
+  including discovery, Reader, SQLite and rendering, with an acceptance
+  threshold of ≤15 seconds. Keep Shared DEV writes
   serialized and attach per-case evidence to the existing field matrix.
 - **R4/R5:** separate ordinary role Accounts, PRIVATE/Selected boundaries,
   revoke and cache denial, timeout, refresh, CAS conflict, UNKNOWN and
