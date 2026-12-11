@@ -20,6 +20,9 @@ on:
       - "backend/src/serverCapture.ts"
       - "backend/src/serverCapture.settledStartup.test.ts"
       - "backend/src/app.ts"
+      - "backend/src/supabaseGateway.ts"
+      - "backend/src/authResourceTokenBoundary*.ts"
+      - "backend/src/tripPublicationCatalogRead.test.ts"
       - "src/data/api/tripInvitationPreview*.ts"
       - "src/data/repositories/generalClaimIntake*.ts"
       - "src/domain/trip/tripInvitationPreview.ts"
@@ -87,6 +90,7 @@ jobs:
         src/data/repositories/generalClaimIntake.test.ts src/data/api/tripInvitationPreviewTransport.test.ts
         src/features/people/GeneralInvitationLink.test.ts src/features/people/DirectedInviteRoute.test.ts
         backend/src/tripInvitationPreview.test.ts
+        backend/src/authResourceTokenBoundary.test.ts backend/src/tripPublicationCatalogRead.test.ts
         backend/src/accountContactEmail backend/src/accountSettingsRuntime backend/src/accountProfileBootstrap backend/src/privateAccountProfile
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

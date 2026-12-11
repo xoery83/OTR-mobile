@@ -11,6 +11,7 @@ it.each([
   { client_id: "" },
   { otr_scopes: [] },
   { aud: "https://api-dev.xoery.art/mcp" },
+  { aud: ["https://api-dev.xoery.art/mcp"] },
   { aud: ["authenticated", "https://api-dev.xoery.art/mcp"] },
 ])("rejects resource marker %j before ordinary Auth/Business access", async (claims) => {
   const fetch = vi.spyOn(globalThis, "fetch");
@@ -21,6 +22,9 @@ it.each([
   });
   expect(isOAuthResourceToken(token(claims))).toBe(true);
   expect(await gateway.validateAccessToken(token(claims))).toBeNull();
+  expect(
+    await gateway.validatePublicationAccessToken!(token(claims), new AbortController().signal),
+  ).toEqual({ disposition: "REJECTED" });
   expect(fetch).not.toHaveBeenCalled();
 });
 it.each([
