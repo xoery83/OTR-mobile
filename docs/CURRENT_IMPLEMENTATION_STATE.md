@@ -2,6 +2,8 @@
 
 The candidate includes a read-only ingress preflight for approved Issuer, MCP Resource and ordinary App API endpoints. Mounted loopback TLS qualification verified both disabled and enabled behavior and rejected a missing ordinary API /mcp/connections route while the two candidate listeners remained healthy. Public ingress and authenticated provider and device acceptance remain pending.
 
+The mounted OAuth candidate that qualified Expense and Trip recovery omitted the owning Core connection. Its P3 v1.1 Preview passed. Sending Apply once returned HTTP 503 CORE_CAPABILITY_CLOSED, surfaced UNKNOWN with the original operation key. P1–P6 write qualification needs the existing canonical Core writer and its transaction-bound Grant, Consent and receipt checks in the same isolated assembly. The 59-tool discovery and ordinary Native Core Collection proofs do not qualify those writes.
+
 Mounted candidate readiness now requires a bounded zero-row PostgREST Trips read as well as PostgreSQL readiness. An isolated PostgreSQL restart and PostgREST 503 confirmed that the candidate remained unready until the read recovered, then resumed on the same process with retained grants, revocations, refresh and Native Reader.
 
 Auth qualification runs the Native Reader's disposable PostgreSQL fixture. It covers Account and Client isolation, independently expired and revoked identity, an unproven replacement access token, renewed observation after a successful read, and late observations after revocation. Native sheet tests cover exactly one Reader request after Claude Connector setup and zero after ordinary chat handoff.
