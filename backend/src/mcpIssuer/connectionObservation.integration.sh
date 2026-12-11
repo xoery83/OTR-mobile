@@ -61,6 +61,37 @@ fi
     "SET otr.mcp_candidate.approved_issuer='https://candidate.example.invalid';"
   cat deploy/mcp-issuer-candidate/isolated-consent.sql
 } | consent_sql
+
+consent_sql <<'SQL'
+ALTER TABLE auth.users ADD COLUMN is_anonymous boolean NOT NULL DEFAULT false,
+  ADD COLUMN deleted_at timestamptz, ADD COLUMN banned_until timestamptz;
+CREATE TABLE public.trip_core_activation_gate(runtime_enabled boolean NOT NULL);
+INSERT INTO public.trip_core_activation_gate VALUES (false);
+CREATE TABLE public.journey_members(id uuid PRIMARY KEY, trip_id uuid, user_id uuid, status text);
+CREATE TABLE public.journey_removed_users(trip_id uuid, user_id uuid);
+CREATE TABLE public.trip_core_read_state(trip_id uuid PRIMARY KEY, epoch uuid, revision bigint, access_revision bigint);
+CREATE TABLE public.trip_core_command_receipts(id uuid PRIMARY KEY, trip_id uuid, actor_account_id uuid, operation_id uuid, body jsonb);
+CREATE ROLE otr_trip_core_v2_writer NOLOGIN;
+ALTER ROLE otr_trip_core_v2_gateway NOINHERIT;
+SQL
+sed -n '/^create function public.trip_event_keys(/,/\$\$;$/p' \
+  supabase/migrations/20261004000400_trip_event_command_foundation.sql | consent_sql
+if consent_sql < deploy/mcp-issuer-candidate/isolated-member-reader.sql >/dev/null 2>&1; then
+  echo "Fresh MemberAccess Reader must refuse an unqualified installation" >&2
+  exit 1
+fi
+for issuer in 'https://foreign.example.invalid' 'https://candidate.example.invalid'; do
+  if {
+    printf "%s\n" "SET otr.mcp_candidate.install_scope='ISOLATED_CONSUMER_QA';" \
+      "SET otr.mcp_candidate.approved_issuer='$issuer';"
+    cat deploy/mcp-issuer-candidate/isolated-member-reader.sql
+  } | consent_sql; then
+    [[ "$issuer" == 'https://candidate.example.invalid' ]]
+  else
+    [[ "$issuer" == 'https://foreign.example.invalid' ]]
+  fi
+done
+consent_sql < backend/src/mcpIssuer/isolatedMemberReader.integration.sql
 consent_sql <<'SQL'
 INSERT INTO public.otr_mcp_managed_consents
   (id, secret_hash, oauth_session, native_snapshot, policy, state, challenge_expires_at, consent_expires_at)
