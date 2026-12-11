@@ -1,0 +1,40 @@
+import { isAbsolute } from "node:path";
+import { pathToFileURL } from "node:url";
+import * as api from "./index.mjs";
+
+const filename = process.env.OTR_MCP_ISSUER_CONFIG_MODULE;
+if (!filename || !isAbsolute(filename)) {
+  console.error("MCP issuer requires its approved, separately mounted config module");
+  process.exit(78);
+}
+
+try {
+  const config = await import(pathToFileURL(filename).href);
+  const { options, issuerEndpoint, resourceEndpoint, closeDependencies } =
+    await config.default(api);
+
+  const candidate = api.createMcpIssuerCandidate(options);
+  const listeners = await api.startMcpIssuerCandidateListeners({
+    candidate,
+    issuerEndpoint,
+    resourceEndpoint,
+  });
+  let closed = false;
+  async function close() {
+    if (closed) return;
+    closed = true;
+    await listeners.close();
+    await closeDependencies?.();
+  }
+  const stop = () => {
+    void close().catch(() => {
+      process.exitCode = 1;
+    });
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+  console.info(JSON.stringify({ event: "mcp_issuer_listeners_ready" }));
+} catch {
+  console.error("MCP issuer candidate startup failed");
+  process.exit(78);
+}

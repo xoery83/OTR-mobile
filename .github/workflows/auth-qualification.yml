@@ -61,6 +61,7 @@ on:
       - "backend/src/externalIntegrationPersistence*.ts"
       - "backend/src/mcpOperationApproval*.ts"
       - "backend/src/mcpIssuer/**"
+      - "deploy/mcp-issuer-candidate/**"
       - "backend/src/auth/managedOAuthConsent*.ts"
       - "backend/src/tripMetadata*PgStorage*.ts"
       - "backend/src/tripPersonCloudCreatePg*.ts"
@@ -109,7 +110,7 @@ jobs:
       - run: npm run ui:guard
       - name: MCP OAuth issuer candidate checks
         run: |
-          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.ts mcp/beta.ts; then
+          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.ts mcp/beta.ts deploy/mcp-issuer-candidate; then
             exit 0
           fi
           npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts
@@ -119,6 +120,9 @@ jobs:
           npm ci --prefix "$mcp_issuer_candidate" --ignore-scripts
           node backend/src/mcpIssuer/build.mjs "$mcp_issuer_candidate/index.mjs"
           node --input-type=module -e 'const m = await import(process.argv[1]); if (typeof m.createMcpIssuer !== "function") process.exit(1)' "$mcp_issuer_candidate/index.mjs"
+          docker build --file deploy/mcp-issuer-candidate/Dockerfile --tag otr-mcp-issuer-candidate-check .
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1)'
+          docker image inspect --format '{{.Id}}' otr-mcp-issuer-candidate-check
       - name: PostgreSQL rollback codes
         run: |
           node --test scripts/supabase/check-sqlstates.test.mjs

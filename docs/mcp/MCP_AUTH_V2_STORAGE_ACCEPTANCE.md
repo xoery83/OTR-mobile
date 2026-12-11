@@ -1,6 +1,6 @@
 # MCP-AUTH-V2 full Storage credential acceptance
 
-Status **pending live isolated Storage execution**. The earlier PoC loaded the Storage JWT plugin only. This harness targets the full Storage server with official PostgreSQL migrations, a private RLS bucket, and the file object backend. Three harness tests pass with in-memory responses. They establish assertion behavior only.
+Status **15 full Storage/RLS checks passed in a disposable local environment**. See [runtime evidence](MCP_AUTH_V2_LOCAL_STORAGE.json). The earlier PoC loaded the Storage JWT plugin only. This harness targets the full Storage server with official PostgreSQL migrations, a private RLS bucket, and the file object backend. Three harness tests pass with in-memory responses. They establish assertion behavior only.
 
 ## Pinned runtime
 
@@ -45,4 +45,4 @@ await withIsolatedStorageApi(
 - MCP access, refresh and ID credentials each fail both read and write with expected Storage error codes. Generic server failures, timeouts, redirects and wrong-route 404s do not count.
 - The owner confirms each denied write left no object and the original contents are unchanged. Keep only the 15 case labels, HTTP status codes, official Storage error codes, server/image version and run time. Dispose of the local cluster and files after the run.
 
-The sandbox run could locate the official source and PostgreSQL fixture. The configured Docker daemon socket was absent and only Node 22 and 24 were installed. The request to retrieve the public Node release directory timed out in automatic approval review. The full Storage service and the RLS policy assertions above have yet to run. The result also does not certify hosted Storage gateway behavior or policies on real Trip.XO buckets.
+The full runtime was built from the checksum-verified archive and upstream lockfile using temporary Node 26.15.0 and npm 12.2.1, with the native file backend. The official Storage server applied its migrations on loopback. Real GoTrue sessions passed the owner controls, a separate account was denied by RLS, and all MCP credential variants were refused. Independent reads confirmed continued access and no denied-write side effects. The test did not access Sydney or qualify its configured bucket policies.

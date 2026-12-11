@@ -1,0 +1,21 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY mcp/package.json mcp/package-lock.json ./mcp/
+RUN npm ci --ignore-scripts && npm ci --prefix mcp --ignore-scripts
+COPY backend ./backend
+COPY mcp ./mcp
+COPY src ./src
+COPY docs/mcp ./docs/mcp
+COPY assets/TripXO-AppIcon.png ./assets/TripXO-AppIcon.png
+COPY scripts/source-pdf-v2-linux/profile.mjs ./scripts/source-pdf-v2-linux/profile.mjs
+RUN node backend/src/mcpIssuer/build.mjs /artifact/index.mjs \
+ && cp backend/src/mcpIssuer/package*.json backend/src/mcpIssuer/start.mjs /artifact/ \
+ && npm ci --prefix /artifact --ignore-scripts --omit=dev
+
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production
+WORKDIR /artifact
+COPY --from=build --chown=node:node /artifact/ ./
+USER node
+CMD ["node", "start.mjs"]

@@ -31,6 +31,9 @@ await build({
       "identity.ts",
     ]
       .map((file) => "export * from " + JSON.stringify("./" + file))
+      .concat(
+        'export { createManagedOAuthConsent } from "../auth/managedOAuthConsent.ts"',
+      )
       .join("\n"),
     resolveDir: directory,
   },
