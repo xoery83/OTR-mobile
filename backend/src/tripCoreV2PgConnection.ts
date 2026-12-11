@@ -95,6 +95,9 @@ export function createAccountContactEmailPgConnection(input: CorePgConfig) {
 export function createMcpOperationApprovalPgConnection(input: CorePgConfig) {
   return createOwningPgConnection(input, "otr_mcp_operation_approval_gateway");
 }
+export function createMcpExpenseWriterPgConnection(input: CorePgConfig) {
+  return createOwningPgConnection(input, "otr_mcp_expense_writer_gateway");
+}
 export function createPersonPgConnection(input: CorePgConfig, reuse = false) {
   return createOwningPgConnection(input, "otr_trip_person_command_gateway", {
     idleMs: 5000,
@@ -128,6 +131,7 @@ function createOwningPgConnection(
     | "otr_trip_create_gateway"
     | "otr_trip_metadata_gateway"
     | "otr_mcp_operation_approval_gateway"
+    | "otr_mcp_expense_writer_gateway"
     | "otr_external_integration_call_gateway",
   budget: {
     idleMs: number;

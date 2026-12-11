@@ -1,5 +1,6 @@
 import {
   createDevBackendHandler,
+  BackendError,
   type BackendDependencies,
   type AuthenticatedUser,
 } from "./app";
@@ -9,7 +10,8 @@ import type { BetaBackend } from "../../mcp/beta";
 import registry from "../../docs/mcp/beta-contract-v1/CAPABILITY_REGISTRY_V1.json";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
-import type { ManagedConsentQuery } from "./managedWriteAdmission";
+import type { ManagedConsentQuery, ManagedWriteAdmission } from "./managedWriteAdmission";
+import type { PreparedExpenseExecutor } from "./mcpIssuer/expenseWriter";
 
 export type BetaPrincipalVerifier = (
   grant: OAuthGrant,
@@ -39,6 +41,11 @@ export function createMcpBetaAccountBinding(
   buildBackend = createDevBackendHandler,
   preserveCompletedWriteReceipt = false,
   allowManagedWrite?: (input: Parameters<BetaBackend>[0], grant: OAuthGrant) => boolean,
+  candidateExpenseWriter?: (context: {
+    admit: ManagedWriteAdmission;
+    wireBody: unknown;
+    signal: AbortSignal;
+  }) => PreparedExpenseExecutor,
 ) {
   return async (
     input: OAuthGrant,
@@ -97,6 +104,13 @@ export function createMcpBetaAccountBinding(
           return fail(403, "MCP_SCOPE_REQUIRED");
         if (preserveReceipt && !writeAllowed())
           return fail(403, "MCP_WRITE_ADMISSION_CLOSED");
+        if (write && candidateExpenseWriter) {
+          const ledgerRoute = /^\/v2\/trips\/[^/]+\/(expenses(?:\/.*)?|ledger\/journey-currency\/commit)$/.exec(url.pathname)?.[1];
+          const typedRoute = ledgerRoute && /^expenses(?:\/[^/]+(?:\/(?:restore|valuations))?)?$/.test(ledgerRoute);
+          // These remaining writers do not share the candidate Grant and Consent transaction.
+          if (ledgerRoute && (!typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
+            return fail(403, "MCP_WRITE_ADMISSION_CLOSED");
+        }
         if (
           Object.keys(input.headers ?? {}).some(
             (name) =>
@@ -158,6 +172,18 @@ export function createMcpBetaAccountBinding(
         const managedMetadataWrite = managedWriteAdmission !== undefined &&
           originalTarget?.[2] === "metadata";
         const currentAccount = await current(combined);
+        const executeExpenseCommand = candidateExpenseWriter
+          ? (...args: Parameters<BackendDependencies["gateway"]["executeExpenseCommand"]>) => {
+              const execute = dependencies.gateway.executeCandidateExpenseCommand;
+              if (!execute || !managedWriteAdmission)
+                throw new BackendError(503, "MCP_EXPENSE_WRITER_UNAVAILABLE", "The candidate Expense writer is unavailable.");
+              return execute.call(dependencies.gateway, ...args, candidateExpenseWriter({
+                admit: managedWriteAdmission,
+                wireBody: input.body,
+                signal: combined,
+              }));
+            }
+          : undefined;
         // Reuse every formal HTTP route, domain validator, ACL, CAS and immutable receipt.
         const handle = buildBackend({
           ...backendDependencies,
@@ -167,6 +193,7 @@ export function createMcpBetaAccountBinding(
           ...(managedWriteAdmission ? { managedWriteAdmission } : {}),
           gateway: {
             ...dependencies.gateway,
+            ...(executeExpenseCommand ? { executeExpenseCommand } : {}),
             validateAccessToken: async (token) => {
               if (token !== evidence.accessToken) return null;
               if (!write || managedMetadataWrite) {

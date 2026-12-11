@@ -1,3 +1,5 @@
+import { z } from "zod";
+import type { PreparedExpenseExecutor, PreparedExpenseWrite } from "./mcpIssuer/expenseWriter";
 import { isOAuthResourceToken } from "./authResourceTokenBoundary";
 import {
   readLedgerOperationJournal,
@@ -682,6 +684,34 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
     )
       config.onRateDemand?.();
   };
+
+  async function executeExpenseAndVerifyReceipt(
+    userId: string,
+    tripId: string,
+    expenseId: string,
+    key: string,
+    input: ExpenseCommandRequest,
+    execute?: PreparedExpenseExecutor,
+  ) {
+    const result = ledgerExpenseMutationResponseSchema.parse(
+      await executeExpenseCommand(service, userId, tripId, expenseId, key, input, null, true, execute),
+    );
+    const receipt = result.receipt;
+    if (
+      !receipt ||
+      receipt.commandId !== input.envelope.commandId ||
+      receipt.operationId !== input.envelope.commandId ||
+      receipt.idempotencyKey !== key ||
+      receipt.commandType !== input.envelope.patchOrIntent.type ||
+      receipt.intentSequence !== input.envelope.intentSequence ||
+      receipt.expenseId !== result.entity.id ||
+      receipt.canonicalRevision !== result.revision
+    )
+      throw new Error("Typed Expense receipt correlation failed.");
+    wakeForExpense(result);
+    await tryEvaluateLedgerReviewV2(service, tripId);
+    return result;
+  }
 
   return {
     async observeCanonicalEventCollection(userId, tripId) {
@@ -1648,26 +1678,8 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
       return result;
     },
 
-    async executeExpenseCommand(userId, tripId, expenseId, key, input) {
-      const result = ledgerExpenseMutationResponseSchema.parse(
-        await executeExpenseCommand(service, userId, tripId, expenseId, key, input),
-      );
-      const receipt = result.receipt;
-      if (
-        !receipt ||
-        receipt.commandId !== input.envelope.commandId ||
-        receipt.operationId !== input.envelope.commandId ||
-        receipt.idempotencyKey !== key ||
-        receipt.commandType !== input.envelope.patchOrIntent.type ||
-        receipt.intentSequence !== input.envelope.intentSequence ||
-        receipt.expenseId !== result.entity.id ||
-        receipt.canonicalRevision !== result.revision
-      )
-        throw new Error("Typed Expense receipt correlation failed.");
-      wakeForExpense(result);
-      await tryEvaluateLedgerReviewV2(service, tripId);
-      return result;
-    },
+    executeExpenseCommand: executeExpenseAndVerifyReceipt,
+    executeCandidateExpenseCommand: executeExpenseAndVerifyReceipt,
     async readExpenseConflictChain(userId, tripId, expenseId) {
       return readExpenseConflictChain(service, userId, tripId, expenseId);
     },
@@ -4299,6 +4311,7 @@ export async function executeExpenseCommand(
   input: ExpenseCommandRequest,
   resolution: ExpenseConflictChainResolutionRequest | null = null,
   retryChangedHead = true,
+  executePrepared?: PreparedExpenseExecutor,
 ): Promise<unknown> {
   const envelope = input.envelope;
   if (envelope.idempotencyKey !== key)
@@ -4585,7 +4598,7 @@ export async function executeExpenseCommand(
       ...response.entity,
       status: response.entity.businessStatus,
     });
-  const result = await service.rpc("ledger_execute_expense_v2", {
+  const prepared: PreparedExpenseWrite = {
     actor_user: userId,
     target_journey: tripId,
     target_expense: expenseId,
@@ -4600,21 +4613,25 @@ export async function executeExpenseCommand(
     },
     rate_snapshot_value: rateSnapshot,
     resolution_value: resolution,
-  });
+  };
+  const result = executePrepared
+    ? await executePrepared(prepared)
+    : await service.rpc("ledger_execute_expense_v2", prepared);
   if (
     !resolution && intent.type !== "CREATE" &&
     result.error?.code === "P0001" && result.error.message === "REVISION_CONFLICT"
   ) {
     // This RPC raised before it could commit a mutation or conflict. Keep the original envelope.
     if (retryChangedHead)
-      return executeExpenseCommand(service, userId, tripId, expenseId, key, input, null, false);
+      return executeExpenseCommand(service, userId, tripId, expenseId, key, input, null, false, executePrepared);
     throw new BackendError(503, "EXPENSE_PREPARATION_CHANGED", "The Expense changed during preparation.");
   }
   typedExpenseError(result.error, "expense_execute");
-  if (result.data?.error)
+  const conflict = z.object({ error: z.object({ code: z.string() }) }).safeParse(result.data);
+  if (conflict.success)
     throw new BackendError(
       409,
-      result.data.error.code,
+      conflict.data.error.code,
       "The typed command requires conflict resolution.",
       result.data,
     );

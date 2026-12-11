@@ -392,3 +392,29 @@ it("admits an Expense only with the same actor, Trip, operation and original Led
     expect((await betaBackend(request, signal)).status).toBe(version === 2 ? 204 : 403);
   }
 });
+
+it.each([
+  ["POST", "expenses", {}],
+  ["PUT", "expenses/expense", {}],
+  ["DELETE", "expenses/expense", {}],
+  ["POST", "expenses/expense/restore", {}],
+  ["POST", "expenses/expense/valuations", {}],
+  ["POST", "expenses/expense/payment-records", { envelope: {} }],
+  ["POST", "expenses/expense/conflict-resolution", { envelope: {} }],
+  ["POST", "ledger/journey-currency/commit", { envelope: {} }],
+] as const)("keeps the unqualified candidate Ledger writer closed for %s %s", async (method, path, body) => {
+  const f = fixture();
+  const build = vi.fn();
+  const bind = createMcpBetaAccountBinding(
+    { ...f.dependencies, managedWriteAdmissionVersion: 2 },
+    f.verify, undefined, undefined, undefined, build, true, undefined, vi.fn(),
+  );
+  const ports = await bind(f.grant, new AbortController().signal, { accessToken: "bound-token" });
+  const reply = await ports.betaBackend({
+    method, path: `/v2/trips/${f.trip}/${path}`, body,
+    headers: { "Idempotency-Key": randomUUID() },
+  }, new AbortController().signal);
+  expect(reply.status).toBe(403);
+  expect(await reply.json()).toEqual({ error: { code: "MCP_WRITE_ADMISSION_CLOSED" } });
+  expect(build).not.toHaveBeenCalled();
+});
