@@ -1,5 +1,7 @@
 import { operationApprovalIdFromUrl } from "../../../src/data/auth/mcpOperationApprovalLocation.ts";
 
+import { mcpBrowserAppearance } from "../mcpBrowserAppearance.mjs";
+
 const script = "/oauth/browser/app.js";
 const callback = "/oauth/consent/provider-callback";
 
@@ -37,7 +39,8 @@ export function createMcpIssuerBrandedBrowser({
   function page(bootstrapId, data) {
     const bootstrap = JSON.stringify(data).replaceAll("<", "\\u003c");
     return (
-      '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Trip.XO</title></head><body><div id=root></div><script type=application/json id="' +
+      '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Trip.XO</title>' +
+      mcpBrowserAppearance + '</head><body><div id=root></div><script type=application/json id="' +
       bootstrapId + '">' + bootstrap + '</script><script type=module src="' + script +
       '"></script></body></html>'
     );
