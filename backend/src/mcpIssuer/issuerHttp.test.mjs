@@ -85,12 +85,11 @@ test("browser POST rejects foreign and opaque origins and external resume URLs",
 test("mounted candidate checks identity and the approved Gateway pin before opening dependencies", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "otr-issuer-mounted-"));
   const file = join(directory, "owner.mjs");
-  const key = "OTR_MCP_ISSUER_OWNING_CONFIG_MODULE";
-  const previous = process.env[key];
-  process.env[key] = file;
+  const previous = process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+  process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = file;
   t.after(async () => {
-    if (previous === undefined) delete process.env[key];
-    else process.env[key] = previous;
+    if (previous === undefined) delete process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+    else process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = previous;
     await rm(directory, { recursive: true });
   });
   await writeFile(file, `export default async () => ({
@@ -111,12 +110,11 @@ test("mounted candidate checks identity and the approved Gateway pin before open
 test("mounted candidate preflights Expense once and closes owning resources on rejection", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "otr-issuer-expense-preflight-"));
   const file = join(directory, "owner.mjs");
-  const key = "OTR_MCP_ISSUER_OWNING_CONFIG_MODULE";
-  const previous = process.env[key];
-  process.env[key] = file;
+  const previous = process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+  process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = file;
   t.after(async () => {
-    if (previous === undefined) delete process.env[key];
-    else process.env[key] = previous;
+    if (previous === undefined) delete process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+    else process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = previous;
     await rm(directory, { recursive: true });
   });
   await writeFile(file, `export default async (api) => ({
@@ -178,8 +176,8 @@ async function listenerEndpoints(t) {
   return { issuerEndpoint: endpoint, resourceEndpoint: { ...endpoint, url: "https://localhost/mcp" } };
 }
 
-function requestOn(socket, path) {
-  socket.write("GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+function requestOn(socket, path, host = "localhost") {
+  socket.write("GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n");
 }
 
 function readThroughClose(socket) {
@@ -283,4 +281,103 @@ test("a conflicting resource bind releases the already opened issuer listener", 
   }), { code: "EADDRINUSE" });
   const connection = createConnection({ host: "127.0.0.1", port: issuerPort });
   await assert.rejects(once(connection, "connect"), { code: "ECONNREFUSED" });
+});
+
+test("colocated Native HTTPS dispatches only on its configured host and drains with the candidate", { timeout: 4500 }, async (t) => {
+  const endpoints = await listenerEndpoints(t);
+  const dispatch = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const listeners = await startMcpIssuerCandidateListeners({
+    ...endpoints,
+    nativeEndpoint: {
+      ...endpoints.issuerEndpoint,
+      url: "https://qa-app.example.invalid",
+      async handle(request) {
+        dispatch.resolve(request.url);
+        await finish.promise;
+        return new Response("native-complete", { headers: { "Cache-Control": "no-store" } });
+      },
+    },
+    candidate: {
+      issuer: "https://qa-issuer.example.invalid",
+      issuerHttp() { assert.fail("App request must not reach the issuer"); },
+      resourceHttp() { assert.fail("App request must not reach the resource"); },
+    },
+  });
+  t.after(() => listeners.close());
+  const connect = () => connectTls({
+    port: listeners.nativeAddress.port, host: "127.0.0.1", servername: "localhost",
+    ca: endpoints.issuerEndpoint.tls.cert,
+  });
+  const misplaced = connect();
+  const misplacedReply = readThroughClose(misplaced);
+  await once(misplaced, "secureConnect");
+  misplaced.write("GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  assert.match(await misplacedReply, /400 Bad Request/);
+
+  const socket = connect();
+  const output = readThroughClose(socket);
+  await once(socket, "secureConnect");
+  requestOn(socket, "/health", "qa-app.example.invalid");
+  assert.equal(await dispatch.promise, "https://qa-app.example.invalid/health");
+  const closing = listeners.close();
+  finish.resolve();
+  assert.match(await output, /200 OK[\s\S]*native-complete/);
+  await closing;
+});
+
+test("packaged colocation rejects a protected or unapproved App origin before opening ports", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "otr-issuer-app-origin-"));
+  const file = join(directory, "owner.mjs");
+  const previous = process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+  process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = file;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+    else process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = previous;
+    await rm(directory, { recursive: true });
+  });
+  await writeFile(file, `export default async (api) => ({
+    options: {
+      issuer: 'https://issuer.example.invalid',
+      authIssuer: 'https://identity.example.invalid/auth/v1',
+      readiness: async () => true,
+    },
+    resourceEndpoint: { url: 'https://mcp.example.invalid/mcp' },
+    supabaseGateway: { pin: {
+      approvedIsolatedAuthIssuer: 'https://identity.example.invalid/auth/v1',
+      protectedSupabaseOrigins: ['https://other-protected.example.invalid'],
+    } },
+    nativeCompanion: { endpoint: { url: api.url }, approvedAppApiOrigin: api.approved },
+  });`);
+  const cases = [
+    ["https://api-dev.xoery.art:8443", "https://api-dev.xoery.art:8443"],
+    ["https://other-protected.example.invalid", "https://other-protected.example.invalid"],
+    ["https://other-protected.example.invalid.", "https://other-protected.example.invalid."],
+    ["https://app.example.invalid", "https://other.example.invalid"],
+    ["https://identity.example.invalid", "https://identity.example.invalid"],
+  ];
+  for (const [url, approved] of cases) {
+    await assert.rejects(() => createMountedCandidate({
+      url, approved,
+      protectedSupabaseHosts: () => ["api-dev.xoery.art", "other-protected.example.invalid"],
+      createSupabaseMcpCandidateGateway() { assert.fail("unapproved origin opened a Gateway"); },
+    }), /separately approved isolated App API origin/);
+  }
+});
+
+test("a conflicting Native bind releases both preceding listeners", { timeout: 4500 }, async (t) => {
+  const endpoints = await listenerEndpoints(t);
+  const reserved = Array.from({ length: 3 }, () => createServer().listen(0, "127.0.0.1"));
+  await Promise.all(reserved.map((server) => once(server, "listening")));
+  const [issuerPort, resourcePort, nativePort] = reserved.map((server) => server.address().port);
+  t.after(() => new Promise((resolve) => reserved[2].close(resolve)));
+  await Promise.all(reserved.slice(0, 2).map((server) => new Promise((resolve) => server.close(resolve))));
+  await assert.rejects(startMcpIssuerCandidateListeners({
+    issuerEndpoint: { ...endpoints.issuerEndpoint, port: issuerPort },
+    resourceEndpoint: { ...endpoints.resourceEndpoint, port: resourcePort },
+    nativeEndpoint: { ...endpoints.issuerEndpoint, port: nativePort, url: "https://qa-app.example.invalid", handle() {} },
+    candidate: { issuer: "https://qa-issuer.example.invalid", issuerHttp() {}, resourceHttp() {} },
+  }), { code: "EADDRINUSE" });
+  await Promise.all([issuerPort, resourcePort].map((port) =>
+    assert.rejects(once(createConnection({ host: "127.0.0.1", port }), "connect"), { code: "ECONNREFUSED" })));
 });

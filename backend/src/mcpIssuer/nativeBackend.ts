@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ImportHash } from "../../../src/domain/trip/flightImportReview";
 import { createIsolatedAccountProfileBootstrapPort } from "../accountProfileBootstrap";
 import { createDevBackendHandler, type BackendDependencies } from "../app";
 import { isIsolatedSupabaseUserBearer, protectedSupabaseHosts, type IsolatedSupabasePin } from "../isolatedSupabase";
@@ -12,6 +13,7 @@ export async function createMcpIssuerNativeBackend(options: {
   pin: IsolatedSupabasePin & { approvedCoreDatabase: Pick<CorePgConfig, "host" | "port" | "database"> };
   corePg: CorePgConfig;
   owningPorts?: Pick<BackendDependencies, "tripCreatePort" | "tripMetadataV2Port" | "log">;
+  colocateMcpCore?: true;
 }) {
   const { supabase, pin, corePg, owningPorts } = options;
   const protectedHosts = protectedSupabaseHosts(pin.protectedSupabaseOrigins);
@@ -58,6 +60,22 @@ export async function createMcpIssuerNativeBackend(options: {
         );
         if (rows.length !== 1 || rows[0].ready !== true)
           throw Error("NATIVE_CANDIDATE_CORE_READER_UNAVAILABLE");
+        if (options.colocateMcpCore) {
+          const writer = await lease.query(
+            `SELECT has_schema_privilege('mcp_oauth_state', 'USAGE')
+                AND coalesce(has_function_privilege(to_regprocedure(
+                  'mcp_oauth_state.mcp_issuer_lock_write_binding(text,text,uuid,text,text,uuid,text,uuid,uuid,text,text,bigint,bigint,bigint,bigint)'
+                ), 'EXECUTE'), false)
+                AND coalesce(has_function_privilege(to_regprocedure(
+                  'mcp_oauth_state.mcp_issuer_lock_write_consent(text,uuid,text,uuid,uuid,text,text,text)'
+                ), 'EXECUTE'), false)
+                AND coalesce(has_function_privilege(to_regprocedure(
+                  'public.trip_sustained_core_capabilities(uuid,uuid)'
+                ), 'EXECUTE'), false) AS ready`,
+          );
+          if (writer.rows.length !== 1 || writer.rows[0].ready !== true)
+            throw Error("MCP_CANDIDATE_CORE_AUTHORITY_UNAVAILABLE");
+        }
         await lease.query("SELECT trip_id,epoch,revision,access_revision FROM public.trip_core_read_state LIMIT 0");
         await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
         await probeCorePgGraphShape(lease);
@@ -71,9 +89,10 @@ export async function createMcpIssuerNativeBackend(options: {
         throw error;
       }
     });
+    const hash: ImportHash = async (bytes) => createHash("sha256").update(bytes).digest("hex");
     const coreConnection = createCorePgHttpConnection(
       connection,
-      async (bytes) => createHash("sha256").update(bytes).digest("hex"),
+      hash,
       undefined,
       { sustainedDev: true },
       undefined,
@@ -87,7 +106,10 @@ export async function createMcpIssuerNativeBackend(options: {
       tripMetadataV2Port: owningPorts?.tripMetadataV2Port,
       log: owningPorts?.log,
     });
-    return { handle, close: () => connection.close() };
+    const mcpCoreConnection = options.colocateMcpCore
+      ? createCorePgHttpConnection(connection, hash, undefined, { sustainedDev: true, betaLifecycle: true })
+      : undefined;
+    return { handle, mcpCoreConnection, close: () => connection.close() };
   } catch (error) {
     await connection.close();
     throw error;

@@ -228,3 +228,22 @@ it("uses ordinary Auth and same-user RLS for profile initialization through the 
     await companion.close();
   }
 });
+
+it("composes Native and candidate MCP Core ports over one scoped connection", async () => {
+  const companion = await createMcpIssuerNativeBackend({ ...config, colocateMcpCore: true });
+  try {
+    expect(companion.mcpCoreConnection).toBeDefined();
+    expect(pg.open).toHaveBeenCalledExactlyOnceWith(config.corePg, true);
+  } finally {
+    await companion.close();
+  }
+  expect(pg.close).toHaveBeenCalledOnce();
+});
+
+it("withholds a colocated candidate when the scoped Core writer lacks OAuth authority", async () => {
+  pg.read.mockResolvedValueOnce({ rows: [{ ready: true }] }).mockResolvedValueOnce({ rows: [{ ready: false }] });
+  await expect(createMcpIssuerNativeBackend({ ...config, colocateMcpCore: true }))
+    .rejects.toThrow("MCP_CANDIDATE_CORE_AUTHORITY_UNAVAILABLE");
+  expect(pg.query).toHaveBeenCalledWith(expect.stringContaining("mcp_issuer_lock_write_consent"));
+  expect(pg.close).toHaveBeenCalledOnce();
+});

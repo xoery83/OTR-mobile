@@ -193,6 +193,7 @@ export function createMcpIssuerCandidate({
     lockInteraction: store.lockInteraction,
   });
   return {
+    issuer,
     issuerHttp: createMcpIssuerHttp({
       provider,
       enabled,

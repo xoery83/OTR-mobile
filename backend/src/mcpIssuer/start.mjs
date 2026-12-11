@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+// The build emits the runtime bundle beside this launcher.
+// eslint-disable-next-line import/no-unresolved
 import * as api from "./index.mjs";
 
 const filename = process.env.OTR_MCP_ISSUER_CONFIG_MODULE;
@@ -13,7 +15,7 @@ let closeDependencies;
 try {
   const config = await import(pathToFileURL(filename).href);
   const mounted = await config.default(api);
-  const { options, issuerEndpoint, resourceEndpoint } = mounted;
+  const { options, issuerEndpoint, resourceEndpoint, nativeEndpoint } = mounted;
   closeDependencies = mounted.closeDependencies;
 
   const candidate = api.createMcpIssuerCandidate({
@@ -27,6 +29,7 @@ try {
     candidate,
     issuerEndpoint,
     resourceEndpoint,
+    nativeEndpoint,
   });
   let closed = false;
   async function close() {
