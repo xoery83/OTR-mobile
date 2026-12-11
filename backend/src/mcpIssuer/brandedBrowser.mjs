@@ -1,3 +1,5 @@
+import { operationApprovalIdFromUrl } from "../../../src/data/auth/mcpOperationApprovalLocation.ts";
+
 const script = "/oauth/browser/app.js";
 const callback = "/oauth/consent/provider-callback";
 
@@ -32,6 +34,21 @@ export function createMcpIssuerBrandedBrowser({
     "Content-Security-Policy":
       "default-src 'none'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'",
   };
+  function page(bootstrapId, data) {
+    const bootstrap = JSON.stringify(data).replaceAll("<", "\\u003c");
+    return (
+      '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Trip.XO</title></head><body><div id=root></div><script type=application/json id="' +
+      bootstrapId + '">' + bootstrap + '</script><script type=module src="' + script +
+      '"></script></body></html>'
+    );
+  }
+  function contentSecurityPolicy() {
+    return (
+      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' " +
+      authOrigin +
+      "; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    );
+  }
   return {
     // The existing Supabase SDK supplies this proof. BrowserSession validates it
     // against the verified issuer and Account before recording a binding.
@@ -44,24 +61,32 @@ export function createMcpIssuerBrandedBrowser({
         : null;
     },
     render(view) {
-      const bootstrap = JSON.stringify({ ...publicConfig, view }).replaceAll(
-        "<",
-        "\\u003c",
-      );
-      return (
-        '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Trip.XO</title></head><body><div id=root></div><script type=application/json id=tripxo-issuer-bootstrap>' +
-        bootstrap +
-        '</script><script type=module src="' +
-        script +
-        '"></script></body></html>'
-      );
+      return page("tripxo-issuer-bootstrap", { ...publicConfig, view });
     },
-    contentSecurityPolicy() {
-      return (
-        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' " +
-        authOrigin +
-        "; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
-      );
+    contentSecurityPolicy,
+    approvalPage(resourceOrigin) {
+      return (request) => {
+        const url = new URL(request.url);
+        if (url.origin !== resourceOrigin) return null;
+        if (url.pathname !== "/mcp/approve" && url.pathname !== script) return null;
+        const responseHeaders = { ...headers, "Content-Security-Policy": contentSecurityPolicy() };
+        if (request.method !== "GET")
+          return new Response(null, { status: 405, headers: { ...responseHeaders, Allow: "GET" } });
+        if (url.pathname === script && !url.search)
+          return new Response(new Uint8Array(body), {
+            headers: { ...responseHeaders, "Content-Type": "text/javascript; charset=utf-8" },
+          });
+        try {
+          operationApprovalIdFromUrl(url);
+        } catch {
+          return new Response(null, { status: 400, headers: responseHeaders });
+        }
+        return new Response(page("tripxo-approval-bootstrap", {
+          authOrigin, resourceOrigin, publishableKey,
+        }), {
+          headers: { ...responseHeaders, "Content-Type": "text/html; charset=utf-8" },
+        });
+      };
     },
     serve(path, req, res) {
       if (path !== script && path !== callback) return false;

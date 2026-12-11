@@ -76,9 +76,16 @@ export class OperationApprovalError extends Error {
     super(code, options);
   }
 }
+export type McpOperationApprovalAuthority = (
+  row: OperationApprovalRecord,
+  signal: AbortSignal,
+  transaction?: Pick<import("./tripCoreV2PgStorage").CorePgLease, "query">,
+) => Promise<boolean>;
+
 export function createMcpOperationApprovalStore(
   connection: CorePgConnection,
   authority: "METADATA" | "L3_TRIP_DELETE" | "MANAGED_L3_TRIP_DELETE" = "METADATA",
+  verifyCurrent?: McpOperationApprovalAuthority,
 ) {
   const functionName = {
     L3_TRIP_DELETE: "mcp_l3_trip_delete_approval",
@@ -92,11 +99,16 @@ export function createMcpOperationApprovalStore(
     context: unknown,
     decision: boolean | null,
     session: string | null,
+    verification?: { row?: OperationApprovalRecord; signal: AbortSignal },
   ) => {
     try {
       const value = await connection.withLease(async (lease) => {
         await lease.query("BEGIN");
         try {
+          if (verifyCurrent && action === "DECIDE" &&
+              (!verification?.row || verification.row.id !== id || verification.row.accountId !== actor ||
+                !(await verifyCurrent(verification.row, verification.signal, lease))))
+            throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND");
           const result = await lease.query(
             `SELECT public.${functionName}($1::text,$2::uuid,$3::uuid,$4::jsonb,$5::boolean,$6::uuid) AS result`,
             [
@@ -109,6 +121,20 @@ export function createMcpOperationApprovalStore(
             ],
           );
           const checked = recordSchema.parse(result.rows[0]?.result);
+          if (verifyCurrent && action === "READ" &&
+              (!verification || !(await verifyCurrent(checked, verification.signal))))
+            throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND");
+          if (verifyCurrent && action === "DECIDE" && verification?.row) {
+            const previous = verification.row;
+            if (checked.clientId !== previous.clientId || checked.accountId !== previous.accountId ||
+                checked.resource !== previous.resource || checked.digest !== previous.digest ||
+                checked.operationId !== previous.operationId ||
+                checked.managedConsent?.sessionId !== previous.managedConsent?.sessionId ||
+                checked.managedConsent?.evidenceId !== previous.managedConsent?.evidenceId ||
+                checked.managedConsent?.policyHash !== previous.managedConsent?.policyHash)
+              throw new OperationApprovalError(409, "OPERATION_APPROVAL_CONTEXT_CHANGED");
+            verification.signal.throwIfAborted();
+          }
           await lease.query("COMMIT");
           return checked;
         } catch (error) {
@@ -119,9 +145,10 @@ export function createMcpOperationApprovalStore(
           }
           throw error;
         }
-      });
+      }, { signal: verification?.signal });
       return recordSchema.parse(value);
     } catch (e) {
+      if (e instanceof OperationApprovalError) throw e;
       const pg = e as { code?: string; message?: string } | null | undefined;
       const code = pg?.code;
       const stale = pg?.message === "OPERATION_APPROVAL_STALE_REVISION" &&
@@ -312,7 +339,7 @@ export function createMcpOperationApprovalService(
       throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND");
     current(signal);
     const row = checkRecord(
-      await store("READ", principal.accountId, id, null, null, principal.sessionId),
+      await store("READ", principal.accountId, id, null, null, principal.sessionId, { signal }),
       principal.accountId,
     );
     current(signal);
@@ -375,6 +402,7 @@ export function createMcpOperationApprovalService(
           null,
           decision,
           principal.sessionId,
+          { row, signal },
         ),
         principal.accountId,
         row.clientId,
@@ -386,6 +414,7 @@ export function createMcpOperationApprovalService(
 }
 export function createMcpOperationApprovalHandler(options: {
   origin: string;
+  clientName?: (clientId: string) => string;
   service: ReturnType<typeof createMcpOperationApprovalService>;
   authenticate(
     token: string,
@@ -427,10 +456,10 @@ export function createMcpOperationApprovalHandler(options: {
       if (request.method === "GET") {
         if (request.body !== null)
           throw new OperationApprovalError(400, "OPERATION_APPROVAL_REQUEST_INVALID");
-        return reply(
-          200,
-          await options.service.view(match[1], principal, boundary.signal),
-        );
+        const view = await options.service.view(match[1], principal, boundary.signal);
+        return reply(200, options.clientName
+          ? { ...view, clientName: options.clientName(view.clientId) }
+          : view);
       }
       const body = z
         .strictObject({ decision: z.enum(["APPROVE", "DECLINE"]) })
