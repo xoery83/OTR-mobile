@@ -53,7 +53,7 @@ export default async function createMountedCandidate(api) {
       identity: ports.identity,
       statusQuery: ports.statusQuery,
       async readiness() {
-        return (await ports.readiness()) && (await options.readiness());
+        return (await ports.readiness()) && (await gateway.tripReadReady()) && (await options.readiness());
       },
     },
     async closeDependencies() {

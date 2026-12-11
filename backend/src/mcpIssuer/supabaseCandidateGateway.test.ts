@@ -47,3 +47,27 @@ it("uses the candidate's exact Supabase Auth URL and refuses redirects with cred
     expect.objectContaining({ redirect: "error", method: "GET" }),
   );
 });
+
+it("qualifies candidate Trips PostgREST with one pinned zero-row request per check", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ unexpected: true }))
+    .mockResolvedValueOnce(Response.json([{ id: "unexpected" }]))
+    .mockRejectedValueOnce(new DOMException("transport aborted", "TimeoutError"))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal("fetch", request);
+  const gateway = createSupabaseMcpCandidateGateway(config, pin);
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    expect(await gateway.tripReadReady()).toBe(false);
+    expect(request).toHaveBeenCalledTimes(attempt + 1);
+  }
+  expect(await gateway.tripReadReady()).toBe(true);
+  expect(request).toHaveBeenCalledTimes(5);
+  for (const [url, init] of request.mock.calls) {
+    expect(String(url)).toBe(candidateOrigin + "/rest/v1/trips?select=id&limit=0");
+    expect(init).toMatchObject({ redirect: "error", method: "GET", signal: expect.any(AbortSignal) });
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer " + config.secretKey);
+  }
+});

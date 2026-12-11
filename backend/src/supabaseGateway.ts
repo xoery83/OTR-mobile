@@ -632,13 +632,29 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
 export function createSupabaseMcpCandidateGateway(
   config: SupabaseDevConfig,
   deploymentPin: IsolatedSupabasePin,
-): DevBackendGateway {
-  return createSupabaseGateway(config, createIsolatedSupabaseTransport(config.url, deploymentPin).fetch);
+): DevBackendGateway & { tripReadReady(): Promise<boolean> } {
+  const fetchImplementation = createIsolatedSupabaseTransport(config.url, deploymentPin).fetch;
+  const service = client(config.url, config.secretKey, fetchImplementation);
+  return Object.assign(createSupabaseGateway(config, fetchImplementation, service), {
+    async tripReadReady(): Promise<boolean> {
+      const signal = AbortSignal.timeout(2_500);
+      try {
+        const { data, error } = await service.from("trips").select("id").limit(0)
+          .retry(false).abortSignal(signal);
+        return !signal.aborted && !error && Array.isArray(data) && data.length === 0;
+      } catch {
+        return false;
+      }
+    },
+  });
 }
 
-function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: typeof fetch): DevBackendGateway {
+function createSupabaseGateway(
+  config: SupabaseDevConfig,
+  fetchImplementation?: typeof fetch,
+  service = client(config.url, config.secretKey, fetchImplementation),
+): DevBackendGateway {
   const auth = client(config.url, config.publishableKey, fetchImplementation);
-  const service = client(config.url, config.secretKey, fetchImplementation);
   const tripMembershipAllowed = async (userId: string, tripId: string, requireWriteRole: boolean) => {
     const linked = service.from("journey_members").select("id")
       .eq("trip_id", tripId).eq("user_id", userId).eq("status", "linked");
