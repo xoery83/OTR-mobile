@@ -30,3 +30,14 @@ Notes-only TEXT omits untouched title; retaining a Source title by retransmissio
 is rejected. Source schedule/flight aggregate setters fail closed where they would
 rewrite unspecified provenance. The guard applies to opt-in taskAssistant paths;
 it is not installed in the unchanged historical bundled Host runtime.
+
+
+## Current Shared DEV read control — 11 December 2026 NZDT
+
+The existing C04 Codex connection recovered after one normal OTP and one
+Consent decision. A serial live read returned P1 and P6 data and empty P2–P5,
+Expense and Settlement lists for one authorized synthetic Trip. The original
+rich P6 read confirmed revision, schedule, venue/address, entry, session,
+category, separate notes, visibility and participation against the prior
+owning Backend record. No write or new first-user coverage is implied.
+[Exact evidence and timing](MCP_CONSUMER_TASK_E2E.md#c04-returning-connection-read-control--11-december-2026-nzdt)
