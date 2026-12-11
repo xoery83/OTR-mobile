@@ -45,10 +45,10 @@ export async function readMcpConnectionStatus(scope: AccountScope, signal: Abort
     throw Error("MCP_CONNECTION_ACCOUNT_MISMATCH");
   await withAccountApplyGate(async () => {
     await assertAccountRequestContext(scope, requireAdoptedUserId);
-    signal.throwIfAborted();
+    if (signal.aborted) throw new Error("MCP_CONNECTION_REQUEST_ABORTED");
     const saved = await readHistory(scope.accountId);
     await assertAccountRequestContext(scope, requireAdoptedUserId);
-    signal.throwIfAborted();
+    if (signal.aborted) throw new Error("MCP_CONNECTION_REQUEST_ABORTED");
     await SecureStore.setItemAsync(
       historyKey(scope.accountId),
       JSON.stringify({
@@ -63,6 +63,6 @@ export async function readMcpConnectionStatus(scope: AccountScope, signal: Abort
     // Failure to store last-confirmed display evidence does not change the Reader response.
   });
   await assertAccountRequestContext(scope, requireAdoptedUserId);
-  signal.throwIfAborted();
+  if (signal.aborted) throw new Error("MCP_CONNECTION_REQUEST_ABORTED");
   return snapshot.providers;
 }

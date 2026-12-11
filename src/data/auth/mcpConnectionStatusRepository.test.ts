@@ -61,3 +61,31 @@ it("keeps prior confirmations scoped per Account, and replaces one only on a ver
   expect((await readSavedMcpConnectionStatus(scope()))?.chatgpt).toBe("REVOKED");
   expect(fixture.get).toHaveBeenCalledTimes(5);
 });
+
+
+it("returns and saves Reader evidence with the React Native AbortSignal API", async () => {
+  const controller = new AbortController();
+  Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
+  const providers = { chatgpt: "CONNECTED", claude: "UNAVAILABLE" };
+  fixture.get.mockResolvedValueOnce({ accountId: primary, providers });
+
+  await expect(readMcpConnectionStatus(scope(), controller.signal)).resolves.toEqual(providers);
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual(providers);
+});
+
+it("discards a Reader response when the sheet closes before it resolves", async () => {
+  const controller = new AbortController();
+  Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
+  fixture.get.mockImplementationOnce(async () => {
+    controller.abort();
+    return {
+      accountId: primary,
+      providers: { chatgpt: "CONNECTED", claude: "UNAVAILABLE" },
+    };
+  });
+
+  await expect(readMcpConnectionStatus(scope(), controller.signal)).rejects.toThrow(
+    "MCP_CONNECTION_REQUEST_ABORTED",
+  );
+  expect(fixture.rows.size).toBe(0);
+});
