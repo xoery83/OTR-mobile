@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/auth-qualification.yml"
+      - "app.config.ts"
+      - "eas.json"
+      - "plugins/withIsolatedQaNoAppleSignIn.js"
+      - "src/native/appConfig.test.ts"
+      - "src/data/operations/isolatedNativeQa*"
       - "app/account*.tsx"
       - "app/account-sign-in/**"
       - "app/profile.tsx"
@@ -96,6 +101,7 @@ jobs:
     env:
       AUTH_TEST_PATHS: >-
         src/data/auth src/domain/auth src/features/auth
+        src/native/appConfig.test.ts
         src/data/repositories/defaultAccountProfileRepository.test.ts
         src/data/repositories/generalClaimIntake.test.ts src/data/api/tripInvitationPreviewTransport.test.ts
         src/features/people/GeneralInvitationLink.test.ts src/features/people/DirectedInviteRoute.test.ts

@@ -43,14 +43,17 @@ export function createTripMetadataTransport(
   tokenProvider?: Parameters<typeof createAuthenticatedApiClient>[1],
   dispatchGuard: () => void = () => {},
 ): TripMetadataTransport {
-  const underlyingFetch = options.fetchImplementation ?? fetch;
+  const wrapFetch = options.wrapFetch;
   options = {
     ...options,
-    fetchImplementation: async (input, init) => {
-      dispatchGuard();
-      const response = await underlyingFetch(input, init);
-      dispatchGuard();
-      return response;
+    wrapFetch: (send) => {
+      const wrapped = wrapFetch?.(send) ?? send;
+      return async (input, init) => {
+        dispatchGuard();
+        const response = await wrapped(input, init);
+        dispatchGuard();
+        return response;
+      };
     },
   };
   return {

@@ -34,7 +34,7 @@ export async function readMcpConnectionStatus(scope: AccountScope, signal: Abort
     {
       maxResponseBytes: 2048,
       signal,
-      fetchImplementation: (url, init) => fetch(url, { ...init, redirect: "error" }),
+      wrapFetch: (send) => (url, init) => send(url, { ...init, redirect: "error" }),
     },
     undefined,
     scope,

@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { clearLocalSession, readLocalSession, writeLocalSession } from "./authRepository";
+import { readIsolatedNativeQa, requireIsolatedNativeQaPublicKey } from "../operations/isolatedNativeQa";
+import { isolatedNativeQaFetch } from "../operations/isolatedNativeQaFetch";
 import {
   identityFromAccessToken,
   type AccountIdentity,
@@ -49,8 +51,10 @@ export class SupabaseDevAuthError extends Error {
 function configuration(options: DevAuthOptions) {
   const url = z.url().parse(options.url ?? process.env.EXPO_PUBLIC_OTR_DEV_SUPABASE_URL);
   const target = new URL(url);
+  const isolatedQa = readIsolatedNativeQa();
+  const expectedOrigin = isolatedQa?.authOrigin ?? `https://${approvedDevProjectRef}.supabase.co`;
   if (
-    target.origin !== `https://${approvedDevProjectRef}.supabase.co` ||
+    target.origin !== expectedOrigin ||
     target.pathname !== "/" ||
     target.search ||
     target.hash ||
@@ -60,16 +64,13 @@ function configuration(options: DevAuthOptions) {
     throw new Error("Dev Auth may connect only to the approved Supabase Dev project.");
   }
 
+  const key = options.publishableKey ?? process.env.EXPO_PUBLIC_OTR_DEV_SUPABASE_PUBLISHABLE_KEY;
   return {
     url: url.replace(/\/$/, ""),
-    publishableKey: z
-      .string()
-      .min(1)
-      .parse(
-        options.publishableKey ??
-          process.env.EXPO_PUBLIC_OTR_DEV_SUPABASE_PUBLISHABLE_KEY,
-      ),
-    fetchImplementation: options.fetchImplementation ?? fetch,
+    publishableKey: isolatedQa ? requireIsolatedNativeQaPublicKey(key) : z.string().min(1).parse(key),
+    fetchImplementation: isolatedQa
+      ? (url: string, init: RequestInit) => isolatedNativeQaFetch(isolatedQa.authOrigin, url, init)
+      : options.fetchImplementation ?? fetch,
   };
 }
 

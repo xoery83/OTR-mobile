@@ -24,12 +24,12 @@ export function createMemberAccessLossAdapter(
       {
         ...options,
         maxResponseBytes: 4096,
-        fetchImplementation: async (url, init) => {
-          await assertAccountRequestContext(context, account);
-          return (options.fetchImplementation ?? fetch)(url, {
-            ...init,
-            redirect: "error",
-          });
+        wrapFetch: (send) => {
+          const wrapped = options.wrapFetch?.(send) ?? send;
+          return async (url, init) => {
+            await assertAccountRequestContext(context, account);
+            return wrapped(url, { ...init, redirect: "error" });
+          };
         },
       },
       tokenProvider,

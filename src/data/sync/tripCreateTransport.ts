@@ -27,14 +27,17 @@ export function createTripCreateTransport(
   tokenProvider?: Parameters<typeof createAuthenticatedApiClient>[1],
   dispatchGuard: () => void = () => {},
 ): TripCreateTransport {
-  const underlyingFetch = options.fetchImplementation ?? fetch;
+  const wrapFetch = options.wrapFetch;
   options = {
     ...options,
-    fetchImplementation: async (input, init) => {
-      dispatchGuard();
-      const response = await underlyingFetch(input, init);
-      dispatchGuard();
-      return response;
+    wrapFetch: (send) => {
+      const wrapped = wrapFetch?.(send) ?? send;
+      return async (input, init) => {
+        dispatchGuard();
+        const response = await wrapped(input, init);
+        dispatchGuard();
+        return response;
+      };
     },
   };
   const client = (scope: AccountScope) =>

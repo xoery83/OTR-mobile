@@ -26,10 +26,13 @@ export function createAuthenticatedApiClient(
       : {}),
     ...(context
       ? {
-          fetchImplementation: ((...args) => {
-            assertAccountRequestGeneration(context);
-            return (options.fetchImplementation ?? fetch)(...args);
-          }) as typeof fetch,
+          wrapFetch: (send) => {
+            const wrapped = options.wrapFetch?.(send) ?? send;
+            return (url, init) => {
+              assertAccountRequestGeneration(context);
+              return wrapped(url, init);
+            };
+          },
         }
       : {}),
     accessTokenProvider: async (forceRefresh, rejectedToken) => {
