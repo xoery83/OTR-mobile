@@ -171,6 +171,40 @@ session was closed with its refresh revoked. No business write was submitted
 during these readbacks. Native rendering, update timing and refreshed
 consumer-bearer evidence remain open.
 
+## C04 foreground P6 note update — 11 December 2026 NZDT
+
+On physical iPad QA1053 the tester entered the synthetic C04 email and the
+authorized operator completed one email OTP on the stock Trip.XO sign-in
+screen. The existing synthetic C04 Trip and P6 Activity opened on the
+iPad. At revision 2, the Activity detail showed the authored time and
+zone, venue/address, entry location, session label, separate admission
+and Trip notes and whole-group participation.
+
+While the same detail stayed foregrounded and with no iPad interaction,
+the authorized Codex MCP connection previewed and applied one non-destructive
+L1 notes-only edit. Preview took 900 ms and used operation
+`425ccb73-1a19-417e-bc39-d7cbb6cbe383` with digest
+`dff5e848b27dfac02cbc479d73348fcddd9551138b090f87f752a55bcab0cdff`.
+Apply took 1990 ms, changed just the existing Item from revision 2 to 3,
+and created no objects. The original APPLIED receipt
+`f819a962-b28d-4793-abf2-038ff95e83ca` was recovered in a separate call with
+exact receipt hash `e0cc6cedbbf494e43561a4084c504a52456d90eff2460890704ecddbf191206b`.
+The MCP read changed only description and revision. Independent first-party
+readback matched all 19 business field groups (356 ms) and the exact receipt
+(132 ms), both HTTP 200. Its separate first-party QA session was closed.
+
+The receipt committed at 05:21:07.611405 UTC. Timestamped consecutive
+DeviceHub captures showed the old note in frame 026 (05:21:09.356873 to
+05:21:09.500791) and the appended note in frame 027 (05:21:09.806173 to
+05:21:09.943873). The conservative upper bound is 3.42 s including up to
+1.087 s of database/Mac clock offset bounded by the bracketing request
+timestamps. No refresh, navigation, or background/foreground cycle
+occurs within the capture window. This passes the 15-second target for
+this Codex-to-Native P6 sample, covering actual rendered visibility.
+Independent ChatGPT/Claude consumer runs, other fields/families and the
+reverse update remain separate.
+[First visible iPad frame](acceptance/NATIVE_V4_IPAD_C04_P6_FOREGROUND_NOTE.png).
+
 ## C04 P6 notes edit control — 11 December 2026 NZDT
 
 Before the rollout, the authorized live Codex connector on the existing
