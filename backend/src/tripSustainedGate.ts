@@ -17,6 +17,7 @@ export type CoreGateMode = {
   sustainedDev?: true;
   reviewedP1?: true;
   betaLifecycle?: true;
+  candidateNativeManual?: true;
   flightJourney?: true;
   flightJourneyRead?: true;
   flightJourneyWriteScope?: z.infer<typeof flightJourneyWriteScopeSchema>;

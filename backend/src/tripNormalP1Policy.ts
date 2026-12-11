@@ -46,6 +46,7 @@ const normalBetaInstructionCommands = [...normalBetaCommands, ...normalP3Instruc
 export function normalManualCapabilities(
   gate: Record<string, unknown> | undefined,
   betaLifecycle = false,
+  candidateNativeManual = false,
 ) {
   const configured = gate?.enabled_commands;
   const importEnabled = JSON.stringify(gate?.enabled_admission_modes) === '["MANUAL","IMPORT"]';
@@ -69,7 +70,8 @@ export function normalManualCapabilities(
   // A known shared DB profile may contain dormant Layer1 commands; expose only existing Manual work.
   if (
     !betaLifecycle && localDocuments && importEnabled && gate.runtime_enabled === true &&
-    (betaProfile === normalBetaCommands || betaProfile === normalBetaInstructionCommands) &&
+    (betaProfile === normalBetaCommands || betaProfile === normalBetaInstructionCommands ||
+      (candidateNativeManual && betaProfile === normalBetaItemCommands)) &&
     JSON.stringify(gate.enabled_families) === '["P1","P2","P3","P4","P5","P6"]'
   ) gate = { ...gate, enabled_commands: [...normalP2SparseCommands] };
   if (

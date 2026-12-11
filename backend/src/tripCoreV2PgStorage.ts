@@ -687,7 +687,7 @@ function createCorePgStorageOnLease(
           const commands = r.enabled_commands as CoreCommandName[];
           return canWriteFlightJourney(gateMode, actor.accountId, actor.tripId) &&
             !scope.managedMcp &&
-            normalManualCapabilities(r, gateMode?.betaLifecycle)?.families.includes("P2")
+            normalManualCapabilities(r, gateMode?.betaLifecycle, gateMode?.candidateNativeManual)?.families.includes("P2")
             ? [...commands, "SET_FLIGHT_JOURNEY"]
             : commands;
         },
@@ -748,7 +748,10 @@ function createCorePgStorageOnLease(
                   ? "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes"
                   : undefined,
               );
-          const manual = normalManualCapabilities(activation, gateMode?.betaLifecycle);
+          const manual = normalManualCapabilities(
+            activation, gateMode?.betaLifecycle, gateMode?.candidateNativeManual,
+          );
+          if (gateMode?.candidateNativeManual && !manual) throw new Error("CORE_CAPABILITY_CLOSED");
           if (gateMode?.sustainedDev && gateMode.betaLifecycle &&
               (command.command === "APPEND_INSTRUCTION" || command.command === "CORRECT_INSTRUCTION")) {
             if (scope.managedMcp ||

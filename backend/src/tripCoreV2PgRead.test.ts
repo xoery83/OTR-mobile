@@ -1,4 +1,4 @@
-import { normalP1Commands, normalP2SparseCommands } from "./tripNormalP1Policy";
+import { normalBetaItemCommands, normalP1Commands, normalP2SparseCommands } from "./tripNormalP1Policy";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { coreDateBoundary } from "../../src/domain/trip/tripCoreV2Temporal";
@@ -386,6 +386,32 @@ it("checks current scope again after locking the actor and closes before reading
     expect.stringContaining("SELECT epoch, public.trip_core_finite_scope_allowed"),
     "COMMIT",
   ]);
+});
+
+it("advertises only the isolated Native Manual subset and closes on profile drift", async () => {
+  const f = fixture();
+  f.actor.personId = randomUUID();
+  const base = f.lease.query.getMockImplementation()!;
+  const gate = {
+    runtime_enabled: true,
+    enabled_commands: [...normalBetaItemCommands, "CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"],
+    enabled_families: ["P1", "P2", "P3", "P4", "P5", "P6"],
+    enabled_admission_modes: ["MANUAL", "IMPORT"],
+  };
+  f.lease.query.mockImplementation(async (sql, params) => {
+    if (sql.includes("trip_sustained_core_read_scope_allowed"))
+      return base(sql.replaceAll("trip_sustained_core_read_scope_allowed", "trip_core_finite_scope_allowed"), params);
+    if (sql.includes("trip_sustained_core_capabilities")) return { rows: [gate] };
+    return base(sql, params);
+  });
+  const reader = createCorePgReader(f.connection, async (bytes) => createHash("sha256").update(bytes).digest("hex"),
+    undefined, { sustainedDev: true, candidateNativeManual: true });
+  const capabilities = () => reader.capabilities(f.actor.accountId, f.actor.tripId);
+  expect((await capabilities()).enabledCommands).toEqual([
+    ...normalP2SparseCommands, "CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS",
+  ]);
+  gate.enabled_commands.push("UNKNOWN");
+  expect(await capabilities()).toMatchObject({ activationState: "CLOSED", enabledCommands: [] });
 });
 
 it("expired read scope rejects before graph access and leaves cached data untouched", async () => {

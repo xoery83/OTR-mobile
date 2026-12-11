@@ -8,6 +8,7 @@ import {
   normalP5P6Commands,
   normalP2SparseCommands,
   normalBetaCommands,
+  normalBetaItemCommands,
   normalP3InstructionCommands,
 } from "./tripNormalP1Policy";
 it("requires a separately matching single-family reviewed capability for P3", () => {
@@ -271,4 +272,28 @@ it("projects a complete P3 instruction pair only on the exact Beta profile", () 
     expect(normalManualCapabilities({
       ...gate, enabled_commands: gate.enabled_commands.filter((command) => command !== missing),
     }, true)).toBeNull();
+});
+
+it("leaves lifecycle commands outside the isolated Native Manual projection", () => {
+  const documents = ["CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"];
+  const gate = {
+    runtime_enabled: true,
+    enabled_commands: [...normalBetaItemCommands, ...documents],
+    enabled_families: ["P1", "P2", "P3", "P4", "P5", "P6"],
+    enabled_admission_modes: ["MANUAL", "IMPORT"],
+  };
+  expect(normalManualCapabilities(gate, false)).toBeNull();
+  expect(normalManualCapabilities(gate, false, true)).toEqual({
+    commands: [...normalP2SparseCommands, ...documents],
+    families: gate.enabled_families,
+    importEnabled: true,
+  });
+  expect(normalManualCapabilities(gate, true)?.commands).toEqual(gate.enabled_commands);
+  for (const changed of [
+    { ...gate, runtime_enabled: false },
+    { ...gate, enabled_commands: [...gate.enabled_commands, "UNKNOWN_COMMAND"] },
+    { ...gate, enabled_commands: gate.enabled_commands.filter((command) => command !== "DELETE_ITEM") },
+    { ...gate, enabled_admission_modes: ["MANUAL"] },
+    { ...gate, enabled_commands: [...normalBetaItemCommands] },
+  ]) expect(normalManualCapabilities(changed, false, true)).toBeNull();
 });
