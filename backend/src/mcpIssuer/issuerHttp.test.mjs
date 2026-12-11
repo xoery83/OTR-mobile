@@ -132,9 +132,10 @@ test("mounted candidate preflights Expense once and closes owning resources on r
   const calls = [];
   let ready = true;
   const observesExpenseWriterPlacement = async () => true;
+  let tripReadReady = false;
   const api = {
     expenseConnection,
-    createSupabaseMcpCandidateGateway: () => ({}),
+    createSupabaseMcpCandidateGateway: () => ({ tripReadReady: async () => tripReadReady }),
     createMcpIssuerDeploymentPorts: () => ({
       readiness: async () => true,
       observesExpenseWriterPlacement,
@@ -150,7 +151,8 @@ test("mounted candidate preflights Expense once and closes owning resources on r
     },
   };
   const mounted = await createMountedCandidate(api);
-  assert.equal(await mounted.options.readiness(), true);
+  assert.equal(await mounted.options.readiness(), false);
+  tripReadReady = true;
   assert.equal(await mounted.options.readiness(), true);
   assert.deepEqual(calls, ["probe"]);
   await mounted.closeDependencies();
