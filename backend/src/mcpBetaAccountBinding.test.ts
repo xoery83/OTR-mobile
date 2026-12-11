@@ -393,6 +393,52 @@ it("admits an Expense only with the same actor, Trip, operation and original Led
   }
 });
 
+it.each(["route", "transaction"] as const)(
+  "reports an unavailable candidate Expense authority during %s and never calls the mutation",
+  async (phase) => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    const operationId = randomUUID();
+    const command = { tripId: f.trip, operationId };
+    const body = { envelope: { idempotencyKey: operationId } };
+    const commit = vi.fn();
+    const owner: typeof import("./app").createDevBackendHandler = (deps) => async (request) => {
+      const account = await deps.gateway.validateAccessToken(request.headers.get("Authorization")!.slice(7));
+      if (!account) return new Response(null, { status: 401 });
+      if (!(await deps.managedWriteAdmission!(account.id, command, body)))
+        return Response.json({ error: { code: "MCP_WRITE_ADMISSION_DENIED" } }, { status: 401 });
+      commit();
+      return new Response(null, { status: 204 });
+    };
+    const bind = createMcpBetaAccountBinding(
+      { ...f.dependencies, managedWriteAdmissionVersion: 2 },
+      f.verify, undefined, undefined, undefined, owner, true, undefined, vi.fn(),
+    );
+    const { betaBackend } = await bind(f.grant, signal, { accessToken: "bound-token" });
+    const send = () => betaBackend({
+      method: "PUT",
+      path: `/v2/trips/${f.trip}/expenses/${f.expense.id}`,
+      headers: { "Idempotency-Key": operationId },
+      body,
+    }, signal);
+
+    const account = { id: f.grant.accountId, accountClass: "NORMAL_ACCOUNT" } as const;
+    f.verify.mockResolvedValueOnce(account);
+    if (phase === "transaction") f.verify.mockResolvedValueOnce(account);
+    f.verify.mockRejectedValueOnce(new Error("private upstream diagnostic"));
+    const unavailable = await send();
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ error: { code: "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL" } });
+    expect(commit).not.toHaveBeenCalled();
+
+    f.verify.mockResolvedValueOnce(account).mockResolvedValueOnce(account).mockResolvedValueOnce(null);
+    const denied = await send();
+    expect(denied.status).toBe(401);
+    expect(await denied.json()).toEqual({ error: { code: "MCP_WRITE_ADMISSION_DENIED" } });
+    expect(commit).not.toHaveBeenCalled();
+  },
+);
+
 it.each([
   ["POST", "expenses", {}],
   ["PUT", "expenses/expense", {}],

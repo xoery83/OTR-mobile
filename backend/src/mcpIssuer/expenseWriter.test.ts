@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { BackendError } from "../app";
 import { assertMcpIssuerExpenseWriterReady, bindMcpIssuerExpenseWriter, bindMcpIssuerPaymentRecordWriter, type PreparedExpenseWrite, type PreparedPaymentRecordWrite } from "./expenseWriter";
 
 const args = {
@@ -35,15 +36,21 @@ it("checks the raw owner admission on the exact transaction and commits returned
   ]);
 });
 
-it("does not invoke the Expense SQL when live authorization refuses the owning write", async () => {
+it.each([
+  [false, { status: 401, code: "MCP_WRITE_ADMISSION_DENIED" }],
+  [new BackendError(503, "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL", "Unavailable"), {
+    status: 503, code: "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL",
+  }],
+] as const)("rolls back before Expense SQL when live authorization returns %s", async (admission, expected) => {
   const query = vi.fn(async (_sql: string) => ({ rows: [] }));
   const lease = { query, retire: vi.fn() };
   const writer = bindMcpIssuerExpenseWriter({ withLease: (fn) => fn(lease) }, {
-    admit: async () => false, wireBody, signal,
+    admit: async () => {
+      if (admission instanceof Error) throw admission;
+      return admission;
+    }, wireBody, signal,
   });
-  await expect(writer(args)).rejects.toMatchObject({
-    status: 401, code: "MCP_WRITE_ADMISSION_DENIED",
-  });
+  await expect(writer(args)).rejects.toMatchObject(expected);
   expect(query.mock.calls).toEqual([["BEGIN"], ["ROLLBACK"]]);
 });
 
