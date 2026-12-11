@@ -2508,7 +2508,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP room ADD passed with an exact receipt and preserved other fields. On QA1055 a ChatGPT room capacity PATCH preserved all other facts and automatically rendered within 15 seconds. Room clearing and REMOVE also passed with distinct original receipts and iPad updates within 15 seconds. A Consumer schedule amendment remains open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
-| P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
+| P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Native changed the session label and a fresh ChatGPT conversation read it. A separate ChatGPT Trip-note edit preserved the accepted fields and appeared on the foreground iPad within 7.8 seconds. The single-confirmation UX remains open. |
 | Expense | Explicit legitimate consumption, payer, allocation, amount/currency and time. Separate quotes, deposits and accepted totals; verify eligible and excluded records and read-only balances. | A scoped DRAFT create with one exact split, title edit, and later note-only edit passed. Other field coverage remains open. |
 
 For each applicable writable leaf, record presence in the source, exact
@@ -2521,6 +2521,17 @@ the correct rejection or unsupported result when a write is requested. A
 fixture, prepared Preview or friendly model summary does not close a real
 Consumer field. Run Shared DEV writes serially and verify the original
 operation before any recovery.
+
+### Connected registry and Consent readback — 11 December 2026 NZDT
+
+The existing Codex connector exposed 58 tool names and all 103 Capability IDs
+in the corresponding tool argument definitions. The schema helper separately
+listed the same 103 IDs. The C04 Account-context attempt returned
+`OTR_CONSENT_REQUIRED` before any business call. Sydney's anonymous
+`tools/list` returned HTTP 401 with an authentication challenge. This records
+the consumer wrapper's exposed names and enums and the observed Auth boundary.
+Raw authenticated MCP transport and an independent Claude connection remain
+open. [Current evidence overlay](acceptance/NATIVE_V4_SYDNEY_TOOL_DISCOVERY_20261209.json).
 
 ## Historical Phase4 evidence
 
