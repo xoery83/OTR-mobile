@@ -34,6 +34,38 @@ the Reader. No platform refresh or revoke was inferred from that result. In the
 next expense conversation, Claude Free hit its quota before Preview and its
 page reported 15:10 NZDT. No Expense Apply was submitted.
 
+### Physical iPad and existing ChatGPT control
+
+The signed QA1063 isolation build (`art.xoery.otr.mcpqa`) completed ordinary
+first-party Email OTP on an iPad Air 5. The original QA1055 build
+(`art.xoery.otr`) remained installed. The same synthetic Account saw the
+Claude-created Trip and the P3 stay with checkout at 10:30, hotel policy
+times, room and address. This was a read after the commit. Foreground
+commit-to-render timing remains unmeasured on this candidate.
+
+Settings and Import both opened AI Connections. By this device check the
+isolated database contained one Claude Grant binding and no fresh connection
+observation. The Native Claude row displayed no Connected badge. Earlier,
+the same Account had received CONNECTED from the first-party API while the
+observation was fresh. From Import, opening the Claude row in Safari then
+returning to the App kept the same composer and its synthetic text draft.
+Attachment retention and a fresh Connected badge remain open on QA1063.
+
+A Native attempt to rename that P3 stay returned to the detail with the
+original name. Independent PostgreSQL reads confirmed a single Item still
+at revision 2, the original property name, and the same two APPLIED
+receipts. The isolated device SQLite contained one matching
+`SET_ITEM_TEXT` queue entry in `DEPENDENCY_BLOCKED`, with zero dispatch
+attempts and no predecessor operation recorded. The tester sent no repeat.
+The Native edit and Claude reverse readback remain open. The focused P3 editor,
+hosted editor and stay repository suites passed 92 tests.
+
+In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
+connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
+existing Shared DEV path. This control did not exercise the isolated issuer
+or change an authorization. The real ChatGPT candidate connection and the
+independent new Claude Account remain separate acceptance steps.
+
 ## Native V4 private Consumer checkpoint — 9 December 2026 NZDT
 
 | Surface | Verified | Open |
