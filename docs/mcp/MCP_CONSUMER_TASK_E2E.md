@@ -74,6 +74,16 @@ logged out only its first-party session. The existing QA1055 bundle remained
 installed. An actual Claude tool read of revision 3 and timed foreground
 MCP-to-Native sync remain to be verified.
 
+The physical iPad capture preflight produced four timestamped DeviceHub
+frames at one-second cadence, without a write or device interaction. The
+isolated PostgreSQL server has transaction commit timestamp tracking disabled.
+For a timed write, use the persisted receipt timestamp assigned before the
+database transaction commits as a conservative start bound. Bracket the
+server clock against the capture host before and after the write and use the
+end of the first frame that visibly shows the new value. A result is eligible
+only if its conservative upper bound is at most 15 seconds. The preflight
+alone establishes no elapsed time for an MCP write.
+
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
 existing Shared DEV path. This control did not exercise the isolated issuer
