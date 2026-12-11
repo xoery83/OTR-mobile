@@ -128,6 +128,7 @@ jobs:
             .github/workflows/auth-qualification.yml \
             supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql \
             supabase/migrations/20261211000200_mcp_oauth_issuer_observations.sql \
+            supabase/dev-forward/trip-sustained-sync/20261024000200_trip_sustained_dev*.sql \
             backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts \
             backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts \
             backend/src/auth/managedOAuthConsent.ts backend/src/supabaseGateway.ts backend/src/isolatedSupabase.ts \
@@ -138,7 +139,7 @@ jobs:
           fi
           npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts backend/src/expenseConsistency.test.ts backend/src/mcpBetaAccountBinding.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
           node --test backend/src/mcpIssuer/{bearer,brandedBrowser,issuerHttp,storageAcceptance}.test.mjs
-          node --test deploy/mcp-issuer-candidate/check-ingress.test.mjs
+          node --test deploy/mcp-issuer-candidate/*.test.mjs
           bash backend/src/mcpIssuer/connectionObservation.integration.sh
           bash backend/src/mcpIssuer/expenseWriteAuthority.integration.sh
           mcp_issuer_candidate="$RUNNER_TEMP/otr-mcp-issuer-candidate"

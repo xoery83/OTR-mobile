@@ -6,6 +6,14 @@ Published acceptance requires separate Owner authorization. Use synthetic Accoun
 
 The Native companion uses the Core gateway for original MemberAccess receipt recovery and self access-loss. On an empty Consumer QA database, install `isolated-member-reader.sql` after the canonical Core tables and candidate OAuth/Consent profile. It supports both existing MemberAccess receipt types and preserves the ordinary receipt fallback. Member management capability is closed on this profile. The Native input query offers no management action, and the owning function rejects EXECUTE. The Reader uses the original Trip and Account locks. Member management uses its own release procedure and guarded write functions.
 
+## Fresh isolated Core baseline
+
+After the isolated Consent and MemberAccess installers, render the historical Sustained Core SQL against the pinned empty-database preimage. The renderer keeps that migration's checks and verifies ten function definitions and their exact execution grants. Omitting the historical Source Review helper leaves its separate authority uninstalled. No Account policy rows are added and the dedicated runtime logins remain closed.
+
+From the reviewed checkout, run `node deploy/mcp-issuer-candidate/render-isolated-core-baseline.mjs` for a transactional rehearsal that ends in `ROLLBACK`. Supply `otr.mcp_candidate.install_scope=ISOLATED_CONSUMER_QA` and `otr.mcp_candidate.approved_issuer` matching the installed Consent policy on the same independently verified database session. Use `psql -X -v ON_ERROR_STOP=1` as the isolated database owner. After the rehearsal and separate readback, add `--install` to emit the committing transaction. A failed precondition, statement or postimage rolls back the entire transaction. For undo on the empty baseline, `--rollback` checks the exact installed image, restores the original functions and verifies their fingerprints before committing. Keep these procedures separate from any database with acceptance data or later Core changes.
+
+**Simplification.** The baseline reuses the canonical Sustained migration and changes one preimage to match the real fresh database. It needs no historical project marker, per-account grants, second Writer or synthetic Guest functions. The separately audited ordinary Manual and Managed authority layers still need their own installer and readback before candidate startup.
+
 ## Candidate configuration record
 
 Capture the issuer and exact MCP Resource URIs, published discovery and protected-resource-metadata addresses, immutable registration IDs, exact callbacks, client authentication methods and scope sets. Record secret references and key IDs only. Inventory OAuth state DB role, restore generation, redacted log sink and health probe. The issuer uses a separate HTTPS listener. A build or local port cannot provide a public connector address.
