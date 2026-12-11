@@ -1855,8 +1855,43 @@ arrival, separate policy window, address and group participation.
 [P3 detail](acceptance/NATIVE_V4_QA1054_P3_CREATE_DETAIL.png).
 
 This case is evidence for otr.p3.create, the same-item read, and
-foreground Native visibility. Same-object P3 amendment, room
-add/update/remove and P3 Native-to-MCP edit remain open.
+foreground Native visibility.
+
+#### Native P3 amendment and real ChatGPT reverse read
+
+On the same physical QA1054 iPad, the tester opened the existing stay
+and changed only its check-in date from 10 to 11 December 2026 through
+the ordinary editor. The checkout date remained 12 December, so Native
+displayed one night. Independent owning-object HTTP 200 (280 ms)
+confirmed the same Trip and Item at revision 2, and the complete
+authorized collection still contained exactly one match. A recursive
+before/after comparison of the owning object verified that only the
+check-in civil date, derived nights, and item revision changed.
+The original Native write receipt was not independently read.
+
+A new desktop Trip.XO conversation requested current dates, arrival,
+property check-in window and address by stay and Trip names. The user
+did not supply the expected new date. It first returned
+OTR_CONSENT_REQUIRED without business data. A separate first-party
+Auth Reader query returned UNKNOWN for ChatGPT in that interval. The
+official continue link opened Trip.XO sign-in. An initial OTP request
+was rate-limited, and one retry after cooldown delivered a code. One
+normal C04 OTP sign-in and one Allow Connection completed the formal
+authorization. The return button opened ChatGPT Home. The tester
+manually switched to the original test conversation and retried the
+read with Trip.XO selected. No tool approval was requested for the read.
+
+Sydney logged five successful tool calls on that retry: operating
+guide 146 ms, Trip list 381 ms, Trip detail 747 ms, item search 251 ms,
+and item detail 311 ms. ChatGPT displayed 15 seconds of thinking and
+reported the same authoritative Item at revision 2 with the 11–12
+December dates, one night, 15:00 Pacific/Auckland arrival,
+14:00–20:00 policy window, and unchanged text-only address. No write
+tool ran. This is a Native-to-MCP R3 pass for the revised P3 date after
+recovery, not a pass for direct return to the original chat. MCP-side
+P3 update and room add/update/remove still require separate evidence.
+[Native date amendment](acceptance/NATIVE_V4_QA1054_P3_NATIVE_DATE_EDIT.png) ·
+[ChatGPT reverse date read](acceptance/NATIVE_V4_CHATGPT_P3_REVERSE_DATES.png).
 
 ### Owner desktop empty finance case with a Writer trace
 
@@ -2291,7 +2326,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | --- | --- | --- |
 | P1 Plan | Dated plan and scheduled plan, Notes, authored Place and address, category, grouping/order, status, visibility and participation. Change schedule, place and Notes separately. | Created title and civil date, preserving unknown clock/zone. Edits and reverse sync verified for title. |
 | P2 Flight | Two segments as distinct items, actual flight literals and civil dates, a later authored endpoint patch with airport, terminal and applicable civil time and zone. Verify the result remains SPARSE and preserves unknown or protected facts. | No current family write pass. |
-| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. Same-object amendment and room changes remain open. |
+| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP-side amendment and room changes remain open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
 | P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
