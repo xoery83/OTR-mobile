@@ -62,3 +62,11 @@ an authorized Native session-label edit. MCP readback matched the same
 Item and preserved every other projected business field. The original
 receipt matched. The Item audit showed only the session-label field-state change.
 [Reverse readback](MCP_CONSUMER_TASK_E2E.md#c04-native-to-mcp-p6-reverse-update--11-december-2026-nzdt).
+
+
+The existing Owner's private ChatGPT web installation read the iPad's
+revision-4 session label, then a separate fresh conversation appended
+a notes line as revision 5. Independent Item and receipt reads matched.
+Physical iPad committed-to-visible upper bound was 7.8 seconds. The
+platform required separate Preview and Apply confirmations.
+[Actual ChatGPT P6 evidence](MCP_CONSUMER_TASK_E2E.md#owner-private-chatgpt-web-p6-read-write-and-ipad-visibility--11-december-2026-nzdt).

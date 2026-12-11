@@ -238,6 +238,70 @@ Independent ChatGPT/Claude consumer runs, other fields/families and the
 reverse update remain separate.
 [First visible iPad frame](acceptance/NATIVE_V4_IPAD_C04_P6_FOREGROUND_NOTE.png).
 
+## Owner private ChatGPT web P6 read, write and iPad visibility — 11 December 2026 NZDT
+
+This control used the existing installed personal Trip.XO plugin in the real
+desktop ChatGPT web client. The plugin was marked Connected and its backend App
+was still named OTR DEV QA (openid). The first-party account association was
+the existing synthetic C04 Owner QA. No permissions, scopes, private audience
+or plugin identities were changed.
+
+In a fresh conversation opened with Try in Chat, an ordinary read-only prompt
+named the synthetic Trip and Activity, with no tool names, schemas or UUIDs.
+ChatGPT returned the same P6 Item at revision 4, including Native's updated
+session label, both authored clocks and zone, venue and address, entry,
+admission note and the three original Trip-note lines. The Writer observed
+one call each to guide, Trip list, Trip detail, Item search and Item detail
+(165, 443, 634, 316 and 371 ms). The final tool completed about 15 seconds
+after send. The UI reported 15 seconds of thinking, and completion was
+first captured about 33 seconds after send. No approval, clarification,
+consent interaction or write occurred. This qualifies the P6 Native-to-ChatGPT
+web reverse read for the existing Owner installation.
+[Observed ChatGPT fields](acceptance/NATIVE_V4_CHATGPT_WEB_P6_REVERSE_FIELDS.png).
+
+In a separate fresh private ChatGPT conversation, one natural-language request
+appended a single line to the same Activity's Trip notes. ChatGPT selected
+the original write tool in PREVIEW mode and then used the unchanged call,
+operation and digest in APPLY. Both platform cards required Allow Once and
+displayed the warning about risk and approval instructions in the tool
+description. Standalone read-only preview was not invoked. Two platform
+confirmations were needed; the single-confirmation UX therefore failed this
+case. No new Trip.XO Consent, clarification or trusted L3 approval was needed.
+The private plugin metadata remained USER/PRIVATE. The plugin update path
+preserves App-owned naming and configuration; a supported way to refresh
+this existing App-backed connection's tool definitions is still unverified.
+[Apply card after the separate Preview confirmation](acceptance/NATIVE_V4_CHATGPT_WEB_P6_APPLY_CONFIRMATION.png).
+
+| Observed measure | Result |
+| --- | --- |
+| Writer tools | 9: guide, Trip list and detail, Item search, capability schema, item detail before write, Preview, Apply, item detail after write |
+| Preview / Apply on Writer | 144 ms / 830 ms, both HTTP 200 |
+| Total Writer response duration | 3153 ms across all nine calls |
+| Submission to final rendered answer | First final capture 220.35 s after Send, including two manually inspected approval cards |
+| Model tokens and database-only time | Unavailable |
+
+Preview bound operation `b87a291e-3c65-4e10-9a72-fb8c6d320e41`, Base
+revision 4 and digest `0b8575e1c615a768271e7d727f35009fd4dd158e60485d0fb5989c3ddf299733`.
+The one L1 Apply recorded one changed Item and zero created. The original
+APPLIED receipt `16a6b206-6869-44fa-bafb-41568365cef7` matched the independently
+read ledger record and separate operation lookup. Its SHA-256 was
+`d0ac958659a3a5b95b2f27065fa2ea9736236f1ed730fd5b7cc3cdb25bd7f615`.
+A normal first-party Account session independently matched all 19 business
+field groups, revision 5, the full original note plus one new line, and
+the receipt (HTTP 200, 279 ms Item and 147 ms receipt). The Item audit had
+just one changed field-state leaf, `itinerary_events.description`.
+That first-party session was closed with refresh revocation verified.
+
+The server committed at 05:48:31.080164 UTC. Consecutive DeviceHub frames
+125 and 126 showed old and new notes respectively. Frame 126 completed
+at 05:48:37.710324 UTC on the Mac. Database/Mac clock probes had
+overlapping bounds, including a conservative 1.1-second upper offset.
+The first visible render was within **7.8 seconds** of commit with no
+manual refresh or iPad interactions. This qualifies one actual
+ChatGPT-web-to-physical-iPad P6 field edit. Other families, independent
+new-user installation and Claude remain separate.
+[First visible iPad frame](acceptance/NATIVE_V4_IPAD_CHATGPT_P6_FOREGROUND_NOTE.png).
+
 ## C04 Native-to-MCP P6 reverse update — 11 December 2026 NZDT
 
 On the existing physical iPad QA1054 C04 Trip, the operator opened the
