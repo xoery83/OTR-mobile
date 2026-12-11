@@ -8,6 +8,11 @@ The Native companion uses the Core gateway for original MemberAccess receipt rec
 
 ## Fresh isolated Core baseline
 
+The isolated signed iOS build uses its validated embedded API origin for
+ordinary Account queue dispatch. Historical explicit Native QA replay scopes
+remain pinned to Shared DEV. Verify the original Native operation through
+the isolated Writer and independent receipt readback.
+
 After the isolated Consent and MemberAccess installers, render the historical Sustained Core SQL against the pinned empty-database preimage. The renderer keeps that migration's checks and verifies ten function definitions and their exact execution grants. Omitting the historical Source Review helper leaves its separate authority uninstalled. No Account policy rows are added and the dedicated runtime logins remain closed.
 
 From the reviewed checkout, run `node deploy/mcp-issuer-candidate/render-isolated-core-baseline.mjs` for a transactional rehearsal that ends in `ROLLBACK`. Supply `otr.mcp_candidate.install_scope=ISOLATED_CONSUMER_QA` and `otr.mcp_candidate.approved_issuer` matching the installed Consent policy on the same independently verified database session. Use `psql -X -v ON_ERROR_STOP=1` as the isolated database owner. After the rehearsal and separate readback, add `--install` to emit the committing transaction. A failed precondition, statement or postimage rolls back the entire transaction. For undo on the empty baseline, `--rollback` checks the exact installed image, restores the original functions and verifies their fingerprints before committing. Keep these procedures separate from any database with acceptance data or later Core changes.

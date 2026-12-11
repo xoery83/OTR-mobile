@@ -115,6 +115,10 @@ function scopeEnabled(scope: NonNullable<ReturnType<typeof readConfiguration>>) 
   );
 }
 
+function dispatchScopeEnabled(scope: NonNullable<ReturnType<typeof readConfiguration>>) {
+  return "manualOnly" in scope ? isGeneralAccountCloudSyncEnabled() : scopeEnabled(scope);
+}
+
 const refreshUnavailable = Symbol("refresh unavailable");
 
 // Existing token provider refreshes/persists only this Account; failure pauses dispatch, never local access.
@@ -154,9 +158,9 @@ export async function getNativeTripQaQueueActivity() {
   if (!hasNativeTripQaScope() && !isGeneralAccountCloudSyncEnabled()) return idle;
   const actor = await captureAccountScope(requireActiveUserId);
   const scope = readConfiguration(actor.accountId);
-  if (!scope?.normal || !scopeEnabled(scope)) return idle;
+  if (!scope?.normal || !dispatchScopeEnabled(scope)) return idle;
   if (actor.accountId !== scope.accountId) return idle;
-  const session = await readNormalDispatchSession(actor, () => scopeEnabled(scope));
+  const session = await readNormalDispatchSession(actor, () => dispatchScopeEnabled(scope));
   if (session === refreshUnavailable) {
     if (!isGeneralAccountCloudSyncEnabled()) return idle;
     const { getNetworkStateAsync } = await import("expo-network");
@@ -171,14 +175,14 @@ export async function getNativeTripQaQueueActivity() {
   );
   const database = await readInitializedDatabase();
   await assertAccountRequestContext(actor, requireActiveUserId);
-  if (!scopeEnabled(scope)) return idle;
+  if (!dispatchScopeEnabled(scope)) return idle;
   const activity = await getNormalTripQueueActivity(database, {
     accountId: actor.accountId,
     newTripsFrom: scope.normal.newTripsFrom,
     ...("manualOnly" in scope && scope.manualOnly ? { manualOnly: true } : {}),
   });
   await assertAccountRequestContext(actor, requireActiveUserId);
-  if (!scopeEnabled(scope)) return idle;
+  if (!dispatchScopeEnabled(scope)) return idle;
   if (session !== refreshUnavailable) return activity;
   if (!activity.actionableNow && activity.nextActionableAt === null) return idle;
   // Keep the existing queue timer armed without making work eligible before refresh.
@@ -283,8 +287,10 @@ export async function readNativeTripQaDiagnostic() {
     version: scope?.version ?? null,
     accountMatches,
     transportMatches: process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev",
-    apiMatches: process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art",
-    enabled: !!scope && scopeEnabled(scope),
+    apiMatches: scope && "manualOnly" in scope
+      ? isGeneralAccountCloudSyncEnabled()
+      : process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art",
+    enabled: !!scope && dispatchScopeEnabled(scope),
     sessionState: stateFromSessionAndNetwork(session, true),
     paused: isLedgerOperationalSyncPaused(),
     confirmedTravelerRecoveryAvailable:
@@ -441,7 +447,7 @@ export async function runNativeTripQaSync(input: {
   const parsed = readConfiguration(actor.accountId);
   if (!parsed) return null;
   const scope = Object.freeze(parsed);
-  const enabled = () => scopeEnabled(scope);
+  const enabled = () => dispatchScopeEnabled(scope);
   if (actor.accountId !== scope.accountId || !enabled()) return null;
   if (scope.normal) {
     const session = await readNormalDispatchSession(actor, enabled);
