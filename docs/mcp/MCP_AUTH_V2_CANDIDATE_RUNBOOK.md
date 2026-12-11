@@ -32,6 +32,26 @@ Two simultaneous refresh requests hit different issuer nodes. One exchange retur
 
 For planned shutdown, stop routing new traffic to the instance before sending SIGTERM. Both listeners stop accepting new connections and reject newly dispatched requests on existing connections. Allow the packaged five-second drain window plus time to close database pools before the supervisor sends SIGKILL. At the deadline, a socket can close before a response arrives. For an uncertain business write, recover the original operation and Receipt through the surviving instance.
 
+## Credential-free HTTPS ingress check
+
+From an operator host that trusts the approved deployment certificates, run the packaged Node 24 `check-ingress.mjs` with the separately approved endpoint record. The target file takes only the exact Issuer origin, full MCP Resource URI, ordinary App API origin and reviewed protected origins. Fill it with the approved values. The following names illustrate the shape.
+
+```json
+{
+  "issuer": "https://issuer-qa.example.invalid",
+  "resource": "https://mcp-qa.example.invalid/mcp",
+  "appApi": "https://app-api-qa.example.invalid",
+  "protectedOrigins": ["https://production.example.invalid"]
+}
+```
+
+```sh
+node check-ingress.mjs disabled approved-endpoints.json
+node check-ingress.mjs enabled approved-endpoints.json
+```
+
+Run the first command after the candidate is mounted in its approved disabled state. Enable it through the existing deployment procedure and then run the second. Supply the exact HTTPS origins even when the ordinary App API and Resource share an ingress host. Saved output names the checks without logging response bodies or OAuth material. The credential-free check verifies the deny behavior, issuer health, advertised Authorization Code and Refresh metadata, public JWKS, exact protected Resource metadata and challenge, and rejection at the Native Reader on each configured route. It verifies the HTTP contract from the operator host. Record actual provider reachability, valid-account business calls, authenticated Native Reader and PostgreSQL placement separately. Claude's remote MCP connector uses standard HTTPS 443 and Anthropic cloud reachability. [Anthropic network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
 ## Gateway and database setup
 
 The mounted module can import the existing Trip, Core, Metadata and approval connection factories from the image API. Supply `supabaseGateway.config` with the isolated URL and secret references, and `supabaseGateway.pin` with the independently approved isolated Auth issuer and protected origins from the deployment record. The launcher builds the candidate Gateway and checks its Auth issuer against the identity configuration before creating database pools. The isolation origin must match Auth Discovery and the data client, and must be distinct from Shared DEV and the environment's listed protected Supabase origins. The Gateway rejects foreign requests and redirects before sending project credentials. Supply the isolated Backend business ports through `resourcePorts.dependencies`. The launcher provides the isolated Gateway. The existing Shared DEV gateway stays under its current environment pin. The policy pin must include the same 103 Capability IDs exported by `betaCapabilities` and must be approved for the exact candidate Resource. Point the Consent service at that same policy and issuer.
