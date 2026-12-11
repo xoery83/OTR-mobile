@@ -7,6 +7,8 @@ import { createMcpBetaAccountBinding } from "../mcpBetaAccountBinding.ts";
 import { createMcpL3LifecyclePort } from "../mcpL3LifecycleAdmission.ts";
 import { createMcpRiskAdmission } from "../mcpRiskAdmission.ts";
 import { createMcpIssuerL3Authority } from "./l3Authority.ts";
+import { betaCapabilities } from "../../../mcp/beta.ts";
+import { mcpConsentPolicyPinSchema } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { createMcpIssuerBrandedBrowser } from "./brandedBrowser.mjs";
 import { createMcpIssuerBrowserSession } from "./browserSession.ts";
 import { createMcpIssuer } from "./provider.mjs";
@@ -23,7 +25,7 @@ import { createMcpIssuerConnectionObservations } from "./connectionObservation.t
 export function createMcpIssuerCandidate({
   issuer,
   authIssuer,
-  pin,
+  pin: rawPin,
   persistence,
   clients,
   nativeClients,
@@ -37,12 +39,17 @@ export function createMcpIssuerCandidate({
   readiness,
   statusQuery,
 }) {
-  const resource = pin.policy.resource;
   if (typeof enabled !== "function" || typeof readiness !== "function") {
     throw new TypeError("Candidate enable and readiness controls are required");
   }
   if (!browserUi || authIssuer !== browserUi.authOrigin + "/auth/v1")
     throw new TypeError("Candidate browser Auth origin must match the verified identity issuer");
+  const pin = mcpConsentPolicyPinSchema.parse(rawPin);
+  const permissions = new Set(pin.policy.permissions);
+  if (permissions.size !== betaCapabilities.length ||
+      betaCapabilities.some(({ capabilityId }) => !permissions.has(capabilityId)))
+    throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
+  const resource = pin.policy.resource;
   const browserAssets = createMcpIssuerBrandedBrowser(browserUi);
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
   const browserOwners = Object.fromEntries(
