@@ -145,8 +145,10 @@ platform's Copy control returned the exact callback
 advertised S256, issuer identification, `openid`, `email`, and
 `offline_access`, with no dynamic registration endpoint. ChatGPT's form
 showed DCR and CIMD unavailable. The current isolation registration only
-covers Claude, so this was a configuration preflight. The form was not
-submitted and no ChatGPT authorization was issued.
+covers Claude, so this was a configuration preflight. The issuer returned
+HTTP 400 with no redirect when presented with the registered Claude Client
+and the ChatGPT callback. The form was not submitted and no ChatGPT
+authorization was issued.
 
 Stage a separate confidential ChatGPT Client with the copied callback, a
 dedicated secret and a separate Native Reader mapping. Keep the existing
