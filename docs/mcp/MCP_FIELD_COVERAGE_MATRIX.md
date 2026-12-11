@@ -41,3 +41,8 @@ rich P6 read confirmed revision, schedule, venue/address, entry, session,
 category, separate notes, visibility and participation against the prior
 owning Backend record. No write or new first-user coverage is implied.
 [Exact evidence and timing](MCP_CONSUMER_TASK_E2E.md#c04-returning-connection-read-control--11-december-2026-nzdt)
+
+The authorized Codex P6 notes edit separately verified one appended Trip
+note, preserved other fields, and recovered the original receipt by
+Operation ID. Independent first-party read and Native visibility remain
+open. [Edit and receipt evidence](MCP_CONSUMER_TASK_E2E.md#c04-p6-notes-edit-control--11-december-2026-nzdt)

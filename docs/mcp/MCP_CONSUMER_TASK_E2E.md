@@ -100,6 +100,38 @@ the issuer/resource prerequisite and the exact existing runtime blockers.
 ChatGPT's private distribution block stays scoped to that platform. No
 Shared DEV configuration or Grants were changed.
 
+## Sydney refreshed-bearer status rollout — 11 December 2026 NZDT
+
+Owner-approved [PR #493](https://github.com/xoery83/OTR-mobile/pull/493)
+merged as `bc1d2a738c77b5c7510dde02b06b3277f0ab08df`. The approved
+transaction installed before the matching Writer. Database readback found
+RLS enabled, the original 12 explicitly granted columns, the isolated
+proof column and the observer function. The gateway had no table-wide
+access or direct SELECT on Auth sessions. The new Writer
+`7bde22a2fe5598e13bbd24702323de734785f604530e20f469be92b335b25271`
+was healthy with both runtime asset hashes verified. The prior Writer
+was retained stopped for rollback. Public health, resource discovery and
+Consent returned 200. Anonymous MCP and connection Reader returned 401.
+Authenticated refreshed-bearer status and Native UI readback remain open.
+
+## C04 P6 notes edit control — 11 December 2026 NZDT
+
+Before the rollout, the authorized live Codex connector on the existing
+synthetic C04 Trip previewed one L1 `SET_ITEM_TEXT` on
+`a7c4f8b2-91de-4a35-8b26-33f8c6d921ea` at revision 1. It appended
+one QA line to the Trip note. The Preview (0.962 s) bound operation
+`534e8cf7-b9b1-4fc5-85da-d18b2c16b6f0` and digest
+`8cd526b08ab42c4ddfb4c66320b134669f751b59b34289b78c60c2e588b9d48c`.
+One Apply (2.162 s) returned FULL/APPLIED with receipt
+`1347391f-ecde-407c-b237-ee448ed9652d`, hash
+`a211599ac4cc2d7b97f75751ee9876b194ff5bc81de5fc0bcb9db6502836c8f3`,
+one changed item and zero created. Separate original-operation lookup
+(1.358 s) returned the identical receipt. MCP item read (1.544 s)
+confirmed revision 2 with only the expected note change and owning
+field-state change. The first-party login control stopped before readback
+when a QA OTP did not arrive. Native visibility and foreground timing
+were not measured.
+
 ## C04 returning connection read control — 11 December 2026 NZDT
 
 The existing Codex trip integration was tested through the formal private
