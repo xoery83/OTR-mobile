@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, customFetch } from "jose";
 import { Pool, type PoolConfig } from "pg";
+import type { ExpenseWriterPlacement } from "./expenseWriter";
 import { createMcpIssuerContinuityRead, createSupabaseMcpIdentity } from "./identity";
 
 export type IssuerDatabaseConfig = Pick<PoolConfig,
@@ -91,10 +92,30 @@ export function createMcpIssuerDeploymentPorts(options: {
     return rows.length === 1 && rows[0].ok === true;
   }
 
+  async function seesWriter(pool: Pool, probe: ExpenseWriterPlacement) {
+    const { rows } = await pool.query<{ seen: boolean }>(`
+      SELECT NOT pg_catalog.pg_is_in_recovery()
+          AND current_setting('default_transaction_read_only') = 'off'
+          AND EXISTS (
+            SELECT 1 FROM pg_catalog.pg_locks
+             WHERE locktype = 'advisory' AND mode = 'ExclusiveLock' AND granted
+               AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+               AND classid = $1::oid AND objid = $2::oid AND objsubid = 2 AND pid = $3::integer
+          ) AS seen
+    `, [...probe]);
+    return rows.length === 1 && rows[0].seen === true;
+  }
+
   return {
     identity,
     statePool,
     statusQuery: query,
+    async observesExpenseWriterPlacement(probe: ExpenseWriterPlacement, signal: AbortSignal) {
+      signal.throwIfAborted();
+      const [state, authority] = await Promise.all([seesWriter(statePool, probe), seesWriter(authorityPool, probe)]);
+      signal.throwIfAborted();
+      return state && authority;
+    },
     async readiness() {
       const [state, authority] = await Promise.all([readyPool(statePool), readyPool(authorityPool)]);
       return state && authority;

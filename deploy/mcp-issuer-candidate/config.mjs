@@ -27,7 +27,11 @@ export default async function createMountedCandidate(api) {
       state: databases.state,
       authority: databases.authority,
     });
-    await api.assertMcpIssuerExpenseWriterReady(options.resourcePorts?.expenseConnection, databases.state.database);
+    await api.assertMcpIssuerExpenseWriterReady(
+      options.resourcePorts?.expenseConnection,
+      databases.state.database,
+      ports.observesExpenseWriterPlacement,
+    );
   } catch (error) {
     await Promise.allSettled([
       Promise.resolve().then(() => ports?.close()),

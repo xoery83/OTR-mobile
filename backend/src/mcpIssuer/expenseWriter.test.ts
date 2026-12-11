@@ -129,13 +129,17 @@ it("delegates typed chain resolution only using its matched write lease", async 
 });
 
 it.each([true, false])("probes the isolated writer catalog before use (ready %s)", async (ready) => {
-  const query = vi.fn(async (sql: string, _parameters?: readonly unknown[]) => ({
-    rows: sql.includes("AS ready") ? [{ ready }] : [],
-  }));
+  const query = vi.fn(async (sql: string, _parameters?: readonly unknown[]) => {
+    if (sql.includes("AS ready")) return { rows: [{ ready }] };
+    if (sql.includes("pg_try_advisory_xact_lock")) return { rows: [{ acquired: true, pid: 55 }] };
+    return { rows: [] };
+  });
   const retire = vi.fn();
+  const observesPlacement = vi.fn(async () => true);
   const check = assertMcpIssuerExpenseWriterReady(
     { withLease: (work) => work({ query, retire }) },
     "isolated_fixture",
+    observesPlacement,
   );
   if (ready) await expect(check).resolves.toBeUndefined();
   else await expect(check).rejects.toThrow("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
@@ -148,9 +152,30 @@ it.each([true, false])("probes the isolated writer catalog before use (ready %s)
       expect.stringContaining("mcp_issuer_lock_write_binding("),
       expect.stringContaining("mcp_issuer_lock_write_consent("),
     ]]],
+    ...(ready ? [[expect.stringContaining("pg_try_advisory_xact_lock"), [expect.any(Number), expect.any(Number)]]] : []),
     [ready ? "COMMIT" : "ROLLBACK"],
   ]);
+  if (ready) expect(observesPlacement).toHaveBeenCalledExactlyOnceWith(
+    [...(query.mock.calls[2][1] ?? []), 55], expect.any(AbortSignal),
+  );
+  else expect(observesPlacement).not.toHaveBeenCalled();
   expect(retire).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("refuses a missing database witness or an already held probe key (acquired=%s)", async (acquired) => {
+  const query = vi.fn<import("../tripCoreV2PgStorage").CorePgLease["query"]>()
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ ready: true }] })
+    .mockResolvedValueOnce({ rows: [{ acquired, pid: 55 }] })
+    .mockResolvedValueOnce({ rows: [] });
+  const observesPlacement = vi.fn(async () => false);
+  await expect(assertMcpIssuerExpenseWriterReady(
+    { withLease: (work) => work({ query, retire: vi.fn() }) },
+    "isolated_fixture",
+    observesPlacement,
+  )).rejects.toThrow("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
+  expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
+  expect(observesPlacement).toHaveBeenCalledTimes(acquired ? 1 : 0);
 });
 
 it("retires the writer lease when the failed startup probe cannot roll back", async () => {
@@ -162,6 +187,7 @@ it("retires the writer lease when the failed startup probe cannot roll back", as
   await expect(assertMcpIssuerExpenseWriterReady(
     { withLease: (work) => work({ query, retire }) },
     "isolated_fixture",
+    vi.fn(async () => true),
   )).rejects.toThrow("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
   expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
   expect(retire).toHaveBeenCalledOnce();
