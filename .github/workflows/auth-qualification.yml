@@ -138,6 +138,7 @@ jobs:
           fi
           npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts backend/src/expenseConsistency.test.ts backend/src/mcpBetaAccountBinding.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
           node --test backend/src/mcpIssuer/{bearer,brandedBrowser,issuerHttp,storageAcceptance}.test.mjs
+          node --test deploy/mcp-issuer-candidate/check-ingress.test.mjs
           bash backend/src/mcpIssuer/connectionObservation.integration.sh
           bash backend/src/mcpIssuer/expenseWriteAuthority.integration.sh
           mcp_issuer_candidate="$RUNNER_TEMP/otr-mcp-issuer-candidate"
@@ -147,7 +148,7 @@ jobs:
           node backend/src/mcpIssuer/build.mjs "$mcp_issuer_candidate/index.mjs"
           node --input-type=module -e 'const m = await import(process.argv[1]); if (typeof m.createMcpIssuer !== "function") process.exit(1)' "$mcp_issuer_candidate/index.mjs"
           docker build --file deploy/mcp-issuer-candidate/Dockerfile --tag otr-mcp-issuer-candidate-check .
-          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1); await import("node:fs/promises").then(fs => Promise.all([fs.access("browser.mjs"), fs.access("config.mjs")])); const { throws } = await import("node:assert/strict"); throws(() => m.createMcpIssuerCandidate({ pin: { policy: { resource: "https://example.invalid/mcp" } }, enabled: () => false, readiness: async () => false }), /Candidate browser Auth origin/)'
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1); await import("node:fs/promises").then(fs => Promise.all([fs.access("browser.mjs"), fs.access("config.mjs"), fs.access("check-ingress.mjs")])); const { throws } = await import("node:assert/strict"); throws(() => m.createMcpIssuerCandidate({ pin: { policy: { resource: "https://example.invalid/mcp" } }, enabled: () => false, readiness: async () => false }), /Candidate browser Auth origin/)'
           docker image inspect --format '{{.Id}}' otr-mcp-issuer-candidate-check
       - name: PostgreSQL rollback codes
         run: |

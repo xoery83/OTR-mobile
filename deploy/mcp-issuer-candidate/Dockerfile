@@ -5,7 +5,7 @@ COPY mcp/package.json mcp/package-lock.json ./mcp/
 COPY browser/auth-consent/package.json browser/auth-consent/package-lock.json ./browser/auth-consent/
 RUN npm ci --ignore-scripts && npm ci --prefix mcp --ignore-scripts \
  && npm ci --prefix browser/auth-consent --ignore-scripts
-COPY deploy/mcp-issuer-candidate/config.mjs /artifact/config.mjs
+COPY deploy/mcp-issuer-candidate/config.mjs deploy/mcp-issuer-candidate/check-ingress.mjs /artifact/
 COPY backend ./backend
 COPY mcp ./mcp
 COPY browser/auth-consent ./browser/auth-consent
