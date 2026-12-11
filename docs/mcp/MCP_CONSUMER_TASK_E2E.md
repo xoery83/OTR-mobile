@@ -112,7 +112,7 @@ access or direct SELECT on Auth sessions. The new Writer
 was healthy with both runtime asset hashes verified. The prior Writer
 was retained stopped for rollback. Public health, resource discovery and
 Consent returned 200. Anonymous MCP and connection Reader returned 401.
-Authenticated refreshed-bearer status and Native UI readback remain open.
+Authenticated refreshed-bearer status and Native UI readback were still open at this checkpoint. See the QA1054 verification below.
 
 **Post-deploy controls.** The existing synthetic C04 Codex connection
 returned the expected Account from a normal context read in 2.129 seconds.
@@ -139,8 +139,8 @@ Sydney's current public Consent config and one normal registered QA email
 OTP, an independent first-party session verified the exact C04 Account.
 The Auth-owned Reader returned HTTP 200 in 357 ms with ChatGPT CONNECTED
 and Claude UNAVAILABLE. This happened while the original snapshot bearer
-was still valid, so refreshed-bearer behavior and the positive iPad tag
-remain open. Only the newly established first-party QA session was closed;
+was still valid. The later QA1054 verification below covers the refreshed
+bearer and positive iPad tag. Only the newly established first-party QA session was closed;
 its refresh revocation was confirmed.
 
 The same first-party session read the exact revision-2 P6 object (HTTP 200,
