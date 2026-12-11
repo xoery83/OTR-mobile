@@ -8,7 +8,93 @@
 | Sydney | `/mcp` returned the protected-resource challenge. The issuer advertises authorization code, S256 and refresh. The existing Sydney-bound private App returned the normal OTR Consent challenge for the synthetic account. | Exact authorization, refresh, revoke and account isolation through the installed ChatGPT plugin. |
 | Private Trip.XO plugin | Private release and ChatGPT plugin page verified. Owner reported completing Google login and observed tool discovery followed by a real tool call returning `OTR_CONSENT_REQUIRED` without a visible link. | Complete OTR Consent, confirm Account binding and read an authorized Trip. |
 | Native | Both entries share provider management and the build-scoped ChatGPT entry. The physical iPhone returned to Import with its text draft intact. The candidate queries on entry, refresh, account switch and return. | Verify attachments separately, configure reviewed provider bindings, and verify authoritative status with the same Trip.XO Account in Native and ChatGPT. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
-| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | All actual Consumer runs remain pending. Claude follows ChatGPT and has independent client, consent and evidence. |
+| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | Independent new-user Consumer runs remain pending. Claude is first for independent new-user acceptance. ChatGPT private distribution stays a separate gate. |
+
+## Claude First independent account — 11 December 2026 NZDT
+
+**GO for Free connector setup preparation. BLOCKED at Shared DEV OAuth
+resource admission.** On current Main `43654578c2e1`, the existing managed
+runtime has a persistent deployment, no fixed Account, Trip or historical
+Session, and no legacy QA override. Ordinary authorization, token and Consent lifetimes still apply. Its one
+exact client/callback pair is ChatGPT, and the Auth Reader config has no Claude entry. The current resource
+server will reject a Claude client even if the issuer can start authorization.
+
+A fresh unauthenticated authorization request with a new S256 challenge, the
+existing Claude public client and the exact Anthropic callback returned HTTP
+302 to official Sydney Consent with a new pending authorization. No login,
+decision, token exchange, grant or business call was performed. The resource
+and issuer discovery advertised the exact resource, S256, refresh,
+`offline_access` and no dynamic registration endpoint. This verifies current
+client/callback recognition at the issuer's authorization entry. Issued and
+refreshed token audience for this client remain unverified. Do not reuse any
+finite prior Claude grant.
+
+The current runtime already has a platform-neutral registered-client mode.
+Target a standard issuer-backed OAuth flow that verifies client registration,
+exact client–callback binding, account, active grant and the authorized MCP resource on
+code exchange and refresh. Keep the Native provider status mapping
+separate from MCP access. An identity token or an issuer client registration
+alone does not confer MCP access, and the provider row must not infer a
+connection from that data. The archived audience hook is client-specific.
+The live issuer binding and callback safety of the unpinned path need
+Auth-owned qualification before changing Shared DEV. Preserve the same
+business ACL, exact resource audience, current scopes, replay/revocation
+rules and separate trusted L3 approval. No DCR or issuer replacement.
+See the [owning issuer evidence](../ops/mcp-resource-audience-20261130/HANDOFF.md)
+and [upstream resource-binding status](https://github.com/supabase/auth/pull/2894).
+
+### Claude Free setup after Auth readiness
+
+1. Use a fresh Claude Free identity with zero connectors in macOS web.
+   Free provides one custom remote connector. In Customize → Connectors,
+   choose Add → Custom → Web or Add custom connector.
+2. Name it Trip.XO and enter `https://api-dev.xoery.art/mcp`. Select OAuth
+   and **Your own OAuth client**. Enter the existing public client
+   `d2b8167f-ee42-4ac1-b5ef-4dc003c0d141`, with no client secret.
+   Its exact registered callback is `https://claude.ai/api/mcp/auth_callback`.
+   Do not add headers or use automatic registration.
+3. Use a separately registered ordinary synthetic Trip.XO Account. Create it
+   in Trip.XO first when using Email OTP, since the Consent OTP path does not
+   create users. In Claude, Connect, authenticate, review the actual permission
+   request and return by the formal callback. Do not send any credential,
+   OTP, ID token or consent URL in chat. Capture UI interactions only after
+   removing sensitive information. Start a fresh conversation and enable the
+   connector there if required. Ask to list the trips you can access.
+   Record the actual discovery and calls before claiming a pass.
+
+[Anthropic custom connector instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+### Evidence to attach to the existing R1–R5 and 103-Capability records
+
+- **Connection/R1:** exact Account and Claude Client identity, install/start
+  clicks, consent count, callback, tool list/schema, legitimate Trip read,
+  token refresh and no cross-provider inference. Use natural-language prompts.
+- **R2/R3:** representative full-field P1–P6 plus Expense writes and edits,
+  with Ledger and Settlement reads according to the frozen contract. Record
+  exact Preview/Digest, risk tier, revision, original Operation, unique Receipt,
+  owning Backend readback, no duplicates and reverse Native-to-Claude read.
+  Time server commit to visible foreground Native render on one aligned clock
+  including discovery, Reader, SQLite and rendering, with an acceptance
+  threshold of ≤15 seconds. Keep Shared DEV writes
+  serialized and attach per-case evidence to the existing field matrix.
+- **R4/R5:** separate ordinary role Accounts, PRIVATE/Selected boundaries,
+  revoke and cache denial, timeout, refresh, CAS conflict, UNKNOWN and
+  original Receipt recovery. No blind automatic POST retry. Keep L3 approval
+  independent. On QA1053, routine Claude chat handoff does not arm a Reader
+  refresh. Verify revoke/reconnect via the Auth-owned service before accepting
+  a persisted tag as evidence. Test both Settings and Import and preserve drafts.
+- **Surfaces and metrics:** first configuration on Mac web, reopen and run
+  independent cases on iPad and iPhone. Record Claude-only prompt/approval
+  counts, end-to-end and available component times, discovery/guide calls,
+  duplicate reads, user inputs, write calls and failures. Metrics absent from
+  the host should be marked unavailable. Current R1–R5 and device timings
+  for the new Claude identity are NOT RUN.
+
+Validation on Main: 70 tests from the managed runtime, Native authorization
+and direct read MCP suites passed. The independent Auth code review confirms
+the issuer/resource prerequisite and the exact existing runtime blockers.
+ChatGPT's private distribution block stays scoped to that platform. No
+Shared DEV configuration or Grants were changed.
 
 **Sydney consent response release.** The previous Managed MCP module
 `fb718f0ebb1423f657a60716a84c998fed10684b8b88f628f94b8413ff429737`
