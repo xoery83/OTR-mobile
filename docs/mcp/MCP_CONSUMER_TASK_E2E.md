@@ -238,6 +238,33 @@ Independent ChatGPT/Claude consumer runs, other fields/families and the
 reverse update remain separate.
 [First visible iPad frame](acceptance/NATIVE_V4_IPAD_C04_P6_FOREGROUND_NOTE.png).
 
+## C04 Native-to-MCP P6 reverse update — 11 December 2026 NZDT
+
+On the existing physical iPad QA1054 C04 Trip, the operator opened the
+same P6 Item in the regular editor, appended ` encore` to the
+session label and saved once. The Item stayed the same. The iPad settled
+on `Evening Tour encore` with the previous venue, time, entry and admission
+note. The Sydney command ledger confirmed APPLIED at 05:33:34.940670 UTC,
+revision 3 → 4, one changed Item and zero created, with operation
+`599c8330-f780-43b9-999c-a0da565f5da0` and original receipt
+`fd46a735-48df-413d-9b4f-a0619c347580`. The command was
+`SET_ACTIVITY_DETAILS`.
+
+The existing Codex connection first returned `OTR_CONSENT_REQUIRED` before
+business dispatch because the prior business Consent had expired. The
+authorized operator reopened Trip.XO's managed Consent for C04, completed
+one normal OTP and made one Allow Connection decision. The original
+C04 connection then read the same P6 Item in 1333 ms (HTTP 200). The full
+DTO differed only by revision and `details.sessionLabel`. A distinct
+original-operation lookup took 1021 ms (HTTP 200) and matched receipt hash
+`c3dac64ba0edad05c3faaae0f4c16ece65562bcae586ce77c99d334ed81c3017`.
+The Item audit changed only the field-state entry for
+`trip_activity_details.session_label`, its revision and update time.
+Other fields, including the separate Trip note and admission data,
+were preserved. This closes the same-Item reverse direction for this
+Codex-client sample. ChatGPT and Claude remain separate Consumer cases.
+[Physical iPad readback](acceptance/NATIVE_V4_IPAD_QA1054_P6_REVERSE_SYNC.png).
+
 ## C04 P6 notes edit control — 11 December 2026 NZDT
 
 Before the rollout, the authorized live Codex connector on the existing
