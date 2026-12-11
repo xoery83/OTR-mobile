@@ -5,6 +5,7 @@ import { isIsolatedSupabaseUserBearer, protectedSupabaseHosts, type IsolatedSupa
 import { createSupabaseMcpCandidateGateway, type SupabaseDevConfig } from "../supabaseGateway";
 import { createCorePgConnection, type CorePgConfig } from "../tripCoreV2PgConnection";
 import { createCorePgHttpConnection } from "../tripCoreV2PgHttpConnection";
+import { probeCorePgGraphShape } from "../tripCoreV2PgStorage";
 
 export async function createMcpIssuerNativeBackend(options: {
   supabase: Pick<SupabaseDevConfig, "url" | "publishableKey" | "secretKey">;
@@ -39,7 +40,7 @@ export async function createMcpIssuerNativeBackend(options: {
   const accountProfileBootstrapPort = createIsolatedAccountProfileBootstrapPort(supabase, pin);
   const connection = createCorePgConnection(corePg, true);
   try {
-    const ready = await connection.withLease(async (lease) => {
+    await connection.withLease(async (lease) => {
       try {
         await lease.query("BEGIN READ ONLY");
         const { rows } = await lease.query(
@@ -48,11 +49,16 @@ export async function createMcpIssuerNativeBackend(options: {
               AND current_database() = $1
               AND has_table_privilege('public.trip_core_read_state', 'SELECT')
               AND has_function_privilege('public.trip_sustained_core_read_scope_allowed(uuid,uuid)', 'EXECUTE')
-              AND has_function_privilege('public.trip_core_lock_actor_scope(uuid,uuid)', 'EXECUTE') AS ready`,
+              AND has_function_privilege('public.trip_core_lock_actor_scope(uuid,uuid)', 'EXECUTE')
+              AND has_function_privilege('public.trip_core_read_person_bindings(uuid,uuid)', 'EXECUTE') AS ready`,
           [corePg.database],
         );
+        if (rows.length !== 1 || rows[0].ready !== true)
+          throw Error("NATIVE_CANDIDATE_CORE_READER_UNAVAILABLE");
+        await lease.query("SELECT trip_id,epoch,revision,access_revision FROM public.trip_core_read_state LIMIT 0");
+        await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+        await probeCorePgGraphShape(lease);
         await lease.query("COMMIT");
-        return rows.length === 1 && rows[0].ready === true;
       } catch (error) {
         try {
           await lease.query("ROLLBACK");
@@ -62,7 +68,6 @@ export async function createMcpIssuerNativeBackend(options: {
         throw error;
       }
     });
-    if (!ready) throw Error("NATIVE_CANDIDATE_CORE_READER_UNAVAILABLE");
     const coreConnection = createCorePgHttpConnection(
       connection,
       async (bytes) => createHash("sha256").update(bytes).digest("hex"),

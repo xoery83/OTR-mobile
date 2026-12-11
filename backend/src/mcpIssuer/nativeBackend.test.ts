@@ -100,6 +100,25 @@ it("closes the Core connection and withholds the handler when Reader authority i
   expect(pg.close).toHaveBeenCalledOnce();
 });
 
+it("withholds the handler if the deployed Core graph lacks a required column", async () => {
+  const missingColumn = Object.assign(Error("missing Core column"), { code: "42703" });
+  pg.query.mockImplementationOnce(async () => ({ rows: [] }))
+    .mockImplementationOnce(async () => ({ rows: [{ ready: true }] }))
+    .mockImplementationOnce(async () => ({ rows: [] }))
+    .mockImplementationOnce(async () => ({ rows: [] }))
+    .mockImplementationOnce(async () => { throw missingColumn; });
+  await expect(createMcpIssuerNativeBackend(config)).rejects.toBe(missingColumn);
+  expect(pg.query.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN READ ONLY",
+    expect.stringContaining("trip_core_read_person_bindings"),
+    expect.stringMatching(/trip_core_read_state LIMIT 0$/),
+    "SET LOCAL ROLE otr_trip_core_v2_writer",
+    expect.stringMatching(/core_graph LIMIT 0$/),
+    "ROLLBACK",
+  ]);
+  expect(pg.close).toHaveBeenCalledOnce();
+});
+
 it.each([false, true])("rolls back a failed startup lease, rollback failure %s", async (rollbackFailed) => {
   const original = Error("core schema probe failed");
   pg.read.mockRejectedValueOnce(original);
