@@ -123,7 +123,7 @@ const binding = z.object({
 export function managedNativeAuthorization(options: {
   key: OAuthOptions["key"];
   publishableKey: string;
-  principal: { accountId: string | null; clientId?: string };
+  principal: { accountId: string | null; clientId?: string; clients?: readonly { clientId: string }[] };
   consent: ManagedNativeConsent;
   pin: McpConsentPolicyPin;
   closesAt: number;
@@ -138,6 +138,9 @@ export function managedNativeAuthorization(options: {
   const pending = new WeakMap<Request, Session>();
   const allowedAccount = (accountId: string) =>
     options.principal.accountId === null || accountId === options.principal.accountId;
+  const allowedClient = (clientId: string) =>
+    options.principal.clients?.some((client) => client.clientId === clientId) ??
+    (options.principal.clientId === undefined || options.principal.clientId === clientId);
   const readAuth = async (
     token: string,
     path: "/oauth/userinfo" | "/user" | "/user/oauth/grants",
@@ -233,9 +236,8 @@ export function managedNativeAuthorization(options: {
         if (!live || !isNormalAccount(live) || live.id !== account.sub || current.deleted_at ||
             (current.banned_until && Date.parse(current.banned_until) > Date.now()))
           return reply(401, { error: "AUTH_REQUIRED" });
-        const pinnedClient = options.principal.clientId;
         const eligibleClient = (id: string | undefined) =>
-          pinnedClient === undefined || id === pinnedClient ? id : undefined;
+          id && allowedClient(id) ? id : undefined;
         const chatgptClient = eligibleClient(options.statusClients?.chatgpt);
         const claudeClient = eligibleClient(options.statusClients?.claude);
         const grants = z.array(z.object({
@@ -304,9 +306,8 @@ export function managedNativeAuthorization(options: {
         const clientIds = grants
           .filter((entry) => isMcpOidcScopeSet(entry.scopes.join(" ")))
           .map((entry) => entry.client.id)
-          .filter((id, _, all) => all.indexOf(id) === all.lastIndexOf(id));
-        const pinned = options.principal.clientId;
-        if (pinned ? !clientIds.includes(pinned) : clientIds.length === 0) return null;
+          .filter((id, _, all) => allowedClient(id) && all.indexOf(id) === all.lastIndexOf(id));
+        if (clientIds.length === 0) return null;
         return { accountId: claims.sub, sessionId: claims.session_id, clientIds };
       } catch {
         return null;
@@ -399,7 +400,7 @@ export function managedNativeAuthorization(options: {
           (grant) => grant.client.id === clientId && isMcpOidcScopeSet(grant.scopes.join(" ")),
         );
         if (matchingGrants.length !== 1 ||
-            (options.principal.clientId !== undefined && clientId !== options.principal.clientId))
+            !allowedClient(clientId))
           throw Error("MCP_ISSUER_ACTIVE_GRANT_MISSING");
         if (input.action === "inspect") {
           const name = z.string().trim().min(1).max(200).safeParse(matchingGrants[0].client.name);
@@ -476,7 +477,7 @@ export function managedNativeAuthorization(options: {
         const c = claims.parse(payload);
         if (
           !allowedAccount(c.sub) ||
-          (options.principal.clientId !== undefined && c.client_id !== options.principal.clientId) ||
+          !allowedClient(c.client_id) ||
           c.iat > Math.floor(Date.now() / 1000) ||
           (c.scope !== undefined && !isMcpOidcScopeSet(c.scope))
         )

@@ -588,16 +588,19 @@ it.each([true, false])("validates the pinned callback for a reused Managed OAuth
   await repo.close();
 });
 
-function standardManagedFixture() {
+function standardManagedFixture(explicitAdmission = false) {
   const q = fixture();
-  const callback = "https://client.example.invalid/oauth/callback?context=trip";
+  const callback = "https://client.example.invalid/oauth/callback" + (explicitAdmission ? "" : "?context=trip");
   const repo = createMcpOAuthConsentRepository({
     authOrigin: "https://tuqigdxrvrerfewsxqgm.supabase.co/",
     publishableKey: "sb_publishable_unit_fixture_no_live_credentials",
     expiresAt: Date.now() + 60_000,
     businessAccess: "BETA_READ_WRITE",
     managedNativeOAuth: true,
-    managedDev: { accountId: null },
+    managedDev: { accountId: null, ...(explicitAdmission ? {
+      clients: [{ clientId: other, redirectUri: "https://client.example.invalid/oauth/callback" },
+        { clientId, redirectUri }],
+    } : {}) },
     consentPolicy: {
       contractVersion: 1, identityScopes: ["openid"], policyHash: "a".repeat(64),
       policy: { id: "unit", version: "1", resource: "https://api-dev.xoery.art/mcp",
@@ -612,6 +615,35 @@ function standardManagedFixture() {
   });
   return { ...q, repo, callback };
 }
+
+it.each(["exact-pair", "other-clients-callback", "unknown-client"] as const)(
+  "enforces the explicitly admitted client/callback pair (%s)",
+  async (scenario) => {
+    const { repo, oauth, callback } = standardManagedFixture(true);
+    oauth.getAuthorizationDetails.mockResolvedValueOnce({
+      data: {
+        authorization_id: "unit-authorization",
+        client: { id: scenario === "unknown-client" ? id : other, name: "Registered Client" },
+        user: { id }, scope: "openid",
+        redirect_uri: scenario === "other-clients-callback" ? redirectUri : callback,
+      },
+      error: null,
+    });
+    if (scenario === "exact-pair") await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT" });
+    else await expect(repo.load()).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    expect(oauth.approveAuthorization).not.toHaveBeenCalled();
+    await repo.close();
+  },
+);
+
+it("requires issuer client identity even when a callback-only response uses an admitted URL", async () => {
+  const { repo, oauth, callback } = standardManagedFixture(true);
+  const url = callback + "?code=unit&state=unit";
+  oauth.getAuthorizationDetails.mockResolvedValueOnce({ data: { redirect_url: url }, error: null });
+  await expect(repo.load()).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+  expect(oauth.approveAuthorization).not.toHaveBeenCalled();
+  await repo.close();
+});
 
 it.each(["exact", "other-host", "other-query"])(
   "redirects a registered client only to its authorized callback after approval (%s)",

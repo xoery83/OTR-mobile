@@ -22,7 +22,10 @@ async function fixture(
     badSignature?: boolean;
     anonymousProfile?: boolean;
     challengeUsesAnotherClient?: boolean;
+    challengeUsesUnlistedClient?: boolean;
     standardRegistration?: boolean;
+    tokenClient?: "second" | "unknown";
+    noAdmission?: boolean;
     audience?: string | string[];
     connectionClients?: boolean | "mismatch" | "mixed";
     verifiedConnection?: boolean;
@@ -35,13 +38,16 @@ async function fixture(
     clientId = randomUUID(),
     sessionId = randomUUID(),
     otherClientId = randomUUID();
+  const unlistedClientId = randomUUID();
+  const tokenClientId = overrides.tokenClient === "second" ? otherClientId :
+    overrides.tokenClient === "unknown" ? unlistedClientId : clientId;
   const keys = await generateKeyPair("ES256"),
     jwk = await exportJWK(keys.publicKey);
   const signingKey = overrides.badSignature
     ? (await generateKeyPair("ES256")).privateKey
     : keys.privateKey;
   const token = await new SignJWT({
-    client_id: clientId,
+    client_id: tokenClientId,
     session_id: sessionId,
     role: "authenticated",
     is_anonymous: false,
@@ -91,7 +97,8 @@ async function fixture(
     inspectById: vi.fn(async () => ({
       id: challengeId,
       accountId,
-      clientId: overrides.challengeUsesAnotherClient ? randomUUID() : clientId,
+      clientId: overrides.challengeUsesUnlistedClient ? unlistedClientId :
+        overrides.challengeUsesAnotherClient ? randomUUID() : tokenClientId,
       state: "PENDING",
       expiresAt: Date.now() + 60000,
       policy: {
@@ -104,7 +111,7 @@ async function fixture(
     readBinding: vi.fn(async () => ({
       issuer,
       accountId,
-      clientId,
+      clientId: tokenClientId,
       sessionId,
       evidenceId: randomUUID(),
       originalBearerExpiresAt: overrides.originalBearerExpiresAt,
@@ -122,6 +129,7 @@ async function fixture(
       expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${firstPartyToken}`);
       if ("grants" in overrides) return Response.json(overrides.grants);
       const clients = overrides.issuerRevoked?.() ? [otherClientId] : [clientId, otherClientId];
+      if (overrides.challengeUsesUnlistedClient) clients.push(unlistedClientId);
       return Response.json(clients.map((id) => ({
         client: { id, name: "Registered test client" },
         scopes: ["openid"],
@@ -151,9 +159,14 @@ async function fixture(
       expiresAt: null,
       managedDev: {
         accountId,
-        ...(!overrides.standardRegistration ? {
+        ...(overrides.noAdmission ? {} : overrides.standardRegistration ? {
+          clients: [
+            { clientId, redirectUri: "https://chatgpt.com/connector/oauth/unit" },
+            { clientId: otherClientId, redirectUri: "https://claude.ai/api/mcp/auth_callback" },
+          ],
+        } : {
           clientId, redirectUri: "https://chatgpt.com/connector/oauth/unit",
-        } : {}),
+        }),
       },
       consentPolicy: policy,
       ...(overrides.connectionClients ? {
@@ -394,6 +407,39 @@ it.each([false, true])(
     expect(f.build).not.toHaveBeenCalled();
   },
 );
+
+it("requires explicit admission in the configured host", async () => {
+  await expect(fixture({ noAdmission: true })).rejects.toThrow("MANAGED_DEV_BETA_CONFIG_NOT_APPROVED");
+});
+
+it("rejects a provider status mapping that points at a different provider callback", async () => {
+  await expect(fixture({ standardRegistration: true, connectionClients: "mismatch" }))
+    .rejects.toThrow("MANAGED_DEV_MCP_CONNECTION_CLIENT_MISMATCH");
+});
+
+it("admits the second configured client with the same audience and Consent checks", async () => {
+  const f = await fixture({ standardRegistration: true, tokenClient: "second" });
+  expect((await f.host(f.request()))?.status).toBe(200);
+  expect(f.consent.readBinding).toHaveBeenCalledWith(
+    expect.objectContaining({ clientId: f.otherClientId }), expect.any(AbortSignal), undefined,
+  );
+  expect((await f.host(f.consentRequest("inspect")))?.status).toBe(200);
+});
+
+it("rejects an unlisted client before identity, consent or tools", async () => {
+  const f = await fixture({ standardRegistration: true, tokenClient: "unknown" });
+  expect((await f.host(f.request()))?.status).toBe(401);
+  expect(f.provider.mock.calls.some(([url]) => String(url).endsWith("/oauth/userinfo"))).toBe(false);
+  expect(f.consent.readBinding).not.toHaveBeenCalled();
+  expect(f.build).not.toHaveBeenCalled();
+});
+
+it("does not approve an unlisted client even when the issuer has a current grant", async () => {
+  const f = await fixture({ standardRegistration: true, challengeUsesUnlistedClient: true });
+  expect((await f.host(f.consentRequest("inspect")))?.status).toBe(403);
+  expect((await f.host(f.consentRequest("decide")))?.status).toBe(403);
+  expect(f.consent.decideById).not.toHaveBeenCalled();
+});
 
 it.each([false, true])(
   "ordinary issuer audience remains rejected with standard registration=%s",

@@ -11,7 +11,7 @@ import {
 import type { createDevBackendHandler, BackendDependencies } from "../backend/src/app";
 import { createMcpConsentPage } from "../backend/src/mcpConsentPage";
 import { mcpIngressBodyLimit, type McpIngressHandler } from "../backend/src/mcpIngress";
-import { mcpBetaConsentConfigSchema } from "../src/data/auth/mcpOAuthConsentRepository";
+import { mcpBetaConsentConfigSchema, mcpConsentPlatform } from "../src/data/auth/mcpOAuthConsentRepository";
 import { isSupabaseDevPublicKey } from "../src/data/auth/devSupabasePublicKey";
 import { mcpConsentPolicyPinSchema } from "../src/data/auth/mcpOAuthConsentContract";
 import { createMcpRiskAdmission } from "../backend/src/mcpRiskAdmission";
@@ -99,6 +99,7 @@ export function createManagedDevConfiguredHost(
     throw Error("MANAGED_NATIVE_CONSENT_ADAPTER_INVALID");
   if (
     !config.managedDev ||
+    (!config.managedDev.clientId && !config.managedDev.clients) ||
     (!persistent && !config.managedDev.clientId) ||
     !config.consentPolicy ||
     !isSupabaseDevPublicKey(publishableKey) ||
@@ -117,6 +118,15 @@ export function createManagedDevConfiguredHost(
   )
     throw Error("MANAGED_DEV_BETA_CONFIG_NOT_APPROVED");
   const principal = config.managedDev;
+  if (principal.clients && statusClients) {
+    const registeredPlatform = (clientId: string) => {
+      const client = principal.clients?.find((entry) => entry.clientId === clientId);
+      return mcpConsentPlatform(client?.redirectUri);
+    };
+    if ((statusClients.chatgpt && registeredPlatform(statusClients.chatgpt) !== "ChatGPT") ||
+        (statusClients.claude && registeredPlatform(statusClients.claude) !== "Claude"))
+      throw Error("MANAGED_DEV_MCP_CONNECTION_CLIENT_MISMATCH");
+  }
   const rename = createManagedRenameGate(
     oneRename,
     principal,
