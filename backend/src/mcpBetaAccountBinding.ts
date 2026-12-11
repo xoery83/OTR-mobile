@@ -114,11 +114,13 @@ export function createMcpBetaAccountBinding(
         const candidateResolution = route.capabilityId === "otr.expense.resolve" &&
           typeof input.body === "object" && input.body !== null &&
           "contractVersion" in input.body && input.body.contractVersion === 2 && candidateExpenseWriter;
-        if (write && (candidateExpenseWriter || candidatePaymentRecordWriter)) {
-          const ledgerRoute = /^\/v2\/trips\/[^/]+\/(expenses(?:\/.*)?|ledger\/journey-currency\/commit)$/.exec(url.pathname)?.[1];
-          const typedRoute = ledgerRoute && /^expenses(?:\/[^/]+(?:\/(?:restore|valuations))?)?$/.test(ledgerRoute);
+        const ledgerRoute = write && (candidateExpenseWriter || candidatePaymentRecordWriter)
+          ? /^\/v2\/trips\/[^/]+\/(expenses(?:\/.*)?|ledger\/journey-currency\/commit)$/.exec(url.pathname)?.[1]
+          : undefined;
+        if (ledgerRoute) {
+          const typedRoute = /^expenses(?:\/[^/]+(?:\/(?:restore|valuations))?)?$/.test(ledgerRoute);
           // These remaining writers do not share the candidate Grant and Consent transaction.
-          if (ledgerRoute && !candidatePayment && !candidateResolution && (!candidateExpenseWriter || !typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
+          if (!candidatePayment && !candidateResolution && (!candidateExpenseWriter || !typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
             return fail(403, "MCP_WRITE_ADMISSION_CLOSED");
         }
         if (
@@ -162,6 +164,19 @@ export function createMcpBetaAccountBinding(
         const operationId = preserveReceipt
           ? headers.get("Idempotency-Key")
           : null;
+        const currentForWrite = async (consentQuery?: ManagedConsentQuery) => {
+          try {
+            return await current(combined, consentQuery);
+          } catch (error) {
+            if (!ledgerRoute || error instanceof McpPrincipalRejected) return null;
+            // A failed authority read cannot prove revocation or settle an earlier attempt.
+            throw new BackendError(
+              503,
+              "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL",
+              "The write authorization could not be verified. Query the original operation.",
+            );
+          }
+        };
         const managedWriteAdmission = preserveReceipt && trip.success
           ? async (
               actor: string,
@@ -176,7 +191,7 @@ export function createMcpBetaAccountBinding(
               actor === grant.accountId &&
               canonicalCoreJson((wireBody ?? actual) as Json) === intent &&
               writeAllowed() &&
-              !!(await current(combined, consentQuery).catch(() => null)) &&
+              !!(await currentForWrite(consentQuery)) &&
               writeAllowed()
           : undefined;
         const managedMetadataWrite = managedWriteAdmission !== undefined &&
@@ -240,7 +255,7 @@ export function createMcpBetaAccountBinding(
                 return grant.expiresAt > Date.now() ? currentAccount : null;
               }
               return preserveReceipt
-                ? current(combined).catch(() => null)
+                ? currentForWrite()
                 : current(combined);
             },
           },

@@ -33,6 +33,31 @@ const call = {
     after: intent.after,
   },
 };
+function expenseUpdate(id: string, tripId = canonicalExpense.journeyId) {
+  const request = {
+    auditReason: null,
+    envelope: {
+      commandId: id,
+      intentVersion: 2,
+      intentSequence: 1,
+      predecessorOperationId: null,
+      observedServerRevision: 1,
+      observedBase: { ...canonicalExpense, journeyId: tripId },
+      patchOrIntent: { type: "UPDATE", patch: { descriptive: { title: "normal" } } },
+      causalBaseReceipt: null,
+      boundExecutionRevision: 1,
+      idempotencyKey: id,
+    },
+  };
+  return {
+    capabilityId: "otr.expense.update",
+    toolName: "expense_update",
+    pathParams: { tripId, expenseId: canonicalExpense.id },
+    query: {},
+    request,
+  };
+}
+
 function remove(id = randomUUID()) {
   return {
     capabilityId: "otr.p1.delete",
@@ -638,6 +663,28 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
       httpStatus: 503,
       error: { error: { code: "TRIP_METADATA_LEASE_BUSY" } },
     });
+    const expenseOperation = randomUUID();
+    const expenseArgs = { call: expenseUpdate(expenseOperation, intent.tripId), idempotencyKey: expenseOperation };
+    const expensePreview = await client.callTool({ name: "expense_update", arguments: expenseArgs });
+    expect(expensePreview.structuredContent).toMatchObject({ outcome: "PREVIEW" });
+    backend.mockResolvedValueOnce(Response.json(
+      { error: { code: "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL" } }, { status: 503 },
+    ));
+    const beforeExpense = backend.mock.calls.length;
+    const expenseUnavailable = await client.callTool({
+      name: "expense_update",
+      arguments: {
+        ...expenseArgs, mode: "APPLY",
+        previewDigest: (expensePreview.structuredContent as { previewDigest: string }).previewDigest,
+      },
+    });
+    expect(expenseUnavailable.structuredContent).toMatchObject({
+      outcome: "UNKNOWN",
+      httpStatus: 503,
+      error: { error: { code: "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL" } },
+      recovery: { idempotencyKey: expenseOperation },
+    });
+    expect(backend.mock.calls.length - beforeExpense).toBe(1);
     backend.mockImplementationOnce(async () => {
       throw Error("response lost");
     });
@@ -744,28 +791,8 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
 
 it("ordinary Expense update is L1, actual split/payer/participation changes escalate to L2", () => {
   const id = randomUUID();
-  const request = {
-    auditReason: null,
-    envelope: {
-      commandId: id,
-      intentVersion: 2,
-      intentSequence: 1,
-      predecessorOperationId: null,
-      observedServerRevision: 1,
-      observedBase: canonicalExpense,
-      patchOrIntent: { type: "UPDATE", patch: { descriptive: { title: "normal" } } },
-      causalBaseReceipt: null,
-      boundExecutionRevision: 1,
-      idempotencyKey: id,
-    },
-  };
-  const call = {
-    capabilityId: "otr.expense.update",
-    toolName: "expense_update",
-    pathParams: { tripId: canonicalExpense.journeyId, expenseId: canonicalExpense.id },
-    query: {},
-    request,
-  };
+  const call = expenseUpdate(id);
+  const { request } = call;
   expect(assessBetaRisk(call).risk).toBe("L1_NORMAL_WRITE");
   for (const patch of [
     { financial: { payerMemberId: canonicalExpense.payerMemberId } },

@@ -136,6 +136,8 @@ Check that the isolated snapshot includes the reviewed R3 fresh-Trip Ledger init
 
 ## Typed Expense receipt recovery
 
+The candidate Ledger write path distinguishes a definitive admission rejection from an authority check that throws. A definitive rejection remains HTTP 401 and the transaction rolls back. A check that throws returns HTTP 503 `MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL`; MCP reports UNKNOWN with the original operation identifier. Query its original Receipt before taking further action. The server does not automatically replay the Apply. The classification change does not establish the cause of the previously observed intermittent Sydney Expense Update denial.
+
 The isolated Expense writer uses the canonical Ledger idempotency lock to distinguish a new business revision from a recovered receipt. A confirmed new revision can trigger derived Ledger Review and the configured rate scanner wake after commit. Recovery and uncertain commits leave those actions to their owning refresh and scanner paths. The original Receipt stays unchanged. After the base Expense authority, install `expenseCommitEvidenceAuthority.sql` before enabling the new Backend. It adds a scoped procedure and retains the former procedure and response format for rollback. The installation checks the exact canonical writer body whose idempotency lock it shares. The existing Backend rate-demand scanner is required when accepting unattended rate progression.
 
 ### Interrupted Expense Apply
