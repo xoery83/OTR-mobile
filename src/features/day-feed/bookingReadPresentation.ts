@@ -60,6 +60,12 @@ export type StayRead = BookingAssociations & {
   address?: string;
   area?: string;
   permittedCheckin?: string;
+  rooms?: readonly {
+    id: string;
+    category?: string;
+    quantity?: number;
+    capacity?: number;
+  }[];
   checkoutBy?: string;
   checkinInstructions?: string;
   checkoutInstructions?: string;

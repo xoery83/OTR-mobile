@@ -90,3 +90,23 @@ it("routes to a known address without coordinates and uses keyword search for au
     navigate: null,
   });
 });
+
+it("projects authorized room facts without inferring unreported quantities or capacities", () => {
+  expect(localStayPresentation({
+    ...item,
+    details: {
+      rooms: [
+        { roomId: "twin", category: "Twin", quantity: 2, capacity: 2 },
+        { roomId: "suite", category: "Suite", quantity: null },
+        { roomId: "unnamed", capacity: 3 },
+        { roomId: "unknown", category: " ", quantity: 0, capacity: null },
+        { category: "No stable identity" },
+      ],
+    },
+  })?.rooms).toEqual([
+    { id: "twin", category: "Twin", quantity: 2, capacity: 2 },
+    { id: "suite", category: "Suite" },
+    { id: "unnamed", capacity: 3 },
+  ]);
+  expect(localStayPresentation(item)?.rooms).toBeUndefined();
+});

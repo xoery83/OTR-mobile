@@ -28,6 +28,21 @@ export function localStayPresentation(
     typeof item.details[key] === "string" && item.details[key]
       ? (item.details[key] as string)
       : undefined;
+  const roomEntries: unknown[] = Array.isArray(item.details.rooms) ? item.details.rooms : [];
+  const rooms = roomEntries.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const { roomId, category, quantity, capacity } = entry as Record<string, unknown>;
+    if (typeof roomId !== "string" || !roomId) return [];
+    const room = {
+      id: roomId,
+      category: typeof category === "string" && category.trim() ? category : undefined,
+      quantity: typeof quantity === "number" && Number.isSafeInteger(quantity) && quantity > 0
+        ? quantity : undefined,
+      capacity: typeof capacity === "number" && Number.isSafeInteger(capacity) && capacity > 0
+        ? capacity : undefined,
+    };
+    return room.category || room.quantity || room.capacity ? [room] : [];
+  });
   const mode = item.participation.mode;
   const address = item.place?.acceptedAddress ?? item.place?.authoredAddress;
   const placeName = item.place?.authoredLabel;
@@ -48,6 +63,7 @@ export function localStayPresentation(
         .filter(Boolean)
         .join("–") || undefined,
     checkoutBy: text("permittedCheckoutBy"),
+    ...(rooms.length ? { rooms } : {}),
     ...(mode === "WHOLE_GROUP" || mode === "SELF" || mode === "SELECTED_MEMBERS"
       ? {
           participation: {
