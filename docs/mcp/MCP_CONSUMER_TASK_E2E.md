@@ -96,6 +96,62 @@ the issuer/resource prerequisite and the exact existing runtime blockers.
 ChatGPT's private distribution block stays scoped to that platform. No
 Shared DEV configuration or Grants were changed.
 
+## C04 returning connection read control — 11 December 2026 NZDT
+
+The existing Codex trip integration was tested through the formal private
+connection for the approved synthetic C04 Owner. The current Guide call
+initially returned `OTR_CONSENT_REQUIRED` for both existing test links, without
+business dispatch. The original C04 managed continuation opened the
+branded Trip.XO page. One matched QA email OTP, submitted once, reached
+the permission review for the same C04 Account. One Allow Connection
+action showed success. The manual Return to ChatGPT button returned to
+the correct site. The original C04 link then returned Guide 1.1.0 on
+retry in 1.339 seconds. The separate Primary link was not renewed.
+
+A separate read-only Writer configuration check showed that the persistent
+deployment sets the same-session business Consent lifetime to 3,600 seconds
+and disables reuse. This is separate from the upstream OAuth token lifetime.
+The control did not inspect either link's prior decision or exact session,
+so it does not assign a cause to the two initial consent challenges.
+
+The first Trip list attempt after renewal surfaced an external transport
+error with no result. Only the safe read was retried. It returned HTTP 200
+in 1.951 seconds with eight visible active test Trips and no next page.
+All following business calls targeted the existing C04 A QA choose-another
+fixture and were serial, using the current Codex connector and the original
+read contracts. No Trip data was changed.
+
+| Read | Current response | End-to-end tool round trip |
+| --- | --- | --- |
+| P1 list | HTTP 200, 2 visible items | 1.822 s |
+| P2 list | HTTP 200, empty list | 1.430 s |
+| P3 list | HTTP 200, empty list | 1.293 s |
+| P4 list | HTTP 200, empty list | 1.654 s |
+| P5 list | HTTP 200, empty list | 1.183 s |
+| P6 list | HTTP 200, 2 visible items | 1.056 s |
+| Rich P6 detail | HTTP 200, SERVER_CONFIRMED, original revision 1 | 1.595 s |
+| Expense list | HTTP 200, empty list | 1.944 s |
+| Settlement list | HTTP 200, empty list | 1.570 s |
+
+The existing rich P6 matched the original owning readback. It retained
+the two 12 December 2026 civil clocks (18:00 and 19:15 Pacific/Auckland)
+without resolved instants, QA Gallery and its authored address, East Door,
+Evening Tour, POI, separate admission and Trip notes, GROUP visibility and
+WHOLE_GROUP participation. All six family lists returned the expected exact
+Trip and family discriminators and no next cursor. Empty lists qualify
+only the empty-state transport, not the corresponding populated read.
+Ledger history was not invoked because neither list returned an authorized
+Expense or Settlement target for that check.
+
+Timings are wall-clock measurements at the Codex tool boundary. Model
+thinking, queue time and database processing were not available for
+attribution. This is direct provider integration and existing-account
+Consent recovery evidence, not a natural-language ChatGPT web or Claude
+first-install result. Access-token refresh, Native authoritative status,
+role isolation, writes, reverse sync and foreground render timing were
+not exercised by this control. The separate Auth Reader candidate #493
+and issuer prerequisite remain unchanged.
+
 **Sydney consent response release.** The previous Managed MCP module
 `fb718f0ebb1423f657a60716a84c998fed10684b8b88f628f94b8413ff429737`
 carried the link only in JSON-RPC error data. The reviewed implementation at
