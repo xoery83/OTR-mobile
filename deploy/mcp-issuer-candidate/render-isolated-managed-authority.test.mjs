@@ -31,3 +31,8 @@ test("unknown Managed modes emit no SQL", () => {
   assert.equal(result.status, 1);
   assert.equal(result.stdout, "");
 });
+
+test("Metadata rejects access loss while holding the Trip read lock", () => {
+  const reader = render().match(/CREATE OR REPLACE FUNCTION public\.trip_metadata_snapshot\(p_actor[\s\S]+?END \$\$;/)?.[0];
+  assert.match(reader, /FROM public\.trips WHERE id=p_trip FOR SHARE;[\s\S]+FROM public\.journey_removed_users WHERE trip_id=p_trip AND user_id=p_actor\)\s+THEN RAISE EXCEPTION 'METADATA_FORBIDDEN' USING ERRCODE='42501'; END IF;[\s\S]+ IF p_operation IS NULL THEN/);
+});

@@ -1,5 +1,5 @@
 -- Archived owning Metadata and Trip Parent inputs for fresh Consumer QA.
--- Metadata from bfca3b1d9, original guarded Parent Reader from 553e9148b.
+-- Metadata from bfca3b1d9 with the current removed-member denial, original guarded Parent Reader from 553e9148b.
 -- Additive ordinary read overload. Existing non-null operation recovery and ACLs remain.
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
@@ -16,6 +16,8 @@ BEGIN
  IF p_operation IS NOT NULL AND NOT public.trip_metadata_finite_scope_allowed(p_actor,p_trip,p_operation) THEN RAISE EXCEPTION 'METADATA_CLOSED' USING ERRCODE='55000'; END IF;
  SELECT * INTO t FROM public.trips WHERE id=p_trip FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'METADATA_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF EXISTS(SELECT 1 FROM public.journey_removed_users WHERE trip_id=p_trip AND user_id=p_actor)
+ THEN RAISE EXCEPTION 'METADATA_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_operation IS NULL THEN
   IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id=p_actor AND is_anonymous IS FALSE)
   OR EXISTS(SELECT 1 FROM public.trip_sustained_dev_policy WHERE actor_account_id=p_actor AND (NOT enabled OR revoked_at IS NOT NULL))
