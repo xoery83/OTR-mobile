@@ -3,6 +3,7 @@ CREATE ROLE authenticated;
 CREATE ROLE service_role;
 CREATE ROLE otr_trip_core_v2_gateway NOLOGIN;
 CREATE ROLE otr_trip_metadata_gateway NOLOGIN;
+CREATE ROLE otr_trip_create_gateway NOLOGIN;
 CREATE ROLE otr_mcp_operation_approval_gateway NOLOGIN;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY, is_anonymous boolean, deleted_at timestamptz, banned_until timestamptz);

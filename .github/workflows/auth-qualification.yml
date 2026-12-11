@@ -17,6 +17,8 @@ on:
       - "src/features/day-feed/TripMemberNameRoute.test.ts"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
+      - "backend/src/tripCreatePgStorage.ts"
+      - "backend/src/tripCreatePgStorage.test.ts"
       - "backend/src/serverCapture.ts"
       - "backend/src/serverCapture.settledStartup.test.ts"
       - "backend/src/app.ts"
@@ -115,10 +117,10 @@ jobs:
       - run: npm run ui:guard
       - name: MCP OAuth issuer candidate checks
         run: |
-          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts backend/src/auth/managedOAuthConsent.ts mcp/beta.ts deploy/mcp-issuer-candidate browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
+          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts backend/src/auth/managedOAuthConsent.ts mcp/beta.ts deploy/mcp-issuer-candidate browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
             exit 0
           fi
-          npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
+          npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
           node --test backend/src/mcpIssuer/{bearer,brandedBrowser,issuerHttp,storageAcceptance}.test.mjs
           mcp_issuer_candidate="$RUNNER_TEMP/otr-mcp-issuer-candidate"
           mkdir -p "$mcp_issuer_candidate"

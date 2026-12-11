@@ -4,6 +4,7 @@ import {
   createMcpOperationApprovalStore,
 } from "../mcpOperationApproval.ts";
 import { createMcpBetaAccountBinding } from "../mcpBetaAccountBinding.ts";
+import { createTripPgStorage } from "../tripCreatePgStorage.ts";
 import { createMcpL3LifecyclePort } from "../mcpL3LifecycleAdmission.ts";
 import { createMcpRiskAdmission } from "../mcpRiskAdmission.ts";
 import { createMcpIssuerL3Authority } from "./l3Authority.ts";
@@ -145,8 +146,15 @@ export function createMcpIssuerCandidate({
     accessTokenKey: store.accessTokenKey,
   });
   if (!resourcePorts?.dependencies?.gateway ||
-      typeof resourcePorts.metadataConnection?.withLease !== "function")
-    throw new TypeError("Candidate owning Backend services and Metadata connection are required");
+      typeof resourcePorts.metadataConnection?.withLease !== "function" ||
+      typeof resourcePorts.tripCreateConnection?.withLease !== "function")
+    throw new TypeError("Candidate owning Backend services, Metadata and Trip Create connections are required");
+  const tripCreatePort = {
+    ...resourcePorts.dependencies.tripCreatePort,
+    ...createTripPgStorage(resourcePorts.tripCreateConnection, {
+      managedAdmissionUsesWriterTransaction: true,
+    }),
+  };
   const authorize = createMcpIssuerAuthorization({
     verify: createMcpIssuerBearerVerifier({
       issuer,
@@ -155,7 +163,7 @@ export function createMcpIssuerCandidate({
       verifyActiveGrant,
     }),
     binding: (verify) => createMcpBetaAccountBinding(
-      { ...resourcePorts.dependencies, managedWriteAdmissionVersion: 2 },
+      { ...resourcePorts.dependencies, tripCreatePort, managedWriteAdmissionVersion: 2 },
       verify,
       undefined,
       (grant) => createMcpL3LifecyclePort(resourcePorts.metadataConnection, grant, {
