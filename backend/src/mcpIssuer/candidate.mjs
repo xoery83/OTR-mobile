@@ -34,6 +34,7 @@ export function createMcpIssuerCandidate({
   signing,
   identity,
   consentStore,
+  profileBootstrap,
   browserUi,
   resourcePorts,
   approval,
@@ -46,6 +47,8 @@ export function createMcpIssuerCandidate({
   }
   if (!browserUi || authIssuer !== browserUi.authOrigin + "/auth/v1")
     throw new TypeError("Candidate browser Auth origin must match the verified identity issuer");
+  if (typeof profileBootstrap?.ensure !== "function")
+    throw new TypeError("Candidate first-party Account profile bootstrap is required");
   const pin = mcpConsentPolicyPinSchema.parse(rawPin);
   const permissions = new Set(pin.policy.permissions);
   if (permissions.size !== betaCapabilities.length ||
@@ -65,6 +68,7 @@ export function createMcpIssuerCandidate({
     pin,
     identity,
     consent: consentStore,
+    profileBootstrap,
     clients: browserOwners,
     ...browserAssets,
   }).bindStore(store);
