@@ -128,6 +128,30 @@ synthetic PDF in the Native preview. Nothing was submitted. This checks
 this Import draft and the Safari return on physical iPad. Claude platform
 authorization and provider connection-state refresh remain separate.
 
+### QA1065 iPad synthetic Account switch
+
+The same signed isolation build used Manage Accounts → Add / Sign In
+Another Account with a fresh synthetic email and real OTP. The second
+Account opened the signed-in empty My Trips view and a clean Import
+composer. The first Account's Trip, PDF and note were absent. Neither
+provider in the AI Connections sheet showed Connected. Independent
+PostgreSQL readback found two verified identities. The first Account had
+one existing OAuth binding with no fresh observation. The second Account
+had zero bindings and zero observations.
+
+Signing back in to the first Account using its own OTP restored the
+original Trip and its previously staged PDF and note. The original provider
+row still showed no Connected badge while its authority was expired. This
+checks Account data and presentation isolation on QA1065 with the two
+observed OAuth states. Cross-client testing with simultaneous live grants
+and a fresh physical Connected badge remain open.
+
+The first test email entry dropped a domain separator during DeviceHub
+keyboard forwarding. It left one unverified provisional signup in the
+isolated Auth database. The malformed domain did not resolve during the
+subsequent DNS check. The corrected run required an exact screen-read
+match to the approved test mailbox before requesting OTP.
+
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
 existing Shared DEV path. This control did not exercise the isolated issuer
