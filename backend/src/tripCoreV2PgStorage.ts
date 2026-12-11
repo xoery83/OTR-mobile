@@ -162,27 +162,36 @@ const projection = (table: CoreTable) =>
   columns(table)
     .map((k) => `${quoted(physical(table, k))} AS ${quoted(k)}`)
     .join(",");
+const coreGraphTables = (flightJourney: boolean) =>
+  (Object.keys(coreTableSchemas) as CoreTable[]).filter(
+    (table) =>
+      table !== "expense_links" && (table !== "trip_flight_journeys" || flightJourney),
+  );
+
+function coreGraphReadSql(tables: CoreTable[], limit: 0 | 20001): string {
+  const reads = tables.map((table) => {
+    const legacy = table === "itinerary_events" || table === "itinerary_reservations";
+    return `SELECT '${table}'::text AS core_table,to_jsonb(facts) AS fact FROM (SELECT ${projection(table)} FROM public.${quoted(table)} WHERE trip_id=$1::uuid${legacy ? " AND business_contract_version=2" : ""} LIMIT 20001) facts`;
+  });
+  return `SELECT * FROM (${reads.join(" UNION ALL ")}) core_graph LIMIT ${limit}`;
+}
+
+export async function probeCorePgGraphShape(lease: CorePgLease): Promise<void> {
+  // Resolve the same columns and SELECT permissions under the real writer role.
+  // LIMIT 0 returns no business data and needs no actor context.
+  await lease.query(coreGraphReadSql(coreGraphTables(false), 0), [null], "graph_read");
+}
+
 export async function readCorePgGraph(
   lease: CorePgLease,
   trip: string,
   flightJourney = false,
 ): Promise<CoreGraph> {
   const graph = emptyCoreGraph();
-  const tables = (Object.keys(coreTableSchemas) as CoreTable[]).filter(
-    (table) =>
-      table !== "expense_links" && (table !== "trip_flight_journeys" || flightJourney),
-  );
-  const reads = tables.map((table) => {
-    const legacy = table === "itinerary_events" || table === "itinerary_reservations";
-    return `SELECT '${table}'::text AS core_table,to_jsonb(facts) AS fact FROM (SELECT ${projection(table)} FROM public.${quoted(table)} WHERE trip_id=$1::uuid${legacy ? " AND business_contract_version=2" : ""} LIMIT 20001) facts`;
-  });
+  const tables = coreGraphTables(flightJourney);
   // One bounded SQL snapshot keeps repeated Source projection inside the owning lease deadline.
   const rows = (
-    await lease.query(
-      `SELECT * FROM (${reads.join(" UNION ALL ")}) core_graph LIMIT 20001`,
-      [trip],
-      "graph_read",
-    )
+    await lease.query(coreGraphReadSql(tables, 20001), [trip], "graph_read")
   ).rows;
   if (rows.length > 20000) throw new Error("CORE_READ_RESOURCE_LIMIT");
   for (const row of rows) {
