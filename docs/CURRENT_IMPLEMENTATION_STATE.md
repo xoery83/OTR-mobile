@@ -2,6 +2,8 @@
 
 The candidate includes a read-only ingress preflight for approved Issuer, MCP Resource and ordinary App API endpoints. Mounted loopback TLS qualification verified both disabled and enabled behavior and rejected a missing ordinary API /mcp/connections route while the two candidate listeners remained healthy. Public ingress and authenticated provider and device acceptance remain pending.
 
+Mounted candidate readiness now requires a bounded zero-row PostgREST Trips read as well as PostgreSQL readiness. An isolated PostgreSQL restart and PostgREST 503 confirmed that the candidate remained unready until the read recovered, then resumed on the same process with retained grants, revocations, refresh and Native Reader.
+
 Auth qualification runs the Native Reader's disposable PostgreSQL fixture. It covers Account and Client isolation, independently expired and revoked identity, an unproven replacement access token, renewed observation after a successful read, and late observations after revocation. Native sheet tests cover exactly one Reader request after Claude Connector setup and zero after ordinary chat handoff.
 
 The packaged candidate drains both HTTPS listeners on planned shutdown. It stops accepting connections, lets accepted requests finish within five seconds, and then closes remaining sockets. Partial bind failure closes the other listener and initialized dependencies. Verify supervisor grace and traffic detachment in the approved deployment.
