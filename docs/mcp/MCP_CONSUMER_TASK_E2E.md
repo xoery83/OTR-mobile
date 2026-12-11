@@ -171,6 +171,39 @@ session was closed with its refresh revoked. No business write was submitted
 during these readbacks. Native rendering, update timing and refreshed
 consumer-bearer evidence remain open.
 
+## QA1054 refreshed ChatGPT client and physical iPad status — 11 December 2026 NZDT
+
+After the ordinary C04 email sign-in on QA1053, Settings → AI Connections
+→ ChatGPT → App yielded HTTP 200 (212 ms at the Writer) with no tag.
+React Native's AbortSignal lacked `throwIfAborted`, reproducing the discarded
+result in a focused test. [PR #497](https://github.com/xoery83/OTR-mobile/pull/497)
+uses the compatible cancellation check and preserves account isolation
+and the existing request cadence. Independent review, 47 focused tests,
+typecheck and [Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48719553768)
+passed. Signed QA1054 matches Main `6c4ad2b4e06fc5db249849621d4c2fa9571d7094`.
+It was installed in place on the same physical iPad. QA1053 is retained.
+
+At 05:26:55 UTC the Sydney catalog showed one current C04 Consent,
+an expired original bearer snapshot, one issuer refresh after Consent
+and one persisted refreshed-bearer proof. No provider token was extracted
+and no lifetime was changed. The existing Codex connection for this
+ChatGPT Client read the same P6 revision 3 in 2084 ms. A separate ordinary
+QA first-party login read the Reader in 281 ms with the exact C04 Account,
+ChatGPT CONNECTED and Claude UNAVAILABLE. That separate session was closed.
+
+QA1054 Settings → AI Connections → ChatGPT → App showed the ChatGPT
+Connected tag at 05:28:33 UTC without an Account change. Import → AI
+Connections used the same verified C04 evidence and showed the tag at
+05:29:13 UTC. One external handoff from Import returned to the same
+Composer with the same unsent synthetic text and target Trip. This sample
+used a text draft. Attachment and distinct App-first install acceptance
+retain their own scope. The external Safari identity was the existing
+independent test identity; the positive Native status derived from the
+authorized C04 ChatGPT Client connection exercised through Codex.
+[Settings result](acceptance/NATIVE_V4_IPAD_QA1054_SETTINGS_CONNECTED.png).
+[Import result](acceptance/NATIVE_V4_IPAD_QA1054_IMPORT_CONNECTED.png).
+[Import draft after return](acceptance/NATIVE_V4_IPAD_QA1054_IMPORT_DRAFT_RETURN.png).
+
 ## C04 foreground P6 note update — 11 December 2026 NZDT
 
 On physical iPad QA1053 the tester entered the synthetic C04 email and the
