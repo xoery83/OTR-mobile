@@ -10,15 +10,30 @@ export default async function createMountedCandidate(api) {
   if (typeof module.default !== "function")
     throw new TypeError("Invalid candidate owning configuration");
 
-  const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway } =
+  const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway, nativeCompanion } =
     await module.default(api);
   let ports;
   let gateway;
+  let native;
   try {
     if (typeof options.readiness !== "function")
       throw new TypeError("Candidate owning readiness check is required");
     if (!supabaseGateway || supabaseGateway.pin?.approvedIsolatedAuthIssuer !== options.authIssuer)
       throw new TypeError("Candidate identity and data Gateway must share the approved Supabase origin");
+    if (nativeCompanion) {
+      const origin = new URL(nativeCompanion.endpoint?.url);
+      if (origin.protocol !== "https:" || nativeCompanion.endpoint.url !== origin.origin ||
+          nativeCompanion.approvedAppApiOrigin !== origin.origin || origin.hostname.endsWith(".") ||
+          api.protectedSupabaseHosts(supabaseGateway.pin.protectedSupabaseOrigins).includes(origin.hostname) ||
+          [options.issuer, options.authIssuer, resourceEndpoint.url].some((url) => new URL(url).origin === origin.origin))
+        throw new TypeError("The Native companion requires its separately approved isolated App API origin");
+      if (options.resourcePorts?.dependencies?.coreConnection)
+        throw new TypeError("A colocated Native companion owns the candidate Core connection");
+      const core = nativeCompanion.corePg;
+      const state = databases.state;
+      if (core?.host !== state.host || core.port !== (state.port ?? 5432) || core.database !== state.database)
+        throw new TypeError("The colocated Core and OAuth roles require the same isolated database endpoint");
+    }
     gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
     ports = api.createMcpIssuerDeploymentPorts({
       authIssuer: options.authIssuer,
@@ -32,10 +47,20 @@ export default async function createMountedCandidate(api) {
       databases.state.database,
       ports.observesExpenseWriterPlacement,
     );
+    if (nativeCompanion) {
+      native = await api.createMcpIssuerNativeBackend({
+        supabase: supabaseGateway.config,
+        pin: { ...supabaseGateway.pin, approvedCoreDatabase: nativeCompanion.approvedCoreDatabase },
+        corePg: nativeCompanion.corePg,
+        owningPorts: nativeCompanion.owningPorts,
+        colocateMcpCore: true,
+      });
+    }
   } catch (error) {
     await Promise.allSettled([
       Promise.resolve().then(() => ports?.close()),
       Promise.resolve().then(() => closeBusiness?.()),
+      Promise.resolve().then(() => native?.close()),
     ]);
     throw error;
   }
@@ -43,11 +68,16 @@ export default async function createMountedCandidate(api) {
   return {
     issuerEndpoint,
     resourceEndpoint,
+    nativeEndpoint: native && { ...nativeCompanion.endpoint, handle: native.handle },
     options: {
       ...options,
       resourcePorts: {
         ...options.resourcePorts,
-        dependencies: { ...options.resourcePorts?.dependencies, gateway },
+        dependencies: {
+          ...options.resourcePorts?.dependencies,
+          gateway,
+          ...(native && { coreConnection: native.mcpCoreConnection }),
+        },
       },
       persistence: { ...options.persistence, pool: ports.statePool },
       identity: ports.identity,
@@ -57,7 +87,7 @@ export default async function createMountedCandidate(api) {
       },
     },
     async closeDependencies() {
-      await Promise.all([ports.close(), closeBusiness?.()]);
+      await Promise.all([ports.close(), native?.close(), closeBusiness?.()]);
     },
   };
 }

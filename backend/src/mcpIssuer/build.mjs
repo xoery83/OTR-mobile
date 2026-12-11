@@ -42,6 +42,7 @@ await build({
         'export { createTripMetadataV2PgStorage } from "../tripMetadataV2PgStorage.ts"',
         'export { createCorePgHttpConnection } from "../tripCoreV2PgHttpConnection.ts"',
         'export { createSupabaseMcpCandidateGateway } from "../supabaseGateway.ts"',
+        'export { protectedSupabaseHosts } from "../isolatedSupabase.ts"',
         'export { assertMcpIssuerExpenseWriterReady } from "./expenseWriter.ts"',
         'export { betaCapabilities } from "../../../mcp/beta.ts"',
       )
