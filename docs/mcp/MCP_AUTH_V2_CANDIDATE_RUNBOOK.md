@@ -135,6 +135,29 @@ The mounted candidate advertised authorization-response issuer identification. T
 
 The two client IDs, candidate MCP URL and exact ChatGPT callback must come from the isolated deployment/registration record. Enter any client secrets only in the owning platform configuration. Keep secrets and tokens out of acceptance evidence.
 
+#### ChatGPT isolated preflight — 12 December 2026 NZDT
+
+The Owner's current desktop account opened Plugins → Add → Add custom MCP
+server. With the approved isolation Resource entered, Advanced OAuth settings
+offered predefined Client credentials and `client_secret_basic`. The
+platform's Copy control returned the exact callback
+`https://chatgpt.com/connector_platform_oauth_redirect`. Isolation discovery
+advertised S256, issuer identification, `openid`, `email`, and
+`offline_access`, with no dynamic registration endpoint. ChatGPT's form
+showed DCR and CIMD unavailable. The current isolation registration only
+covers Claude, so this was a configuration preflight. The issuer returned
+HTTP 400 with no redirect when presented with the registered Claude Client
+and the ChatGPT callback. The form was not submitted and no ChatGPT
+authorization was issued.
+
+Stage a separate confidential ChatGPT Client with the copied callback, a
+dedicated secret and a separate Native Reader mapping. Keep the existing
+Claude registration and business policy. Rehearse the disabled overlay before
+routing the candidate on its existing isolation ingress. Retain the previous
+container and never run two foreground Writers on the single-session Core role.
+If rolling back after successful ChatGPT authorization, keep its exact Grant
+record for targeted revoke before future reactivation.
+
 ## Fresh Trip Ledger settings in isolation
 
 Check that the isolated snapshot includes the reviewed R3 fresh-Trip Ledger initializer before qualifying Expense or Settlement on a newly created Trip. The ordinary Ledger bootstrap reads existing settings. If the historical function is installed and settings are missing, run `node deploy/mcp-issuer-candidate/render-isolated-fresh-trip-ledger.mjs` for a rollback-only rehearsal on the approved empty candidate database. Set `otr.mcp_candidate.install_scope` to `ISOLATED_CONSUMER_QA`, `otr.mcp_candidate.approved_issuer` to the exact issuer in the existing Consent RLS policy, and `otr.mcp_candidate.approved_database` to the approved database name in the same SQL session. Execute with `psql -X -v ON_ERROR_STOP=1` as the existing `postgres` owner. After a successful rehearsal, the `--install` form commits the same reviewed trigger body, preserves its owner-only execution and leaves forced RLS intact. Restore the verified preinstall snapshot if rollback is needed. The isolated wrapper does not create historical R3 lineage, backfill Trips, or target Shared DEV.
