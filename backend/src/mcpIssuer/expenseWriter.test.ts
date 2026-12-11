@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { bindMcpIssuerExpenseWriter, bindMcpIssuerPaymentRecordWriter, type PreparedExpenseWrite, type PreparedPaymentRecordWrite } from "./expenseWriter";
+import { assertMcpIssuerExpenseWriterReady, bindMcpIssuerExpenseWriter, bindMcpIssuerPaymentRecordWriter, type PreparedExpenseWrite, type PreparedPaymentRecordWrite } from "./expenseWriter";
 
 const args = {
   actor_user: "subject",
@@ -126,4 +126,43 @@ it("delegates typed chain resolution only using its matched write lease", async 
     "BEGIN", expect.stringContaining("mcp_issuer_resolve_typed_expense"), "COMMIT",
   ]);
   expect(query.mock.calls[1][1]?.at(-1)).toBe(JSON.stringify(decision));
+});
+
+it.each([true, false])("probes the isolated writer catalog before use (ready %s)", async (ready) => {
+  const query = vi.fn(async (sql: string, _parameters?: readonly unknown[]) => ({
+    rows: sql.includes("AS ready") ? [{ ready }] : [],
+  }));
+  const retire = vi.fn();
+  const check = assertMcpIssuerExpenseWriterReady(
+    { withLease: (work) => work({ query, retire }) },
+    "isolated_fixture",
+  );
+  if (ready) await expect(check).resolves.toBeUndefined();
+  else await expect(check).rejects.toThrow("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
+  expect(query.mock.calls).toEqual([
+    ["BEGIN READ ONLY"],
+    [expect.stringContaining("pg_is_in_recovery"), ["isolated_fixture", [
+      expect.stringContaining("mcp_issuer_execute_typed_expense_with_evidence("),
+      expect.stringContaining("mcp_issuer_add_payment_record("),
+      expect.stringContaining("mcp_issuer_resolve_typed_expense("),
+      expect.stringContaining("mcp_issuer_lock_write_binding("),
+      expect.stringContaining("mcp_issuer_lock_write_consent("),
+    ]]],
+    [ready ? "COMMIT" : "ROLLBACK"],
+  ]);
+  expect(retire).not.toHaveBeenCalled();
+});
+
+it("retires the writer lease when the failed startup probe cannot roll back", async () => {
+  const query = vi.fn<import("../tripCoreV2PgStorage").CorePgLease["query"]>()
+    .mockResolvedValueOnce({ rows: [] })
+    .mockRejectedValueOnce(Error("probe error"))
+    .mockRejectedValueOnce(Error("rollback error"));
+  const retire = vi.fn();
+  await expect(assertMcpIssuerExpenseWriterReady(
+    { withLease: (work) => work({ query, retire }) },
+    "isolated_fixture",
+  )).rejects.toThrow("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
+  expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
+  expect(retire).toHaveBeenCalledOnce();
 });

@@ -41,7 +41,10 @@ try {
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
   console.info(JSON.stringify({ event: "mcp_issuer_listeners_ready" }));
-} catch {
-  console.error("MCP issuer candidate startup failed");
+} catch (error) {
+  const reason = error?.message === "MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY"
+    ? "MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY"
+    : undefined;
+  console.error(JSON.stringify({ event: "mcp_issuer_candidate_startup_failed", reason }));
   process.exit(78);
 }
