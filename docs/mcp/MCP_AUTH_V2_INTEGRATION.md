@@ -26,3 +26,9 @@ The Owner approved formal integration of oidc-provider 9.16.1. Main baseline is 
 - Sydney cutover, protected Supabase configuration changes and migration of existing ChatGPT users each require separate authorization.
 
 Current recommendation is DEPLOY_NO_GO until the evidence above is recorded.
+
+## Local qualification
+
+- Real GoTrue v2.199.0 created an ES256 Email OTP session. The formal identity port verified the signed subject and live GET /user against the disposable instance. The Auth-owned query accepted the existing session after the access-JWT clock advanced past expiry, then returned REVOKED after deleting that exact Auth session. Hosted session settings and real browser logout remain separate acceptance.
+- The isolated PostgreSQL test verified concurrent Consent revocation waits on the exact decision row held by the writer transaction, and that the writer role has no direct Consent table access.
+- Native status integration accepted exact proven connection evidence despite another unproven grant for the same Account/client. Two distinct pools read the same qualifying status. No App or actual marketplace connector result is implied.

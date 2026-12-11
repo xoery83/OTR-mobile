@@ -68,7 +68,7 @@ function setup(
 describe("issuer handoff to existing Consent", () => {
   it("uses an exact durable linkage and current decision to authorize existing scopes", async () => {
     const fixture = setup();
-    const tx = { query: vi.fn() };
+    const tx = { query: vi.fn(async () => ({ rows: [{ allowed: true }] })) };
     expect(await fixture.verify(query, signal, tx)).toEqual({
       accountId,
       sessionId,
@@ -81,8 +81,25 @@ describe("issuer handoff to existing Consent", () => {
     expect(fixture.readBinding).toHaveBeenCalledWith(
       { issuer, accountId, clientId, sessionId, expiresAt: grant.expiresAt },
       signal,
-      tx,
     );
+    expect(tx.query).toHaveBeenCalledWith(
+      expect.stringContaining("mcp_issuer_lock_write_consent"),
+      [
+        issuer,
+        accountId,
+        clientId,
+        sessionId,
+        evidenceId,
+        pin.policy.id,
+        pin.policy.version,
+        pin.policyHash,
+      ],
+    );
+  });
+
+  it("withholds a write when the exact Consent is withdrawn before its transaction lock", async () => {
+    const tx = { query: vi.fn(async () => ({ rows: [{ allowed: false }] })) };
+    expect(await setup().verify(query, signal, tx)).toBeNull();
   });
 
   it.each([

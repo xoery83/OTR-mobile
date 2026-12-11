@@ -10,7 +10,7 @@ AS $function$
   WITH states AS (
     SELECT
       CASE
-        WHEN b.auth_issuer <> p_auth_issuer OR b.policy_hash <> p_policy_hash THEN 'UNKNOWN'
+        WHEN b.auth_issuer IS DISTINCT FROM p_auth_issuer OR b.policy_hash IS DISTINCT FROM p_policy_hash THEN 'UNKNOWN'
         WHEN g.revoked_at IS NOT NULL OR sentinel.state = 'REVOKED'
           OR consent.state = 'REVOKED' OR i.status IN ('DISABLED', 'REVOKED') THEN 'REVOKED'
         WHEN i.status = 'EXPIRED' OR g.expires_at <= statement_timestamp()
@@ -62,14 +62,26 @@ AS $function$
     WHERE x.policy_hash = p_policy_hash
       OR NOT EXISTS (SELECT 1 FROM states y WHERE y.policy_hash = p_policy_hash)
   ),
+  connected AS (
+    SELECT x.* FROM eligible AS x
+    WHERE x.state = 'ACTIVE'
+      AND least(x.expires_at, x.usable_until) > extract(epoch FROM statement_timestamp()) * 1000
+      AND x.usable_until IS NOT NULL
+    ORDER BY least(x.expires_at, x.usable_until) DESC, x.authenticated_at_ms DESC, x.scope
+    LIMIT 1
+  ),
   contenders AS (
+    SELECT c.* FROM connected AS c
+    UNION ALL
     SELECT x.*
     FROM eligible AS x
     WHERE x.state IN ('ACTIVE', 'UNKNOWN')
+      AND NOT EXISTS (SELECT 1 FROM connected)
     UNION ALL
     SELECT x.*
     FROM eligible AS x
     WHERE x.state IN ('REVOKED', 'EXPIRED')
+      AND NOT EXISTS (SELECT 1 FROM connected)
       AND NOT EXISTS (SELECT 1 FROM eligible AS y WHERE y.state IN ('ACTIVE', 'UNKNOWN'))
       AND x.authenticated_at_ms = (SELECT max(y.authenticated_at_ms) FROM eligible AS y)
   )

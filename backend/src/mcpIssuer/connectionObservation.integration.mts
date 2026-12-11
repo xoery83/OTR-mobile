@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { createMcpIssuerConnectionObservations } from "./connectionObservation.ts";
 
@@ -77,27 +78,29 @@ try {
   );
 
   await pg.query("SET ROLE otr_mcp_oauth_state");
-  const status = createMcpIssuerConnectionObservations({
-    authIssuer: "https://native.example.invalid/auth/v1",
-    issuer,
-    clients: { chatgpt: clientId },
-    accessTokenKey: () => accessKey,
-    pin: {
-      contractVersion: 1,
-      policyHash,
-      identityScopes: scope.split(" ") as ["openid", "offline_access"],
-      policy: {
-        id: "mcp",
-        version: "test",
-        resource,
-        permissions: ["otr.read"],
-        business_scopes: ["otr.trips.read", "otr.trips.write"],
-        allow_reuse: false,
-        grant_ttl_seconds: 600,
+  const makeStatus = (db = pg, authIssuer = "https://native.example.invalid/auth/v1") =>
+    createMcpIssuerConnectionObservations({
+      authIssuer,
+      issuer,
+      clients: { chatgpt: clientId },
+      accessTokenKey: () => accessKey,
+      pin: {
+        contractVersion: 1,
+        policyHash,
+        identityScopes: scope.split(" ") as ["openid", "offline_access"],
+        policy: {
+          id: "mcp",
+          version: "test",
+          resource,
+          permissions: ["otr.read"],
+          business_scopes: ["otr.trips.read", "otr.trips.write"],
+          allow_reuse: false,
+          grant_ttl_seconds: 600,
+        },
       },
-    },
-    query: (sql, values) => pg.query(sql, values),
-  });
+      query: (sql, values) => db.query(sql, values),
+    });
+  const status = makeStatus();
   const current = async (account = accountId) =>
     (await status.readConnections(account, signal)).providers.chatgpt;
   const proof = {
@@ -116,7 +119,117 @@ try {
   assert.equal(await current(), "UNKNOWN");
   await status.observe(proof, signal);
   assert.equal(await current(), "CONNECTED");
+  await pg.query("RESET ROLE");
+  const overlap = "d".repeat(64);
+  await pg.query(
+    `INSERT INTO mcp_oauth_state.artifacts
+      (issuer,model,lookup_key,grant_key,key_id,ciphertext,expires_at)
+      SELECT issuer, model, $3, grant_key, key_id, ciphertext, expires_at
+        FROM mcp_oauth_state.artifacts WHERE issuer=$1 AND model='Grant' AND lookup_key=$2`,
+    [issuer, grantKey, overlap],
+  );
+  await pg.query(
+    `INSERT INTO mcp_oauth_state.grant_bindings
+      (issuer,grant_key,account_id,client_id,resource,session_id,auth_issuer,auth_session_id,
+        consent_evidence_id,policy_hash,scope,authenticated_at_ms,login_expires_at_ms,identity_expires_at_ms,expires_at_ms)
+      SELECT issuer,$3,account_id,client_id,resource,$4,auth_issuer,auth_session_id,
+        $5,policy_hash,scope,authenticated_at_ms,login_expires_at_ms,identity_expires_at_ms,expires_at_ms
+        FROM mcp_oauth_state.grant_bindings WHERE issuer=$1 AND grant_key=$2`,
+    [issuer, grantKey, overlap, randomUUID(), randomUUID()],
+  );
+  await pg.query("SET ROLE otr_mcp_oauth_state");
+  assert.equal(
+    await current(),
+    "CONNECTED",
+    "a separate unproven grant cannot hide exact usable evidence",
+  );
+  await pg.query("RESET ROLE");
+  await pg.query(
+    "DELETE FROM mcp_oauth_state.artifacts WHERE issuer=$1 AND lookup_key=$2",
+    [issuer, overlap],
+  );
+  await pg.query("SET ROLE otr_mcp_oauth_state");
+  const secondPool = new Pool({ connectionString, max: 1 });
+  const restartedReader = await secondPool.connect();
+  try {
+    await restartedReader.query("SET ROLE otr_mcp_oauth_state");
+    assert.equal(
+      (await makeStatus(restartedReader).readConnections(accountId, signal)).providers
+        .chatgpt,
+      "CONNECTED",
+    );
+    assert.equal(
+      (
+        await makeStatus(
+          restartedReader,
+          "https://other.example.invalid/auth/v1",
+        ).readConnections(accountId, signal)
+      ).providers.chatgpt,
+      "UNKNOWN",
+    );
+  } finally {
+    restartedReader.release();
+    await secondPool.end();
+  }
   await assert.rejects(pg.query("SELECT * FROM public.otr_mcp_managed_consents"));
+  if (process.env.OTR_MCP_ISSUER_TEST_WRITE_LOCK === "1") {
+    await pg.query("RESET ROLE");
+    const revokerPid = (await pg.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+    const writerPool = new Pool({ connectionString, max: 1 });
+    const writer = await writerPool.connect();
+    let pending: Promise<unknown> | undefined;
+    try {
+      await writer.query("SET SESSION AUTHORIZATION otr_trip_metadata_gateway");
+      await assert.rejects(
+        writer.query("SELECT id FROM public.otr_mcp_managed_consents"),
+      );
+      await writer.query("BEGIN");
+      const lock = (id: string) =>
+        writer.query(
+          "SELECT mcp_oauth_state.mcp_issuer_lock_write_consent($1,$2::uuid,$3,$4::uuid,$5::uuid,$6,$7,$8) AS allowed",
+          [issuer, accountId, clientId, sessionId, id, "mcp", "test", policyHash],
+        );
+      assert.equal((await lock(randomUUID())).rows[0].allowed, false);
+      assert.equal((await lock(evidenceId)).rows[0].allowed, true);
+      pending = pg.query(
+        "UPDATE public.otr_mcp_managed_consents SET state='REVOKED' WHERE id=$1",
+        [evidenceId],
+      );
+      let blocked = false;
+      for (let attempts = 0; attempts < 30; attempts++) {
+        const { rows } = await writer.query(
+          "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked",
+          [revokerPid],
+        );
+        if (rows[0].blocked) {
+          blocked = true;
+          break;
+        }
+        await delay(20);
+      }
+      assert(
+        blocked,
+        "revocation must wait for the exact Consent row locked by the writer",
+      );
+      await writer.query("COMMIT");
+      await pending;
+      assert.equal((await lock(evidenceId)).rows[0].allowed, false);
+      await pg.query(
+        "UPDATE public.otr_mcp_managed_consents SET state='APPROVED' WHERE id=$1",
+        [evidenceId],
+      );
+      console.log(
+        "PASS exact writer Consent permission, row lock, and concurrent revocation",
+      );
+    } finally {
+      await writer.query("ROLLBACK").catch(() => undefined);
+      await pending?.catch(() => undefined);
+      writer.release();
+      await writerPool.end();
+    }
+    await pg.query("SET ROLE otr_mcp_oauth_state");
+  }
+
   await pg.query("RESET ROLE");
   await pg.query(
     "UPDATE auth.users SET banned_until = now() + interval '1 minute' WHERE id=$1",

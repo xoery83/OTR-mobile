@@ -17,8 +17,10 @@ await build({
     contents: [
       "provider.mjs",
       "candidate.mjs",
+      "listener.mjs",
       "issuerHttp.mjs",
       "bearer.mjs",
+      "browserSession.ts",
       "interaction.mjs",
       "resourceHost.ts",
       "authority.ts",

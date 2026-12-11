@@ -22,6 +22,7 @@ const models = new Set([
   "Grant",
   "Session",
   "Interaction",
+  "McpBrowserSession",
   "AccessToken",
   "AuthorizationCode",
   "RefreshToken",
@@ -353,11 +354,24 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
     );
     return !!row && unseal("Interaction", row).result === undefined;
   }
+  // Run only with issuance and resource access stopped after a snapshot restore.
+  async function revokeRestoredIssuerState() {
+    return transaction(async () => {
+      const result = await query(
+        `UPDATE ${artifacts}
+            SET revoked_at = clock_timestamp()
+          WHERE issuer = $1 AND revoked_at IS NULL`,
+        [issuer],
+      );
+      return result.rowCount ?? 0;
+    });
+  }
   return {
     Adapter,
     transaction,
     grantBindings,
     pruneExpired,
+    revokeRestoredIssuerState,
     lockInteraction,
     accessTokenKey: (tokenId: string) => digest("AccessToken", "id", tokenId),
   };

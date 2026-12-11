@@ -36,7 +36,10 @@ export function createMcpIssuerConnectionObservations(options: {
   ) => Promise<{ rows: unknown[] }>;
   accessTokenKey: (opaqueTokenId: string) => string;
 }) {
-  const { issuer, authIssuer, pin, query, accessTokenKey } = options;
+  const { issuer, pin, query, accessTokenKey } = options;
+  const authIssuer = z.url().parse(options.authIssuer);
+  if (typeof query !== "function" || typeof accessTokenKey !== "function")
+    throw new Error("MCP_CONNECTION_OBSERVATION_NOT_CONFIGURED");
   const clients = { ...options.clients };
   const read: McpIssuerConnectionRead = async ({ signal, ...wanted }) => {
     signal.throwIfAborted();

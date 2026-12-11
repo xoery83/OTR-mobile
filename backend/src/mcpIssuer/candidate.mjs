@@ -19,7 +19,7 @@ export function createMcpIssuerCandidate({
   signing,
   identity,
   consentStore,
-  browser,
+  browserFactory,
   resourcePorts,
   enabled,
   readiness,
@@ -30,6 +30,11 @@ export function createMcpIssuerCandidate({
     throw new TypeError("Candidate enable and readiness controls are required");
   }
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
+  const browser = browserFactory.bindStore(store);
+  for (const id of Object.values(nativeClients)) {
+    if (!clients.some((client) => client.client_id === id))
+      throw new TypeError("Native provider must match an admitted OAuth client");
+  }
   async function readGrant(binding, signal, transaction) {
     if (binding.issuer !== issuer || binding.resource !== resource) return null;
     signal.throwIfAborted();
@@ -41,11 +46,16 @@ export function createMcpIssuerCandidate({
     return row;
   }
   const consent = createMcpIssuerConsent({ issuer, pin, store: consentStore, readGrant });
-  const verifyActiveGrant = createMcpIssuerAuthority({
+  const checkAuthority = createMcpIssuerAuthority({
     read: readGrant,
     verifyConsent: consent.verify,
     checkIdentity: identity.check,
   });
+  const admittedClientIds = new Set(clients.map((client) => client.client_id));
+  const verifyActiveGrant = (binding, signal, transaction) =>
+    admittedClientIds.has(binding.clientId)
+      ? checkAuthority(binding, signal, transaction)
+      : null;
   const provider = createMcpIssuer({
     issuer,
     resource,

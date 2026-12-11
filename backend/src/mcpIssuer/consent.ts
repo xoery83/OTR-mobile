@@ -86,7 +86,6 @@ export function createMcpIssuerConsent(options: {
       const raw = await store.readBinding(
         { issuer, accountId, clientId, sessionId, expiresAt },
         signal,
-        transaction,
       );
       signal.throwIfAborted();
       const consent = consentRow.safeParse(raw);
@@ -105,6 +104,30 @@ export function createMcpIssuerConsent(options: {
         effectiveExpiry <= now()
       )
         return null;
+
+      if (transaction) {
+        const locked = await transaction.query(
+          "SELECT mcp_oauth_state.mcp_issuer_lock_write_consent($1,$2::uuid,$3,$4::uuid,$5::uuid,$6,$7,$8) AS allowed",
+          [
+            issuer,
+            accountId,
+            clientId,
+            sessionId,
+            decision.evidenceId,
+            pin.policy.id,
+            pin.policy.version,
+            pin.policyHash,
+          ],
+        );
+        signal.throwIfAborted();
+        if (
+          !z
+            .array(z.object({ allowed: z.literal(true) }))
+            .length(1)
+            .safeParse(locked.rows).success
+        )
+          return null;
+      }
 
       return {
         accountId,

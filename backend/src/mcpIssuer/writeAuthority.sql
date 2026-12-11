@@ -40,4 +40,48 @@ GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_binding(
   text,text,uuid,text,text,uuid,text,uuid,uuid,text,text,bigint,bigint,bigint,bigint)
 TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway;
 
+-- Used by the owning writer transaction after the OAuth Grant lock.
+CREATE FUNCTION mcp_oauth_state.mcp_issuer_lock_write_consent(
+  p_issuer text, p_account uuid, p_client text, p_session uuid, p_evidence uuid,
+  p_policy_id text, p_policy_version text, p_policy_hash text
+)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog
+AS $function$
+BEGIN
+  IF session_user NOT IN ('otr_trip_core_v2_gateway', 'otr_trip_metadata_gateway') THEN
+    RETURN false;
+  END IF;
+
+  PERFORM c.id FROM public.otr_mcp_managed_consents AS c
+  WHERE c.session_key = p_account::text || ':' || p_session::text
+    AND c.oauth_session->>'issuer' = p_issuer AND c.state = 'SESSION_OPEN'
+  FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  PERFORM c.id FROM public.otr_mcp_managed_consents AS c
+  WHERE c.id = p_evidence
+    AND c.oauth_session->>'issuer' = p_issuer
+    AND c.oauth_session->>'accountId' = p_account::text
+    AND c.oauth_session->>'clientId' = p_client
+    AND c.oauth_session->>'sessionId' = p_session::text
+    AND c.native_snapshot = jsonb_build_object(
+      'issuer', p_issuer, 'accountId', p_account, 'clientId', p_client, 'sessionId', p_session)
+    AND c.policy->>'policyId' = p_policy_id
+    AND c.policy->>'policyVersion' = p_policy_version
+    AND c.policy->>'policyHash' = p_policy_hash
+    AND c.state = 'APPROVED' AND c.decided_at <= clock_timestamp()
+    AND c.consent_expires_at > clock_timestamp()
+  FOR SHARE;
+  RETURN FOUND;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_consent(
+  text,uuid,text,uuid,uuid,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_lock_write_consent(
+  text,uuid,text,uuid,uuid,text,text,text)
+TO otr_trip_core_v2_gateway, otr_trip_metadata_gateway;
+
 COMMIT;
