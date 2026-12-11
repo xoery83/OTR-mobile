@@ -20,6 +20,8 @@ import {
 
 export function McpOAuthConsent({
   repository,
+  initialView,
+  issuerRecovery = false,
   navigate,
   openProvider,
   brandMark,
@@ -28,7 +30,11 @@ export function McpOAuthConsent({
   showBeta = false,
   showUnavailableProviders = false,
 }: {
-  repository?: ReturnType<typeof createMcpOAuthConsentRepository>;
+  repository?: Pick<ReturnType<typeof createMcpOAuthConsentRepository>,
+    "browserProviders" | "platform" | "supportsDecisionRecovery" | "close" | "requestCode" |
+    "verifyCode" | "signInProvider" | "decide" | "switchAccount" | "load" | "linkProvider">;
+  initialView?: McpConsentView;
+  issuerRecovery?: boolean;
   navigate(url: string): void;
   openProvider?(): McpProviderInteraction;
   brandMark?: ReactNode;
@@ -43,7 +49,7 @@ export function McpOAuthConsent({
     [code, setCode] = useState("");
   const [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
-  const [loadedView, setView] = useState<McpConsentView>();
+  const [loadedView, setView] = useState<McpConsentView | undefined>(initialView);
   const [linkState, setLinkState] = useState<
     Partial<Record<McpBrowserProvider, "attempted" | "linked">>
   >({});
@@ -123,7 +129,9 @@ export function McpOAuthConsent({
     });
   }
   const closedManagedRequest = error === "CLOSED" && repository?.supportsDecisionRecovery === true;
-  const view = closedManagedRequest ? undefined : loadedView;
+  const issuerRestart = issuerRecovery && (error === "CLOSED" ||
+    error === "DECISION_UNKNOWN" || error === "REQUEST_CHANGED" || error === "CALLBACK_FAILED");
+  const view = closedManagedRequest || issuerRestart ? undefined : loadedView;
   const recoveringDecision = error === "DECISION_UNKNOWN" && repository?.supportsDecisionRecovery;
   const decisionBlocked = busy || error === "DECISION_UNKNOWN" ||
     error === "REQUEST_CHANGED" || error === "CLOSED" || error === "ACCOUNT_MISMATCH";
@@ -156,7 +164,7 @@ export function McpOAuthConsent({
         }
         throw new McpConsentError(recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED");
       }
-    }, recoveringDecision || closedManagedRequest);
+    }, recoveringDecision || closedManagedRequest || issuerRestart);
   }
 
   function switchAccount() {
@@ -212,7 +220,7 @@ export function McpOAuthConsent({
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         </View>
         <UiSection>
-          {!view && repository && !closedManagedRequest ? (
+          {!view && repository && !closedManagedRequest && !issuerRestart ? (
             <View style={styles.loginControls}>
               <Text style={styles.body}>{t("oauthConsent.explanation")}</Text>
               {providers.map((provider) => {
@@ -467,7 +475,7 @@ export function McpOAuthConsent({
                 : t(`oauthConsent.${closedReturnFailed ? "CALLBACK_FAILED" : error}`)}
             </Text>
           ) : null}
-          {closedManagedRequest && platform && !closedReturnFailed ? (
+          {(closedManagedRequest || issuerRestart) && platform && !closedReturnFailed ? (
             <UiButton
               label={t("oauthConsent.returnPlatform", { platform })}
               disabled={busy}

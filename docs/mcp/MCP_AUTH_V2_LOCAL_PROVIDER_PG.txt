@@ -1,0 +1,47 @@
+PASS OAuth discovery: local issuer, HTTPS endpoints, S256, no DCR
+PASS two independent Supabase email OTP identities confirmed by Auth /user
+PASS authorization code S256, exact HTTPS callback, account and resource
+PASS independent client and account grants
+PASS 103 frozen risk entries; L1 rename, L2 removal, L3 aggregate requires trusted approval; no Apply
+PASS Trip core ACL private, selected and inactive membership
+PASS production account binding, synthetic Trip metadata 200, unauthorized expense 403
+PASS in-process MCP tools/list 59 tools; 103 frozen capability names matched, execution not implied
+PASS MCP get_otr_account_context readback matches both account and client pairs
+PASS authorize refused unregistered client (400)
+PASS authorize refused different redirect (400)
+PASS authorize refused HTTP redirect (400)
+PASS authorize refused missing PKCE (invalid_request)
+PASS authorize refused non-S256 PKCE (invalid_request)
+PASS authorize refused different resource (invalid_target)
+PASS authorize refused omitted resource (invalid_target)
+PASS authorize refused unapproved scope (access_denied)
+PASS multiple resources refused (invalid_target)
+PASS consent declined refused (access_denied)
+PASS account switch during consent refused (access_denied)
+PASS code wrong verifier refused (invalid_grant)
+PASS code wrong client refused (invalid_grant)
+PASS code wrong callback refused (invalid_grant)
+PASS code missing callback refused (invalid_grant)
+PASS code wrong resource refused (invalid_target)
+PASS code missing resource refused (invalid_target)
+PASS refresh different resource refused (invalid_target)
+PASS refresh wrong client refused (invalid_grant)
+PASS refresh scope expansion refused (invalid_scope)
+PASS MCP refuses App JWT, refresh credential and OIDC ID token
+PASS local Supabase Auth /user refuses opaque MCP bearer
+PASS PostgREST 16.8 and Storage Auth plugin accept a normal Supabase session
+PASS access credential refused by ordinary API guard 401, Data API 401 and Storage JWT plugin 403
+PASS refresh credential refused by ordinary API guard 401, Data API 401 and Storage JWT plugin 403
+PASS ID credential refused by ordinary API guard 401, Data API 401 and Storage JWT plugin 403
+PASS rotated refresh, same authorized account, client and audience
+PASS previous refresh after rotation refused (invalid_grant)
+PASS rotated descendant after family invalidation refused (invalid_grant)
+PASS consumed refresh invalidates its grant family
+PASS another client cannot revoke the grant or prevent refresh
+PASS revoked refresh refused (invalid_grant)
+PASS revocation blocks three access generations and existing Backend binding
+PASS revoking client one leaves both client two identities usable
+PASS fresh approval enables reconnection without reactivating the old grant
+PASS withdrawn in-memory business consent refused (invalid_grant)
+PASS concurrent refresh has one response winner and replay revokes its family
+{"checks":46,"provider":"9.16.1","supabase":"v2.199.0","postgrest":"PostgREST 16.8","postgres":"postgres (PostgreSQL) 17.12","refreshResource":"omitted request inherits original resource"}

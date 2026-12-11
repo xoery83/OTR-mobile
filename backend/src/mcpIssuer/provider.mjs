@@ -1,0 +1,222 @@
+import { Provider, errors } from "oidc-provider";
+import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
+
+function exactHttps(value) {
+  const url = new URL(value);
+  if (
+    url.protocol !== "https:" ||
+    url.href !== value ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    throw new TypeError("Expected exact HTTPS URI");
+  }
+  return url;
+}
+
+/**
+ * The caller owns browser interaction handlers, durable storage, signing keys,
+ * and the Auth-owned live identity and business consent lookup. Return null
+ * only for authoritative rejection. Propagate outages.
+ */
+export function createMcpIssuer({
+  issuer,
+  resource,
+  adapter,
+  clients,
+  jwks,
+  cookieKeys,
+  verifyActiveGrant,
+  verifyBrowserAccount,
+}) {
+  if (!adapter?.Adapter || typeof adapter.transaction !== "function") {
+    throw new TypeError("Durable OAuth adapter required");
+  }
+  const issuerUrl = exactHttps(
+    issuer.endsWith("/")
+      ? issuer
+      : new URL(issuer).origin === issuer
+        ? issuer + "/"
+        : issuer,
+  );
+  const resourceUrl = exactHttps(resource);
+  if (issuerUrl.href === resourceUrl.href || issuerUrl.search || resourceUrl.search) {
+    throw new TypeError("Issuer and resource require separate canonical URIs");
+  }
+  const registrations = new Map();
+  for (const client of clients) {
+    if (
+      !client.client_id ||
+      registrations.has(client.client_id) ||
+      !client.redirect_uris?.length
+    ) {
+      throw new TypeError("Missing or duplicate OAuth client configuration");
+    }
+    for (const redirect of client.redirect_uris) exactHttps(redirect);
+    const registration = {
+      ...client,
+      redirect_uris: [...client.redirect_uris],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    };
+    registrations.set(client.client_id, registration);
+  }
+  if (
+    !registrations.size ||
+    !jwks?.keys?.length ||
+    !cookieKeys?.length ||
+    typeof verifyActiveGrant !== "function" ||
+    typeof verifyBrowserAccount !== "function"
+  ) {
+    throw new TypeError("OAuth registrations, signing and cookie keys required");
+  }
+
+  const provider = new Provider(issuer, {
+    adapter: adapter.Adapter,
+    jwks,
+    cookies: { keys: cookieKeys },
+    clients: [...registrations.values()],
+    pkce: { required: () => true },
+    allowOmittingSingleRegisteredRedirectUri: false,
+    rotateRefreshToken: true,
+    revokeGrantPolicy: () => true,
+    features: {
+      devInteractions: { enabled: false },
+      dPoP: { enabled: false },
+      mTLS: { enabled: false },
+      userinfo: { enabled: false },
+      rpInitiatedLogout: { enabled: false },
+      registration: { enabled: false },
+      requestObjects: { enabled: false },
+      pushedAuthorizationRequests: { enabled: false },
+      revocation: {
+        enabled: true,
+        allowedPolicy: (_ctx, client, token) => client.clientId === token.clientId,
+      },
+      resourceIndicators: {
+        enabled: true,
+        defaultResource: () => {
+          throw new errors.InvalidTarget();
+        },
+        useGrantedResource(ctx, source) {
+          if (
+            ctx.oidc.params.grant_type !== "refresh_token" ||
+            !isExactMcpResource(source.resource, resource)
+          ) {
+            throw new errors.InvalidTarget();
+          }
+          return true;
+        },
+        getResourceServerInfo(ctx, indicator, client) {
+          const params = ctx.oidc.params;
+          const inherits =
+            params.grant_type === "refresh_token" && params.resource === undefined;
+          if (
+            indicator !== resource ||
+            !registrations.has(client.clientId) ||
+            (!inherits && params.resource !== resource)
+          ) {
+            throw new errors.InvalidTarget();
+          }
+          return { scope: "openid", audience: resource, accessTokenFormat: "opaque" };
+        },
+      },
+    },
+    scopes: ["openid", "email", "offline_access"],
+    interactions: { url: (_ctx, interaction) => "/oauth/interaction/" + interaction.uid },
+    async loadExistingGrant(ctx) {
+      const { client, session, result } = ctx.oidc;
+      const clientId = client?.clientId;
+      const accountId = session?.accountId;
+      const grantId = result?.consent?.grantId ?? session?.grantIdFor(clientId);
+      if (!accountId || !registrations.has(clientId) || !grantId) return;
+      const grant = await provider.Grant.find(grantId);
+      if (
+        !grant?.isValid ||
+        grant.accountId !== accountId ||
+        grant.clientId !== clientId ||
+        grant.getResourceScope(resource) !== "openid" ||
+        Object.keys(grant.resources ?? {}).length !== 1
+      )
+        return;
+      const live = await verifyActiveGrant(
+        { issuer, accountId, clientId, resource, grantId },
+        ctx.state.mcpSignal,
+      );
+      return live?.accountId === accountId && live.expiresAt > Date.now()
+        ? grant
+        : undefined;
+    },
+    async findAccount(ctx, accountId, source) {
+      if (ctx.oidc.route !== "token") {
+        const account = await verifyBrowserAccount(ctx, accountId, ctx.state.mcpSignal);
+        return account?.accountId === accountId
+          ? { accountId, claims: async () => ({ sub: accountId }) }
+          : undefined;
+      }
+      const clientId = ctx.oidc.client?.clientId;
+      const registration = registrations.get(clientId);
+      if (!registration || !source?.grantId || source.accountId !== accountId)
+        return undefined;
+
+      const grant = await provider.Grant.find(source.grantId);
+      if (!grant?.isValid || grant.accountId !== accountId || grant.clientId !== clientId)
+        return undefined;
+
+      const params = ctx.oidc.params;
+      if (
+        !permitsMcpTokenResource(
+          params,
+          { resource: source.resource, resources: grant.resources },
+          resource,
+        )
+      ) {
+        throw new errors.InvalidTarget();
+      }
+      if (
+        params.grant_type === "authorization_code" &&
+        (source.codeChallengeMethod !== "S256" ||
+          !registration.redirect_uris.includes(params.redirect_uri) ||
+          source.redirectUri !== params.redirect_uri)
+      )
+        return undefined;
+
+      const live = await verifyActiveGrant(
+        {
+          issuer,
+          accountId,
+          clientId,
+          resource,
+          grantId: source.grantId,
+        },
+        ctx.state.mcpSignal,
+      );
+      if (!live || live.accountId !== accountId || !(live.expiresAt > Date.now()))
+        return undefined;
+      return { accountId, claims: async () => ({ sub: accountId }) };
+    },
+  });
+
+  provider.use(async (ctx, next) => {
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    ctx.res.once("close", disconnected);
+    ctx.state.mcpSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+    try {
+      if (ctx.method !== "POST") return await next();
+      await adapter.transaction(async () => {
+        await next();
+        if (ctx.status >= 500) throw new Error("OAuth request failed");
+        ctx.state.mcpSignal.throwIfAborted();
+      });
+    } catch {
+      ctx.status = 503;
+      ctx.set("Cache-Control", "no-store");
+      ctx.body = { error: "temporarily_unavailable" };
+    } finally {
+      ctx.res.off("close", disconnected);
+    }
+  });
+  return provider;
+}

@@ -1,0 +1,81 @@
+{
+  "storage": "Supabase Storage API v1.109.0 official source archive",
+  "runtime": "Node 26.15.0",
+  "database": "PostgreSQL 17.12",
+  "auth": "GoTrue v2.199.0",
+  "build": "release lockfile and file-backend native module",
+  "checks": [
+    {
+      "label": "owner_create",
+      "http": 200
+    },
+    {
+      "label": "owner_readback",
+      "http": 200
+    },
+    {
+      "label": "nonowner_rls_read",
+      "http": 400,
+      "storageCode": "NoSuchKey"
+    },
+    {
+      "label": "nonowner_rls_create",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "mcp_access_read",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "mcp_access_create",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "mcp_refresh_read",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "mcp_refresh_create",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "mcp_id_read",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "mcp_id_create",
+      "http": 400,
+      "storageCode": "AccessDenied"
+    },
+    {
+      "label": "nonowner_attempt_no_object",
+      "http": 400,
+      "storageCode": "NoSuchKey"
+    },
+    {
+      "label": "mcp_access_no_object",
+      "http": 400,
+      "storageCode": "NoSuchKey"
+    },
+    {
+      "label": "mcp_refresh_no_object",
+      "http": 400,
+      "storageCode": "NoSuchKey"
+    },
+    {
+      "label": "mcp_id_no_object",
+      "http": 400,
+      "storageCode": "NoSuchKey"
+    },
+    {
+      "label": "owner_unchanged",
+      "http": 200
+    }
+  ]
+}

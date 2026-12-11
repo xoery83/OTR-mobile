@@ -358,3 +358,55 @@ it("cancels the optional status observer while it is waiting for its gateway lea
   await expect(observing).rejects.toThrow("MANAGED_CONSENT_UNAVAILABLE");
   expect(waiting).toHaveBeenCalledTimes(1);
 });
+
+it("runs only an issuer-scoped Session lock when the new issuer reuses the Consent store", async () => {
+  const issuer = "https://new-mcp-issuer.example.invalid";
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const clientId = "22222222-2222-4222-8222-222222222222";
+  const sessionId = "33333333-3333-4333-8333-333333333333";
+  const session = { issuer, accountId, clientId, sessionId, expiresAt: Date.now() + 60_000 };
+  const policy = {
+    policyId: "unit", policyVersion: "1", policyHash: "a".repeat(64),
+    expiresAt: Date.now() + 900_000,
+  };
+  const query = vi.fn(async (sql: string, args: readonly string[]) => {
+    if (sql.includes("'SESSION_OPEN'")) {
+      expect(JSON.parse(args[3])).toEqual({ issuer, accountId, sessionId });
+      expect(args[2]).toBe(accountId + ":" + sessionId);
+    }
+    if (sql.includes("AS session_state")) {
+      expect(sql).toContain("oauth_session->>'issuer'=$2");
+      expect(args).toEqual([accountId + ":" + sessionId, issuer]);
+    }
+    // Existing conflicting hosted sentinel is excluded by the issuer predicate.
+    return { rows: [] };
+  });
+  const factory = createManagedOAuthConsent({
+    withLease: async (work) => work({ query, retire() {} }),
+  }, () => policy, { issuer });
+  const signal = new AbortController().signal;
+  const request = createManagedConsentRequest();
+  await expect(factory.begin({
+    ...session, issuer: "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1",
+  }, request, signal)).rejects.toThrow();
+  expect(query).not.toHaveBeenCalled();
+  await expect(factory.begin(session, request, signal)).rejects.toThrow("MANAGED_CONSENT_UNAVAILABLE");
+  expect(query.mock.calls.some(([sql]) => sql.includes("AS session_state"))).toBe(true);
+  expect(query.mock.calls.some(([sql]) => sql.includes("'PENDING'"))).toBe(false);
+});
+
+it("the new issuer cannot use Hosted Auth proof observation paths", async () => {
+  const issuer = "https://new-mcp-issuer.example.invalid";
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const clientId = "22222222-2222-4222-8222-222222222222";
+  const sessionId = "33333333-3333-4333-8333-333333333333";
+  const lease = vi.fn();
+  const factory = createManagedOAuthConsent({ withLease: lease }, () => ({
+    policyId: "unit", policyVersion: "1", policyHash: "a".repeat(64), expiresAt: Date.now()+60_000,
+  }), { issuer });
+  const signal = new AbortController().signal;
+  expect(await factory.isConnectionCurrent(accountId, clientId, new Date().toISOString(), signal)).toBe(false);
+  await expect(factory.observeConnectionBearer({ issuer, accountId, clientId, sessionId, expiresAt: Date.now()+60_000 }, sessionId, signal))
+    .rejects.toThrow("MANAGED_CONSENT_UNAVAILABLE");
+  expect(lease).not.toHaveBeenCalled();
+});

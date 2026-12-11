@@ -4,7 +4,7 @@ import { resolve, dirname } from "node:path";
 const browserRequire = createRequire(resolve("browser/auth-consent/package.json"));
 await build({
   entryPoints: ["browser/auth-consent/main.tsx"],
-  outfile: "dist/auth-consent/app.js",
+  outfile: process.argv[2] ?? "dist/auth-consent/app.js",
   bundle: true,
   platform: "browser",
   format: "esm",
