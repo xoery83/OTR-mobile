@@ -108,6 +108,12 @@ action showed success. The manual Return to ChatGPT button returned to
 the correct site. The original C04 link then returned Guide 1.1.0 on
 retry in 1.339 seconds. The separate Primary link was not renewed.
 
+A separate read-only Writer configuration check showed that the persistent
+deployment sets the same-session business Consent lifetime to 3,600 seconds
+and disables reuse. This is separate from the upstream OAuth token lifetime.
+The control did not inspect either link's prior decision or exact session,
+so it does not assign a cause to the two initial consent challenges.
+
 The first Trip list attempt after renewal surfaced an external transport
 error with no result. Only the safe read was retried. It returned HTTP 200
 in 1.951 seconds with eight visible active test Trips and no next page.
