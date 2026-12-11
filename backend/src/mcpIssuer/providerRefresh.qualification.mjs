@@ -110,7 +110,10 @@ try {
   assert.equal(denied.status, 400);
   assert.equal(denied.body.error, "invalid_grant");
   assert.equal("access_token" in denied.body, false);
-  assert.equal(Boolean((await provider.RefreshToken.find(expired))?.consumed), false);
+  assert.equal("refresh_token" in denied.body, false);
+  const retainedExpired = await provider.RefreshToken.find(expired);
+  assert.ok(retainedExpired);
+  assert.equal(Boolean(retainedExpired.consumed), false);
 
   const accepted = await refresh(current);
   assert.equal(accepted.status, 200);
@@ -127,6 +130,7 @@ try {
   assert.equal(unavailable.status, 503);
   assert.equal(unavailable.body.error, "temporarily_unavailable");
   assert.equal("access_token" in unavailable.body, false);
+  assert.equal("refresh_token" in unavailable.body, false);
   assert.equal(Boolean((await provider.RefreshToken.find(interrupted))?.consumed), false);
   continuityAvailable = true;
   const recovered = await refresh(interrupted);
