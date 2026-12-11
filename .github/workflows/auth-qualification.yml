@@ -73,6 +73,7 @@ on:
       - "backend/src/tripLifecycle.ts"
       - "backend/src/tripLifecycle.test.ts"
       - "deploy/mcp-issuer-candidate/**"
+      - "docs/ops/import-b2-slice3-20261113/dev-functions-before.json"
       - "browser/auth-consent/**"
       - "scripts/auth/build-oauth-consent.mjs"
       - "backend/src/auth/managedOAuthConsent*.ts"
@@ -129,6 +130,15 @@ jobs:
             supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql \
             supabase/migrations/20261211000200_mcp_oauth_issuer_observations.sql \
             'supabase/dev-forward/trip-sustained-sync/20261024000200_trip_sustained_dev*.sql' \
+            supabase/dev-forward/core-v2/20261113000200_import_normal_admission.sql \
+            supabase/dev-forward/mcp-managed/20261120000100_mcp_managed_standing.sql \
+            supabase/migrations/20261014000200_trip_document_private_reference_custody.sql \
+            supabase/migrations/20261110000100_trip_document_local_only_metadata.sql \
+            backend/sql/core_v3_local_document_capabilities_candidate.sql backend/sql/core-manual-compat \
+            backend/sql/universal_p1_source_admission_candidate.sql \
+            docs/ops/auth-phase1-20261028/composite-publication-candidate \
+            docs/ops/core-member-read-20261104/INSTALL_CANDIDATE.sql \
+            docs/ops/import-b2-slice3-20261113/dev-functions-before.json \
             backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts \
             backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts \
             backend/src/auth/managedOAuthConsent.ts backend/src/supabaseGateway.ts backend/src/isolatedSupabase.ts \

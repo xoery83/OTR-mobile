@@ -14,6 +14,14 @@ From the reviewed checkout, run `node deploy/mcp-issuer-candidate/render-isolate
 
 **Simplification.** The baseline reuses the canonical Sustained migration and changes one preimage to match the real fresh database. It needs no historical project marker, per-account grants, second Writer or synthetic Guest functions. The separately audited ordinary Manual and Managed authority layers still need their own installer and readback before candidate startup.
 
+## Fresh isolated Managed authority
+
+The isolated Managed authority uses the Core baseline and designated database roles. Preserve the owning Metadata/Parent readers, current Managed SQL and candidate OAuth write fences in one transaction. Reuse the existing Guest proof tables and functions with policy disabled and publication unavailable in the isolated deployment. Core ordinary writes retain their existing Account, membership, Item and receipt checks. The separate production Guest Adoption path stays on its existing installation and release procedure.
+
+Use `node deploy/mcp-issuer-candidate/render-isolated-managed-authority.mjs` from the reviewed checkout with the same `psql` isolation settings as the Core baseline. Rehearsal verifies postimages and ends in `ROLLBACK`. The explicit `--install` mode verifies the same postimages before committing. Before an empty-environment install, capture the existing isolated database and role inventory. A failed statement rolls back the package. After a successful install, the supported infrastructure rollback is to stop the test services and restore the pre-install snapshot into a fresh isolated database with the pre-install roles. If test data exists, take a separate protected backup and qualify recovery of data and authorization state before replacing the active isolated database.
+
+**Simplification.** The two archived reader stages and pinned owning SQL cover ordinary reads, writes and approval with the existing roles. They require no restored historical Source Review or Claim authority. The only direct Core writer grant on the dormant Guest helper schema is execution of its existing mutation fence.
+
 ## Candidate configuration record
 
 Capture the issuer and exact MCP Resource URIs, published discovery and protected-resource-metadata addresses, immutable registration IDs, exact callbacks, client authentication methods and scope sets. Record secret references and key IDs only. Inventory OAuth state DB role, restore generation, redacted log sink and health probe. The issuer uses a separate HTTPS listener. A build or local port cannot provide a public connector address.
