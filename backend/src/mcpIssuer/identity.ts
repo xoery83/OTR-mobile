@@ -14,6 +14,7 @@ const continuityStatus = z.enum(["ACTIVE", "DISABLED", "REVOKED", "EXPIRED", "UN
 const bindingSchema = z.strictObject({
   authIssuer: z.url(),
   accountId: z.uuid(),
+  accountLabel: z.email().max(254).optional(),
   authSessionId: z.uuid(),
   authenticatedAt: millis,
   loginExpiresAt: millis,
@@ -34,6 +35,7 @@ const firstParty = z.object({
 const userSchema = z.object({
   id: z.uuid(),
   is_anonymous: z.boolean(),
+  email: z.unknown().optional(),
   deleted_at: z.iso.datetime({ offset: true }).nullish(),
   banned_until: z.iso.datetime({ offset: true }).nullish(),
 });
@@ -198,6 +200,7 @@ export function createSupabaseMcpIdentity(options: {
         bindingSchema.parse({
           authIssuer: issuer.href,
           accountId: account.id,
+          accountLabel: z.email().max(254).safeParse(user.email).data,
           authSessionId: parsed.data.session_id,
           authenticatedAt,
           loginExpiresAt,

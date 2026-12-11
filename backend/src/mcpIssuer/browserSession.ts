@@ -27,6 +27,7 @@ const session = z.strictObject({
   identity: z
     .strictObject({
       accountId: z.uuid(),
+      accountLabel: z.email().max(254).optional(),
       authSessionId: z.uuid(),
       authIssuer: z.url(),
       authenticatedAt: milliseconds,
@@ -65,7 +66,7 @@ type BrowserAdapter = {
   destroy(id: string): Promise<void>;
 };
 type Store = {
-  Adapter: new (model: "McpBrowserSession") => BrowserAdapter;
+  Adapter: new (model: "McpBrowserSession" | "Interaction") => BrowserAdapter;
   transaction<T>(work: () => Promise<T>): Promise<T>;
   lockInteraction(uid: string): Promise<boolean>;
 };
@@ -86,6 +87,7 @@ const authorizationParams = z.object({
 });
 type FlowDetails = {
   params: ProviderParams;
+  original: Record<string, unknown>;
   flow: string;
   uid: string;
   prompt: string;
@@ -97,15 +99,17 @@ type Decision = {
   id: string;
   info: FlowDetails;
   form: URLSearchParams;
-  action: "login" | "allow" | "deny";
+  action: "login" | "allow" | "deny" | "switch";
 };
-type View = {
+export type McpIssuerBrowserView = {
   kind: "LOGIN" | "CONSENT";
   action: string;
   csrf: string;
   clientId: string;
   clientName: string;
+  redirectUri: string;
   accountId?: string;
+  accountLabel?: string;
   scope: string;
   resource: string;
   expiresAt: number;
@@ -216,7 +220,8 @@ export function createMcpIssuerBrowserSession(options: {
       signal: AbortSignal;
     }>,
   ): Promise<string | null>;
-  render(view: View): string;
+  render(view: McpIssuerBrowserView): string;
+  contentSecurityPolicy?(view: McpIssuerBrowserView): string;
   now?: () => number;
 }) {
   const pin = mcpConsentPolicyPinSchema.parse(options.pin);
@@ -352,6 +357,7 @@ export function createMcpIssuerBrowserSession(options: {
               return null;
             return {
               params,
+              original: value.params as Record<string, unknown>,
               flow: expectedFlow,
               uid,
               prompt: value.prompt.name,
@@ -434,24 +440,28 @@ export function createMcpIssuerBrowserSession(options: {
                 : pending?.challenge;
               if (bound && !review)
                 return res.writeHead(403, { "Cache-Control": "no-store" }).end();
-              const body = options.render({
+              const view: McpIssuerBrowserView = {
                 kind: bound ? "CONSENT" : "LOGIN",
                 action: "/oauth/interaction/" + info.uid,
                 csrf: data.csrf,
                 clientId: info.params.client_id,
                 clientName: options.clients[info.params.client_id].name,
+                redirectUri: info.params.redirect_uri,
                 accountId: bound?.accountId,
+                accountLabel: bound?.accountLabel,
                 scope: info.params.scope,
                 resource: info.params.resource,
                 expiresAt: Math.min(data.expiresAt, review?.expiresAt ?? data.expiresAt),
                 consentId: review?.id,
                 policy: review ? pin.policy : undefined,
-              });
+              };
+              const body = options.render(view);
               return res
                 .writeHead(200, {
                   "Cache-Control": "no-store",
                   "Content-Type": "text/html; charset=utf-8",
                   "Content-Security-Policy":
+                    options.contentSecurityPolicy?.(view) ??
                     "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
                   "Referrer-Policy": "no-referrer",
                   "X-Content-Type-Options": "nosniff",
@@ -473,7 +483,7 @@ export function createMcpIssuerBrowserSession(options: {
               const form = await fields(req);
               const csrf = opaque.safeParse(form?.get("csrf")).data;
               const action = z
-                .enum(["login", "allow", "deny"])
+                .enum(["login", "allow", "deny", "switch"])
                 .safeParse(form?.get("action")).data;
               if (
                 !info ||
@@ -525,11 +535,7 @@ export function createMcpIssuerBrowserSession(options: {
                     signal,
                   });
                   const binding = bearer && (await identity.bindLogin(bearer, signal));
-                  if (
-                    !binding ||
-                    (info.accountId && binding.accountId !== info.accountId)
-                  )
-                    return null;
+                  if (!binding) return null;
                   const rotated = randomBytes(32).toString("base64url");
                   await save(rotated, {
                     ...current,
@@ -546,6 +552,20 @@ export function createMcpIssuerBrowserSession(options: {
                 if (info.prompt !== "consent") return null;
                 const binding = await live(current.identity, signal);
                 if (!binding || info.accountId !== binding.accountId) return null;
+                if (decision.action === "switch") {
+                  const restart = new URL("/auth", origin);
+                  for (const [name, value] of Object.entries(info.original)) {
+                    if (value === undefined) continue;
+                    if (typeof value !== "string") return null;
+                    restart.searchParams.append(name, value);
+                  }
+                  if (restart.searchParams.get("response_type") !== "code") return null;
+                  restart.searchParams.set("prompt", "login consent");
+                  const interaction = new store.Adapter("Interaction");
+                  await interaction.destroy(uid);
+                  await adapter.destroy(decision.id);
+                  return restart.href;
+                }
                 const scope = makeScope(info, binding);
                 const consentId = z.uuid().safeParse(decision.form.get("consent")).data;
                 if (!consentId || decision.form.getAll("consent").length !== 1)

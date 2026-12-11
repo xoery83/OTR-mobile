@@ -21,6 +21,7 @@ await build({
       "issuerHttp.mjs",
       "bearer.mjs",
       "browserSession.ts",
+      "brandedBrowser.mjs",
       "interaction.mjs",
       "resourceHost.ts",
       "authority.ts",

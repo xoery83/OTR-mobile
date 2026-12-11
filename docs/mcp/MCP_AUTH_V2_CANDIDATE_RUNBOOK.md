@@ -8,6 +8,10 @@ Capture the issuer and exact MCP Resource URIs, published discovery and protecte
 
 Before opening network access, verify the closed default route on the current build, the candidate enable switch, and the existing ChatGPT endpoint against its unchanged configuration. Qualify browser TLS, HSTS and origin handling. Confirm backups exclude plaintext credentials, policy expiry is bounded, and the issuer uses independent encryption, indexing, cookie and signing key material.
 
+Configure the mounted candidate module with `options.browserUi` containing the verified Supabase `authOrigin`, that project's public `publishableKey`, and the enabled `providers` list. The launcher loads the packaged `browser.mjs` artifact. `browserFactory` is the isolated test injection and must be omitted when using the packaged UI. The issuer verifies the browser Auth origin matches the configured identity issuer. For Google or Apple, the owning Auth lane must qualify the exact isolated `/oauth/consent/provider-callback` URL before enabling that provider. Email verification uses the official existing-account flow.
+
+The loopback Chrome qualification used the packaged UI, official GoTrue, a persisted PostgreSQL interaction and a separately registered HTTPS callback. It verified Email OTP, the authenticated account label, one Consent, exact callback state, PKCE code exchange and the same-account MCP bearer. Revocation rejected the old bearer and refresh without Resource. Safari, Apple, Google, and real platform approval and callback behavior remain separate acceptance checks.
+
 ## Consumer evidence
 
 For each platform, use a distinct synthetic Trip.XO account and newly registered test connector. Confirm the registration and callback in that platform's UI before applying configuration. Point the connector at the confirmed candidate MCP Resource URL. Verify the provider uses candidate metadata and exact client registration.

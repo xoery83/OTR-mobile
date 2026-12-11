@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as api from "./index.mjs";
@@ -13,7 +14,13 @@ try {
   const { options, issuerEndpoint, resourceEndpoint, closeDependencies } =
     await config.default(api);
 
-  const candidate = api.createMcpIssuerCandidate(options);
+  const candidate = api.createMcpIssuerCandidate({
+    ...options,
+    browserUi: options.browserUi && {
+      ...options.browserUi,
+      javascript: await readFile(new URL("./browser.mjs", import.meta.url)),
+    },
+  });
   const listeners = await api.startMcpIssuerCandidateListeners({
     candidate,
     issuerEndpoint,

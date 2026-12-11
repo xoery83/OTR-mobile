@@ -62,6 +62,8 @@ on:
       - "backend/src/mcpOperationApproval*.ts"
       - "backend/src/mcpIssuer/**"
       - "deploy/mcp-issuer-candidate/**"
+      - "browser/auth-consent/**"
+      - "scripts/auth/build-oauth-consent.mjs"
       - "backend/src/auth/managedOAuthConsent*.ts"
       - "backend/src/tripMetadata*PgStorage*.ts"
       - "backend/src/tripPersonCloudCreatePg*.ts"
@@ -110,10 +112,11 @@ jobs:
       - run: npm run ui:guard
       - name: MCP OAuth issuer candidate checks
         run: |
-          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.ts mcp/beta.ts deploy/mcp-issuer-candidate; then
+          if git diff --quiet HEAD^1 HEAD -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.ts mcp/beta.ts deploy/mcp-issuer-candidate browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
             exit 0
           fi
           npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts
+          node --test backend/src/mcpIssuer/{bearer,issuerHttp,storageAcceptance}.test.mjs
           mcp_issuer_candidate="$RUNNER_TEMP/otr-mcp-issuer-candidate"
           mkdir -p "$mcp_issuer_candidate"
           cp backend/src/mcpIssuer/package*.json "$mcp_issuer_candidate/"
@@ -121,7 +124,7 @@ jobs:
           node backend/src/mcpIssuer/build.mjs "$mcp_issuer_candidate/index.mjs"
           node --input-type=module -e 'const m = await import(process.argv[1]); if (typeof m.createMcpIssuer !== "function") process.exit(1)' "$mcp_issuer_candidate/index.mjs"
           docker build --file deploy/mcp-issuer-candidate/Dockerfile --tag otr-mcp-issuer-candidate-check .
-          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1)'
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1); await import("node:fs/promises").then(fs => fs.access("browser.mjs"))'
           docker image inspect --format '{{.Id}}' otr-mcp-issuer-candidate-check
       - name: PostgreSQL rollback codes
         run: |

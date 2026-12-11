@@ -1,3 +1,5 @@
+import { createMcpIssuerBrandedBrowser } from "./brandedBrowser.mjs";
+import { createMcpIssuerBrowserSession } from "./browserSession.ts";
 import { createMcpIssuer } from "./provider.mjs";
 import { createMcpIssuerPgAdapter } from "./pgAdapter.ts";
 import { createMcpIssuerConsent } from "./consent.ts";
@@ -20,6 +22,7 @@ export function createMcpIssuerCandidate({
   identity,
   consentStore,
   browserFactory,
+  browserUi,
   resourcePorts,
   enabled,
   readiness,
@@ -30,7 +33,28 @@ export function createMcpIssuerCandidate({
     throw new TypeError("Candidate enable and readiness controls are required");
   }
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
-  const browser = browserFactory.bindStore(store);
+  const browserAssets = browserUi && createMcpIssuerBrandedBrowser(browserUi);
+  if (Boolean(browserFactory) === Boolean(browserAssets))
+    throw new TypeError("Exactly one OAuth browser configuration is required");
+  if (browserUi && authIssuer !== browserUi.authOrigin + "/auth/v1")
+    throw new TypeError("Browser Auth origin must match the verified identity issuer");
+  const browserOwners = Object.fromEntries(
+    clients.map((client) => [
+      client.client_id,
+      { name: client.client_name ?? "Trip.XO", redirects: client.redirect_uris },
+    ]),
+  );
+  const browser = (
+    browserFactory ??
+    createMcpIssuerBrowserSession({
+      issuer,
+      pin,
+      identity,
+      consent: consentStore,
+      clients: browserOwners,
+      ...browserAssets,
+    })
+  ).bindStore(store);
   for (const id of Object.values(nativeClients)) {
     if (!clients.some((client) => client.client_id === id))
       throw new TypeError("Native provider must match an admitted OAuth client");
@@ -98,6 +122,7 @@ export function createMcpIssuerCandidate({
       provider,
       enabled,
       readiness,
+      browserAssets,
       browser: browser.attach({ provider, approve }),
     }),
     resourceHttp: createMcpIssuerResourceHost({

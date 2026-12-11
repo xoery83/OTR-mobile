@@ -8,7 +8,13 @@ function equalSecret(actual, expected) {
 }
 
 /** Mount only on the separately addressed, trusted HTTPS listener. */
-export function createMcpIssuerHttp({ provider, enabled, readiness, browser }) {
+export function createMcpIssuerHttp({
+  provider,
+  enabled,
+  readiness,
+  browser,
+  browserAssets,
+}) {
   const base = new URL(provider.issuer);
   if (base.pathname !== "/" || base.search || base.hash) {
     throw new TypeError("The separate issuer listener requires an origin issuer");
@@ -47,6 +53,7 @@ export function createMcpIssuerHttp({ provider, enabled, readiness, browser }) {
         if (req.method !== "GET") return fail(405);
         return fail((await readiness()) ? 204 : 503);
       }
+      if (browserAssets?.serve(target.pathname, req, res)) return;
       if (target.pathname.startsWith(interactionPrefix)) {
         if (req.method === "GET") return await browser.render(req, res);
         if (req.method !== "POST") return fail(405);
@@ -67,9 +74,18 @@ export function createMcpIssuerHttp({ provider, enabled, readiness, browser }) {
         const resume = new URL(redirect);
         if (
           resume.origin !== base.origin ||
-          !/^\/auth\/[A-Za-z0-9_-]{1,128}$/.test(resume.pathname)
+          (resume.pathname !== "/auth" &&
+            !/^\/auth\/[A-Za-z0-9_-]{1,128}$/.test(resume.pathname))
         )
           return fail(503);
+        if (req.headers.accept === "application/json")
+          return res
+            .writeHead(200, {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            })
+            .end(JSON.stringify({ resume: redirect }));
         return res
           .writeHead(303, { Location: redirect, "Cache-Control": "no-store" })
           .end();

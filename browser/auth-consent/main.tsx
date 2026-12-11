@@ -6,6 +6,7 @@ import {
 import { operationApprovalIdFromUrl } from "../../src/data/auth/mcpOperationApprovalLocation";
 import { McpOperationApproval } from "../../src/features/auth/McpOperationApproval";
 import { createMcpOperationApprovalRepository } from "../../src/data/auth/mcpOperationApprovalRepository";
+import { createIssuerBrowserRepository, issuerBootstrap } from "./issuerRepository";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
 import brandMark from "../../assets/TripXO-AppIcon.png";
@@ -52,6 +53,18 @@ async function start() {
     const url = new URL(location.href);
     if (url.pathname === mcpProviderCallbackPath) {
       completeProviderPopup(window);
+      return;
+    }
+    const bootstrap = url.pathname.startsWith("/oauth/interaction/")
+      ? document.getElementById("tripxo-issuer-bootstrap")
+      : null;
+    if (bootstrap) {
+      const cfg = issuerBootstrap.parse(JSON.parse(bootstrap.textContent ?? ""));
+      if (url.pathname !== cfg.view.action || url.search) throw Error();
+      const repository = createIssuerBrowserRepository(cfg, url.origin);
+      root.render(<McpOAuthConsent {...branding} repository={repository}
+        initialView={repository.initialView} issuerRecovery openProvider={() => openMcpProviderPopup(window)}
+        navigate={repository.navigate} />);
       return;
     }
     const operation = url.pathname === "/mcp/approve";

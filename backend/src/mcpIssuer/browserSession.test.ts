@@ -14,6 +14,7 @@ const policyHash = "a".repeat(64);
 const start = Date.now();
 const binding = {
   accountId,
+  accountLabel: "test-account@example.invalid",
   authSessionId: "0a7aff97-12a4-476f-bc0a-7c010a9ae0c1",
   authIssuer: "https://supabase.example.invalid/auth/v1",
   authenticatedAt: start,
@@ -37,6 +38,7 @@ function fixture() {
   let providerAccount: string | undefined;
   let result = false;
   const params = {
+    response_type: "code",
     client_id: clientId,
     redirect_uri: redirectUri,
     resource,
@@ -261,6 +263,7 @@ it("requires server-owned CSRF, rotates the browser handle and binds approval to
     kind: "CONSENT",
     consentId,
     accountId,
+    accountLabel: binding.accountLabel,
     clientId,
     scope,
     resource,
@@ -307,4 +310,26 @@ it("rejects changed issuer interaction, account mismatch and revoked Auth contin
     await f.send({ action: "allow", csrf: login!.csrf, consent: consentId }),
   ).toBeNull();
   expect(f.approve).not.toHaveBeenCalled();
+});
+
+it("restarts account selection with the original authorization request and consumes the old interaction", async () => {
+  const f = fixture();
+  const login = await f.show();
+  await f.send({ action: "login", csrf: login!.csrf });
+  f.nextPrompt();
+  const review = await f.show();
+  const restart = await f.send({
+    action: "switch",
+    csrf: review!.csrf,
+    resource: "https://other.example.invalid/mcp",
+  });
+  const target = new URL(restart!);
+  expect(target.origin + target.pathname).toBe(issuer + "/auth");
+  expect(Object.fromEntries(target.searchParams)).toEqual({
+    ...f.params,
+    prompt: "login consent",
+  });
+  expect(f.sessions.size).toBe(0);
+  expect(f.consent.decideById).not.toHaveBeenCalled();
+  expect(await f.send({ action: "allow", csrf: review!.csrf, consent: consentId })).toBeNull();
 });

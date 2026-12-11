@@ -5,6 +5,9 @@
 !backend/**
 !mcp/
 !mcp/**
+!browser/
+!browser/auth-consent/
+!browser/auth-consent/**
 !src/
 !src/**
 !docs/
@@ -12,7 +15,10 @@
 !docs/mcp/**
 !assets/
 !assets/TripXO-AppIcon.png
+!assets/google-sign-in-mark.png
 !scripts/
+!scripts/auth/
+!scripts/auth/build-oauth-consent.mjs
 !scripts/source-pdf-v2-linux/
 !scripts/source-pdf-v2-linux/profile.mjs
 **/node_modules
