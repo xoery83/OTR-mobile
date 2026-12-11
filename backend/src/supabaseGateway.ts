@@ -704,8 +704,14 @@ function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: 
     input: ExpenseCommandRequest,
     execute?: PreparedExpenseExecutor,
   ) {
+    let freshBusinessMutation = !execute;
+    const executeWithProof: PreparedExpenseExecutor | undefined = execute && (async (prepared) => {
+      const result = await execute(prepared);
+      freshBusinessMutation = result.freshBusinessMutation === true;
+      return result;
+    });
     const result = ledgerExpenseMutationResponseSchema.parse(
-      await executeExpenseCommand(service, userId, tripId, expenseId, key, input, null, true, execute),
+      await executeExpenseCommand(service, userId, tripId, expenseId, key, input, null, true, executeWithProof),
     );
     const receipt = result.receipt;
     if (
@@ -719,8 +725,10 @@ function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: 
       receipt.canonicalRevision !== result.revision
     )
       throw new Error("Typed Expense receipt correlation failed.");
-    wakeForExpense(result);
-    await tryEvaluateLedgerReviewV2(service, tripId);
+    if (freshBusinessMutation) {
+      wakeForExpense(result);
+      await tryEvaluateLedgerReviewV2(service, tripId);
+    }
     return result;
   }
 

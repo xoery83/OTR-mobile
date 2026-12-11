@@ -53,6 +53,10 @@ For each platform, use a distinct synthetic Trip.XO account and newly registered
 
 The two client IDs, candidate MCP URL and exact ChatGPT callback must come from the isolated deployment/registration record. Enter any client secrets only in the owning platform configuration. Keep secrets and tokens out of acceptance evidence.
 
+## Typed Expense receipt recovery
+
+The isolated Expense writer uses the canonical Ledger idempotency lock to distinguish a new business revision from a recovered receipt. A confirmed new revision can trigger derived Ledger Review and the configured rate scanner wake after commit. Recovery and uncertain commits leave those actions to their owning refresh and scanner paths. The original Receipt stays unchanged. After the base Expense authority, install `expenseCommitEvidenceAuthority.sql` before enabling the new Backend. It adds a scoped procedure and retains the former procedure and response format for rollback. The installation checks the exact canonical writer body whose idempotency lock it shares. The existing Backend rate-demand scanner is required when accepting unattended rate progression.
+
 ## Rollback and restore
 
 Stop candidate issuance, hide the candidate entry from discovery, fail closed on its protected resource and mark unsupported status as unavailable. Retain the existing App identity and data. If rolling back state to a prior backup, do not re-enable the same reference-token namespace until the complete durable revocation history has been proven current. The fallback restore procedure stops all candidate processes, calls revokeRestoredIssuerState for the exact issuer on the restored database, verifies the old Grant and Reader observation are ineligible, switches to an unused index key and requires fresh authorization. Rotate session cookies before opening traffic. Do not run restore fencing on a live issuer. Obtain explicit authorization before any real migration or failover. Do not reuse or exchange historical hosted OAuth tokens or restore a weaker validation path.
