@@ -1094,6 +1094,7 @@ it("opens the approved private ChatGPT plugin from a focused Import draft and re
     provider("ChatGPT").onPress();
     await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url));
     expect(state.copyPrompt).not.toHaveBeenCalled();
+    state.keyboardListeners.keyboardDidShow({ endCoordinates: { height: 64 } });
     state.nodes.find(node => node.title === t("capture.composer.aiTitle")).onBack();
     const returned = render(snapshot, 1, input);
     expect(returned.html).toContain(attachment.name);

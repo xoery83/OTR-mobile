@@ -4,7 +4,7 @@ import { SheetHeader } from "@/components/SheetHeader";
 import { AppIcon } from "@/components/AppIcon";
 import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActionSheetIOS,
   Alert,
@@ -125,10 +125,6 @@ export function CaptureComposer({
     "composer",
   );
   const sheetExit = useContext(ManualItineraryExitContext);
-  useEffect(() => {
-    if (hosted && visible && page === "ai")
-      return sheetExit?.registerChildClose?.(() => setPage("composer"));
-  }, [hosted, visible, page, sheetExit]);
   const languageMenu = useRef<{ sessionId: string; presented: boolean } | null>(null);
   const listening = voice.state.status === "listening";
   const activeLanguage = listening ? voice.state.language : undefined;
@@ -187,6 +183,16 @@ export function CaptureComposer({
   const [targetError, setTargetError] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [editorFocused, setEditorFocused] = useState(false);
+  const returnFromAi = useCallback(() => {
+    // The old editor unmounted, so its native blur/hide events may not arrive.
+    setEditorFocused(false);
+    setKeyboardHeight(0);
+    setPage("composer");
+  }, []);
+  useEffect(() => {
+    if (hosted && visible && page === "ai")
+      return sheetExit?.registerChildClose?.(returnFromAi);
+  }, [hosted, visible, page, sheetExit, returnFromAi]);
   const keyboardVisible = keyboardHeight > 0;
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", (event) => setKeyboardHeight(event.endCoordinates.height));
@@ -282,7 +288,8 @@ export function CaptureComposer({
     if (page === "composer" || content != null) {
       voice.close();
       (onBack ?? onParentBack ?? onClose)();
-    } else setPage("composer");
+    } else if (page === "ai") returnFromAi();
+    else setPage("composer");
   };
   useEffect(() => {
     if (content != null || page !== "composer") closeVoice();
@@ -810,9 +817,6 @@ export function CaptureComposer({
     onPress: () => {
       if (locked || previewBusy) return;
       Keyboard.dismiss();
-      // The editor unmounts on the AI page, so native blur/hide events may not arrive.
-      setEditorFocused(false);
-      setKeyboardHeight(0);
       setMenu(false);
       setPage("ai");
     },
