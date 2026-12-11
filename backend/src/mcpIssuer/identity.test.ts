@@ -1,0 +1,175 @@
+import { generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { describe, expect, it, vi } from "vitest";
+import { createMcpIssuerContinuityRead, createSupabaseMcpIdentity } from "./identity";
+
+const issuer = "https://auth.example.invalid/auth/v1";
+const accountId = "53924c92-e104-4b90-bc4c-cb21fce5a935";
+const otherAccount = "505b9765-84a0-4fa2-b37a-a231bb31065f";
+const authSessionId = "1107607b-61db-452a-b04c-d148327943f2";
+const startTime = Date.UTC(2026, 11, 1);
+const signal = new AbortController().signal;
+
+async function fixture() {
+  const { privateKey, publicKey } = await generateKeyPair("ES256");
+  let now = startTime;
+  const token = (extra: JWTPayload = {}) =>
+    new SignJWT({
+      iss: issuer,
+      sub: accountId,
+      aud: "authenticated",
+      session_id: authSessionId,
+      role: "authenticated",
+      is_anonymous: false,
+      iat: startTime / 1000,
+      exp: startTime / 1000 + 60,
+      ...extra,
+    })
+      .setProtectedHeader({ alg: "ES256", typ: "JWT" })
+      .sign(privateKey);
+  const request = vi.fn<typeof fetch>(async () =>
+    Response.json({ id: accountId, is_anonymous: false }),
+  );
+  const readContinuity = vi.fn<
+    Parameters<typeof createSupabaseMcpIdentity>[0]["readContinuity"]
+  >(async () => "ACTIVE");
+  const identity = createSupabaseMcpIdentity({
+    issuer,
+    key: async () => publicKey,
+    publishableKey: "sb_publishable_local_fixture",
+    readContinuity,
+    request,
+    now: () => now,
+    maxLifetimeMs: 120_000,
+  });
+  return {
+    identity,
+    token,
+    request,
+    readContinuity,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+describe("MCP issuer Supabase identity continuity", () => {
+  it("binds the verified first-party session without persisting its token", async () => {
+    const f = await fixture();
+    const bearer = await f.token();
+    const result = await f.identity.bindLogin(bearer, signal);
+    expect(result).toEqual({
+      authIssuer: issuer,
+      accountId,
+      authSessionId,
+      authenticatedAt: startTime,
+      loginExpiresAt: startTime + 60_000,
+      expiresAt: startTime + 120_000,
+    });
+    expect(f.request).toHaveBeenCalledWith(
+      new URL(issuer + "/user"),
+      expect.objectContaining({
+        redirect: "error",
+        headers: {
+          apikey: "sb_publishable_local_fixture",
+          authorization: "Bearer " + bearer,
+        },
+      }),
+    );
+    expect(f.readContinuity).toHaveBeenCalledWith(
+      { authIssuer: issuer, accountId, authSessionId },
+      expect.any(AbortSignal),
+    );
+    f.advance(61_000);
+    expect(await f.identity.check(result!, signal)).toBe("ACTIVE");
+    expect(await f.identity.bindLogin(bearer, signal)).toBeNull();
+    expect(f.request).toHaveBeenCalledTimes(1);
+    f.advance(60_000);
+    expect(await f.identity.check(result!, signal)).toBe("EXPIRED");
+    expect(f.readContinuity).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { aud: ["authenticated", "https://mcp.example.invalid/mcp"] },
+    { client_id: "non-first-party-client" },
+    { scope: "openid" },
+    { is_anonymous: true },
+    { session_id: "not-a-session" },
+    { iss: "https://other.example.invalid/auth/v1" },
+  ])(
+    "rejects a signed token outside the exact first-party contract (%j)",
+    async (claims) => {
+      const f = await fixture();
+      expect(await f.identity.bindLogin(await f.token(claims), signal)).toBeNull();
+      expect(f.request).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not bind a mismatched or banned live account", async () => {
+    const f = await fixture();
+    const bearer = await f.token();
+    f.request.mockResolvedValueOnce(
+      Response.json({ id: otherAccount, is_anonymous: false }),
+    );
+    expect(await f.identity.bindLogin(bearer, signal)).toBeNull();
+    f.request.mockResolvedValueOnce(
+      Response.json({
+        id: accountId,
+        is_anonymous: false,
+        banned_until: new Date(startTime + 86_400_000).toISOString(),
+      }),
+    );
+    expect(await f.identity.bindLogin(bearer, signal)).toBeNull();
+    expect(f.readContinuity).not.toHaveBeenCalled();
+  });
+
+  it("separates authoritative revoke and deactivation from unavailability", async () => {
+    const f = await fixture();
+    const bearer = await f.token();
+    const result = await f.identity.bindLogin(bearer, signal);
+    expect(result).not.toBeNull();
+    f.readContinuity.mockResolvedValueOnce("REVOKED").mockResolvedValueOnce("DISABLED");
+    expect(await f.identity.check(result!, signal)).toBe("REVOKED");
+    expect(await f.identity.check(result!, signal)).toBe("DISABLED");
+    f.readContinuity.mockRejectedValue(new Error("database connection detail"));
+    expect(await f.identity.check(result!, signal)).toBe("UNKNOWN");
+    await expect(f.identity.bindLogin(bearer, signal)).rejects.toThrow(
+      "MCP_ISSUER_IDENTITY_UNAVAILABLE",
+    );
+    expect(
+      await f.identity.check({ ...result!, expiresAt: startTime + 500_000 }, signal),
+    ).toBe("UNKNOWN");
+    expect(
+      await f.identity.check(
+        { ...result!, authIssuer: "https://other.example.invalid/auth/v1" },
+        signal,
+      ),
+    ).toBe("UNKNOWN");
+  });
+
+  it("distinguishes expired or rejected login proof from Auth outages", async () => {
+    const f = await fixture();
+    const bearer = await f.token();
+    f.request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    expect(await f.identity.bindLogin(bearer, signal)).toBeNull();
+    f.request.mockRejectedValueOnce(new Error("unexpected upstream response"));
+    await expect(f.identity.bindLogin(bearer, signal)).rejects.toThrow(
+      "MCP_ISSUER_IDENTITY_UNAVAILABLE",
+    );
+  });
+
+  it("accepts only a single known result from the private Auth SQL function", async () => {
+    const query = vi.fn(async () => ({ rows: [{ status: "ACTIVE" }] }));
+    const read = createMcpIssuerContinuityRead({ authIssuer: issuer, query });
+    const scope = { authIssuer: issuer, accountId, authSessionId };
+    expect(await read(scope, signal)).toBe("ACTIVE");
+    expect(query).toHaveBeenCalledWith(
+      "SELECT mcp_oauth_state.mcp_issuer_identity_is_current($1::uuid, $2::uuid) AS status",
+      [accountId, authSessionId],
+      signal,
+    );
+    query.mockResolvedValueOnce({ rows: [{ status: "unexpected" }] });
+    expect(await read(scope, signal)).toBe("UNKNOWN");
+    expect(await read({ ...scope, accountId: "invalid" }, signal)).toBe("UNKNOWN");
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+});

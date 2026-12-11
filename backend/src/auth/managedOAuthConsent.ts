@@ -4,18 +4,16 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { corePgMaxWaiters } from "../tripCoreV2PgConnection";
 import type { ManagedConsentQuery } from "../managedWriteAdmission";
-const verifiedManagedOAuthSessionSchema = z.strictObject({
-  issuer: z.literal("https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1"),
+const hostedIssuer = "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1";
+const oauthSessionSchema = z.strictObject({
+  issuer: z.url(),
   accountId: z.uuid(),
   clientId: z.uuid(),
   sessionId: z.uuid(),
   expiresAt: z.number().int().positive(),
 });
-type VerifiedManagedOAuthSession = z.infer<typeof verifiedManagedOAuthSessionSchema>;
-const sessionBinding = verifiedManagedOAuthSessionSchema
-  .omit({ expiresAt: true })
-  .strip();
-type ManagedNativeGrantSnapshot = z.infer<typeof sessionBinding>;
+type VerifiedManagedOAuthSession = z.infer<typeof oauthSessionSchema>;
+type ManagedNativeGrantSnapshot = Omit<VerifiedManagedOAuthSession, "expiresAt">;
 type ManagedOAuthReadPort = {
   query(sql: string, parameters: readonly string[]): Promise<{ rows: unknown[] }>;
 };
@@ -85,7 +83,17 @@ function readFailureDiagnostic(error: unknown) {
 export function createManagedOAuthConsent(
   connection: ManagedConsentConnection,
   currentPolicy: () => ManagedConsentPolicy,
+  options?: Readonly<{ issuer: string }>,
 ) {
+  const issuer = options?.issuer ?? hostedIssuer;
+  const issuerUrl = new URL(issuer);
+  if (issuerUrl.protocol !== "https:" || issuerUrl.username || issuerUrl.password ||
+      issuerUrl.search || issuerUrl.hash || (options && issuer === hostedIssuer)) {
+    throw new Error("INVALID_MANAGED_CONSENT_ISSUER");
+  }
+  const isHosted = options === undefined;
+  const verifiedManagedOAuthSessionSchema = oauthSessionSchema.extend({ issuer: z.literal(issuer) });
+  const sessionBinding = verifiedManagedOAuthSessionSchema.omit({ expiresAt: true }).strip();
   const transaction = async <T>(
     signal: AbortSignal,
     work: (lease: ManagedOAuthReadPort & { retire(): void }) => Promise<T>,
@@ -205,12 +213,14 @@ export function createManagedOAuthConsent(
         randomUUID(),
         hash(randomBytes(32).toString("hex")),
         key,
-        JSON.stringify({ accountId, sessionId }),
+        JSON.stringify(isHosted ? { accountId, sessionId } : { issuer, accountId, sessionId }),
       ],
     );
     const locked = await lease.query(
-      `SELECT state AS session_state FROM public.otr_mcp_managed_consents WHERE session_key=$1 FOR UPDATE`,
-      [key],
+      `SELECT state AS session_state FROM public.otr_mcp_managed_consents WHERE session_key=$1` +
+        (isHosted ? " AND oauth_session->>'issuer' IS NULL" : " AND oauth_session->>'issuer'=$2") +
+        " FOR UPDATE",
+      isHosted ? [key] : [key, issuer],
     );
     if (locked.rows.length !== 1) return failure();
     return z
@@ -465,8 +475,9 @@ export function createManagedOAuthConsent(
           `UPDATE public.otr_mcp_managed_consents
           SET state='REVOKED', decided_at=coalesce(decided_at,clock_timestamp()), revoked_at=clock_timestamp()
           WHERE oauth_session->>'accountId'=$1 AND oauth_session->>'sessionId'=$2
+            AND (oauth_session->>'issuer'=$3 OR ($4::boolean AND oauth_session->>'issuer' IS NULL))
             AND state IN ('PENDING','APPROVED','SESSION_OPEN')`,
-          [accountId, sessionId],
+          [accountId, sessionId, issuer, String(isHosted)],
         );
         return { sessionId, state: "REVOKED" as const };
       });
@@ -474,6 +485,7 @@ export function createManagedOAuthConsent(
     async isConnectionCurrent(
       account: string, client: string, grantedAt: string, signal: AbortSignal,
     ) {
+      if (!isHosted) return false;
       const input = [z.uuid().parse(account), z.uuid().parse(client),
         verifiedManagedOAuthSessionSchema.shape.issuer.value, policy().policyHash,
         z.iso.datetime({ offset: true }).parse(grantedAt)];
@@ -489,6 +501,7 @@ export function createManagedOAuthConsent(
     async observeConnectionBearer(
       session: VerifiedManagedOAuthSession, evidenceId: string, signal: AbortSignal,
     ) {
+      if (!isHosted) return failure();
       session = verifiedManagedOAuthSessionSchema.parse(session);
       const id = z.uuid().parse(evidenceId);
       const current = policy();

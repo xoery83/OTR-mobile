@@ -1,0 +1,76 @@
+import { createBetaMcpHandler } from "../../../mcp/beta";
+import { protectedResourceMetadata } from "../../../mcp/oauth";
+import {
+  mcpConnectionsPath,
+  type mcpConnectionsSchema,
+} from "../../../src/data/auth/mcpConnectionStatus";
+import { authenticateNormalAccount, type DevBackendGateway } from "../app";
+import { createMcpIssuerAuthorization } from "./authorization";
+import type { z } from "zod";
+
+type BetaOptions = Parameters<typeof createBetaMcpHandler>[0];
+
+export function createMcpIssuerResourceHost(options: {
+  issuer: string;
+  resource: string;
+  authorizer: ReturnType<typeof createMcpIssuerAuthorization>;
+  gateway: DevBackendGateway;
+  readConnections: (
+    accountId: string,
+    signal: AbortSignal,
+  ) => Promise<z.infer<typeof mcpConnectionsSchema>>;
+  operationApproval: NonNullable<BetaOptions["operationApproval"]>;
+  riskAdmission: NonNullable<BetaOptions["riskAdmission"]>;
+  enabled: () => boolean;
+}) {
+  const { issuer, resource } = options;
+  const origin = new URL(resource).origin;
+  const connectionsURL = new URL(mcpConnectionsPath, origin).href;
+  const oauth = protectedResourceMetadata(resource, issuer, {
+    read: ["openid"],
+    write: ["openid"],
+  });
+  const mcp = createBetaMcpHandler({
+    resource,
+    oauth,
+    authorize: options.authorizer,
+    observeSuccessfulRead: options.authorizer.observeSuccessfulRead,
+    riskBasedWrites: true,
+    requireFirstPartyL3: true,
+    operationApprovalCapability: "otr.trip.delete",
+    operationApproval: options.operationApproval,
+    riskAdmission: options.riskAdmission,
+    preserveCompletedWriteReceipt: true,
+  });
+  const headers = { "Cache-Control": "private, no-store" };
+
+  return async (request: Request): Promise<Response | null> => {
+    const { url } = request;
+    if (url !== oauth.metadataUrl && url !== connectionsURL && url !== resource)
+      return null;
+    if (!options.enabled()) return new Response(null, { status: 503, headers });
+
+    const metadata = oauth.handle(request);
+    if (metadata) return metadata;
+    if (url === resource) return mcp(request);
+
+    if (request.method !== "GET") {
+      return new Response(null, { status: 405, headers: { ...headers, Allow: "GET" } });
+    }
+    try {
+      const account = await authenticateNormalAccount(request, options.gateway);
+      return Response.json(await options.readConnections(account.id, request.signal), {
+        headers,
+      });
+    } catch (cause) {
+      const status =
+        typeof cause === "object" &&
+        cause &&
+        "status" in cause &&
+        (cause.status === 401 || cause.status === 403)
+          ? cause.status
+          : 503;
+      return new Response(null, { status, headers });
+    }
+  };
+}

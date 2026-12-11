@@ -1,0 +1,1 @@
+{"name":"@otr/mcp-issuer","version":"0.0.0","private":true,"type":"module","engines":{"node":"24.x"},"dependencies":{"oidc-provider":"9.16.1"}}

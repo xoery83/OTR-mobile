@@ -1,3 +1,7 @@
+## MCP-AUTH-V2 isolated integration — 11 December 2026 NZDT
+
+The Owner approved formal source integration of oidc-provider 9.16.1. See the [integration record](mcp/MCP_AUTH_V2_INTEGRATION.md), [candidate runbook](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) and [SEC01 work items](mcp/SEC01_MCP_AUTH_V2.md). The new issuer remains a draft candidate on the isolated integration branch. Local OAuth and PostgreSQL tests passed with synthetic approvals. Real platform credentials, full Storage/RLS, proof of account lifetime behavior, deployment and migration remain open. Existing Sydney configuration stays in place pending separate approval.
+
 ## MCP client admission and resource binding — 11 December 2026 NZDT
 
 - The multi-client code candidate admits registered Client ID and exact HTTPS callback pairs for persistent managed OAuth. Existing single-client configuration remains supported. The same admission applies to signed MCP access, business Consent, the connection Reader and trusted approval. Local regression and independent review passed. Sydney configuration is unchanged. Fresh managed consent re-entry that returns a callback without an issuer-verified Client ID fails closed with the multi-client list. Validate existing ChatGPT re-entry before migration.
