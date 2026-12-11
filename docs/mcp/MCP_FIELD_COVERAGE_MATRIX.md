@@ -60,5 +60,5 @@ Codex-driven sample. [Timed P6 readback](MCP_CONSUMER_TASK_E2E.md#c04-foreground
 The same physical QA1054 Item then advanced from revision 3 to 4 after
 an authorized Native session-label edit. MCP readback matched the same
 Item and preserved every other projected business field. The original
-receipt recorded only the session-label field-state change.
+receipt matched. The Item audit showed only the session-label field-state change.
 [Reverse readback](MCP_CONSUMER_TASK_E2E.md#c04-native-to-mcp-p6-reverse-update--11-december-2026-nzdt).
