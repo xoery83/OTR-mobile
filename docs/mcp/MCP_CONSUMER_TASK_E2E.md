@@ -34,6 +34,27 @@ the Reader. No platform refresh or revoke was inferred from that result. In the
 next expense conversation, Claude Free hit its quota before Preview and its
 page reported 15:10 NZDT. No Expense Apply was submitted.
 
+The isolated PostgreSQL readback later found the prior Claude Grant and one
+unconsumed Refresh Token artifact still present. The 3,600-second
+identity and effective Grant binding had both expired, with no live Access
+Token or fresh observation. Reconnect through formal Consent after the
+quota opens. Exercise actual platform refresh before the new binding
+expires. This readback did not submit the platform's Refresh Token.
+
+A loopback qualification exercised the real provider token endpoint with
+in-memory synthetic Grants and tokens. With stored
+Refresh Token expiry still in the future and authoritative usability
+expired, the endpoint returned HTTP 400 `invalid_grant`, emitted no
+Access Token and did not consume the Refresh Token. A separate current
+authority control returned HTTP 200, rotated to a new token pair and
+retained the same Account, Client and exact Resource when the refresh
+request omitted Resource. Injected authority unavailability returned
+HTTP 503 `temporarily_unavailable` before token consumption. The same
+synthetic credential rotated after the dependency recovered. Auth
+qualification runs the packaged issuer and authority logic with synthetic
+bindings, Consent and session continuity. Real Claude and ChatGPT refresh
+remain open.
+
 ### Physical iPad and existing ChatGPT control
 
 The signed QA1063 isolation build (`art.xoery.otr.mcpqa`) completed ordinary
