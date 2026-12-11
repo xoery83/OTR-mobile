@@ -112,7 +112,7 @@ access or direct SELECT on Auth sessions. The new Writer
 was healthy with both runtime asset hashes verified. The prior Writer
 was retained stopped for rollback. Public health, resource discovery and
 Consent returned 200. Anonymous MCP and connection Reader returned 401.
-Authenticated refreshed-bearer status and Native UI readback remain open.
+Authenticated refreshed-bearer status and Native UI readback were still open at this checkpoint. See the QA1054 verification below.
 
 **Post-deploy controls.** The existing synthetic C04 Codex connection
 returned the expected Account from a normal context read in 2.129 seconds.
@@ -139,8 +139,8 @@ Sydney's current public Consent config and one normal registered QA email
 OTP, an independent first-party session verified the exact C04 Account.
 The Auth-owned Reader returned HTTP 200 in 357 ms with ChatGPT CONNECTED
 and Claude UNAVAILABLE. This happened while the original snapshot bearer
-was still valid, so refreshed-bearer behavior and the positive iPad tag
-remain open. Only the newly established first-party QA session was closed;
+was still valid. The later QA1054 verification below covers the refreshed
+bearer and positive iPad tag. Only the newly established first-party QA session was closed;
 its refresh revocation was confirmed.
 
 The same first-party session read the exact revision-2 P6 object (HTTP 200,
@@ -170,6 +170,73 @@ CONNECTED and Claude UNAVAILABLE (HTTP 200, 435 ms). The first-party QA
 session was closed with its refresh revoked. No business write was submitted
 during these readbacks. Native rendering, update timing and refreshed
 consumer-bearer evidence remain open.
+
+## QA1054 refreshed ChatGPT client and physical iPad status — 11 December 2026 NZDT
+
+After the ordinary C04 email sign-in on QA1053, Settings → AI Connections
+→ ChatGPT → App yielded HTTP 200 (212 ms at the Writer) with no tag.
+React Native's AbortSignal lacked `throwIfAborted`, reproducing the discarded
+result in a focused test. [PR #497](https://github.com/xoery83/OTR-mobile/pull/497)
+uses the compatible cancellation check and preserves account isolation
+and the existing request cadence. Independent review, 47 focused tests,
+typecheck and [Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48719553768)
+passed. Signed QA1054 matches Main `6c4ad2b4e06fc5db249849621d4c2fa9571d7094`.
+It was installed in place on the same physical iPad. QA1053 is retained.
+
+At 05:26:55 UTC the Sydney catalog showed one current C04 Consent,
+an expired original bearer snapshot, one issuer refresh after Consent
+and one persisted refreshed-bearer proof. No provider token was extracted
+and no lifetime was changed. The existing Codex connection for this
+ChatGPT Client read the same P6 revision 3 in 2084 ms. A separate ordinary
+QA first-party login read the Reader in 281 ms with the exact C04 Account,
+ChatGPT CONNECTED and Claude UNAVAILABLE. That separate session was closed.
+
+QA1054 Settings → AI Connections → ChatGPT → App showed the ChatGPT
+Connected tag at 05:28:33 UTC without an Account change. Import → AI
+Connections used the same verified C04 evidence and showed the tag at
+05:29:13 UTC. One external handoff from Import returned to the same
+Composer with the same unsent synthetic text and target Trip. This sample
+used a text draft. Attachment and distinct App-first install acceptance
+retain their own scope. The external Safari identity was the existing
+independent test identity; the positive Native status derived from the
+authorized C04 ChatGPT Client connection exercised through Codex.
+[Settings result](acceptance/NATIVE_V4_IPAD_QA1054_SETTINGS_CONNECTED.png).
+[Import result](acceptance/NATIVE_V4_IPAD_QA1054_IMPORT_CONNECTED.png).
+[Import draft after return](acceptance/NATIVE_V4_IPAD_QA1054_IMPORT_DRAFT_RETURN.png).
+
+## C04 foreground P6 note update — 11 December 2026 NZDT
+
+On physical iPad QA1053 the tester entered the synthetic C04 email and the
+authorized operator completed one email OTP on the stock Trip.XO sign-in
+screen. The existing synthetic C04 Trip and P6 Activity opened on the
+iPad. At revision 2, the Activity detail showed the authored time and
+zone, venue/address, entry location, session label, separate admission
+and Trip notes and whole-group participation.
+
+While the same detail stayed foregrounded and with no iPad interaction,
+the authorized Codex MCP connection previewed and applied one non-destructive
+L1 notes-only edit. Preview took 900 ms and used operation
+`425ccb73-1a19-417e-bc39-d7cbb6cbe383` with digest
+`dff5e848b27dfac02cbc479d73348fcddd9551138b090f87f752a55bcab0cdff`.
+Apply took 1990 ms, changed just the existing Item from revision 2 to 3,
+and created no objects. The original APPLIED receipt
+`f819a962-b28d-4793-abf2-038ff95e83ca` was recovered in a separate call with
+exact receipt hash `e0cc6cedbbf494e43561a4084c504a52456d90eff2460890704ecddbf191206b`.
+The MCP read changed only description and revision. Independent first-party
+readback matched all 19 business field groups (356 ms) and the exact receipt
+(132 ms), both HTTP 200. Its separate first-party QA session was closed.
+
+The receipt committed at 05:21:07.611405 UTC. Timestamped consecutive
+DeviceHub captures showed the old note in frame 026 (05:21:09.356873 to
+05:21:09.500791) and the appended note in frame 027 (05:21:09.806173 to
+05:21:09.943873). The conservative upper bound is 3.42 s including up to
+1.087 s of database/Mac clock offset bounded by the bracketing request
+timestamps. No manual refresh, navigation, or background/foreground cycle
+occurred within the capture window. This passes the 15-second target for
+this Codex-to-Native P6 sample, covering actual rendered visibility.
+Independent ChatGPT/Claude consumer runs, other fields/families and the
+reverse update remain separate.
+[First visible iPad frame](acceptance/NATIVE_V4_IPAD_C04_P6_FOREGROUND_NOTE.png).
 
 ## C04 P6 notes edit control — 11 December 2026 NZDT
 

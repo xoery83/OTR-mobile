@@ -50,3 +50,8 @@ revision, category and note. The original receipt matched. Native visibility
 and timing remain open.
 [First-party parity readback](MCP_CONSUMER_TASK_E2E.md#sydney-refreshed-bearer-status-rollout--11-december-2026-nzdt)
 [Original MCP edit and receipt](MCP_CONSUMER_TASK_E2E.md#c04-p6-notes-edit-control--11-december-2026-nzdt)
+
+
+The later revision-3 notes-only edit matched all 19 groups independently.
+Its foreground physical iPad first-render upper bound was 3.42 s in one
+Codex-driven sample. [Timed P6 readback](MCP_CONSUMER_TASK_E2E.md#c04-foreground-p6-note-update--11-december-2026-nzdt).
