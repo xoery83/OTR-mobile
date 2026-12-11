@@ -814,7 +814,7 @@ function json(status: number, body: unknown) {
   });
 }
 
-function getBearerToken(request: Request) {
+export function getBearerToken(request: Request) {
   const header = request.headers.get("authorization");
   const match = header?.match(/^Bearer ([^\s]+)$/);
   if (!match) throw new HttpError(401, "AUTH_REQUIRED", "Authentication is required.");

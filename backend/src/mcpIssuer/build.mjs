@@ -40,7 +40,7 @@ await build({
         'export { createTripPgStorage, createTripParentReceiptPgReader } from "../tripCreatePgStorage.ts"',
         'export { createTripMetadataV2PgStorage } from "../tripMetadataV2PgStorage.ts"',
         'export { createCorePgHttpConnection } from "../tripCoreV2PgHttpConnection.ts"',
-        'export { createSupabaseDevGateway } from "../supabaseGateway.ts"',
+        'export { createSupabaseMcpCandidateGateway } from "../supabaseGateway.ts"',
         'export { betaCapabilities } from "../../../mcp/beta.ts"',
       )
       .join("\n"),

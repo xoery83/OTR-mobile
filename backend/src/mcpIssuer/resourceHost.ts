@@ -4,7 +4,8 @@ import {
   mcpConnectionsPath,
   type mcpConnectionsSchema,
 } from "../../../src/data/auth/mcpConnectionStatus";
-import { authenticateNormalAccount, type DevBackendGateway } from "../app";
+import { getBearerToken } from "../app";
+import type { createSupabaseMcpIdentity } from "./identity";
 import { createMcpIssuerAuthorization } from "./authorization";
 import type { z } from "zod";
 
@@ -14,7 +15,7 @@ export function createMcpIssuerResourceHost(options: {
   issuer: string;
   resource: string;
   authorizer: ReturnType<typeof createMcpIssuerAuthorization>;
-  gateway: DevBackendGateway;
+  identity: Pick<ReturnType<typeof createSupabaseMcpIdentity>, "bindLogin">;
   readConnections: (
     accountId: string,
     signal: AbortSignal,
@@ -68,8 +69,9 @@ export function createMcpIssuerResourceHost(options: {
       return new Response(null, { status: 405, headers: { ...headers, Allow: "GET" } });
     }
     try {
-      const account = await authenticateNormalAccount(request, options.gateway);
-      return Response.json(await options.readConnections(account.id, request.signal), {
+      const account = await options.identity.bindLogin(getBearerToken(request), request.signal);
+      if (!account) return new Response(null, { status: 401, headers });
+      return Response.json(await options.readConnections(account.accountId, request.signal), {
         headers,
       });
     } catch (cause) {

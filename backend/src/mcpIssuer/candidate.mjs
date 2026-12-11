@@ -198,7 +198,7 @@ export function createMcpIssuerCandidate({
       browser: browser.attach({ provider, approve }),
     }),
     resourceHttp: createMcpIssuerResourceHost({
-      gateway: resourcePorts.dependencies.gateway,
+      identity,
       issuer,
       resource,
       authorizer: authorize,
