@@ -131,17 +131,20 @@ test("mounted candidate preflights Expense once and closes owning resources on r
   const expenseConnection = {};
   const calls = [];
   let ready = true;
+  const observesExpenseWriterPlacement = async () => true;
   const api = {
     expenseConnection,
     createSupabaseMcpCandidateGateway: () => ({}),
     createMcpIssuerDeploymentPorts: () => ({
       readiness: async () => true,
+      observesExpenseWriterPlacement,
       close: async () => { calls.push("close-pools"); },
     }),
     closeBusiness: async () => { calls.push("close-business"); },
-    async assertMcpIssuerExpenseWriterReady(connection, database) {
+    async assertMcpIssuerExpenseWriterReady(connection, database, observesPlacement) {
       assert.equal(connection, expenseConnection);
       assert.equal(database, "isolated");
+      assert.equal(observesPlacement, observesExpenseWriterPlacement);
       calls.push("probe");
       if (!ready) throw Error("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
     },

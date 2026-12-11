@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { BackendError } from "../app";
 import type { ManagedWriteAdmission } from "../managedWriteAdmission";
@@ -57,10 +58,14 @@ const expenseWriterProcedures = [
   "mcp_oauth_state.mcp_issuer_lock_write_consent(text,uuid,text,uuid,uuid,text,text,text)",
 ];
 
+export type ExpenseWriterPlacement = readonly [keyHigh: number, keyLow: number, writerPid: number];
+
 export async function assertMcpIssuerExpenseWriterReady(
   connection: CorePgConnection,
   database: string,
+  observesPlacement: (probe: ExpenseWriterPlacement, signal: AbortSignal) => Promise<boolean>,
 ): Promise<void> {
+  const signal = AbortSignal.timeout(5000);
   try {
     await connection.withLease(async (lease) => {
       try {
@@ -85,6 +90,18 @@ export async function assertMcpIssuerExpenseWriterReady(
         );
         if (rows.length !== 1 || rows[0].ready !== true)
           throw Error("Expected isolated Expense writer authority is missing.");
+        // The two-int keyspace is separate from the canonical Expense bigint locks.
+        const keyHigh = randomInt(0, 2 ** 31);
+        const keyLow = randomInt(0, 2 ** 31);
+        const { rows: [probe] } = await lease.query(
+          `SELECT pg_catalog.pg_try_advisory_xact_lock($1::integer, $2::integer) AS acquired,
+                  pg_catalog.pg_backend_pid() AS pid`,
+          [keyHigh, keyLow],
+        );
+        if (probe?.acquired !== true || typeof probe.pid !== "number" ||
+            !(await observesPlacement([keyHigh, keyLow, probe.pid], signal)))
+          throw Error("OAuth state and authority could not verify the Expense writer database.");
+        signal.throwIfAborted();
         await lease.query("COMMIT");
       } catch (error) {
         try {
@@ -94,7 +111,7 @@ export async function assertMcpIssuerExpenseWriterReady(
         }
         throw error;
       }
-    }, { signal: AbortSignal.timeout(5000) });
+    }, { signal });
   } catch (cause) {
     throw new Error("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY", { cause });
   }
