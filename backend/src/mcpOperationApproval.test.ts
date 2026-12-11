@@ -348,3 +348,35 @@ it.each([
     .rejects.toMatchObject({ status, code: "OPERATION_APPROVAL_UNAVAILABLE" });
   expect(sql).toEqual(["BEGIN", expect.stringContaining("mcp_managed_l3_trip_delete_approval"), "ROLLBACK"]);
 });
+
+it("holds candidate authority inside the decision transaction and never calls DECIDE after revocation", async () => {
+  const row = fixture().row();
+  const signal = new AbortController().signal;
+  let valid = false;
+  const events: string[] = [];
+  const lease = {
+    retire: async () => {},
+    query: async (sql: string) => {
+      events.push(sql.startsWith("SELECT") ? "DECIDE" : sql);
+      return { rows: [{ result: row }] };
+    },
+  };
+  const store = createMcpOperationApprovalStore(
+    { withLease: async (work) => work(lease) },
+    "MANAGED_L3_TRIP_DELETE",
+    async (expected, activeSignal, transaction) => {
+      expect(expected).toBe(row);
+      expect(activeSignal).toBe(signal);
+      expect(transaction).toBe(lease);
+      events.push("VERIFY");
+      return valid;
+    },
+  );
+  const decide = () => store("DECIDE", row.accountId, row.id, null, true, randomUUID(), { row, signal });
+  await expect(decide()).rejects.toMatchObject({ status: 404 });
+  expect(events).toEqual(["BEGIN", "VERIFY", "ROLLBACK"]);
+  valid = true;
+  events.length = 0;
+  await expect(decide()).resolves.toEqual(row);
+  expect(events).toEqual(["BEGIN", "VERIFY", "DECIDE", "COMMIT"]);
+});

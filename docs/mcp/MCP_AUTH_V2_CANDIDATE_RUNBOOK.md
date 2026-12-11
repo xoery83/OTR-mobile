@@ -12,6 +12,8 @@ Configure the mounted candidate module with `options.browserUi` containing the v
 
 The loopback Chrome qualification used the packaged UI, official GoTrue, a persisted PostgreSQL interaction and a separately registered HTTPS callback. It verified Email OTP, the authenticated account label, one Consent, exact callback state, PKCE code exchange and the same-account MCP bearer. Revocation rejected the old bearer and refresh without Resource. Safari, Apple, Google, and real platform approval and callback behavior remain separate acceptance checks.
 
+Configure `resourcePorts.dependencies` from the existing Backend composition and provide the owning `resourcePorts.metadataConnection`. Provide the separate `approval.connection` for the existing operation approval role and a distinct `approval.csrfSecret`. Use the candidate Resource pin and the original standing approval SQL in the isolated database profile. Install the candidate writer authority SQL after those roles and the OAuth-state migration. The candidate never borrows the previous deployment's active Resource setting.
+
 ## Consumer evidence
 
 For each platform, use a distinct synthetic Trip.XO account and newly registered test connector. Confirm the registration and callback in that platform's UI before applying configuration. Point the connector at the confirmed candidate MCP Resource URL. Verify the provider uses candidate metadata and exact client registration.

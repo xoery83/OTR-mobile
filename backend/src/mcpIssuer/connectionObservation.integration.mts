@@ -227,6 +227,60 @@ try {
       writer.release();
       await writerPool.end();
     }
+    const approvalPool = new Pool({ connectionString, max: 1 });
+    const approval = await approvalPool.connect();
+    let revokeGrant: Promise<unknown> | undefined;
+    try {
+      await approval.query("SET SESSION AUTHORIZATION otr_mcp_operation_approval_gateway");
+      await assert.rejects(approval.query("SELECT * FROM mcp_oauth_state.artifacts"));
+      await assert.rejects(approval.query("SELECT * FROM public.otr_mcp_managed_consents"));
+      const lock = (key: string) => approval.query(
+        `SELECT mcp_oauth_state.mcp_issuer_lock_write_binding(
+          $1,$2,$3::uuid,$4,$5,$6::uuid,$7,$8::uuid,$9::uuid,$10,$11,
+          $12::bigint,$13::bigint,$14::bigint,$15::bigint) AS current`,
+        [
+          issuer, key, accountId, clientId, resource, sessionId, "https://native.example.invalid/auth/v1",
+          authSessionId, evidenceId, policyHash, scope, now, expiresAt, expiresAt, expiresAt,
+        ],
+      );
+      await approval.query("BEGIN");
+      assert.equal((await lock(accessKey)).rows[0].current, false);
+      assert.equal((await lock(grantKey)).rows[0].current, true);
+      assert.equal((await approval.query(
+        "SELECT mcp_oauth_state.mcp_issuer_lock_write_consent($1,$2::uuid,$3,$4::uuid,$5::uuid,$6,$7,$8) AS allowed",
+        [issuer, accountId, clientId, sessionId, evidenceId, "mcp", "test", policyHash],
+      )).rows[0].allowed, true);
+      revokeGrant = pg.query(
+        "UPDATE mcp_oauth_state.artifacts SET revoked_at=clock_timestamp() WHERE issuer=$1 AND lookup_key=$2",
+        [issuer, grantKey],
+      );
+      let blocked = false;
+      for (let attempts = 0; attempts < 30; attempts++) {
+        const { rows } = await approval.query(
+          "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked",
+          [revokerPid],
+        );
+        if (rows[0].blocked) {
+          blocked = true;
+          break;
+        }
+        await delay(20);
+      }
+      assert(blocked, "revocation must wait for the exact Grant held by the approval transaction");
+      await approval.query("COMMIT");
+      await revokeGrant;
+      assert.equal((await lock(grantKey)).rows[0].current, false);
+      await pg.query(
+        "UPDATE mcp_oauth_state.artifacts SET revoked_at=NULL WHERE issuer=$1 AND lookup_key=$2",
+        [issuer, grantKey],
+      );
+      console.log("PASS approval role exact Grant and Consent locks, concurrent revoke, and no direct data access");
+    } finally {
+      await approval.query("ROLLBACK").catch(() => undefined);
+      await revokeGrant?.catch(() => undefined);
+      approval.release();
+      await approvalPool.end();
+    }
     await pg.query("SET ROLE otr_mcp_oauth_state");
   }
 

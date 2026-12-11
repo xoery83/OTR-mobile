@@ -21,6 +21,8 @@ export function createMcpIssuerResourceHost(options: {
   ) => Promise<z.infer<typeof mcpConnectionsSchema>>;
   operationApproval: NonNullable<BetaOptions["operationApproval"]>;
   riskAdmission: NonNullable<BetaOptions["riskAdmission"]>;
+  approvalHttp?: (request: Request) => Promise<Response | null>;
+  approvalPage?: (request: Request) => Response | null;
   enabled: () => boolean;
 }) {
   const { issuer, resource } = options;
@@ -46,9 +48,17 @@ export function createMcpIssuerResourceHost(options: {
 
   return async (request: Request): Promise<Response | null> => {
     const { url } = request;
-    if (url !== oauth.metadataUrl && url !== connectionsURL && url !== resource)
+    const target = new URL(url);
+    if (target.origin !== origin) return null;
+    const approvalApi = target.pathname.startsWith("/mcp/operation-approvals/");
+    const approvalUi = target.pathname === "/mcp/approve" || target.pathname === "/oauth/browser/app.js";
+    if (!approvalApi && !approvalUi && url !== oauth.metadataUrl &&
+        url !== connectionsURL && url !== resource)
       return null;
     if (!options.enabled()) return new Response(null, { status: 503, headers });
+
+    if (approvalApi) return options.approvalHttp?.(request) ?? null;
+    if (approvalUi) return options.approvalPage?.(request) ?? null;
 
     const metadata = oauth.handle(request);
     if (metadata) return metadata;

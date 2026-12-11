@@ -5,7 +5,11 @@ import {
 } from "../../src/data/auth/mcpBrowserProvider";
 import { operationApprovalIdFromUrl } from "../../src/data/auth/mcpOperationApprovalLocation";
 import { McpOperationApproval } from "../../src/features/auth/McpOperationApproval";
-import { createMcpOperationApprovalRepository } from "../../src/data/auth/mcpOperationApprovalRepository";
+import {
+  createMcpIssuerApprovalRepository,
+  createMcpOperationApprovalRepository,
+  mcpIssuerApprovalBootstrap,
+} from "../../src/data/auth/mcpOperationApprovalRepository";
 import { createIssuerBrowserRepository, issuerBootstrap } from "./issuerRepository";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
@@ -69,6 +73,18 @@ async function start() {
     }
     const operation = url.pathname === "/mcp/approve";
     const approvalId = operation ? operationApprovalIdFromUrl(url) : undefined;
+    const approvalBootstrap = operation
+      ? document.getElementById("tripxo-approval-bootstrap")
+      : null;
+    if (approvalBootstrap && approvalId) {
+      const config = mcpIssuerApprovalBootstrap.parse(
+        JSON.parse(approvalBootstrap.textContent ?? ""),
+      );
+      root.render(<McpOperationApproval repository={
+        createMcpIssuerApprovalRepository(config, url.origin, approvalId)
+      } />);
+      return;
+    }
     const idKey = "authorization_id";
     // ChatGPT can add its attribution query to the signed-in browser handoff.
     const managedQueryAllowed =

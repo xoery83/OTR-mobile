@@ -19,8 +19,36 @@ export function createMcpOperationApprovalRepository(
   id: string,
   supplied?: SupabaseClient,
 ) {
-  const config = mcpBetaConsentConfigSchema.parse(rawConfig),
-    origin = new URL(config.authOrigin).origin;
+  const config = mcpBetaConsentConfigSchema.parse(rawConfig);
+  return createApprovalRepository(config, new URL(config.authOrigin).origin, id, supplied);
+}
+
+const exactHttpsOrigin = z.url().refine((value) => {
+  const url = new URL(value);
+  return url.protocol === "https:" && value === url.origin;
+});
+export const mcpIssuerApprovalBootstrap = z.strictObject({
+  authOrigin: exactHttpsOrigin,
+  resourceOrigin: exactHttpsOrigin,
+  publishableKey: z.string().startsWith("sb_publishable_").min(31).max(4096),
+});
+export function createMcpIssuerApprovalRepository(
+  rawConfig: z.infer<typeof mcpIssuerApprovalBootstrap>,
+  pageOrigin: string,
+  id: string,
+) {
+  const config = mcpIssuerApprovalBootstrap.parse(rawConfig);
+  if (pageOrigin !== config.resourceOrigin) throw Error("OPERATION_APPROVAL_ORIGIN");
+  return createApprovalRepository(config, pageOrigin, id);
+}
+
+function createApprovalRepository(
+  config: { authOrigin: string; publishableKey: string; expiresAt?: number },
+  resourceOrigin: string,
+  id: string,
+  supplied?: SupabaseClient,
+) {
+  const authOrigin = new URL(config.authOrigin).origin;
   z.uuid().parse(id);
   const lifetime = new AbortController();
   let closed = false,
@@ -29,12 +57,12 @@ export function createMcpOperationApprovalRepository(
     closeTask: Promise<void> | undefined,
     view: OperationApprovalView | undefined;
   function current() {
-    if (closed || Date.now() >= config.expiresAt)
+    if (closed || (config.expiresAt !== undefined && Date.now() >= config.expiresAt))
       throw Error("OPERATION_APPROVAL_CLOSED");
   }
   const client =
     supplied ??
-    createClient(origin, config.publishableKey, {
+    createClient(authOrigin, config.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: {
         fetch: async (input, init) => {
@@ -45,7 +73,7 @@ export function createMcpOperationApprovalRepository(
                 ? input.href
                 : input.url,
           );
-          if (url.origin !== origin || !url.pathname.startsWith("/auth/v1/"))
+          if (url.origin !== authOrigin || !url.pathname.startsWith("/auth/v1/"))
             throw Error("OPERATION_APPROVAL_ORIGIN");
           const logout = url.pathname === "/auth/v1/logout",
             sessionResponse = ["/auth/v1/verify", "/auth/v1/token"].includes(
@@ -98,7 +126,7 @@ export function createMcpOperationApprovalRepository(
     const boundary = createRequestBoundary(10000, lifetime.signal);
     try {
       const response = await boundary.run(() =>
-        fetch(origin + "/mcp/operation-approvals/" + id, {
+        fetch(resourceOrigin + "/mcp/operation-approvals/" + id, {
           method: decision === undefined ? "GET" : "POST",
           headers: {
             Authorization: "Bearer " + data.session!.access_token,

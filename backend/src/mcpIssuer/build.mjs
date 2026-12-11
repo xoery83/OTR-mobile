@@ -30,6 +30,7 @@ await build({
       "connectionReader.ts",
       "consent.ts",
       "identity.ts",
+      "l3Authority.ts",
     ]
       .map((file) => "export * from " + JSON.stringify("./" + file))
       .concat(
