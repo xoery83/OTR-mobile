@@ -47,7 +47,7 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
     ...(process.env.OTR_IOS_VARIANT === "production"
       ? { bundleIdentifier: "art.xoery.otr", appleTeamId: "3K49Z2Q5X7" }
       : {}),
-    ...(isolatedNativeQa ? { bundleIdentifier: isolatedNativeQaBundle, associatedDomains: [] } : {}),
+    ...(isolatedNativeQa ? { bundleIdentifier: isolatedNativeQaBundle } : {}),
   };
   const inviteOrigin = `https://${devTripInvitation.host}`;
   const privatePlugin = process.env.OTR_PRIVATE_CHATGPT_PLUGIN_URL;
@@ -73,7 +73,12 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
     return name !== appleSignIn && (!isolatedNativeQa || name !== googleSignIn);
   });
   const entitlements = { ...ios.entitlements };
-  if (isolatedNativeQa) delete entitlements["com.apple.developer.applesignin"];
+  if (isolatedNativeQa) {
+    // Expo generates the signing entitlement even when the configured list is empty.
+    delete ios.associatedDomains;
+    delete entitlements["com.apple.developer.associated-domains"];
+    delete entitlements["com.apple.developer.applesignin"];
+  }
 
   return {
     ...config,
