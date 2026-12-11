@@ -94,7 +94,7 @@ export async function createMcpIssuerNativeBackend(options: {
       connection,
       hash,
       undefined,
-      { sustainedDev: true },
+      { sustainedDev: true, ...(options.colocateMcpCore && { candidateNativeManual: true }) },
       undefined,
       { memberAccess: true },
     );

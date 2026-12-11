@@ -215,6 +215,7 @@ export function createCorePgReader(
             "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes",
           ),
           gateMode?.betaLifecycle,
+          gateMode?.candidateNativeManual,
         )?.families.includes("P2");
       await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
       const graph = await measureSourcePdfPhase("core_graph", () =>
@@ -549,9 +550,12 @@ export function createCorePgReader(
           await lease.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
           began = true;
           await setCoreReadIdentity(lease, actorAccountId, tripId, gateMode?.sustainedDev, operationId);
+          const scope = gateMode?.candidateNativeManual
+            ? "public.trip_sustained_core_read_scope_allowed"
+            : "public.trip_core_finite_scope_allowed";
           let enabled = (
             await lease.query(
-              "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed",
+              `SELECT ${scope}($1::uuid,$2::uuid) AS allowed`,
               [actorAccountId, tripId],
             )
           ).rows[0]?.allowed === true;
@@ -561,7 +565,7 @@ export function createCorePgReader(
             if (actor.active && actor.personId !== null) {
               const state = (
                 await lease.query(
-                  "SELECT epoch, public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed FROM public.trip_core_read_state WHERE trip_id=$2::uuid",
+                  `SELECT epoch, ${scope}($1::uuid,$2::uuid) AS allowed FROM public.trip_core_read_state WHERE trip_id=$2::uuid`,
                   [actorAccountId, tripId],
                 )
               ).rows[0];
@@ -579,7 +583,7 @@ export function createCorePgReader(
                   : undefined,
               )
             : undefined;
-          const manual = normalManualCapabilities(gate, gateMode?.betaLifecycle);
+          const manual = normalManualCapabilities(gate, gateMode?.betaLifecycle, gateMode?.candidateNativeManual);
           const normal = manual !== null;
           const reviewedGate =
             enabled && gateMode?.sustainedDev && gateMode.reviewedP1
@@ -600,7 +604,7 @@ export function createCorePgReader(
               reviewedP4 ||
               reviewedP5 ||
               reviewedP6);
-          const result = enabled
+          const result = enabled && (!gateMode?.candidateNativeManual || normal)
             ? coreCapabilitiesSchema.parse({
                 ...coreClosedCapabilities,
                 activationState: "ENABLED",
