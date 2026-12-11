@@ -1801,6 +1801,37 @@ the original text and PDF. This is a post-rollout returning-account read
 and draft control. A true iPad consent timeout, positive Native Connected
 and zero-install acceptance are still open.
 
+### Owner desktop empty finance case with a Writer trace
+
+On 11 December 2026 NZDT the Owner's existing private Trip.XO installation
+opened a new desktop ChatGPT conversation. One natural-language request
+selected the synthetic C04 Owner QA account and named the C04 A QA
+choose-another Trip, then asked for expense history and settlement
+balances with no changes. No tool name, schema or identifier was supplied.
+
+Sydney logged six successful tool calls for this sample: operating guide
+146 ms, Trip list 450 ms, Trip detail 726 ms, expense list 1081 ms,
+settlement preview 453 ms, settlement list 664 ms. All returned HTTP 200.
+There were no duplicate reads, additional user turns, prompts for
+authorization or approvals, or write, Apply or Receipt calls. ChatGPT
+displayed 16 seconds of thinking. The first screenshot at 22 seconds showed
+financial results still rendering. The first finished screenshot was taken
+76 seconds after the send timestamp, so it is an upper bound for visible
+completion. Platform-only overhead, tokens and database-only time were
+unavailable.
+
+ChatGPT showed zero expenses, NZD 0.00, three Ledger members and no confirmed
+settlement or settlement history. An independent authenticated C04 MCP
+client returned an empty complete expense list and settlement list, plus
+three zero balances, no eligible inputs, exclusions, blockers or transfers
+and no confirmed settlement. One independent expense lookup had a client
+transport close after HTTP 200 at Sydney. A single read retry returned the
+body. This was outside the ChatGPT measurement window. Evidence applies to
+the existing matrix rows otr.expense.list, otr.settlement.preview and
+otr.settlement.list for an empty authorized Trip. No expense was available
+for per-expense Ledger history, and this sample does not validate
+nonzero settlement arithmetic or an independent new user.
+
 ### Physical iPad network-loss control
 
 On QA1037 on 10 December 2026 NZDT, Import AI Connections initially
