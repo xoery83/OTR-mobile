@@ -6,7 +6,7 @@
 
 **Claude 已通过客户端与回调识别，悉尼的首次换码、刷新和业务读取仍未获通过。** 两个独立关口需要解决。当前托管 Supabase Auth 缺少从 OAuth 请求到签发、刷新的 MCP 资源绑定；当前 Trip.XO 运行配置仅允许已绑定的 ChatGPT Client。放开部署中的 Client 固定值之后，资源校验仍会拒绝没有正确受众的令牌。补齐签发之后，仍需要通过正规客户端准入和 App 状态绑定。直到独立账号在真实 Claude 完成授权、发现和业务读取，保持未验收状态。
 
-**首选独立 Beta 备选方案是评估现有悉尼 Backend 内、由 Auth 负责的标准 MCP OAuth 授权模块。** Supabase 继续负责用户身份及登录，该模块负责资源绑定和 MCP 专用令牌。它会新增一个 OAuth 签发职责，即使部署在现有 Backend 内，也需要一次明确的架构决定。当前合同继续适用。现有 Backend Consent 页面和普通令牌代理无法独立解决资源绑定。
+**首选独立 Beta 备选方案是评估现有悉尼 Backend 内、由 Auth 负责的标准 MCP OAuth 授权模块。** Supabase 继续负责用户身份及登录，该模块负责资源绑定和 MCP 专用令牌。它会新增一个 OAuth 签发职责。即使复用同一个 Backend，也超出此前不设第二套授权服务器或 Grant 数据库的授权。启动前需 Owner 明确修订该边界。现有 Grant 数据由 Auth 统一治理，任何存储变化需要单独评审。现有 Backend Consent 页面和普通令牌代理无法独立解决资源绑定。
 
 ## 1. 实际断点和 PR #2894
 
@@ -36,7 +36,7 @@ Claude 引用了同一个签发方，但使用独立的已登记 Client 和回�
 | 归属 | 必须满足的内容 |
 | --- | --- |
 | MCP OAuth 规范 | HTTP 受保护资源发现、OAuth 元数据和安全授权流。客户端在授权和令牌请求携带规范资源 URI。服务端验证访问令牌专门面向自己，并拒绝错受众、过期和无效令牌。受众证明也可来自可信的令牌检查机制。规范并不指定 JWT 数组必须只有一项。 |
-| Claude | Free 允许一个自定义远程连接器。Anthropic 云端访问可达的 HTTPS MCP 服务。选 OAuth 后可选择 CIMD、DCR 或自带已登记 Client；现有路径用第三种，严格匹配正式 Claude 回调。单靠打开连接页不能确认访问。 |
+| Claude | Free 允许一个自定义远程连接器。Anthropic 云端访问可达的 HTTPS MCP 服务。官方付费计划的设置步骤列出 CIMD、DCR 和自带 Client 三种 OAuth 模式，并给出正式回调。我们的预检使用已登记 Client。Free 账号的实际设置界面及完整往返仍待验证。 |
 | Supabase | 托管版本执行登录和 OAuth 签发。当前版本的资源绑定缺口独立于 DCR、CIMD 和 PKCE，允许额外注册方式不能修复它。Custom Access Token Hook 可改写声明，公开输入和当前授权详情未提供带着该令牌跨换码、刷新的可验证资源关系。 |
 | Trip.XO | 当前要求签名、签发方、准确单一 MCP 受众、普通 Account、Client、会话、业务 Consent 和 Trip ACL；原生连接 Reader 的 Provider 映射另行验证。单一受众是 Trip.XO 的隔离合同。兼容候选的双受众还需要防止普通 App、Data API 和 Storage 等表面接受 MCP 令牌，不能通过只修改解析器解决。 |
 
