@@ -1054,7 +1054,7 @@ it.each(["NOT_CONNECTED", "CONNECTED"] as const)(
   },
 );
 
-it("opens the approved private ChatGPT plugin directly from an Import draft with an attachment", async () => {
+it("opens the approved private ChatGPT plugin from a focused Import draft and restores the attachment tray", async () => {
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;
   try {
@@ -1070,23 +1070,35 @@ it("opens the approved private ChatGPT plugin directly from an Import draft with
       ...empty,
       editorText: "Keep the original Import draft",
       items: [attachment],
+      tripTarget: { id: "qa-trip", name: "QA destination" },
     };
-    const { props } = render(snapshot, 1, { hosted: true });
+    state.isPad = true;
+    state.landscape = true;
+    const input = { hosted: true, tripName: snapshot.tripTarget.name };
+    state.runEffects = true;
+    const { props } = render(snapshot, 1, input);
+    state.runEffects = false;
+    state.nodes.find((node) => node.multiline).onFocus();
+    state.keyboardListeners.keyboardDidShow({ endCoordinates: { height: 64 } });
+    const focused = render(snapshot, 1, input);
+    expect(focused.html).not.toContain(attachment.name);
     state.readCommittedSession.mockResolvedValue({ identity: { userId: "qa", displayName: "QA" } });
     state.nodes.find(node => node.action?.icon === "sparkles").action.onPress();
     state.runEffects = true;
-    render(snapshot, 1, { hosted: true });
+    render(snapshot, 1, input);
     state.runEffects = false;
     await vi.waitFor(() => {
-      render(snapshot, 1, { hosted: true });
+      render(snapshot, 1, input);
       expect(provider("ChatGPT").disabled).toBe(false);
     });
     provider("ChatGPT").onPress();
     await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url));
     expect(state.copyPrompt).not.toHaveBeenCalled();
+    state.keyboardListeners.keyboardDidShow({ endCoordinates: { height: 64 } });
     state.nodes.find(node => node.title === t("capture.composer.aiTitle")).onBack();
-    const returned = render(snapshot, 1, { hosted: true });
+    const returned = render(snapshot, 1, input);
     expect(returned.html).toContain(attachment.name);
+    expect(returned.html).toContain(snapshot.tripTarget.name);
     expect(state.nodes.find((node) => node.multiline).value).toBe(snapshot.editorText);
     expect(props.onClear).not.toHaveBeenCalled();
     expect(props.onRemove).not.toHaveBeenCalled();
