@@ -2019,7 +2019,7 @@ manual refresh. The room card retained Twin and quantity 2 while the
 capacity line disappeared. The receipt timestamp was
 07:17:39.695643 UTC. Frame 015 still showed capacity. Frame 016
 ended at 07:17:43.484966 UTC with it absent. The raw clock difference
-was 3.789 s. The same Mac measured 7.135 s from the timestamp before
+was 3.789 s. The same Mac measured an upper bound of 7.136 s from the timestamp before
 Allow Once to the positive frame end, bounding commit-to-visible.
 [Capacity cleared](acceptance/NATIVE_V4_QA1055_P3_ROOM_CAPACITY_CLEARED.png).
 
@@ -2052,7 +2052,7 @@ follow-up, and the save. The three Guide/Trip/schema discovery calls
 were distinct. PREVIEW took 125 ms, APPLY 910 ms and its final item read
 383 ms. ChatGPT showed 10 seconds of thinking on the first turn and
 20 on the follow-up. The iPad stayed on the same foreground detail
-with no tap, refresh or navigation. The receipt timestamp was
+with no tap, manual refresh or navigation. The receipt timestamp was
 07:23:39.746765 UTC. Frame 024 showed the room, and frame 025 ended at
 07:23:48.097393 UTC with the room card gone and the stay details still
 visible. The raw clock difference was 8.351 s. On the single Mac clock
