@@ -17,6 +17,7 @@ export default async function createMountedCandidate(api) {
   let native;
   let consent;
   let consentStore = options.consentStore;
+  let profileBootstrap;
   try {
     if (typeof options.readiness !== "function")
       throw new TypeError("Candidate owning readiness check is required");
@@ -92,6 +93,8 @@ export default async function createMountedCandidate(api) {
       }), { issuer: options.issuer });
     }
     gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
+    const { url, publishableKey } = supabaseGateway.config;
+    profileBootstrap = api.createIsolatedAccountProfileBootstrapPort({ url, publishableKey }, supabaseGateway.pin);
     ports = api.createMcpIssuerDeploymentPorts({
       authIssuer: options.authIssuer,
       publishableKey: options.browserUi?.publishableKey,
@@ -130,6 +133,7 @@ export default async function createMountedCandidate(api) {
     options: {
       ...options,
       consentStore,
+      profileBootstrap,
       resourcePorts: {
         ...options.resourcePorts,
         dependencies: {

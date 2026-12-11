@@ -123,17 +123,26 @@ test("mounted candidate preflights Expense once and closes owning resources on r
       resourcePorts: { expenseConnection: api.expenseConnection },
     },
     databases: { state: { database: 'isolated' }, authority: { database: 'isolated' } },
-    supabaseGateway: { pin: { approvedIsolatedAuthIssuer: 'https://identity.example.invalid/auth/v1' } },
+    supabaseGateway: {
+      config: { url: 'https://identity.example.invalid', publishableKey: 'sb_publishable_fixture', secretKey: 'fixture' },
+      pin: { approvedIsolatedAuthIssuer: 'https://identity.example.invalid/auth/v1' },
+    },
     closeBusiness: api.closeBusiness,
   });`);
   const expenseConnection = {};
   const calls = [];
   let ready = true;
   const observesExpenseWriterPlacement = async () => true;
+  const profileBootstrap = { ensure: async () => { assert.fail("not a browser login"); } };
   let tripReadReady = false;
   const api = {
     expenseConnection,
     createSupabaseMcpCandidateGateway: () => ({ tripReadReady: async () => tripReadReady }),
+    createIsolatedAccountProfileBootstrapPort(config, pin) {
+      assert.deepEqual(config, { url: "https://identity.example.invalid", publishableKey: "sb_publishable_fixture" });
+      assert.equal(pin.approvedIsolatedAuthIssuer, "https://identity.example.invalid/auth/v1");
+      return profileBootstrap;
+    },
     createMcpIssuerDeploymentPorts: () => ({
       readiness: async () => true,
       observesExpenseWriterPlacement,
@@ -149,6 +158,7 @@ test("mounted candidate preflights Expense once and closes owning resources on r
     },
   };
   const mounted = await createMountedCandidate(api);
+  assert.equal(mounted.options.profileBootstrap, profileBootstrap);
   assert.equal(await mounted.options.readiness(), false);
   tripReadReady = true;
   assert.equal(await mounted.options.readiness(), true);
@@ -422,7 +432,7 @@ test("mounted isolated Consent uses only the pinned TTL and checks the database 
     input: () => ({
       options: { issuer, authIssuer, pin, readiness: async () => true, consentStore: existingStore },
       databases: { state: db },
-      supabaseGateway: { pin: { approvedIsolatedAuthIssuer: authIssuer } },
+      supabaseGateway: { config: { url: new URL(authIssuer).origin, publishableKey: "sb_publishable_fixture" }, pin: { approvedIsolatedAuthIssuer: authIssuer } },
       managedConsent,
     }),
     createMcpCandidateConsentPgConnection(input) { assert.equal(input, db); opened++; return port; },
@@ -433,6 +443,7 @@ test("mounted isolated Consent uses only the pinned TTL and checks the database 
       return { original: true };
     },
     createSupabaseMcpCandidateGateway: () => ({}),
+    createIsolatedAccountProfileBootstrapPort: () => ({ ensure: async () => {} }),
     createMcpIssuerDeploymentPorts: () => ({ close: async () => {} }),
     assertMcpIssuerExpenseWriterReady: async () => {},
   };

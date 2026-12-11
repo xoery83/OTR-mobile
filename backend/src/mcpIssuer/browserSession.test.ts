@@ -109,11 +109,18 @@ function fixture() {
         : null,
     ),
   };
-  const identity: Factory["identity"] = {
-    bindLogin: vi.fn(async () => binding),
-    check: vi.fn(async () => "ACTIVE" as const),
-  };
+  const identity = {
+    bindLogin: vi.fn<Factory["identity"]["bindLogin"]>(async () => binding),
+    check: vi.fn<Factory["identity"]["check"]>(async () => "ACTIVE"),
+  } satisfies Factory["identity"];
   const login = vi.fn(async () => "transient-auth-token");
+  const profileBootstrap = {
+    ensure: vi.fn<Factory["profileBootstrap"]["ensure"]>(async () => ({
+      schemaId: "otr.auth.account-profile-bootstrap/1",
+      accountId,
+      ready: true,
+    })),
+  };
   const render = vi.fn<Factory["render"]>(() => "<form></form>");
   const browser = createMcpIssuerBrowserSession({
     issuer,
@@ -126,6 +133,7 @@ function fixture() {
     clients: { [clientId]: { name: "Claude", redirects: [redirectUri] } },
     identity,
     consent,
+    profileBootstrap,
     login,
     render,
   }).bindStore({
@@ -209,6 +217,7 @@ function fixture() {
     show,
     send,
     login,
+    profileBootstrap,
     approve,
     interactionResult,
     consent,
@@ -253,6 +262,11 @@ it("requires server-owned CSRF, rotates the browser handle and binds approval to
   expect(await f.send({ action: "login", csrf: view!.csrf })).toBe(
     issuer + "/auth/login-id",
   );
+  expect(f.profileBootstrap.ensure).toHaveBeenCalledExactlyOnceWith(
+    accountId, "transient-auth-token", expect.any(AbortSignal),
+  );
+  expect(f.profileBootstrap.ensure.mock.invocationCallOrder[0])
+    .toBeLessThan(f.interactionResult.mock.invocationCallOrder[0]);
   expect(f.headers["Set-Cookie"]).not.toBe(oldCookie);
   expect(f.sessions.size).toBe(1);
   expect(JSON.stringify([...f.sessions.values()])).not.toContain("transient-auth-token");
@@ -279,6 +293,28 @@ it("requires server-owned CSRF, rotates the browser handle and binds approval to
   expect(
     await f.send({ action: "allow", csrf: review!.csrf, consent: consentId }),
   ).toBeNull();
+});
+
+it("keeps Consent closed if first-party proof or the own-profile bootstrap cannot be verified", async () => {
+  const f = fixture();
+  const view = await f.show();
+  const fields = { action: "login", csrf: view!.csrf };
+  f.identity.bindLogin.mockResolvedValueOnce(null);
+  expect(await f.send(fields)).toBeNull();
+  expect(f.profileBootstrap.ensure).not.toHaveBeenCalled();
+
+  f.profileBootstrap.ensure.mockRejectedValueOnce(Error("ACCOUNT_PROFILE_UNAVAILABLE"));
+  await expect(f.send(fields)).rejects.toThrow("ACCOUNT_PROFILE_UNAVAILABLE");
+  f.profileBootstrap.ensure.mockResolvedValueOnce({
+    schemaId: "otr.auth.account-profile-bootstrap/1",
+    accountId: consentId,
+    ready: true,
+  });
+  await expect(f.send(fields)).rejects.toThrow();
+  expect(f.interactionResult).not.toHaveBeenCalled();
+  expect(f.consent.getOrCreateChallenge).not.toHaveBeenCalled();
+  expect(f.approve).not.toHaveBeenCalled();
+  expect(await f.send(fields)).toBe(issuer + "/auth/login-id");
 });
 
 it("returns denied Consent without issuing a provider grant", async () => {

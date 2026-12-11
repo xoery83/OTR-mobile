@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { createRequestBoundary } from "../../../src/data/api/requestBoundary";
+import type { AccountProfileBootstrapPort } from "../accountProfileBootstrap";
 import {
   matchesConsentScopes,
   mcpConsentPolicyPinSchema,
@@ -211,6 +212,7 @@ export function createMcpIssuerBrowserSession(options: {
   >;
   identity: Pick<ReturnType<typeof createSupabaseMcpIdentity>, "bindLogin" | "check">;
   consent: Consent;
+  profileBootstrap: AccountProfileBootstrapPort;
   login(
     input: URLSearchParams,
     context: Readonly<{
@@ -534,8 +536,13 @@ export function createMcpIssuerBrowserSession(options: {
                     clientId: info.params.client_id,
                     signal,
                   });
-                  const binding = bearer && (await identity.bindLogin(bearer, signal));
+                  if (!bearer) return null;
+                  const binding = await identity.bindLogin(bearer, signal);
                   if (!binding) return null;
+                  const profile = await options.profileBootstrap.ensure(binding.accountId, bearer, signal);
+                  signal.throwIfAborted();
+                  if (profile.accountId !== binding.accountId || profile.ready !== true)
+                    throw new McpIssuerIdentityUnavailable();
                   const rotated = randomBytes(32).toString("base64url");
                   await save(rotated, {
                     ...current,
