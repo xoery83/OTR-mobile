@@ -41,7 +41,10 @@ export function validateSharedDevTarget(config, authOrigin) {
 }
 
 export default async function createMountedSharedDevCandidate(api) {
-  const input = await readOwningConfig(api);
+  return assembleSharedDevCandidate(api, await readOwningConfig(api));
+}
+
+export async function assembleSharedDevCandidate(api, input) {
   const owningConnections = [];
   async function closeBusiness() {
     const settled = await Promise.allSettled([

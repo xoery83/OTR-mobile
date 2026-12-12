@@ -75,6 +75,13 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
                     AND a.attname NOT IN ('state','decided_at','revoked_at','consent_expires_at')
                     AND has_column_privilege(c.oid, a.attnum, 'UPDATE')
                 )
+                ${sharedDev ? `AND NOT EXISTS (
+                  SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                    AND a.attnum > 0 AND NOT a.attisdropped
+                    AND has_column_privilege(c.oid, a.attnum, 'INSERT') IS DISTINCT FROM
+                      (a.attname IN ('id','session_key','secret_hash','oauth_session','native_snapshot',
+                                     'policy','state','challenge_expires_at','consent_expires_at'))
+                )` : ""}
                 AS ready
               FROM pg_class c
               JOIN pg_policy p ON p.polrelid = c.oid

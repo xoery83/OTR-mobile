@@ -72,6 +72,7 @@ on:
       - "backend/src/mcpL3LifecycleAdmission.ts"
       - "backend/src/tripLifecycle.ts"
       - "backend/src/tripLifecycle.test.ts"
+      - "backend/src/sharedDevMcpTransport.ts"
       - "deploy/mcp-issuer-candidate/**"
       - "docs/ops/import-b2-slice3-20261113/dev-functions-before.json"
       - "browser/auth-consent/**"
@@ -145,7 +146,7 @@ jobs:
             backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts \
             backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts \
             backend/src/auth/managedOAuthConsent.ts backend/src/supabaseGateway.ts backend/src/isolatedSupabase.ts \
-            backend/src/accountProfileBootstrap.ts src/data/api/client.ts src/data/operations/isolatedNativeQa.js \
+            backend/src/sharedDevMcpTransport.ts backend/src/accountProfileBootstrap.ts src/data/api/client.ts src/data/operations/isolatedNativeQa.js \
             src/data/operations/isolatedNativeQaFetch.ts mcp/beta.ts deploy/mcp-issuer-candidate \
             browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
             exit 0

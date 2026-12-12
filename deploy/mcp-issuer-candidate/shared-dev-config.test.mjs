@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateSharedDevTarget } from "./shared-dev-config.mjs";
-import { assembleMountedCandidate } from "./config.mjs";
+import { assembleSharedDevCandidate, validateSharedDevTarget } from "./shared-dev-config.mjs";
 import { checkCandidateIngress, checkSharedDevIngress } from "./check-ingress.mjs";
 
 const origin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
@@ -52,8 +51,27 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
   const input = fixture();
   const events = [];
   let consentReady = true;
+  const opened = [];
+  const closed = [];
+  function connection(role) {
+    return (db) => {
+      assert.equal(db, input.sharedDevBusinessDatabases[role]);
+      opened.push(role);
+      return { role, close: async () => { closed.push(role); } };
+    };
+  }
   input.closeBusiness = async () => { events.push("business-close"); };
   const api = {
+    sharedDevMcpAuthOrigin: origin,
+    createCorePgConnection: connection("core"),
+    createTripPgConnection: connection("trip"),
+    createTripMetadataPgConnection: connection("metadata"),
+    createMcpExpenseWriterPgConnection: connection("expense"),
+    createMcpOperationApprovalPgConnection: connection("approval"),
+    createCorePgHttpConnection(core) {
+      assert.equal(core.role, "core");
+      return core;
+    },
     createSupabaseMcpCandidateGateway() { assert.fail("isolated gateway used"); },
     createIsolatedAccountProfileBootstrapPort() { assert.fail("isolated Auth used"); },
     createSupabaseMcpSharedDevGateway(config) {
@@ -88,21 +106,25 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
       };
     },
     async assertMcpIssuerExpenseWriterReady(connection, database) {
-      assert.equal(connection, "owning-writer");
+      assert.equal(connection.role, "expense");
       assert.equal(database, "postgres");
       events.push("writer-checked");
     },
   };
-  const target = validateSharedDevTarget(input, origin);
-  const mounted = await assembleMountedCandidate(api, input, target);
+  const mounted = await assembleSharedDevCandidate(api, input);
+  assert.deepEqual(opened, ["core", "trip", "metadata", "expense", "approval"]);
+  assert.equal(mounted.options.approval.connection.role, "approval");
+  assert.equal(mounted.options.resourcePorts.tripCreateConnection.role, "trip");
+  assert.equal(mounted.options.resourcePorts.metadataConnection.role, "metadata");
   assert.equal(mounted.nativeEndpoint, undefined);
   assert.equal(await mounted.options.readiness(), true);
   assert.deepEqual(events, ["writer-checked"]);
   await mounted.closeDependencies();
   assert.deepEqual(new Set(events), new Set(["writer-checked", "ports-close", "consent-close", "business-close"]));
+  assert.deepEqual(closed, opened);
   consentReady = false;
   events.length = 0;
-  await assert.rejects(() => assembleMountedCandidate(api, input, target), /MCP_CANDIDATE_CONSENT_STORE_NOT_READY/);
+  await assert.rejects(() => assembleSharedDevCandidate(api, input), /MCP_CANDIDATE_CONSENT_STORE_NOT_READY/);
   assert.deepEqual(new Set(events), new Set(["consent-close", "business-close"]));
 });
 

@@ -23,6 +23,14 @@ BEGIN
      OR NOT EXISTS (SELECT FROM pg_class WHERE oid = to_regclass('public.otr_mcp_managed_consents')
             AND relowner = 'postgres'::regrole AND relrowsecurity)
      OR EXISTS (
+       SELECT FROM pg_attribute
+        WHERE attrelid = to_regclass('public.otr_mcp_managed_consents')
+          AND attnum > 0 AND NOT attisdropped
+          AND attname NOT IN ('id','session_key','secret_hash','oauth_session','native_snapshot',
+                              'policy','state','challenge_expires_at','consent_expires_at')
+          AND has_column_privilege(candidate, attrelid, attnum, 'INSERT')
+     )
+     OR EXISTS (
        SELECT FROM pg_policy WHERE polrelid = to_regclass('public.otr_mcp_managed_consents')
            AND (polname = 'shared_dev_mcp_candidate_consent' OR polroles && ARRAY[0::oid,candidate])
      )
