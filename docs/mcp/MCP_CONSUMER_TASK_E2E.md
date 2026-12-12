@@ -108,8 +108,11 @@ one usable Access Token and one active Refresh Token. A later first-party
 session for the same Account independently read Claude CONNECTED again.
 Each first-party session was logged out locally. The separate OAuth Grant
 remained active. No other Client Grant or Trip membership existed on this
-Account. This test did not observe a provider revocation request and left
-Claude disconnected. It did not test cross-client revocation isolation.
+Account. After the remaining Access Token expired naturally, PostgreSQL
+still found one active Claude Grant and one active Refresh Token. A fresh
+first-party App session then received Claude UNKNOWN. This test did not
+observe a provider revocation request and left Claude disconnected. It did
+not test cross-client revocation isolation.
 
 ### ChatGPT finance and first-account Expense
 
