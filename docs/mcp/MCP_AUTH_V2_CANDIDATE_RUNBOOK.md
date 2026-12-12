@@ -347,15 +347,25 @@ The redacted console record has SHA-256
 
 ## Shared DEV cutover packet
 
-**Current decision — `AUTH_V2_NO_GO` and `DEPLOY_NO_GO`.** The
-ordinary signed Native profile still needs real Apple and Google sign-in
-with an authorized test Account. The final independent gate review is
-pending. The Owner's separate approval covers the actual switch.
+**Final architecture decision — `AUTH_V2_GO`.** The frozen closure
+checklist and independent engineering review passed. Signed standard
+build QA1071 installed in place on the physical iPad and launched
+with the ordinary App bundle and sign-in entitlements. The Owner
+confirmed successful Google and Apple sign-in. Independent post-login
+inspection confirmed My Trips and its normal UI. This observation
+covers the last device screen after the sequence. The two provider
+completions are Owner-observed.
+
+**Deployment recommendation — `DEPLOY_GO` for controlled Shared DEV
+cutover, pending Owner approval.** The switch, protected Supabase changes
+and real-user authorization migration each retain their approval boundaries.
+The deployment operator must verify target pins and pass the staging checks
+below before enabling traffic.
 
 | Item | Pinned candidate |
 | --- | --- |
-| Main baseline checked on 12 December 2026 NZDT | `d055800df6e80820439e859fb74423e10e896e8a` |
-| Backend, MCP and deployment sources | `2e98219b92c43c7ac912dd74dbe89952f131fd18`. The diff to the Main baseline under `backend/`, `mcp/` and `deploy/` is empty. Native changes and acceptance documents are reviewed separately. |
+| Signed Native QA1071 source | `d055800df6e80820439e859fb74423e10e896e8a`. The runtime code matches the reviewed Main baseline `b25c1167d896eff386ceeb9cd5c2493443a83d3b`, whose closure changes are documentation only. |
+| Backend, MCP, deployment and Supabase sources | `2e98219b92c43c7ac912dd74dbe89952f131fd18`. The diff to the reviewed Main baseline under `backend/`, `mcp/`, `deploy/` and `supabase/` is empty. |
 | Sydney isolated image | `sha256:91a1f08d128caf97641c1f72775d999e56dced3b71717db000991fb10e992182` |
 | Rehearsed isolation rollback image | `a48c3e787`, `sha256:5132dc488a8d6afe5345ac6916ae3763d6d3ff8e9872cda0a7fa90a05535ae72`. Pin and verify the approved target artifact and revoke generation before a real switch. |
 | Configuration | Separate HTTPS Issuer and MCP Resource, explicit ChatGPT and Claude registrations, exact callbacks, immutable Resource, existing Consent and scoped PostgreSQL roles. Carry forward only approved settings and secret references for the target. |
@@ -391,5 +401,4 @@ separate Programme gates.
 
 ## Owner Action Queue
 
-- When isolated HTTPS endpoints and both registrations are available, perform platform actions requiring the Owner's account. Use exact links and settings supplied by the candidate configuration record. No active request to approve, install or migrate a real account is queued before readiness.
-- Separately decide Sydney cutover, protected Auth configuration and any real user migration after DEPLOY_GO evidence.
+- Decide whether to approve the controlled Sydney Shared DEV cutover above. Any protected Auth changes and real-user migration require separate approval.
