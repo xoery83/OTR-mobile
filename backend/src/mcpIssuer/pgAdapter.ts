@@ -7,7 +7,7 @@ import {
 } from "node:crypto";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
-import { createMcpIssuerPgGrantBindings } from "./pgGrantBinding";
+import { createMcpIssuerPgGrantBindings, type McpIssuerGrantKey } from "./pgGrantBinding";
 
 const grantModels = new Set([
   "AccessToken",
@@ -18,6 +18,7 @@ const grantModels = new Set([
   "PreAuthorizedCode",
 ]);
 const artifacts = "mcp_oauth_state.artifacts";
+const bindings = "mcp_oauth_state.grant_bindings";
 const models = new Set([
   "Grant",
   "Session",
@@ -73,6 +74,7 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
   const connection = new AsyncLocalStorage<{
     client: PoolClient;
     open: boolean;
+    exchangeGrantKeys: Set<string>;
   }>();
   async function transaction<T>(work: () => Promise<T>): Promise<T> {
     const current = connection.getStore();
@@ -81,10 +83,11 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
       return work();
     }
     const client = await pool.connect();
-    const lease = { client, open: true };
+    const lease = { client, open: true, exchangeGrantKeys: new Set<string>() };
     let broken = false;
     try {
-      await client.query("BEGIN");
+      // A waiting exchange must see its predecessor's commit in its next statement.
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       await client.query("SET LOCAL statement_timeout = '3000ms'");
       await client.query("SET LOCAL lock_timeout = '2000ms'");
       await client.query(
@@ -165,6 +168,70 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
       ).rowCount === 1
     );
   }
+  async function lockCodeExchange(grantKey: string) {
+    const lease = connection.getStore();
+    if (!lease?.open)
+      throw Error("MCP_ISSUER_STATE_TRANSACTION_REQUIRED");
+    if (lease.exchangeGrantKeys.has(grantKey)) return;
+
+    // Serialize exchanges for the exact binding before taking a Grant row lock.
+    // Refresh and revoke take only the Grant lock, and never request this lock.
+    const result = await query(
+      `SELECT pg_advisory_xact_lock(hashtextextended(
+         jsonb_build_array('mcp-code-exchange', issuer, account_id, client_id, resource)::text, 0))
+       FROM ${bindings} WHERE issuer = $1 AND grant_key = $2`,
+      [issuer, grantKey],
+    );
+    if (result.rowCount === 1) lease.exchangeGrantKeys.add(grantKey);
+  }
+
+  async function completeCodeExchange({ grantId, accountId, clientId, resource }: McpIssuerGrantKey) {
+    const grantKey = digest("Grant", "id", grantId);
+    const lease = connection.getStore();
+    if (!lease?.open || !lease.exchangeGrantKeys.has(grantKey))
+      throw Error("MCP_ISSUER_CODE_EXCHANGE_LOCK_REQUIRED");
+
+    const tuple = [issuer, accountId, clientId, resource, grantKey];
+    const issued = await query(
+      `UPDATE ${artifacts} AS g SET issued_at = COALESCE(g.issued_at, clock_timestamp())
+       FROM ${bindings} AS b
+       WHERE b.issuer = $1 AND b.account_id = $2::uuid AND b.client_id = $3
+         AND b.resource = $4 AND b.grant_key = $5
+         AND g.issuer = b.issuer AND g.model = 'Grant' AND g.lookup_key = b.grant_key
+         AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+         AND b.expires_at_ms > extract(epoch FROM clock_timestamp()) * 1000
+         AND EXISTS (SELECT 1 FROM ${artifacts} AS token
+           WHERE token.issuer = g.issuer AND token.grant_key = g.lookup_key
+             AND token.model = 'AccessToken' AND token.revoked_at IS NULL
+             AND token.expires_at > clock_timestamp())`,
+      tuple,
+    );
+    if (issued.rowCount !== 1) throw Error("MCP_ISSUER_CODE_EXCHANGE_NOT_ISSUED");
+
+    // A pre-upgrade Grant with an Access or Refresh Token was already issued.
+    // A sibling with only an authorization code is still pending.
+    await query(
+      `WITH retired AS (
+        UPDATE ${artifacts} AS g SET revoked_at = clock_timestamp()
+        FROM ${bindings} AS b
+        WHERE b.issuer = $1 AND b.account_id = $2::uuid AND b.client_id = $3
+          AND b.resource = $4 AND b.grant_key <> $5
+          AND g.issuer = b.issuer AND g.model = 'Grant' AND g.lookup_key = b.grant_key
+          AND g.revoked_at IS NULL AND (
+            g.issued_at IS NOT NULL OR EXISTS (
+              SELECT 1 FROM ${artifacts} AS token
+              WHERE token.issuer = g.issuer AND token.grant_key = g.lookup_key
+                AND token.model IN ('AccessToken', 'RefreshToken')
+            )
+          )
+        RETURNING g.lookup_key
+      )
+      DELETE FROM ${artifacts} AS child USING retired
+        WHERE child.issuer = $1 AND child.grant_key = retired.lookup_key`,
+      tuple,
+    );
+  }
+
   class Adapter {
     constructor(readonly model: string) {
       if (!models.has(model)) throw Error("MCP_ISSUER_STATE_UNKNOWN_MODEL");
@@ -248,8 +315,10 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
           `SELECT a.grant_key FROM ${artifacts} a WHERE ${where}`,
           args,
         );
-        if (!row?.grant_key || !(await lockGrant(row.grant_key)))
-          return undefined;
+        if (!row?.grant_key) return undefined;
+        if (this.model === "AuthorizationCode")
+          await lockCodeExchange(row.grant_key);
+        if (!(await lockGrant(row.grant_key))) return undefined;
       }
       const {
         rows: [row],
@@ -370,6 +439,10 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
     Adapter,
     transaction,
     grantBindings,
+    completeCodeExchange,
+    async checkIssuanceSchema() {
+      await query(`SELECT issued_at FROM ${artifacts} WHERE false`, []);
+    },
     pruneExpired,
     revokeRestoredIssuerState,
     lockInteraction,

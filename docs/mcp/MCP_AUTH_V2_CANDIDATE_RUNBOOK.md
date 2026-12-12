@@ -98,7 +98,7 @@ Run the first command after the candidate is mounted in its approved disabled st
 
 The mounted module can import the existing Trip, Core, Metadata and approval connection factories from the image API. Supply `supabaseGateway.config` with the isolated URL and secret references, and `supabaseGateway.pin` with the independently approved isolated Auth issuer and protected origins from the deployment record. The launcher builds the candidate Gateway and checks its Auth issuer against the identity configuration before creating database pools. The isolation origin must match Auth Discovery and the data client, and must be distinct from Shared DEV and the environment's listed protected Supabase origins. The Gateway rejects foreign requests and redirects before sending project credentials. Supply the isolated Backend business ports through `resourcePorts.dependencies`. The launcher provides the isolated Gateway. The existing Shared DEV gateway stays under its current environment pin. The policy pin must include the same 103 Capability IDs exported by `betaCapabilities` and must be approved for the exact candidate Resource. Point the Consent service at that same policy and issuer.
 
-Apply the two candidate state migrations to an approved isolated database, followed by `identityAuthority.sql`, `connectionObservationAuthority.sql` and `writeAuthority.sql` after the owning role and Consent tables exist. Apply `expenseWriteAuthority.sql`, `expenseCommitEvidenceAuthority.sql`, `paymentRecordWriteAuthority.sql` and `expenseResolutionWriteAuthority.sql` in that order to install the private Payment Record and typed chain resolution delegates for the same Expense principal. Qualify the original decision and revision, exact journal replay and cross-Expense key refusal before enabling the candidate. If identity is installed by `supabase_admin` and the connection snapshot is installed by `postgres`, verify that the identity function grants EXECUTE to `postgres` as the snapshot definer. For an existing isolated installation with that exact ownership and a missing grant, apply the final identity grant as `supabase_admin` and rerun the connection Reader with the scoped runtime role. Confirm independent data, index, signing, cookie and approval secrets. With issuance disabled, verify that both listeners return 503 and no MCP data is served. Qualify the owning dependency readiness directly. Enable the instance behind the isolated ingress, verify `/healthz` returns 204 and verify protected-resource metadata before opening access to approved test clients. Keep the disabled state recoverable without rotating or reusing legacy secrets.
+Apply `20261211000100_mcp_oauth_issuer_state.sql`, `20261211000200_mcp_oauth_issuer_observations.sql` and `20261212000100_mcp_oauth_grant_issuance.sql` in order to an approved isolated database, followed by `identityAuthority.sql`, `connectionObservationAuthority.sql` and `writeAuthority.sql` after the owning role and Consent tables exist. Apply `expenseWriteAuthority.sql`, `expenseCommitEvidenceAuthority.sql`, `paymentRecordWriteAuthority.sql` and `expenseResolutionWriteAuthority.sql` in that order to install the private Payment Record and typed chain resolution delegates for the same Expense principal. Qualify the original decision and revision, exact journal replay and cross-Expense key refusal before enabling the candidate. If identity is installed by `supabase_admin` and the connection snapshot is installed by `postgres`, verify that the identity function grants EXECUTE to `postgres` as the snapshot definer. For an existing isolated installation with that exact ownership and a missing grant, apply the final identity grant as `supabase_admin` and rerun the connection Reader with the scoped runtime role. Confirm independent data, index, signing, cookie and approval secrets. With issuance disabled, verify that both listeners return 503 and no MCP data is served. Qualify the owning dependency readiness directly. Enable the instance behind the isolated ingress, verify `/healthz` returns 204 and verify protected-resource metadata before opening access to approved test clients. Keep the disabled state recoverable without rotating or reusing legacy secrets.
 
 During the isolated OAuth browser login, the candidate verifies the first-party Auth proof and runs the existing first-party Account profile bootstrap before advancing to Consent. This initializes only the current Account's own profile under RLS and does not grant MCP permissions. If the user declines Consent, the Account profile remains and no OAuth Grant is issued. An unverified profile prevents the browser interaction from advancing. Existing profiles are preserved.
 
@@ -207,6 +207,28 @@ A mounted, loopback rehearsal crossed two process restarts using the same Postgr
 Rotate state encryption separately from signing and cookie keys. Give every node both encryption key versions before changing the active write key ID. Keep the lookup index unchanged and confirm each node can read OAuth records written by its peer. In the isolated test PostgreSQL stored both key IDs for Grant, AccessToken and RefreshToken before revoke. The nodes could continue the browser flow, read and refresh tokens across the overlap, and observe the same revocations. Verify no live artifact or accepted restore snapshot still requires the previous key before retiring it.
 
 For planned cookie rotation install the same old and new cookie key set on every node before changing its preferred signing order. Keep both versions through the lifetime of cookies issued with the previous key. In a separate rehearsal Chrome left Consent pending on one process and completed the original callback on the peer with reversed cookie signing preference. Validate expiry, cache behavior and retirement in the approved deployment.
+
+### Replacing an issued Grant on reconnect
+
+A successful authorization-code exchange replaces prior issued Grants for
+the same issuer, Trip.XO Account, registered Client and MCP Resource. The
+exchange serializes this tuple before locking its Grant. It stamps successful
+issuance in the OAuth artifact store, retires earlier issued Grants and
+invalidates their credentials within the token transaction. An abandoned
+interaction or an exchange that rolls back preserves the existing connection.
+A response lost after commit leaves the replacement in effect. A pending Consent does
+not retire an issued Grant. Existing Grants with stored Access or Refresh
+Token artifacts count as issued during replacement. Consent records remain
+historical and immutable. Other Accounts, Clients and Resources retain
+their own authorization.
+
+Apply `20261212000100_mcp_oauth_grant_issuance.sql` to the approved isolated
+OAuth state database before enabling the candidate. Read back the new
+column, index and constraint. The issuer health check probes the issuance
+column. Drain the previous issuer before enabling
+this code for the same state database so all code exchanges share the same
+lock order and replacement rule. An application rollback may retain the
+additive column and index. It does not restore any retired credentials.
 
 ### Revocation response diagnostics
 

@@ -93,7 +93,11 @@ const provider = createMcpIssuer({
   }],
   jwks: { keys: [{ ...jwk, kid: "qualification" }] },
   cookieKeys: [randomBytes(32).toString("hex")],
-  adapter: { Adapter: TransactionFixtureAdapter, transaction },
+  adapter: {
+    Adapter: TransactionFixtureAdapter,
+    transaction,
+    async completeCodeExchange() { assert.fail("Refresh cannot replace a Grant"); },
+  },
   verifyBrowserAccount: async () => null,
   verifyActiveGrant,
 });

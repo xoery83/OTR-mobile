@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import type { McpConsentPolicyPin } from "../../../src/data/auth/mcpOAuthConsentContract";
 import { createMcpIssuerConnectionObservations } from "./connectionObservation";
@@ -45,6 +46,12 @@ target.username = liveURL.username;
 target.password = liveURL.password;
 const primary = new Pool({
   connectionString: liveURL.href,
+  max: 1,
+  connectionTimeoutMillis: 3000,
+});
+const reconnectPeer = new Pool({
+  connectionString: liveURL.href,
+  application_name: "mcp_reconnect_peer_fixture",
   max: 1,
   connectionTimeoutMillis: 3000,
 });
@@ -223,6 +230,155 @@ async function seedConnection(
   return { grantId, access, refresh };
 }
 
+type IssuerAdapter = ReturnType<typeof createMcpIssuerPgAdapter>;
+
+async function pendingExchange(
+  adapter: IssuerAdapter,
+  tuple = { accountId, clientId, resource },
+) {
+  const grantId = randomUUID();
+  const code = randomUUID();
+  const access = randomUUID();
+  const refresh = randomUUID();
+  const authenticatedAt = Date.now();
+  const expiresAt = authenticatedAt + 600_000;
+  const binding = { grantId, ...tuple };
+  await adapter.transaction(async () => {
+    await new adapter.Adapter("Grant").upsert(
+      grantId,
+      { jti: grantId, ...tuple, resources: { [tuple.resource]: "openid" } },
+      600,
+    );
+    await adapter.grantBindings.bind({
+      ...binding,
+      sessionId: randomUUID(),
+      authIssuer,
+      authSessionId,
+      consentEvidenceId: randomUUID(),
+      policyHash: pin.policyHash,
+      scope,
+      authenticatedAt,
+      loginExpiresAt: expiresAt,
+      identityExpiresAt: expiresAt,
+      expiresAt,
+    });
+    await new adapter.Adapter("AuthorizationCode").upsert(
+      code,
+      { jti: code, ...binding },
+      600,
+    );
+  });
+  return { binding, code, access, refresh };
+}
+
+async function issueExchange(
+  adapter: IssuerAdapter,
+  exchange: Awaited<ReturnType<typeof pendingExchange>>,
+  { legacy = false, afterIssue }: { legacy?: boolean; afterIssue?: () => Promise<void> } = {},
+) {
+  await adapter.transaction(async () => {
+    const codes = new adapter.Adapter("AuthorizationCode");
+    const code = await codes.find(exchange.code);
+    assert.equal(code?.grantId, exchange.binding.grantId);
+    assert.equal(code?.consumed, undefined);
+    await codes.consume(exchange.code);
+    await new adapter.Adapter("AccessToken").upsert(
+      exchange.access,
+      { jti: exchange.access, ...exchange.binding },
+      600,
+    );
+    await new adapter.Adapter("RefreshToken").upsert(
+      exchange.refresh,
+      { jti: exchange.refresh, ...exchange.binding },
+      600,
+    );
+    if (!legacy) await adapter.completeCodeExchange(exchange.binding);
+    await afterIssue?.();
+  });
+}
+
+async function exerciseReconnect(source: IssuerAdapter) {
+  const peer = createMcpIssuerPgAdapter({ ...options, pool: reconnectPeer });
+  const old = await pendingExchange(source);
+  const oldDuplicate = await pendingExchange(source);
+  await issueExchange(source, old, { legacy: true });
+  await issueExchange(source, oldDuplicate, { legacy: true });
+
+  const otherClient = await pendingExchange(source, { accountId, clientId: randomUUID(), resource });
+  const otherAccount = await pendingExchange(source, { accountId: randomUUID(), clientId, resource });
+  const otherResource = await pendingExchange(source, { accountId, clientId, resource: resource + "/other" });
+  for (const unrelated of [otherClient, otherAccount, otherResource]) {
+    await issueExchange(source, unrelated);
+  }
+
+  const first = await pendingExchange(source);
+  const second = await pendingExchange(peer);
+  const abandoned = await pendingExchange(source);
+  const refresh = new source.Adapter("RefreshToken");
+  const access = new source.Adapter("AccessToken");
+  const codes = new source.Adapter("AuthorizationCode");
+  const grants = new source.Adapter("Grant");
+  assert.equal((await refresh.find(old.refresh))?.jti, old.refresh);
+  assert.equal((await refresh.find(oldDuplicate.refresh))?.jti, oldDuplicate.refresh);
+
+  await assert.rejects(
+    issueExchange(source, first, { afterIssue: async () => { throw Error("fixture rollback"); } }),
+    /fixture rollback/,
+  );
+  assert.equal((await refresh.find(old.refresh))?.jti, old.refresh);
+  assert.equal((await refresh.find(oldDuplicate.refresh))?.jti, oldDuplicate.refresh);
+  assert.equal(await access.find(first.access), undefined);
+  assert.equal(await refresh.find(first.refresh), undefined);
+  assert.equal((await codes.find(first.code))?.jti, first.code);
+  assert.equal((await codes.find(first.code))?.consumed, undefined);
+
+  let notifyFirstReady!: () => void;
+  const firstReady = new Promise<void>((resolve) => { notifyFirstReady = resolve; });
+  let allowFirstCommit!: () => void;
+  const firstCommit = new Promise<void>((resolve) => { allowFirstCommit = resolve; });
+  const firstResult = issueExchange(source, first, {
+    afterIssue: async () => { notifyFirstReady(); await firstCommit; },
+  });
+  await Promise.race([firstReady, firstResult]);
+  const secondResult = issueExchange(peer, second);
+  try {
+    const deadline = Date.now() + 1_000;
+    let waiting = false;
+    do {
+      const result = await fixtureOwner.query<{ waiting: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+           WHERE application_name = 'mcp_reconnect_peer_fixture' AND wait_event_type = 'Lock') AS waiting`,
+      );
+      waiting = result.rows[0]?.waiting === true;
+      if (!waiting) await delay(10);
+    } while (!waiting && Date.now() < deadline);
+    assert(waiting, "second issuer must wait for the first exchange transaction");
+  } finally {
+    allowFirstCommit();
+    await Promise.all([firstResult, secondResult]);
+  }
+
+  for (const retired of [old, oldDuplicate, first]) {
+    assert.equal(await grants.find(retired.binding.grantId), undefined);
+    assert.equal(await access.find(retired.access), undefined);
+    assert.equal(await refresh.find(retired.refresh), undefined);
+    assert.equal(await codes.find(retired.code), undefined);
+  }
+  const staleRefresh = randomUUID();
+  await assert.rejects(
+    refresh.upsert(staleRefresh, { jti: staleRefresh, ...first.binding }, 600),
+    /GRANT_INACTIVE/,
+  );
+  for (const current of [second, otherClient, otherAccount, otherResource]) {
+    assert.equal((await access.find(current.access))?.jti, current.access);
+    assert.equal((await refresh.find(current.refresh))?.jti, current.refresh);
+  }
+  assert.equal((await grants.find(abandoned.binding.grantId))?.jti, abandoned.binding.grantId);
+  assert.equal((await codes.find(abandoned.code))?.jti, abandoned.code);
+  assert.equal(await access.find(abandoned.access), undefined);
+  console.log("PASS PostgreSQL reconnect serializes two issuers, rolls back replacement, and preserves pending Consent and peer tuples");
+}
+
 try {
   await fixtureOwner.query(
     "INSERT INTO auth.users (id, is_anonymous) VALUES ($1,false)",
@@ -317,9 +473,11 @@ try {
   console.log(
     "PASS PostgreSQL restore fence revokes stale Native status and tokens, preserves peer issuer, and allows a fresh grant",
   );
+  await exerciseReconnect(source);
 } finally {
   await Promise.all([
     primary.end(),
+    reconnectPeer.end(),
     restored.end(),
     fixtureOwner.end(),
     restoredOwner.end(),

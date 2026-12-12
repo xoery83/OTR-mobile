@@ -129,6 +129,7 @@ jobs:
             .github/workflows/auth-qualification.yml \
             supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql \
             supabase/migrations/20261211000200_mcp_oauth_issuer_observations.sql \
+            supabase/migrations/20261212000100_mcp_oauth_grant_issuance.sql \
             'supabase/dev-forward/trip-sustained-sync/20261024000200_trip_sustained_dev*.sql' \
             supabase/dev-forward/core-v2/20261113000200_import_normal_admission.sql \
             supabase/dev-forward/mcp-managed/20261120000100_mcp_managed_standing.sql \

@@ -34,7 +34,11 @@ export function createMcpIssuer({
   verifyActiveGrant,
   verifyBrowserAccount,
 }) {
-  if (!adapter?.Adapter || typeof adapter.transaction !== "function") {
+  if (
+    !adapter?.Adapter ||
+    typeof adapter.transaction !== "function" ||
+    typeof adapter.completeCodeExchange !== "function"
+  ) {
     throw new TypeError("Durable OAuth adapter required");
   }
   const issuerUrl = exactHttps(
@@ -216,6 +220,9 @@ export function createMcpIssuer({
       if (!live || live.accountId !== accountId || live.expiresAt - Date.now() < 1_000)
         return undefined;
       ctx.state.mcpAccessAuthorityExpiresAt = live.expiresAt;
+      if (params.grant_type === "authorization_code") {
+        ctx.state.mcpCodeExchange = { grantId: source.grantId, accountId, clientId, resource };
+      }
       return { accountId, claims: async () => ({ sub: accountId }) };
     },
   });
@@ -279,6 +286,8 @@ export function createMcpIssuer({
       await adapter.transaction(async () => {
         await next();
         if (ctx.status >= 500) throw new Error("OAuth request failed");
+        if (ctx.status === 200 && ctx.state.mcpCodeExchange)
+          await adapter.completeCodeExchange(ctx.state.mcpCodeExchange);
         const accessExpiresAt = ctx.state.mcpAccessTokenExpiresAt;
         if (ctx.status === 200 && accessExpiresAt !== undefined && accessExpiresAt <= Date.now())
           throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
