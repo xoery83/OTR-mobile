@@ -337,3 +337,37 @@ it("poisons synchronously on escaped use before a caller can commit", async () =
   await expect(commit).rejects.toThrow("LEASE_RETIRED");
   expect(query).not.toHaveBeenCalled();
 });
+
+it("checks candidate issuer and authorization on the same transaction before metadata update", async () => {
+  const snapshot = { formatVersion: 2, actorAccountId: actor, tripId, metadataRevision: 1, metadata: before };
+  const query = vi.fn(async (sql: string) => ({
+    rows: sql.includes("finite_scope_allowed") ? [{ allowed: true }]
+      : sql.includes("trip_metadata_snapshot") ? [{ result: snapshot }]
+      : sql.includes("trip_metadata_update_command") ? [{ result }] : [],
+  }));
+  const lease = { query, retire: vi.fn() };
+  const selectIssuer = vi.fn(async (current) => {
+    expect(current).toBe(lease);
+    await current.query("SELECT candidate_selector");
+  });
+  const storage = createTripMetadataV2PgStorage({ withLease: async (work) => work(lease) }, {
+    managedAdmissionUsesWriterTransaction: true,
+    selectIssuer,
+  });
+  await expect(storage.update(actor, request)).rejects.toMatchObject({ code: "MCP_WRITE_ADMISSION_DENIED" });
+  expect(query).toHaveBeenLastCalledWith("ROLLBACK");
+  query.mockClear();
+  const admit = vi.fn(async (user, input, wire, current) => {
+    expect(user).toBe(actor);
+    expect(input).toEqual(request);
+    expect(wire).toBeUndefined();
+    expect(current).toBe(lease);
+    await current.query("SELECT candidate_grant_and_consent");
+    return true;
+  });
+  await expect(storage.update(actor, request, admit)).resolves.toEqual(result);
+  const statements = query.mock.calls.map(([sql]) => sql);
+  expect(statements.indexOf("SELECT candidate_selector")).toBeLessThan(statements.indexOf("SELECT candidate_grant_and_consent"));
+  expect(statements.indexOf("SELECT candidate_grant_and_consent")).toBeLessThan(statements.findIndex(sql => sql.includes("trip_metadata_update_command")));
+  expect(query).toHaveBeenLastCalledWith("COMMIT");
+});

@@ -94,7 +94,7 @@ import { tripCreateBoundary, type TripCreatePort } from "./tripCreate";
 import { tripLifecycleBoundary, type TripLifecyclePort } from "./tripLifecycle";
 import { tripItemsBoundary } from "./tripItemsRead";
 import { tripMemberProfileDisplayNamesBoundary, tripPeopleBoundary } from "./tripPeopleRead";
-import { tripBetaCapabilitiesBoundary } from "./tripBetaCapabilities";
+import { tripBetaCapabilitiesBoundary, type TripBetaRuntimeAvailability } from "./tripBetaCapabilities";
 import { isLedgerBetaReadPath, ledgerBetaReadBoundary } from "./ledgerBetaRead";
 import { ledgerOperationReadBoundary, type LedgerOperationQuery } from "./ledgerOperationRead";
 import { tripDiscoveryBoundary, type TripDiscoveryPort } from "./tripDiscovery";
@@ -778,6 +778,7 @@ export type BackendDependencies = {
   tripCreatePort?: TripCreatePort;
   tripMetadataPort?: TripMetadataPort;
   tripMetadataV2Port?: TripMetadataV2Port;
+  tripBetaRuntimeAvailability?: TripBetaRuntimeAvailability;
   tripLifecyclePort?: TripLifecyclePort;
   documentOriginalReader?: DocumentOriginalReader;
   coreConnection?: CoreHttpConnection;
@@ -2698,6 +2699,7 @@ export function createDevBackendHandler({
   tripCreatePort,
   tripMetadataPort,
   tripMetadataV2Port,
+  tripBetaRuntimeAvailability,
   tripLifecyclePort,
   documentOriginalReader,
   flightTextSourceConnection,
@@ -3143,7 +3145,7 @@ export function createDevBackendHandler({
         route = "/v2/trips/:tripId/capabilities";
         response = await runSourcePdfTimings(requestId, "trip-beta-capabilities", async () => {
           const actor = await measureSourcePdfPhase("auth", () => authenticateNormalAccount(request, gateway));
-          return tripBetaCapabilitiesBoundary(request, actor.id, gateway, coreConnection?.read);
+          return tripBetaCapabilitiesBoundary(request, actor.id, gateway, coreConnection?.read, tripBetaRuntimeAvailability);
         });
       } else if (/^\/v2\/trips\/[^/]+\/people\/display-names$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/people/display-names";

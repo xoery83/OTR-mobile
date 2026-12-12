@@ -1,3 +1,18 @@
+## MCP Shared DEV business runtime repair — 13 December 2026 NZDT
+
+The target Assembly now mounts the existing revisioned Trip Metadata Reader,
+Writer and original-operation Reader. The Writer uses the same PostgreSQL
+transaction for current OAuth Grant, Consent and the owning update. Shared DEV
+database readback confirmed the existing scoped role, Metadata functions and both
+authorization locks. The code does not require a database migration.
+
+The Beta handler preserves owning 403/503 codes and distinguishes unavailable
+reads from UNKNOWN writes. UNKNOWN retains the original operation identity for
+receipt recovery. Synthetic tests cover seven concurrent nonempty P1–P6 and
+Expense reads, and SDK discovery asserts the frozen 59 tools and 103 capabilities.
+The current deployment was unchanged during qualification. Exact candidate
+rollout and target acceptance remain pending. See the [runtime repair evidence](mcp/MCP_OWNING_INTERFACE_GAP_REGISTER.md#shared-dev-runtime-completeness--13-december-2026).
+
 ## MCP-AUTH-V2 Sydney Shared DEV — 13 December 2026 NZDT
 
 **AUTH_V2_GO · DEPLOY_GO · DEPLOYED · VERIFIED.** The Owner

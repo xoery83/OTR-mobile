@@ -9,7 +9,7 @@ import {
 import type { TripMetadataV2Port } from "./tripMetadataV2";
 import { TripMetadataError } from "./tripMetadata";
 import { classifyTripMetadataPgFailure } from "./tripMetadataPgStorage";
-import type { ManagedWriteAdmission } from "./managedWriteAdmission";
+import type { ManagedConsentQuery, ManagedWriteAdmission } from "./managedWriteAdmission";
 import { canonicalCoreJson } from "../../src/domain/trip/tripCoreV2Json";
 type MetadataQuery = (
   sql: string,
@@ -24,8 +24,14 @@ type MetadataQuery = (
   | ReturnType<typeof tripMetadataRevisionedSnapshotSchema.parse>
   | null
 >;
+type ManagedMetadataOptions = Readonly<{
+  managedAdmissionUsesWriterTransaction: true;
+  selectIssuer?: (lease: ManagedConsentQuery) => Promise<void>;
+}>;
+
 async function queryMetadataOnLease(
   lease: CorePgLease,
+  options: ManagedMetadataOptions | undefined,
   ...[sql, parameters, actor, trip, operation, kind, admission]: Parameters<MetadataQuery>
 ): ReturnType<MetadataQuery> {
   const scope = async () => {
@@ -36,10 +42,12 @@ async function queryMetadataOnLease(
     if (result.rows[0]?.allowed !== true)
       throw new TripMetadataError(503, "TRIP_METADATA_CLOSED");
   };
+  if (options && kind === "update" && !admission)
+    throw new TripMetadataError(401, "MCP_WRITE_ADMISSION_DENIED");
   await scope();
   if (admission && kind === "update") {
     const input = admission.input;
-    const reads = metadataStorage((...args) => queryMetadataOnLease(lease, ...args));
+    const reads = metadataStorage((...args) => queryMetadataOnLease(lease, undefined, ...args));
     // The snapshot holds shared row locks. Release them before the RPC acquires write locks.
     await lease.query("SAVEPOINT mcp_metadata_preflight");
     const snapshot = await reads.snapshot(actor, input.tripId, operation);
@@ -55,7 +63,11 @@ async function queryMetadataOnLease(
     // The external OAuth and Consent recheck can outlast the normal 5-second PG idle limit.
     await lease.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
     await measureSourcePdfPhase("metadata_admission", async () => {
-      if (!(await admission.check(actor, input)))
+      if (options?.selectIssuer) await options.selectIssuer(lease);
+      const allowed = options?.managedAdmissionUsesWriterTransaction
+        ? await admission.check(actor, input, undefined, lease)
+        : await admission.check(actor, input);
+      if (!allowed)
         throw new TripMetadataError(401, "MCP_WRITE_ADMISSION_DENIED");
     });
     await lease.query("SET LOCAL idle_in_transaction_session_timeout TO DEFAULT");
@@ -122,6 +134,7 @@ export function createTripMetadataV2PgStorage(
     withReadLease?: CorePgConnection["withLease"];
     withManagedUpdateLease?: CorePgConnection["withLease"];
   },
+  options?: ManagedMetadataOptions,
 ): TripMetadataV2Port {
   const query: MetadataQuery = async (...args) => {
     let entered = false;
@@ -130,7 +143,7 @@ export function createTripMetadataV2PgStorage(
         entered = true;
         await measureSourcePdfPhase("metadata_begin", () => lease.query("BEGIN"));
         try {
-          const result = await queryMetadataOnLease(lease, ...args);
+          const result = await queryMetadataOnLease(lease, options, ...args);
           await measureSourcePdfPhase("metadata_commit", () => lease.query("COMMIT"));
           return result;
         } catch (e) {
@@ -221,7 +234,7 @@ export async function withTripMetadataV2PgStorageOnTransaction<T>(
   }
   const query: MetadataQuery = async (...args) => {
     try {
-      return await queryMetadataOnLease(scopedLease, ...args);
+      return await queryMetadataOnLease(scopedLease, undefined, ...args);
     } catch (error) {
       classifyTripMetadataPgFailure(error);
     }

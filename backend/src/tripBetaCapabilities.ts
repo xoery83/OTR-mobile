@@ -11,6 +11,10 @@ type Context = Awaited<
     NonNullable<NonNullable<CoreHttpConnection["read"]>["betaCapabilityContext"]>
   >
 >;
+export type TripBetaRuntimeAvailability = {
+  mcpCurrencyCommitUnavailable?: boolean;
+  mcpMetadataOwnerRequired?: boolean;
+};
 type LedgerCapabilities = z.infer<typeof ledgerCapabilitySchema>;
 const ledgerCapabilityFactsSchema = z.object({
   actorAccountId: coreUuid,
@@ -45,6 +49,7 @@ export function buildTripBetaCapabilities(
   canWrite: boolean,
   canManageCurrency: boolean,
   hasFinalizedSettlement: boolean,
+  runtime?: TripBetaRuntimeAvailability,
 ) {
   const active = context.state === "ACTIVE",
     has = (command: string) => (context.commands as readonly string[]).includes(command);
@@ -95,7 +100,6 @@ export function buildTripBetaCapabilities(
     } else
       switch (id) {
         case "otr.trip.list":
-        case "otr.trip.get":
         case "otr.trip.create":
         case "otr.people.list":
         case "otr.permissions.read":
@@ -106,6 +110,9 @@ export function buildTripBetaCapabilities(
         case "otr.trip.lifecycle.operation.get":
         case "otr.item.lifecycle.base":
           allowed = true;
+          break;
+        case "otr.trip.get":
+          allowed = !runtime?.mcpMetadataOwnerRequired || context.canManageTrip;
           break;
         case "otr.trip.lifecycle.base":
           allowed = context.canManageTrip;
@@ -129,6 +136,10 @@ export function buildTripBetaCapabilities(
           allowed = canManageCurrency && active && !hasFinalizedSettlement;
           if (canManageCurrency && active && hasFinalizedSettlement)
             reasonCode = "JOURNEY_CURRENCY_FINALIZED_LOCK";
+          if (allowed && runtime?.mcpCurrencyCommitUnavailable) {
+            allowed = false;
+            reasonCode = "MCP_WRITE_ADMISSION_CLOSED";
+          }
           break;
         case "otr.expense.list":
         case "otr.expense.get":
@@ -211,6 +222,7 @@ export async function tripBetaCapabilitiesBoundary(
     "canReadTrip" | "readLedgerCapabilityFacts" | "canWriteTrip" | "canFinalizeSettlement"
   >,
   read?: CoreHttpConnection["read"],
+  runtime?: TripBetaRuntimeAvailability,
 ) {
   const reply = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), {
@@ -273,6 +285,7 @@ export async function tripBetaCapabilitiesBoundary(
         canWrite,
         canManageCurrency,
         ledger.hasFinalizedSettlement,
+        runtime,
       ),
     );
   } catch {

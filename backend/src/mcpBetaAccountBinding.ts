@@ -114,7 +114,8 @@ export function createMcpBetaAccountBinding(
         const candidateResolution = route.capabilityId === "otr.expense.resolve" &&
           typeof input.body === "object" && input.body !== null &&
           "contractVersion" in input.body && input.body.contractVersion === 2 && candidateExpenseWriter;
-        const ledgerRoute = write && (candidateExpenseWriter || candidatePaymentRecordWriter)
+        const mcpCurrencyCommitUnavailable = Boolean(candidateExpenseWriter || candidatePaymentRecordWriter);
+        const ledgerRoute = write && mcpCurrencyCommitUnavailable
           ? /^\/v2\/trips\/[^/]+\/(expenses(?:\/.*)?|ledger\/journey-currency\/commit)$/.exec(url.pathname)?.[1]
           : undefined;
         if (ledgerRoute) {
@@ -237,6 +238,10 @@ export function createMcpBetaAccountBinding(
         // Reuse every formal HTTP route, domain validator, ACL, CAS and immutable receipt.
         const handle = buildBackend({
           ...backendDependencies,
+          tripBetaRuntimeAvailability: {
+            mcpCurrencyCommitUnavailable,
+            mcpMetadataOwnerRequired: preserveCompletedWriteReceipt,
+          },
           ...(metadataPort ? { tripMetadataV2Port: metadataPort(grant) } : {}),
           ...(lifecyclePort ? { tripLifecyclePort: lifecyclePort(grant) } : {}),
           mcpHttp: undefined,

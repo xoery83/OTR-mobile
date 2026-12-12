@@ -244,6 +244,10 @@ A required JSON key with a nullable type does not require a known source fact. F
 
 ## RECOVERY
 
+Trip and itinerary lists accept at most 25 items per page. Pass the returned cursor on the next request with the same filters and stop when the cursor is empty.
+
+Use the structured `httpStatus` and owning `error_code` to choose the next action. Correct invalid parameters for 400 or 422. Reauthorize for 401. Stop on 403 and verify access with the current Account. For 409, read the current version and prepare a new preview before any new operation. For a 429 or 5xx on a read, retry only the read when the service is available. Any write reported as `UNKNOWN` requires the original operation and Receipt lookup. Do not send the write again based on a timeout or missing response.
+
 Keep stable intentId, per-logical-operation key and original operation/body/target identities across preview, apply and recovery. Timeout, 404, missing receipt, cancellation or not-visible do not prove no commit. UNKNOWN queries the original owning operation and stops dependents. A null receipt in an UNKNOWN snapshot cannot be dereferenced now; downstream VERIFY remains WAITING_RESULT until the original confirmed result is available. Ledger status wraps its mutation result in /receipt; a confirmed Expense result supplies /receipt/entity/id or /receipt/serverId (and optional /receipt/receipt/expenseId). Never manufacture a receipt to unblock it. Never generate a new ID or a blind resubmit. Core uses otr.core.operation.get; Trip create otr.trip.operation.get; metadata otr.metadata.operation.get; Ledger otr.ledger.operation.get with exact kind; lifecycle otr.trip.lifecycle.operation.get.
 
 CONFLICT → fresh authorized read, compare changed facts, replan and reconfirm. Do not silently rebase or use LWW. REJECTED stops its branch. UNAVAILABLE reports blocked capability while independent branches remain reviewable. Partial success retains original successful IDs/receipts and unresolved suffix. A failed link does not recreate or undo successful Expense/Item. KEPT_SERVER and SUPERSEDED are not the requested edit APPLIED. Receipt status-only cannot reveal current facts.

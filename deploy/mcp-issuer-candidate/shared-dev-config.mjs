@@ -84,11 +84,16 @@ export async function assembleSharedDevCandidate(api, input) {
       issuer, clients: clients.map((client) => client.client_id),
       policyId: pin.policy.id, policyVersion: pin.policy.version, policyHash: pin.policyHash,
     });
+    async function selectIssuer(lease) {
+      await lease.query("SELECT set_config('otr.mcp_candidate.selector', $1, true)", [selector]);
+    }
+    const tripMetadataV2Port = api.createTripMetadataV2PgStorage(metadataConnection, {
+      managedAdmissionUsesWriterTransaction: true,
+      selectIssuer,
+    });
     options = {
       ...input.options,
-      async selectIssuer(lease) {
-        await lease.query("SELECT set_config('otr.mcp_candidate.selector', $1, true)", [selector]);
-      },
+      selectIssuer,
       approval: { ...input.options.approval, connection: approvalConnection },
       resourcePorts: {
         ...input.options.resourcePorts,
@@ -97,6 +102,7 @@ export async function assembleSharedDevCandidate(api, input) {
         expenseConnection,
         dependencies: {
           ...input.options.resourcePorts?.dependencies,
+          tripMetadataV2Port,
           coreConnection: api.createCorePgHttpConnection(core, hash, undefined, {
             sustainedDev: true, betaLifecycle: true,
           }),

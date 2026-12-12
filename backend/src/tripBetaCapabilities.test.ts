@@ -40,6 +40,18 @@ const ledger = {
   canManageExpenseValuation: true,
   canManageLedgerValuationPolicy: false,
 };
+it("reports the Shared DEV Metadata snapshot owner boundary without changing the App contract", () => {
+  const row = (canManageTrip: boolean, candidate: boolean) =>
+    buildTripBetaCapabilities({ ...context, canManageTrip }, ledger, true, false, false, {
+      mcpMetadataOwnerRequired: candidate,
+    }).capabilities.find((entry) => entry.id === "otr.trip.get");
+  expect(row(false, true)).toMatchObject({
+    implemented: true, allowed: false, reasonCode: "OWNING_AUTHORITY_REQUIRED",
+  });
+  expect(row(true, true)).toMatchObject({ implemented: true, allowed: true });
+  expect(row(false, false)).toMatchObject({ implemented: true, allowed: true });
+});
+
 it("maps exactly the frozen103 IDs and reports partial contract branches honestly", () => {
   const result = buildTripBetaCapabilities(context, ledger, true, false, false);
   expect(result.capabilities.map((c) => c.id)).toEqual(
@@ -192,4 +204,16 @@ it("overlaps independent Ledger and permission reads within the two Core reads",
   }
   expect((await result).status).toBe(200);
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("reports candidate currency commit closure while preserving preview and Metadata V2 access", () => {
+  const result = buildTripBetaCapabilities(
+    { ...context, canManageTrip: true }, ledger, true, true, false,
+    { mcpCurrencyCommitUnavailable: true },
+  );
+  expect(result.capabilities).toContainEqual({
+    id: "otr.trip.currency.update", implemented: true, allowed: false, reasonCode: "MCP_WRITE_ADMISSION_CLOSED",
+  });
+  for (const id of ["otr.trip.currency.preview", "otr.trip.get", "otr.trip.update", "otr.metadata.operation.get"])
+    expect(result.capabilities).toContainEqual({ id, implemented: true, allowed: true, reasonCode: null });
 });

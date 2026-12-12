@@ -75,7 +75,9 @@ export function createMcpIssuerResourceHost(options: {
 
     const metadata = oauth.handle(request);
     if (metadata) return metadata;
-    if (url === resource) return mcp(request);
+    if (url === resource) return mcp(request, (stage) => {
+      console.warn(JSON.stringify({ event: "mcp_issuer_request_unavailable", stage }));
+    });
 
     if (request.method !== "GET" && (request.method !== "POST" || !revocation)) {
       return new Response(null, { status: 405, headers: { ...headers, Allow: revocation ? "GET, POST" : "GET" } });
