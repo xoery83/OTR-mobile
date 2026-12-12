@@ -299,6 +299,40 @@ independent new Claude Account remain separate acceptance steps.
 | Native | Both entries share provider management and the build-scoped ChatGPT entry. The physical iPhone returned to Import with its text draft intact. The candidate queries on entry, refresh, account switch and return. | Verify attachments separately, configure reviewed provider bindings, and verify authoritative status with the same Trip.XO Account in Native and ChatGPT. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
 | ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | Independent new-user Consumer runs remain pending. Claude is first for independent new-user acceptance. ChatGPT private distribution stays a separate gate. |
 
+## Claude Free independent first connection — 12 December 2026 NZDT
+
+The independent Claude Free account had zero custom connectors. The existing
+owner's share link opened the Claude directory with no Trip.XO details or
+installation action. The independent account then added the isolated
+`https://mcp-consumer-qa.xoery.art/mcp` custom connector using the approved
+public Claude OAuth client and no client secret. Claude detected OAuth.
+[Anthropic remote connector setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+
+The Trip.XO authorization page requires an existing Trip.XO Account. It
+rejected OTP initiation for the unregistered synthetic email. First-party
+registration through the public isolated Auth endpoint then sent a real
+Resend Email OTP, confirmed the new Account and read Claude NOT_CONNECTED.
+The initial first-party session was revoked before OAuth. Using the same
+Account, the Claude-launched browser flow sent its own OTP, presented one
+Trip.XO Consent screen, returned automatically to Claude and displayed
+Connected with 59 discovered tools.
+
+In a fresh Claude conversation, the user asked to see trips they could access
+without supplying tool names or internal IDs. Claude searched for a tool
+once and prompted once for platform approval. Selecting Allow once ran one
+`list_trips` call with `lifecycle: ALL`. Tool detail showed
+`otr.trip.list`, HTTP 200 and `{"trips":[],"nextCursor":null}`. Independent
+read-only PostgreSQL confirmed one verified Account, one active Grant bound
+to the exact Claude Client and canonical MCP Resource, one fresh observation,
+zero other active Client Grants, zero memberships and zero owned trips.
+This case ran against isolated runtime `8a74fd23d`.
+
+This passes independent Free custom setup, first formal connection and the
+empty-account read case. The user still needs to add the connector manually
+and have a Trip.XO Account. App-initiated zero-setup installation, this
+independent user's physical-device status, automatic refresh, revocation and
+reconnect remain separate checks. No timing breakdown was collected.
+
 ## Claude First independent account — 11 December 2026 NZDT
 
 **GO for Free connector setup preparation. BLOCKED at Shared DEV OAuth
