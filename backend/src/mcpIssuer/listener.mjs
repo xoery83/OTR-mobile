@@ -8,6 +8,7 @@ export async function startMcpIssuerCandidateListeners({
   issuerEndpoint,
   resourceEndpoint,
   nativeEndpoint,
+  observeRevocationResponse,
   drainTimeoutMs = 5000,
 }) {
   const resource = new URL(resourceEndpoint.url);
@@ -80,6 +81,17 @@ export async function startMcpIssuerCandidateListeners({
   const resourceServer = createFetchServer(resourceEndpoint, resource, candidate.resourceHttp);
   const nativeServer = native && createFetchServer(nativeEndpoint, native, nativeEndpoint.handle);
   const issuerServer = createServer(issuerEndpoint.tls, (req, res) => {
+    if (
+      observeRevocationResponse &&
+      req.method === "POST" &&
+      req.headers.host === new URL(candidate.issuer).host &&
+      req.url?.split("?", 1)[0] === "/token/revocation"
+    ) {
+      // Record transport only. HTTP 200 alone cannot prove a grant changed.
+      res.once("close", () =>
+        observeRevocationResponse(res.writableFinished ? res.statusCode : null),
+      );
+    }
     if (admit(res, issuerServer)) return candidate.issuerHttp(req, res);
   });
   const servers = nativeServer ? [issuerServer, resourceServer, nativeServer] : [issuerServer, resourceServer];

@@ -30,6 +30,9 @@ try {
     issuerEndpoint,
     resourceEndpoint,
     nativeEndpoint,
+    observeRevocationResponse(status) {
+      console.info(JSON.stringify({ event: "mcp_issuer_revocation_response", status }));
+    },
   });
   let closed = false;
   async function close() {
