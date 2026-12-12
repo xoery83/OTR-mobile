@@ -294,8 +294,8 @@ checks. The isolated network, read-only mounts, environment and database
 were preserved. Count-only database readback retained the active ChatGPT
 Grant and Refresh Token while Claude remained revoked throughout both
 rehearsals. Shared DEV health read HTTP 200. No database snapshot was
-restored in this rehearsal. The separate backup restoration and fencing
-gate is still open for the exact routed candidate. In a subsequent
+restored in this rehearsal. The later private routed restore qualified backup
+recovery and fencing on the exact current candidate. In a subsequent
 real ChatGPT read, the platform requested reconnection. The new database
 sample showed zero current ChatGPT Grants and one stored refresh record
 within its own expiry. The cause of that later state was not established.
@@ -322,6 +322,72 @@ matching image. It did not attach the public candidate to the restored
 fixture or open external traffic after restore.
 
 The local PostgreSQL restore drill captured a real pre-revocation snapshot, proved the old lookup generation could expose old state after restore, then proved a new index generation blocked the old token and accepted a fresh grant. Auth qualification runs this drill against disposable PostgreSQL with a loopback-only port and separate source and restore databases. An observed Native Reader connection restored from the old snapshot was initially CONNECTED. The fence made that exact issuer REVOKED and invalidated both old access and refresh artifacts. A separate issuer stayed CONNECTED, and a fresh grant for the original Account restored CONNECTED under the new index generation. The positive controls use synthetic identity and Consent fixture rows. A Shared DEV rollback rehearsal and old-login migration still need separate evidence.
+
+### Sydney private routed restore
+
+The exact current isolation image completed one PostgreSQL 17.6 backup and
+restore on a temporary database with the current schema, one synthetic
+Account and zero Trips. Its HTTPS routes were private. First-party Email OTP,
+Consent, PKCE, MCP Account read and the Native-format Reader passed before
+the backup. The test revoked the source Grant and stopped the private
+listeners before restoring the pre-revoke snapshot. With issuance disabled,
+the exact issuer was fenced using the packaged adapter and the fixture
+index and browser cookie generations were replaced. The Reader returned
+503 while disabled. The ordinary App health route returned 200.
+
+After reopening, the old Access Token returned 401 and the old Refresh
+Token returned 400 with `invalid_grant`. The original Supabase session
+still identified the same Account and the Reader returned `REVOKED`.
+The same ordinary session supported fresh explicit Consent and PKCE.
+The MCP Account Read returned 200 and the Reader reported `CONNECTED`.
+The renewed Grant, private services, network and disposable database
+were removed. The active isolation database counts matched the preflight.
+The redacted console record has SHA-256
+`3aa47e1bdae0cb57d4573f1f2b472b4d168b6c357f408385d01fb856b15c6ec9`.
+
+## Shared DEV cutover packet
+
+**Current decision — `AUTH_V2_NO_GO` and `DEPLOY_NO_GO`.** The
+ordinary signed Native profile still needs real Apple and Google sign-in
+with an authorized test Account. The final independent gate review is
+pending. The Owner's separate approval covers the actual switch.
+
+| Item | Pinned candidate |
+| --- | --- |
+| Main baseline checked on 12 December 2026 NZDT | `d055800df6e80820439e859fb74423e10e896e8a` |
+| Backend, MCP and deployment sources | `2e98219b92c43c7ac912dd74dbe89952f131fd18`. The diff to the Main baseline under `backend/`, `mcp/` and `deploy/` is empty. Native changes and acceptance documents are reviewed separately. |
+| Sydney isolated image | `sha256:91a1f08d128caf97641c1f72775d999e56dced3b71717db000991fb10e992182` |
+| Rehearsed isolation rollback image | `a48c3e787`, `sha256:5132dc488a8d6afe5345ac6916ae3763d6d3ff8e9872cda0a7fa90a05535ae72`. Pin and verify the approved target artifact and revoke generation before a real switch. |
+| Configuration | Separate HTTPS Issuer and MCP Resource, explicit ChatGPT and Claude registrations, exact callbacks, immutable Resource, existing Consent and scoped PostgreSQL roles. Carry forward only approved settings and secret references for the target. |
+
+1. After explicit approval, pin the target origin, profile, registrations,
+   image digest, database generation, role grants and backup reference in
+   the deployment record. Keep candidate issuance closed during staging.
+   Validate the owning Writer and ordinary App API, and confirm fail-closed
+   MCP and Reader responses before exposing the new route.
+2. Enable the approved candidates and verify discovery, protected-resource
+   challenge, Reader, health and an approved synthetic read. Start with
+   synthetic users and monitor the existing five-minute checks. Abort on
+   issuer, identity, Writer or credential isolation failure.
+3. Existing ChatGPT users reconnect through the approved platform connector
+   and grant fresh Consent. Verify the same Trip.XO Account, correct Client
+   and Resource, Reader status and a legal read before confirming the
+   migration. Existing App sessions and Trip data remain usable. Schedule
+   any real-user authorization migration separately. Old managed OAuth
+   credentials cannot be exchanged into candidate Grants.
+4. To roll back, stop candidate issuance and withdraw the candidate route
+   and app connection entry, preserving ordinary App routing and data.
+   If restoring an approved snapshot, fence the exact restored issuer
+   and rotate the index and browser cookie generations before routing.
+   The older hosted token path cannot serve as the rollback for the new
+   issuer. Restore only a reviewed artifact that enforces the active
+   revoke generation. If unavailable, keep candidate access closed and
+   require fresh authorization when the approved candidate returns.
+
+Claude platform Disconnect remains an accepted residual risk. First-party
+Revoke Access is the authoritative user action. Private plugin distribution,
+zero-configuration Claude onboarding and the wider business matrix remain
+separate Programme gates.
 
 ## Owner Action Queue
 
