@@ -22,7 +22,35 @@ const authSessionId = randomUUID();
 const identityLifetime = 1_200_000;
 const jwk = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" });
 const rows = new Map();
+const artifactStorage = new Map();
+const systemNow = Date.now;
+let closeAuthorityAfterMint = null;
 let continuityAvailable = true;
+
+class TransactionFixtureAdapter extends MemoryAdapter {
+  constructor(model) {
+    super(model, artifactStorage);
+  }
+  async upsert(id, payload, expiresIn) {
+    await super.upsert(id, payload, expiresIn);
+    if (this.model === "AccessToken" && closeAuthorityAfterMint !== null) {
+      const now = closeAuthorityAfterMint;
+      closeAuthorityAfterMint = null;
+      Date.now = () => now;
+    }
+  }
+}
+
+async function transaction(run) {
+  const snapshot = structuredClone(artifactStorage);
+  try {
+    return await run();
+  } catch (error) {
+    artifactStorage.clear();
+    for (const [key, value] of snapshot) artifactStorage.set(key, value);
+    throw error;
+  }
+}
 const identity = createSupabaseMcpIdentity({
   issuer: authIssuer,
   publishableKey: "sb_publishable_fixture",
@@ -57,7 +85,7 @@ const provider = createMcpIssuer({
   }],
   jwks: { keys: [{ ...jwk, kid: "qualification" }] },
   cookieKeys: [randomBytes(32).toString("hex")],
-  adapter: { Adapter: MemoryAdapter, transaction: run => run() },
+  adapter: { Adapter: TransactionFixtureAdapter, transaction },
   verifyBrowserAccount: async () => null,
   verifyActiveGrant,
 });
@@ -90,6 +118,8 @@ const currentExpiry = Date.now() + 600_000;
 const current = await issue(currentExpiry);
 const nearExpiry = Date.now() + 60_000;
 const near = await issue(nearExpiry);
+const lateExpiry = Date.now() + 60_000;
+const late = await issue(lateExpiry);
 const interrupted = await issue(Date.now() + 60_000);
 const server = createServer(provider.callback());
 await new Promise((resolve, reject) => {
@@ -151,7 +181,25 @@ try {
   assert.equal(recovered.status, 200);
   assert.equal(typeof recovered.body.refresh_token, "string");
   assert.notEqual(recovered.body.refresh_token, interrupted);
-  const systemNow = Date.now;
+  const lateGrant = (await provider.RefreshToken.find(late)).grantId;
+  closeAuthorityAfterMint = lateExpiry + 1_000;
+  try {
+    const tooLate = await refresh(late);
+    assert.equal(closeAuthorityAfterMint, null);
+    assert.equal(tooLate.status, 503);
+    assert.equal(tooLate.body.error, "temporarily_unavailable");
+    assert.equal("access_token" in tooLate.body, false);
+    assert.equal("refresh_token" in tooLate.body, false);
+    assert.equal(Boolean((await provider.RefreshToken.find(late))?.consumed), false);
+    const currentArtifacts = [...artifactStorage].filter(
+      ([key, value]) => /^(AccessToken|RefreshToken):/.test(key) && value.grantId === lateGrant,
+    );
+    assert.equal(currentArtifacts.length, 1);
+    assert.match(currentArtifacts[0][0], /^RefreshToken:/);
+  } finally {
+    Date.now = systemNow;
+  }
+
   // Advance beyond the 300-second token and provider clock tolerance.
   Date.now = () => systemNow() + 316_000;
   try {

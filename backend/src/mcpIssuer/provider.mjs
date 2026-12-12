@@ -87,12 +87,17 @@ export function createMcpIssuer({
     pkce: { required: () => true },
     allowOmittingSingleRegisteredRedirectUri: false,
     ttl: {
-      AccessToken(ctx) {
-        const remainingSeconds = Math.floor(
-          (ctx?.state.mcpAccessAuthorityExpiresAt - Date.now()) / 1_000,
+      AccessToken(ctx, token) {
+        const nowSeconds = Math.floor(Date.now() / 1_000);
+        const expiresAt = Math.min(
+          nowSeconds + mcpAccessTokenMaxSeconds,
+          Math.floor((ctx?.state.mcpAccessAuthorityExpiresAt ?? 0) / 1_000),
         );
-        if (!(remainingSeconds > 0)) throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
-        return Math.min(mcpAccessTokenMaxSeconds, remainingSeconds);
+        if (expiresAt <= nowSeconds) throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
+        // The provider samples its clock again when encoding an opaque token.
+        token.exp = expiresAt;
+        ctx.state.mcpAccessTokenExpiresAt = expiresAt * 1_000;
+        return expiresAt - nowSeconds;
       },
     },
     rotateRefreshToken: true,
@@ -274,6 +279,9 @@ export function createMcpIssuer({
       await adapter.transaction(async () => {
         await next();
         if (ctx.status >= 500) throw new Error("OAuth request failed");
+        const accessExpiresAt = ctx.state.mcpAccessTokenExpiresAt;
+        if (ctx.status === 200 && accessExpiresAt !== undefined && accessExpiresAt <= Date.now())
+          throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
         ctx.state.mcpSignal.throwIfAborted();
       });
     } catch {

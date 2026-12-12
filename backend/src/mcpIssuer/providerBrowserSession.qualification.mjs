@@ -303,6 +303,7 @@ try {
   assert.equal(access.accountId, nextAccountId);
   assert.equal(access.clientId, nextClientId);
   assert.equal(access.aud, resource);
+  assert.ok(issued.expires_in > 0 && issued.expires_in <= 60);
   assert.equal((await provider.Grant.find(priorGrantId)).clientId, previousClientId);
   assert.equal(
     (await provider.Session.find(priorSession.id)).accountId,
