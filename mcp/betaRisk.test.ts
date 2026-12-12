@@ -223,6 +223,44 @@ it("offers read-only L1 previews that match existing Apply without touching owni
     expect(helper?.inputSchema.properties?.idempotencyKey).toMatchObject({
       description: expect.stringContaining("Use the same UUID"),
     });
+    const expenseOperation = randomUUID();
+    const expenseArgs = {
+      call: {
+        ...expenseUpdate(expenseOperation),
+        capabilityId: "otr.expense.create",
+        toolName: "expense_create",
+        pathParams: { tripId: canonicalExpense.journeyId },
+        request: {
+          auditReason: null,
+          envelope: {
+            ...expenseUpdate(expenseOperation).request.envelope,
+            observedServerRevision: 0,
+            observedBase: null,
+            boundExecutionRevision: 0,
+            patchOrIntent: {
+              type: "CREATE",
+              expense: { ...canonicalExpense, category: "FOOD" },
+            },
+          },
+        },
+      },
+      idempotencyKey: expenseOperation,
+    };
+    const categoryFailure = {
+      outcome: "REJECTED",
+      error: { code: "EXPENSE_CATEGORY_ID_REQUIRED", field: "category", allowedValues: expect.arrayContaining(["food"]) },
+    };
+    expect((await readonlyPreview(expenseArgs)).structuredContent).toMatchObject(categoryFailure);
+    expect((await client.callTool({
+      name: "expense_create", arguments: { ...expenseArgs, mode: "APPLY", previewDigest: "0".repeat(64) },
+    })).structuredContent).toMatchObject(categoryFailure);
+    expenseArgs.call.request.envelope.patchOrIntent.expense.category = "food";
+    const exactExpensePreview = await readonlyPreview(expenseArgs);
+    expect(exactExpensePreview.structuredContent).toMatchObject({
+      outcome: "PREVIEW",
+      operationIds: [expenseOperation],
+      call: { request: { envelope: { patchOrIntent: { expense: { category: "food" } } } } },
+    });
     const preview = await readonlyPreview(args);
     expect(preview.structuredContent).toMatchObject({
       outcome: "PREVIEW",
@@ -816,6 +854,11 @@ it("ordinary Expense update is L1, actual split/payer/participation changes esca
   const id = randomUUID();
   const call = expenseUpdate(id);
   const { request } = call;
+  expect(assessBetaRisk(call).risk).toBe("L1_NORMAL_WRITE");
+  const descriptive = request.envelope.patchOrIntent.patch.descriptive;
+  Object.assign(descriptive, { category: "FOOD" });
+  expect(() => assessBetaRisk(call)).toThrow("EXPENSE_CATEGORY_ID_REQUIRED");
+  Object.assign(descriptive, { category: "food" });
   expect(assessBetaRisk(call).risk).toBe("L1_NORMAL_WRITE");
   for (const patch of [
     { financial: { payerMemberId: canonicalExpense.payerMemberId } },

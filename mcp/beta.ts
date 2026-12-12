@@ -1,3 +1,4 @@
+import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
 import type { RiskAdmission } from "../backend/src/mcpRiskAdmission";
 import type { McpAuthorizationStage, McpFailureStage } from "../backend/src/mcpIngress";
 import {
@@ -78,6 +79,8 @@ const keySchema = z.uuid();
 const operationIdentityHint =
   "Use the same UUID for idempotencyKey and the operation identity in call.request.operationId or call.request.envelope.idempotencyKey, when present. Preserve that UUID across PREVIEW, APPLY and recovery.";
 const operationKeySchema = keySchema.describe(operationIdentityHint);
+const expenseCategoryHint =
+  " Use an exact lowercase Ledger category ID: " + EXPENSE_CATEGORIES.join(", ") + ".";
 const expenseParticipantSnapshotHint =
   " For participants in the current authorized Trip roster, use each verified ledgerMemberId as memberId. Copy its nonblank displayName into displayNameSnapshot. When the display name is blank, use that same verified ledgerMemberId internally as the snapshot and refer to the person by their role or as an unnamed traveler in the conversation. Never invent a name or substitute an unverified identifier.";
 const action = {
@@ -152,6 +155,8 @@ function callFailure(error: unknown, sent: boolean) {
   const message = error instanceof Error ? error.message : undefined;
   if (!sent && message === "OPERATION_IDENTITY_MISMATCH")
     return { code: message, guidance: operationIdentityHint };
+  if (!sent && message === "EXPENSE_CATEGORY_ID_REQUIRED")
+    return { code: message, field: "category", allowedValues: EXPENSE_CATEGORIES };
   if (!sent && message === "CORE_START_LOCAL_DATE_REQUIRED")
     return { code: message, field: "request.payload.schedule.start.local_date" };
   if (
@@ -544,6 +549,17 @@ export function createBetaMcpHandler(
                 })),
               }
             : {}),
+          ...(options.riskBasedWrites && /^otr\.expense\.(create|update)$/.test(capabilityId)
+            ? {
+                semanticRequirements: [{
+                  field: capabilityId === "otr.expense.create"
+                    ? "request.envelope.patchOrIntent.expense.category"
+                    : "request.envelope.patchOrIntent.patch.descriptive.category",
+                  requirement: expenseCategoryHint.trim(),
+                  allowedValues: EXPENSE_CATEGORIES,
+                }],
+              }
+            : {}),
           ...(options.riskBasedWrites && /^otr\.p[1346]\.create$/.test(capabilityId)
             ? {
                 semanticRequirements: [
@@ -705,7 +721,7 @@ export function createBetaMcpHandler(
               ? " P5 identity_state v1 allows explicit UNKNOWN/null facts and explicitly unnumbered NOT_APPLICABLE service_number; do not invent operator or service facts. Enrich the same Item and opaque service key under current CAS; tentative service facts never imply Booking or Ticket confirmation."
               : "") +
             (options.riskBasedWrites && (name === "expense_create" || name === "expense_update")
-              ? expenseParticipantSnapshotHint
+              ? expenseParticipantSnapshotHint + expenseCategoryHint
               : "") +
             (name === "ledger_history"
               ? " Current History is discriminated by targetKind; Personal Payment events preserve original PostgreSQL snapshot JSON text, never an expenseId."

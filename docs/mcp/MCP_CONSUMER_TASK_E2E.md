@@ -301,6 +301,33 @@ Use the existing joined-member display-name rules to resolve the blank
 input. Preserve stable Person identity, permissions and the original
 Expense schema. Do not invent a user's name in the Consumer prompt.
 
+### Fresh ChatGPT Expense on the unified issuer
+
+A private ChatGPT Beta Test conversation created a new synthetic Auckland
+Trip for the independent Account. PostgreSQL found one Trip Create receipt,
+one linked owner with a blank Trip and Profile display name, no other
+members, and zero Expenses. A separate fresh conversation requested the
+NZD 18.40 Lunch by natural language. The server validated one unchanged L1
+Preview while the database still had zero Expense rows and receipts.
+ChatGPT presented the member as the Trip owner without inventing a name.
+
+After a separate save request and one platform confirmation the same
+operation returned HTTP 503. Receipt recovery returned `UNKNOWN` and no
+receipt. Independent PostgreSQL still found zero Expense rows and
+idempotency receipts. No Apply was replayed. Candidate diagnostics recorded
+`expense_execute` with SQLSTATE `23514`. The conversation reported the
+literal submitted category as `FOOD`, which is outside the installed
+`expenses_category_check` values. Production-style PostgreSQL logging did
+not expose the failed constraint name in that request. This result locates
+a preflight gap and does not prove a successful live Expense write.
+
+The risk preflight now enforces the same lowercase Ledger category IDs
+on authored create and update values. The regression covers both Preview
+and Apply, rejects the uppercase value before owning dispatch, and
+preserves the explicit lowercase value in Preview. The original
+`UNKNOWN` operation stays intact. A different legitimate synthetic
+Expense is required for the next live Apply qualification.
+
 ## Claude isolated Consumer observations — 12 December 2026 NZDT
 
 On isolated Main `67e77cd36`, the Owner's existing Claude Free account created
