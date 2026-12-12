@@ -40,9 +40,10 @@ The first-party revoke invalidated the Claude credentials while the ChatGPT peer
 retained authority. [Live evidence](MCP_CONSUMER_TASK_E2E.md#claude-disconnect-after-revocation-discovery-correction)
 
 On 12 December 2026 the Owner accepted the residual platform behavior for
-the OAuth architecture goal. The shared AI Connections panel tells users
-that third-party disconnect may leave account access active and points to
-Trip.XO's existing **Revoke access** action. Trip.XO first-party revoke and
+the OAuth architecture goal. The shared AI Connections panel has an info
+button at the bottom. It explains that third-party disconnect may leave
+account access active and shows the existing **Revoke access** instruction
+when that action is available. Trip.XO first-party revoke and
 cross-client isolation retain their existing acceptance requirements.
 Claude platform revocation remains unverified. Further Disconnect testing
 requires a relevant platform change or new server evidence. Claude

@@ -316,11 +316,6 @@ function AiConnectionOptions() {
           );
         })}
       </View>
-      <UiText style={styles.detail}>
-        {t(current?.accountId && revocableProviders?.length
-          ? "capture.connections.disconnectNoticeWithRevoke"
-          : "capture.connections.disconnectNotice")}
-      </UiText>
       {currentRevocation?.state === "unconfirmed" && (
         <UiText accessibilityRole="alert" style={styles.detail}>
           {t("capture.connections.revokeUnconfirmed")}
@@ -334,6 +329,20 @@ function AiConnectionOptions() {
           {t(feedback === "promptCopied" ? "capture.connections.promptCopied" : "capture.connections.openFailed")}
         </UiText>
       )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("capture.connections.accessInfo")}
+        onPress={() => Alert.alert(
+          t("capture.connections.accessInfo"),
+          t(current?.accountId && revocableProviders?.length
+            ? "capture.connections.disconnectNoticeWithRevoke"
+            : "capture.connections.disconnectNotice"),
+          [{ text: t("common.close") }],
+        )}
+        style={({ pressed }) => [styles.infoAction, pressed && styles.pressed]}
+      >
+        <AppIcon name="info.circle" size={18} color={colors.textSecondary} />
+      </Pressable>
     </>
   );
 }
@@ -403,6 +412,11 @@ const createStyles = (c: UiColors) =>
     },
     fullRow: { paddingRight: visual.space.row },
     revokeAction: { minWidth: 44, alignItems: "center", justifyContent: "center" },
+    infoAction: {
+      alignSelf: "flex-end", minWidth: 44, minHeight: 44,
+      alignItems: "center", justifyContent: "center",
+      borderRadius: visual.radius.control,
+    },
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
     pressed: { backgroundColor: c.accentSurface },
     logoBox: { width: 34, height: 34, borderRadius: visual.radius.control, backgroundColor: c.groupedBackground, alignItems: "center", justifyContent: "center" },
