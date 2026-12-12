@@ -3,13 +3,15 @@ import { createCurrentEmailConnection } from "./accountEmailConnection";
 import { advanceAccountGeneration } from "./accountGeneration";
 import { readCurrentLoginMethods } from "./linkAppleAccount";
 
-const fixture = vi.hoisted(() => ({ activeAccountId: "account-a" }));
+const fixture = vi.hoisted(() => ({
+  activeAccountId: "account-a", signInMethod: "email" as "email" | "google" | "apple",
+}));
 vi.mock("./authRepository", () => ({
   requireAdoptedUserId: async () => fixture.activeAccountId,
   readAdoptedLocalSession: async () => ({
     accessToken: "active-test-session",
     identity: { userId: fixture.activeAccountId },
-    signInMethod: "email",
+    signInMethod: fixture.signInMethod,
   }),
   clearLocalSession: vi.fn(),
   readLocalSession: vi.fn(),
@@ -31,6 +33,7 @@ function response() {
 
 function setup() {
   fixture.activeAccountId = "account-a";
+  fixture.signInMethod = "email";
   vi.stubEnv("EXPO_PUBLIC_OTR_DEV_SUPABASE_URL", "https://tuqigdxrvrerfewsxqgm.supabase.co");
   vi.stubEnv("EXPO_PUBLIC_OTR_DEV_SUPABASE_PUBLISHABLE_KEY", "fixture-public-key");
   return new AbortController();
@@ -113,6 +116,27 @@ it.each([
   const methods = await readCurrentLoginMethods(controller.signal);
   expect(methods.methods).toEqual(["google", "email"]);
   expect(methods.emailAddress).toBe(emailAddress);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [[{ email: "signed-in@example.test", email_verified: true }], "signed-in@example.test"],
+  [[{ email: "unverified@example.test", email_verified: false }], undefined],
+  [[{ email: "first@example.test", email_verified: true }, { email: "second@example.test", email_verified: true }], undefined],
+])("only uses a single verified identity for the current OAuth method", async (googleIdentities, expected) => {
+  const controller = setup();
+  fixture.signInMethod = "google";
+  const fetch = vi.fn(async () => Response.json({
+    id: "account-a", email: "primary@example.test",
+    identities: [
+      ...googleIdentities.map((identity_data) => ({ provider: "google", identity_data })),
+      { provider: "apple", identity_data: { email: "apple@example.test", email_verified: true } },
+    ],
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const result = await readCurrentLoginMethods(controller.signal);
+  expect(result.currentMethodEmail).toBe(expected);
+  expect(result.emailAddress).toBeUndefined();
   expect(fetch).toHaveBeenCalledOnce();
 });
 

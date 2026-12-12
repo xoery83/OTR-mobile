@@ -351,14 +351,21 @@ const emailConnectionUserSchema = identityUserSchema.extend({
   new_email: z.email().nullable().optional(),
 });
 
+const verifiedIdentityEmail = z.object({ email: z.email(), email_verified: z.literal(true) });
+
+function verifiedProviderEmail(identities: z.infer<typeof identityUserSchema>["identities"], provider: AccountSignInMethod) {
+  const matches = identities.filter((identity) => identity.provider === provider);
+  if (matches.length !== 1) return undefined;
+  const verified = verifiedIdentityEmail.safeParse(matches[0]?.identity_data);
+  return verified.success ? verified.data.email.toLowerCase() : undefined;
+}
+
 function emailIdentityStatus(identities: z.infer<typeof identityUserSchema>["identities"], currentEmail: string | null) {
-  const emailIdentities = identities.filter((identity) => identity.provider === "email");
-  const verified = z.object({ email: z.email(), email_verified: z.literal(true) })
-    .safeParse(emailIdentities[0]?.identity_data);
+  const hasEmailIdentity = identities.some((identity) => identity.provider === "email");
+  const verified = verifiedProviderEmail(identities, "email");
   return {
-    hasEmailIdentity: emailIdentities.length > 0,
-    verifiedEmail: emailIdentities.length === 1 && verified.success &&
-      verified.data.email.toLowerCase() === currentEmail ? currentEmail : null,
+    hasEmailIdentity,
+    verifiedEmail: verified === currentEmail ? currentEmail : null,
   };
 }
 
@@ -479,7 +486,14 @@ export async function readSupabaseDevLoginMethodDetails(
   const user = await readSupabaseDevIdentityUser(accessToken, accountId, options);
   const email = z.email().safeParse(user.email);
   const { verifiedEmail } = emailIdentityStatus(user.identities, email.success ? email.data.toLowerCase() : null);
-  return { methods: methodsFromIdentities(user.identities), ...(verifiedEmail ? { emailAddress: verifiedEmail } : {}) };
+  return {
+    methods: methodsFromIdentities(user.identities),
+    ...(verifiedEmail ? { emailAddress: verifiedEmail } : {}),
+    oauthEmails: {
+      apple: verifiedProviderEmail(user.identities, "apple"),
+      google: verifiedProviderEmail(user.identities, "google"),
+    },
+  };
 }
 
 // Caller must explicitly authorize linking while signed into this exact Account.

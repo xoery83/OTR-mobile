@@ -16,6 +16,7 @@ import { visual } from "@/ui/visual";
 import { AccountEmailConnectionSheet } from "./AccountEmailConnectionSheet";
 
 type Snapshot = Awaited<ReturnType<typeof readCurrentLoginMethods>>;
+export type AccountLoginMethodsView = { generation: number; snapshot: Snapshot | null };
 type Provider = Exclude<AccountSignInMethod, "email">;
 const statusMessages = {
   failed: "account.methodLinkFailed",
@@ -23,7 +24,10 @@ const statusMessages = {
 } as const;
 type Status = keyof typeof statusMessages;
 
-export function AccountLoginMethods({ generation }: { generation: number }) {
+export function AccountLoginMethods({ generation, onSnapshot }: {
+  generation: number;
+  onSnapshot?: (view: AccountLoginMethodsView) => void;
+}) {
   const colors = useUiTheme();
   const methods = [
     { id: "apple", icon: "apple.logo", label: t("account.methodApple") },
@@ -33,7 +37,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
   const styles = useThemedStyles(createStyles);
   const scope = useRef<AbortController | null>(null);
   const mutating = useRef(false);
-  const [view, setView] = useState<{ generation: number; snapshot: Snapshot | null }>();
+  const [view, setView] = useState<AccountLoginMethodsView>();
   const [available, setAvailable] = useState<ReadonlySet<Provider>>(new Set());
   const [busy, setBusy] = useState<Provider | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
@@ -45,14 +49,19 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
 
   const refresh = useCallback(async (owner: AbortController) => {
     const snapshot = await readCurrentLoginMethods(owner.signal).catch(() => null);
-    if (current(owner)) setView({ generation, snapshot });
+    if (current(owner)) {
+      const next = { generation, snapshot };
+      setView(next);
+      onSnapshot?.(next);
+    }
     return snapshot;
-  }, [current, generation]);
+  }, [current, generation, onSnapshot]);
 
   useFocusEffect(useCallback(() => {
     const owner = new AbortController();
     scope.current = owner;
     setView(undefined);
+    onSnapshot?.({ generation, snapshot: null });
     setBusy(null);
     setStatus(null);
     setAvailable(new Set());
@@ -69,7 +78,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
       setAvailable(result);
     });
     return () => owner.abort();
-  }, [current, refresh]));
+  }, [current, generation, onSnapshot, refresh]));
 
   async function connect(provider: Provider, owner: AbortController) {
     if (!current(owner) || mutating.current) return;

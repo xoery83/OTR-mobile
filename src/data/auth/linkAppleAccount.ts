@@ -34,8 +34,11 @@ export async function readCurrentLoginMethods(signal: AbortSignal) {
   await assertAccountRequestContext(scope, requireAdoptedUserId);
   if (signal.aborted || current?.accessToken !== token || current.identity?.userId !== scope.accountId)
     throw new Error("ACCOUNT_IDENTITY_READ_CHANGED");
-  const signInMethod = current.signInMethod;
-  return { ...details, currentMethod: signInMethod ?? null };
+  const currentMethod = current.signInMethod ?? null;
+  const { oauthEmails, ...linkedMethods } = details;
+  const currentMethodEmail = currentMethod === "email" ? linkedMethods.emailAddress :
+    currentMethod ? oauthEmails[currentMethod] : undefined;
+  return { ...linkedMethods, currentMethod, ...(currentMethodEmail ? { currentMethodEmail } : {}) };
 }
 
 export async function linkAppleToCurrentAccount(signal: AbortSignal) {

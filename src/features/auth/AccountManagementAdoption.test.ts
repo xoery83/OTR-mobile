@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   cleanup: [] as (void | (() => void))[],
   scheduled: [] as (() => void)[],
   generation: 4,
+  readAdoptedSession: vi.fn(),
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
   alert: vi.fn(), removeLocalAccount: vi.fn(), listAccounts: vi.fn(), switchAccount: vi.fn(), dispatch: vi.fn(), back: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
 }));
@@ -78,7 +79,10 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation, subscribeAccountGeneration: () => () => {},
 }));
 vi.mock("@/features/auth/AccountLoginMethods", () => ({ AccountLoginMethods: "AccountLoginMethods" }));
-vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: state.listAccounts, removeLocalAccount: state.removeLocalAccount }));
+vi.mock("@/data/auth/authRepository", () => ({
+  listLocalAccounts: state.listAccounts, removeLocalAccount: state.removeLocalAccount,
+  readAdoptedLocalSession: state.readAdoptedSession,
+}));
 vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({ createDefaultAccountSwitchCoordinator: () => ({
   activateSession: state.activateSession, switchAccount: state.switchAccount,
 }) }));
@@ -116,6 +120,7 @@ beforeEach(() => {
   state.returnTo = undefined;
   state.mode = undefined;
   state.listAccounts.mockResolvedValue([]);
+  state.readAdoptedSession.mockResolvedValue(null);
   state.callbacks = [];
   state.slots = []; state.setters = []; state.focusDeps = []; state.effectDeps = []; state.cleanup = []; state.scheduled = [];
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
@@ -133,6 +138,21 @@ it("keeps remembered accounts out of production account management", async () =>
   expect(tree.some((node) => node.props.label === "account.addLogin")).toBe(true);
   expect(tree.some((node) => node.props.label === "account.signout")).toBe(true);
   expect(state.removeLocalAccount).not.toHaveBeenCalled();
+});
+
+it("shows only the same-generation verified current-provider email in the account header", async () => {
+  const userId = "active-account";
+  state.listAccounts.mockResolvedValue([{ userId, displayName: "Person", email: "old@example.test", active: true }]);
+  state.readAdoptedSession.mockResolvedValue({ identity: { userId }, signInMethod: "google" });
+  await loadFocused(false);
+  const activeRow = () => render(false).find((node) => node.props.account?.userId === userId);
+  expect(activeRow().props).toMatchObject({ emailLabel: null, signInLabel: "account.methodGoogle" });
+  const methods = render(false).find((node) => node.type === "AccountLoginMethods");
+  const snapshot = { methods: ["google"], currentMethod: "google", currentMethodEmail: "verified@example.test" };
+  methods.props.onSnapshot({ generation: state.generation - 1, snapshot });
+  expect(activeRow().props.emailLabel).toBeNull();
+  methods.props.onSnapshot({ generation: state.generation, snapshot });
+  expect(activeRow().props).toMatchObject({ emailLabel: "v•••@example.test", signInLabel: "account.methodGoogle" });
 });
 
 it("removes only the confirmed inactive account from the developer account list", async () => {
