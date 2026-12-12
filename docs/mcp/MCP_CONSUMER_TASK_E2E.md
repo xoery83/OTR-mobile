@@ -159,6 +159,44 @@ of retired credentials, the tuple lock waiting for a concurrent exchange through
 pools, exact peer isolation, and transaction rollback before commit. Claude platform Disconnect and first-party Revoke Access remain separate acceptance cases.
 
 
+#### First-party Revoke Access on physical iPad
+
+The isolated issuer and Resource runtime was `f66a3804f`, and QA1067 was
+signed from the same source tree. The ordinary App version remained unchanged
+after installing the separately identified QA build. The approved isolated
+ingress passed all nine checks, including unauthenticated POST rejection on
+both the App and Resource origins. PostgreSQL verified the narrow helper
+permission and refusal of direct Consent updates under the runtime role.
+
+The independent Claude Free test Account signed in to QA1067 through actual
+Email OTP. From Settings → AI Connections, the ordinary Claude row still
+opened its external destination. Returning to the sheet enabled the two
+server-advertised management actions. The Claude action presented a
+provider-specific confirmation. Cancel preserved one live Claude Grant, one
+active Refresh Token and zero first-party revocation records. Confirming
+the same action a second time showed the revoked state in the sheet. The
+independent database showed zero live Claude Grants and zero active Refresh
+Tokens, one new first-party revocation generation, no remaining child
+credentials or codes for retired Grants, and one newly revoked business
+Consent for the previously issued Grant.
+
+Import opened the shared sheet and displayed the same revoked state.
+Returning to the composer retained the unsent text draft. The ordinary
+first-party App session remained usable. In a fresh Claude conversation,
+the old connector could not list trips and displayed Connect. The user
+selected it, completed the real Email OTP and approved one new Consent.
+The original query then returned exact `otr.trip.list` HTTP 200 with an empty
+list. The same account had one new active Refresh Token and one live Grant.
+All three retired Grants and the old revoked Consent retained their state.
+The iPad showed Connected on returning from the existing Import external
+route. No Trip mutation was submitted.
+
+This proves first-party Claude revoke and reconnect through the current App
+and real Claude client. ChatGPT had no active Grant on this independent
+Account during the physical case. Same-Account cross-client isolation is
+covered by the PostgreSQL regression and still needs a live dual-provider
+revoke. Claude's platform Disconnect remains a separate compatibility gate.
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
