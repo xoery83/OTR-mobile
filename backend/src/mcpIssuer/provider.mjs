@@ -2,7 +2,25 @@ import { Provider, errors } from "oidc-provider";
 import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
 
-const mcpAccessTokenMaxSeconds = 300;
+const devAccessTokenMaxSeconds = 300;
+const secondsPerDay = 24 * 60 * 60;
+export const productionMcpLifetimes = Object.freeze({
+  accessTokenSeconds: 15 * 60,
+  refreshInactivitySeconds: 30 * secondsPerDay,
+  absoluteSeconds: 90 * secondsPerDay,
+});
+
+function boundedTokenExpiry(ctx, token, lifetimeSeconds) {
+  const nowSeconds = Math.floor(Date.now() / 1_000);
+  const expiresAt = Math.min(
+    nowSeconds + lifetimeSeconds,
+    Math.floor((ctx?.state.mcpAccessAuthorityExpiresAt ?? 0) / 1_000),
+  );
+  if (expiresAt <= nowSeconds) throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
+  // The provider samples its clock again when encoding an opaque token.
+  token.exp = expiresAt;
+  return { expiresAt, lifetime: expiresAt - nowSeconds };
+}
 
 function exactHttps(value) {
   const url = new URL(value);
@@ -33,6 +51,7 @@ export function createMcpIssuer({
   cookieKeys,
   verifyActiveGrant,
   verifyBrowserAccount,
+  connectionLifetimeProfile = "development",
 }) {
   if (
     !adapter?.Adapter ||
@@ -41,6 +60,9 @@ export function createMcpIssuer({
   ) {
     throw new TypeError("Durable OAuth adapter required");
   }
+  if (!["development", "production"].includes(connectionLifetimeProfile))
+    throw new TypeError("Invalid MCP connection lifetime profile");
+  const production = connectionLifetimeProfile === "production";
   const issuerUrl = exactHttps(
     issuer.endsWith("/")
       ? issuer
@@ -92,17 +114,18 @@ export function createMcpIssuer({
     allowOmittingSingleRegisteredRedirectUri: false,
     ttl: {
       AccessToken(ctx, token) {
-        const nowSeconds = Math.floor(Date.now() / 1_000);
-        const expiresAt = Math.min(
-          nowSeconds + mcpAccessTokenMaxSeconds,
-          Math.floor((ctx?.state.mcpAccessAuthorityExpiresAt ?? 0) / 1_000),
+        const { expiresAt, lifetime } = boundedTokenExpiry(
+          ctx, token, production ? productionMcpLifetimes.accessTokenSeconds : devAccessTokenMaxSeconds,
         );
-        if (expiresAt <= nowSeconds) throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
-        // The provider samples its clock again when encoding an opaque token.
-        token.exp = expiresAt;
         ctx.state.mcpAccessTokenExpiresAt = expiresAt * 1_000;
-        return expiresAt - nowSeconds;
+        return lifetime;
       },
+      ...(production ? {
+        Grant: productionMcpLifetimes.absoluteSeconds,
+        RefreshToken(ctx, token) {
+          return boundedTokenExpiry(ctx, token, productionMcpLifetimes.refreshInactivitySeconds).lifetime;
+        },
+      } : {}),
     },
     rotateRefreshToken: true,
     revokeGrantPolicy: () => true,

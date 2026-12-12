@@ -13,7 +13,7 @@ import { betaCapabilities } from "../../../mcp/beta.ts";
 import { mcpConsentPolicyPinSchema } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { createMcpIssuerBrandedBrowser } from "./brandedBrowser.mjs";
 import { createMcpIssuerBrowserSession } from "./browserSession.ts";
-import { createMcpIssuer } from "./provider.mjs";
+import { createMcpIssuer, productionMcpLifetimes } from "./provider.mjs";
 import { createMcpIssuerPgAdapter } from "./pgAdapter.ts";
 import { createMcpIssuerConsent } from "./consent.ts";
 import { createMcpIssuerAuthority } from "./authority.ts";
@@ -42,6 +42,8 @@ export function createMcpIssuerCandidate({
   enabled,
   readiness,
   statusQuery,
+  connectionLifetimeProfile,
+  maxIdentityLifetimeMs,
 }) {
   if (typeof enabled !== "function" || typeof readiness !== "function") {
     throw new TypeError("Candidate enable and readiness controls are required");
@@ -51,6 +53,10 @@ export function createMcpIssuerCandidate({
   if (typeof profileBootstrap?.ensure !== "function")
     throw new TypeError("Candidate first-party Account profile bootstrap is required");
   const pin = mcpConsentPolicyPinSchema.parse(rawPin);
+  if (connectionLifetimeProfile === "production" && (
+    pin.policy.grant_ttl_seconds !== productionMcpLifetimes.absoluteSeconds ||
+    maxIdentityLifetimeMs !== productionMcpLifetimes.absoluteSeconds * 1_000
+  )) throw new TypeError("Production MCP lifetime requires matching identity and Consent limits");
   const permissions = new Set(pin.policy.permissions);
   if (permissions.size !== betaCapabilities.length ||
       betaCapabilities.some(({ capabilityId }) => !permissions.has(capabilityId)))
@@ -143,6 +149,7 @@ export function createMcpIssuerCandidate({
     cookieKeys: signing.cookieKeys,
     verifyActiveGrant,
     verifyBrowserAccount: browser.verifySession,
+    connectionLifetimeProfile,
   });
   const readback = createMcpIssuerConnectionObservations({
     issuer,

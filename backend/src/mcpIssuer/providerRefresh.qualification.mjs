@@ -21,7 +21,10 @@ const clientId = randomUUID();
 const peerClientId = randomUUID();
 const peerClientSecret = randomBytes(32).toString("base64url");
 const authSessionId = randomUUID();
-const identityLifetime = 1_200_000;
+const production = process.argv[3] === "--production-lifetimes";
+const day = 24 * 60 * 60 * 1_000;
+const identityLifetime = production ? 90 * day : 1_200_000;
+const accessSeconds = production ? 900 : 300;
 const jwk = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" });
 const rows = new Map();
 const artifactStorage = new Map();
@@ -100,6 +103,7 @@ const provider = createMcpIssuer({
   },
   verifyBrowserAccount: async () => null,
   verifyActiveGrant,
+  connectionLifetimeProfile: production ? "production" : "development",
 });
 const client = await provider.Client.find(clientId);
 const peerClient = await provider.Client.find(peerClientId);
@@ -124,11 +128,12 @@ async function issue(authorityExpiry, selectedClient = client) {
     client: selectedClient, accountId, grantId, resource,
     scope: "openid offline_access",
     gty: "authorization_code",
+    ...(production ? { exp: Math.floor((Date.now() + 30 * day) / 1_000) } : {}),
   }).save();
 }
 
 const expired = await issue(Date.now() - 10_000);
-const currentExpiry = Date.now() + 600_000;
+const currentExpiry = Date.now() + (accessSeconds + 300) * 1_000;
 const current = await issue(currentExpiry);
 const nearExpiry = Date.now() + 60_000;
 const near = await issue(nearExpiry);
@@ -213,7 +218,7 @@ try {
   assert.equal(access.aud, resource);
   assert.equal(access.clientId, clientId);
   assert.equal(access.accountId, accountId);
-  assert.equal(accepted.body.expires_in, 300);
+  assert.equal(accepted.body.expires_in, accessSeconds);
   assert.ok(access.exp * 1_000 < currentExpiry);
 
   const shortened = await refresh(near);
@@ -253,8 +258,8 @@ try {
     Date.now = systemNow;
   }
 
-  // Advance beyond the 300-second token and provider clock tolerance.
-  Date.now = () => systemNow() + 316_000;
+  // Advance beyond the access token and provider clock tolerance.
+  Date.now = () => systemNow() + (accessSeconds + 16) * 1_000;
   try {
     assert.equal(await provider.AccessToken.find(accepted.body.access_token), undefined);
     const wrongResource = await refresh(
@@ -276,6 +281,38 @@ try {
     Date.now = systemNow;
   }
   console.log("MCP issuer short access lifetime, refresh window, Resource inheritance and continuity recovery passed");
+
+  if (production) {
+    const started = systemNow();
+    const absolute = started + 90 * day;
+    const original = await issue(absolute);
+    const idle = await issue(absolute);
+    try {
+      // A successful refresh before 30 days replaces the inactivity window.
+      Date.now = () => started + 29 * day;
+      const first = await refresh(original);
+      assert.equal(first.status, 200);
+      assert.equal(first.body.expires_in, 900);
+      assert.ok(Math.abs((await provider.RefreshToken.find(first.body.refresh_token)).exp * 1_000 -
+        (started + 59 * day)) < 1_000);
+
+      Date.now = () => started + 31 * day;
+      assert.equal((await refresh(idle)).body.error, "invalid_grant");
+
+      Date.now = () => started + 58 * day;
+      const second = await refresh(first.body.refresh_token);
+      assert.equal(second.status, 200);
+      Date.now = () => started + 87 * day;
+      const third = await refresh(second.body.refresh_token);
+      assert.equal(third.status, 200);
+      assert.ok((await provider.RefreshToken.find(third.body.refresh_token)).exp * 1_000 <= absolute);
+      Date.now = () => absolute + 60_000;
+      assert.equal((await refresh(third.body.refresh_token)).body.error, "invalid_grant");
+    } finally {
+      Date.now = systemNow;
+    }
+    console.log("Production access, refresh inactivity and original 90-day bound passed");
+  }
 
   // Distinct clients use the same account and resource. The irreversible
   // effect must be verified through state and refresh, since RFC 7009 also

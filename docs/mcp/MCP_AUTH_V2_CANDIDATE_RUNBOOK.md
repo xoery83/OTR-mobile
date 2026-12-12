@@ -68,6 +68,27 @@ The image is inert without an absolute `OTR_MCP_ISSUER_CONFIG_MODULE` path. Set 
 
 The packaged assembly uses `createMcpIssuerDeploymentPorts` for OAuth state, separate Auth continuity and observation query capacity, and exact HTTPS JWKS. Supply the scoped database roles and verified TLS settings through `databases`. The separately bounded pools must target the same writable database. The assembly accepts verified TLS with system trust or supplied CA and client material. Only a loopback-only lab may omit PostgreSQL TLS. The packaged readiness check requires both PostgreSQL pool checks and a bounded zero-row `trips` read through the pinned PostgREST service client. The read tests availability of that data path without fetching trip records. Set `options.readiness` for the remaining owning Backend and approval checks. The launcher closes the state and authority pools plus the optional `closeBusiness` callback.
 
+## Production connector lifetime profile
+
+For a qualified production deployment, set the candidate option
+`connectionLifetimeProfile` to `production`. The reviewed Consent pin
+must set `grant_ttl_seconds` to `7776000`, and the mounted identity
+configuration must set `maxIdentityLifetimeMs` to `7776000000`. Missing
+or mismatched values refuse startup. Existing development profiles
+retain their existing lifetimes.
+
+The profile caps access credentials at 15 minutes and rotating refresh
+credentials at 30 days from their issuance or last successful rotation.
+The original consent and identity binding cap both credentials at 90 days.
+Current upstream identity checks, revocation, scope and Resource Binding
+apply on every refresh. If the existing upstream Auth session is no
+longer valid, reauthorization can be required sooner.
+
+Before enabling the profile, verify ChatGPT and Claude refresh behavior
+and the upstream identity-session lifetime on the approved deployment
+target. Keep existing grants within their recorded Consent and identity
+deadlines. No Native App session policy is changed.
+
 ## Replica and ingress qualification
 
 Keep the canonical issuer and MCP Resource stable across instances. Each independently bound candidate listener must see the canonical Host over TLS. Keep the complete Consent policy, registrations and active database generation identical across nodes. Share cookie and operation-approval signing configuration with their respective peers using separate secret references. Enforce existing owning database role and connection limits across all replicas. Qualify writer availability in the actual deployment topology before enabling multi-node writes.

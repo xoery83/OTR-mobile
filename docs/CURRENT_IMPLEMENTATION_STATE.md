@@ -1,3 +1,11 @@
+## Production MCP authorization lifetime
+
+The opt-in production candidate uses 15-minute access tokens, 30-day rotating
+refresh inactivity and a 90-day absolute Consent and identity limit. The
+mounted policy checks both authority lifetimes. Upstream identity invalidation,
+scope and Resource Binding continue to apply. The existing Shared DEV profile
+remains in use. See the [candidate rollout requirements](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#production-connector-lifetime-profile).
+
 ## MCP Shared DEV business runtime repair — 13 December 2026 NZDT
 
 The target Assembly now mounts the existing revisioned Trip Metadata Reader,
