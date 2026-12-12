@@ -44,14 +44,9 @@ import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
 import { resetAccountTripStack } from "./tripShellNavigation";
-import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
+import { accountPresentationName, accountSignInLabels, distinguishRememberedEmail, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
-const signInLabels = {
-  apple: "account.methodApple",
-  google: "account.methodGoogle",
-  email: "account.methodEmail",
-} as const;
 
 export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSignIn, returningTripAction }: {
   authBoundary?: boolean;
@@ -477,7 +472,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
               active
               displayName={current?.displayName}
               emailLabel={manageMethods ? maskEmail(loginSnapshot?.currentMethodEmail ?? null) : undefined}
-              signInLabel={manageMethods && signInMethod ? t(signInLabels[signInMethod]) : undefined}
+              signInLabel={manageMethods && signInMethod ? t(accountSignInLabels[signInMethod]) : undefined}
               role={manageMethods ? undefined : current?.role}
             />
             {!manageMethods ? <ActionRow
