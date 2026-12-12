@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contentDigest } from "./mutation";
+import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
 import frozen from "../docs/mcp/beta-contract-v1/CAPABILITY_REGISTRY_V1.json";
 import artifact from "../docs/mcp/beta-contract-v1.1/RISK_REGISTRY.json";
 import { betaRequestSchema } from "../backend/src/mcpBetaApiSchemas";
@@ -121,6 +122,15 @@ export function assessBetaRisk(raw: unknown) {
     !row.commandUnits.includes(actual.command)
   )
     throw Error("RISK_COMMAND_MISMATCH");
+  // Match the existing database category constraint for explicitly authored values.
+  const expenseCategory =
+    c.capabilityId === "otr.expense.create"
+      ? actual.envelope.patchOrIntent.expense.category
+      : c.capabilityId === "otr.expense.update"
+        ? actual.envelope.patchOrIntent.patch.descriptive?.category
+        : undefined;
+  if (expenseCategory !== undefined && !EXPENSE_CATEGORIES.some((id) => id === expenseCategory))
+    throw Error("EXPENSE_CATEGORY_ID_REQUIRED");
   if (c.capabilityId === "otr.expense.update") {
     const patch = actual.envelope.patchOrIntent.patch;
     if (

@@ -37,6 +37,17 @@ Real Consumer P1 CREATE_ITEM request with all-null start boundary was structural
 
 Real dated P1 creation succeeded, but the Beta full Item Snapshot inherited closedItemCapabilities from a read-only DTO and always returned canEdit=false. Correct only the betaLifecycle Item Snapshot read projection: canEdit is true only when current normal Manual runtime gate is enabled, family and SET_ITEM_TEXT are enabled, Trip ACTIVE, item not deleted, and existing coreCanManage ACL accepts the actor/Item. Other capability flags remain closed; no permission, policy or SQL change. Existing owning writer rechecks all authority/CAS/semantic rules at Apply. Default/native read DTOs and frozen Layer1/2 artifacts remain unchanged. This repairs a false-negative hint, not a new authorization source.
 
+## Existing Ledger Expense category IDs at Preview
+
+The risk-mode Consumer Preview rejects an explicitly supplied category
+outside the owning Ledger's lowercase category IDs for Expense create or
+update. Both write tools and capability discovery publish those IDs.
+The server returns `EXPENSE_CATEGORY_ID_REQUIRED` before dispatch and does
+not change a category or issue a digest for a rejected request. Omitted
+categories on an update preserve the observed Expense. The existing
+Backend, database constraints, business request schema, and original
+operation and receipt recovery remain authoritative.
+
 ## Existing P5 nonempty Service identity constraints
 
 A real UNKNOWN/503 exposed blank service identity accepted by structural schemas but rejected by existing PostgreSQL nonempty checks. Risk1.1 preflight now mirrors those checks for P5 CREATE_ITEM and supplied SET_TRANSPORT_DETAILS full/sparse service fields; omitted patches preserve existing values. New early error CORE_P5_SERVICE_IDENTITY_REQUIRED and semantic metadata/Guide identify all five required fields. No Core, SQL, ACL or Auth rule change. Unknown operator/service identity remains BLOCKED_BY_OWNING_INTERFACE pending an explicit owning contract choice; a separate deliberately labelled known synthetic fixture is not evidence of unknown support. Original failed request and UNKNOWN recovery remain immutable.

@@ -10,6 +10,7 @@ import {
 import type { ExpenseSplit, ExpenseSplitMethod } from "@/domain/ledger/types";
 import { parseAmountToMinor } from "@/domain/expense/money";
 import { currencyScale } from "@/domain/ledger/currency";
+import { EXPENSE_CATEGORIES } from "@/domain/ledger/expenseCategories";
 
 export function proposedExpenseDate(expense: {
   economicDate?: string | null;
@@ -23,20 +24,7 @@ export function proposedExpenseDate(expense: {
     : null;
 }
 
-export const EXPENSE_CATEGORIES = [
-  "flight",
-  "hotel",
-  "car",
-  "fuel",
-  "food",
-  "ticket",
-  "shopping",
-  "transport",
-  "insurance",
-  "groceries",
-  "activity",
-  "other",
-] as const;
+export { EXPENSE_CATEGORIES };
 
 export function shouldShowGroupSettlement(participantIds: string[], payerId: string) {
   return participantIds.some((id) => id !== payerId);
