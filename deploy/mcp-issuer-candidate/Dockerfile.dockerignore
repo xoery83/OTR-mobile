@@ -16,6 +16,7 @@
 !assets/
 !assets/TripXO-AppIcon.png
 !assets/google-sign-in-mark.png
+!assets/apple-sign-in-mark.png
 !scripts/
 !scripts/auth/
 !scripts/auth/build-oauth-consent.mjs

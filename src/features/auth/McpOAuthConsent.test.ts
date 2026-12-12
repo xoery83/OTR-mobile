@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useEffect } from "react";
 import { McpConsentError } from "@/data/auth/mcpOAuthConsentRepository";
 import { McpOAuthConsent } from "./McpOAuthConsent";
+import { ProviderSignInPill } from "./ProviderSignInPill";
+import { visual } from "@/ui/visual";
 const state = vi.hoisted(() => ({
   values: [] as unknown[],
   refs: [] as { current: unknown }[],
@@ -41,6 +43,8 @@ type Node = {
   props: {
     children?: unknown;
     label?: string;
+    provider?: "google" | "apple";
+    height?: number;
     accessibilityLabel?: string;
     accessibilityRole?: string;
     onPress?: () => void;
@@ -269,7 +273,7 @@ it("finishes policy-satisfied OTP reuse with cleanup and navigation, without ask
 
 it("shows only explicitly configured provider controls and opens before async login", async () => {
   const q = fixture();
-  expect(q.render().some((n) => n.props.label === "auth.continueGoogle")).toBe(false);
+  expect(q.render().some((n) => n.type === ProviderSignInPill)).toBe(false);
   q.repo.browserProviders = ["google", "apple"];
   q.repo.identityLinkEnabled = true;
   const popup = { receive: vi.fn(), close: vi.fn() };
@@ -283,7 +287,13 @@ it("shows only explicitly configured provider controls and opens before async lo
   const tree = nodes(
     McpOAuthConsent({ repository: q.repo, navigate: q.navigate, openProvider: open }),
   );
-  tree.find((n) => n.props.label === "auth.continueGoogle")!.props.onPress!();
+  const buttons = tree.filter((node) => node.type === ProviderSignInPill);
+  expect(buttons.map((node) => node.props.provider)).toEqual(["google", "apple"]);
+  expect(buttons.map((node) => node.props.height)).toEqual([
+    visual.authSignIn.rowHeight,
+    visual.authSignIn.rowHeight,
+  ]);
+  buttons[0].props.onPress!();
   expect(open).toHaveBeenCalledOnce();
   await vi.waitFor(() =>
     expect(q.repo.signInProvider).toHaveBeenCalledWith("google", popup),
@@ -299,8 +309,10 @@ it("shows only explicitly configured provider controls and opens before async lo
 
 it("shows unavailable social options on managed QA relink without starting provider login", () => {
   const q = fixture(true);
-  for (const label of ["auth.continueApple", "auth.continueGoogle"]) {
-    const button = q.render().find((node) => node.props.label === label);
+  for (const provider of ["apple", "google"]) {
+    const button = q.render().find(
+      (node) => node.type === ProviderSignInPill && node.props.provider === provider,
+    );
     expect(button?.props.disabled).toBe(true);
     button?.props.onPress?.();
   }

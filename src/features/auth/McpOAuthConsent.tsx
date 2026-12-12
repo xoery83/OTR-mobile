@@ -7,10 +7,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { UiButton, UiSection } from "@/ui/controls";
 import { UiTextInput } from "@/ui/textInput";
 import { useThemedStyles } from "@/ui/theme";
-import { googleSignInPalette, type UiColors } from "@/ui/palette";
+import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
+import { ProviderSignInPill } from "./ProviderSignInPill";
 import {
   McpConsentError,
   mcpConsentPlatform,
@@ -25,8 +26,6 @@ export function McpOAuthConsent({
   navigate,
   openProvider,
   brandMark,
-  appleButton,
-  googleMark,
   showBeta = false,
   showUnavailableProviders = false,
 }: {
@@ -38,8 +37,6 @@ export function McpOAuthConsent({
   navigate(url: string): void;
   openProvider?(): McpProviderInteraction;
   brandMark?: ReactNode;
-  appleButton?: ReactNode;
-  googleMark?: ReactNode;
   showBeta?: boolean;
   showUnavailableProviders?: boolean;
 }) {
@@ -223,35 +220,15 @@ export function McpOAuthConsent({
           {!view && repository && !closedManagedRequest && !issuerRestart ? (
             <View style={styles.loginControls}>
               <Text style={styles.body}>{t("oauthConsent.explanation")}</Text>
-              {providers.map((provider) => {
-                const disabled = busy || !openProvider || showUnavailableProviders;
-                if (provider === "apple" && appleButton) {
-                  return (
-                    <Pressable key={provider} style={[styles.loginRow, styles.appleButton, disabled && styles.disabled]}
-                      accessibilityRole="button" accessibilityLabel={t("auth.continueApple")}
-                      accessibilityState={{ disabled }} disabled={disabled}
-                      onPress={() => signIn(provider)}>
-                      {appleButton}
-                    </Pressable>
-                  );
-                }
-                if (provider === "google" && googleMark) {
-                  return (
-                    <Pressable key={provider} style={[styles.loginRow, styles.googleButton, disabled && styles.disabled]}
-                      accessibilityRole="button" accessibilityLabel={t("auth.continueGoogle")}
-                      accessibilityState={{ disabled }} disabled={disabled}
-                      onPress={() => signIn(provider)}>
-                      {googleMark}
-                      <Text style={styles.googleLabel}>{t("auth.continueGoogle")}</Text>
-                    </Pressable>
-                  );
-                }
-                return (
-                  <UiButton key={provider} variant="outline"
-                    label={t(provider === "google" ? "auth.continueGoogle" : "auth.continueApple")}
-                    disabled={disabled} onPress={() => signIn(provider)} />
-                );
-              })}
+              {providers.map((provider) => (
+                <ProviderSignInPill
+                  key={provider}
+                  provider={provider}
+                  height={visual.authSignIn.rowHeight}
+                  disabled={busy || !openProvider || showUnavailableProviders}
+                  onPress={() => signIn(provider)}
+                />
+              ))}
               {showUnavailableProviders ? (
                 <Text style={styles.meta}>{t("oauthConsent.qaEmailOnly")}</Text>
               ) : null}
@@ -510,24 +487,6 @@ const createStyles = (colors: UiColors) =>
       minHeight: visual.authSignIn.rowHeight,
       borderRadius: visual.radius.pill,
     },
-    appleButton: { backgroundColor: colors.qrDark, overflow: "hidden" },
-    googleButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-      paddingHorizontal: 12,
-      borderWidth: 1,
-      backgroundColor: googleSignInPalette.background,
-      borderColor: googleSignInPalette.border,
-    },
-    googleLabel: {
-      ...visual.type.row,
-      fontSize: 20,
-      flexShrink: 1,
-      textAlign: "center",
-      color: googleSignInPalette.text,
-    },
     emailRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -553,7 +512,6 @@ const createStyles = (colors: UiColors) =>
     disabledEmailAction: { backgroundColor: colors.groupedBackground },
     emailArrow: { ...visual.type.metric, color: colors.surface },
     disabledArrow: { color: colors.textSecondary },
-    disabled: { opacity: 0.5 },
     body: { ...visual.type.row, color: colors.textPrimary },
     meta: { ...visual.type.meta, color: colors.textSecondary },
     error: { ...visual.type.row, color: colors.destructive },

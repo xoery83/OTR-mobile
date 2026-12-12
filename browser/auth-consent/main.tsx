@@ -14,9 +14,6 @@ import { createIssuerBrowserRepository, issuerBootstrap } from "./issuerReposito
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
 import brandMark from "../../assets/TripXO-AppIcon.png";
-import googleMark from "../../assets/google-sign-in-mark.png";
-import appleEnglish from "./apple-continue-en.png";
-import appleChinese from "./apple-continue-zh.png";
 import { McpOAuthConsent } from "../../src/features/auth/McpOAuthConsent";
 import {
   createMcpOAuthConsentRepository,
@@ -27,8 +24,6 @@ import {
   createRequestBoundary,
   readBoundedJson,
 } from "../../src/data/api/requestBoundary";
-import { googleSignInPalette } from "../../src/ui/palette";
-import { visual } from "../../src/ui/visual";
 import { resolveUiLocale, setUiLocale, t } from "../../src/ui/locale";
 
 const locale = resolveUiLocale(navigator.language);
@@ -36,11 +31,6 @@ setUiLocale(locale);
 document.documentElement.lang = locale;
 const branding = {
   brandMark: <img src={brandMark as unknown as string} alt="" width="64" height="64" />,
-  googleMark: <img src={googleMark as unknown as string} alt="" width="15" height="15"
-    style={{ borderRadius: "50%", backgroundColor: googleSignInPalette.markBackground }} />,
-  appleButton: <img src={(locale === "zh-Hans" ? appleChinese : appleEnglish) as unknown as string}
-    alt="" height={visual.authSignIn.rowHeight}
-    style={{ display: "block", width: "100%", objectFit: "contain" }} />,
 };
 document.title = t("oauthConsent.title");
 const root = createRoot(document.getElementById("root")!);

@@ -22,6 +22,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import {
   listLocalAccounts,
+  readAdoptedLocalSession,
   removeLocalAccount,
   type AccountIdentity,
 } from "@/data/auth/authRepository";
@@ -29,7 +30,7 @@ import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccoun
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { authenticateDevAccount } from "@/data/auth/devAccountAuthentication";
 import { hostedSignInEnabled, readSignIn, releaseSignIn, stageSignIn, type ReturningTripAction } from "@/features/auth/hostedSignIn";
-import { AccountLoginMethods } from "@/features/auth/AccountLoginMethods";
+import { AccountLoginMethods, type AccountLoginMethodsView } from "@/features/auth/AccountLoginMethods";
 import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
 import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
 import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
@@ -46,6 +47,11 @@ import { resetAccountTripStack } from "./tripShellNavigation";
 import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
+const signInLabels = {
+  apple: "account.methodApple",
+  google: "account.methodGoogle",
+  email: "account.methodEmail",
+} as const;
 
 export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSignIn, returningTripAction }: {
   authBoundary?: boolean;
@@ -80,6 +86,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
   >(null);
+  const [loginMethods, setLoginMethods] = useState<AccountLoginMethodsView>();
   const [loading, setLoading] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const nextLoadAttempt = useRef(0);
@@ -116,7 +123,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
 
   const load = async (signal?: AbortSignal) => {
     const generation = getAccountGeneration();
-    const next = await readAccountView();
+    const next = await readAccountView(manageMethods);
     if (signal?.aborted || generation !== getAccountGeneration()) return;
     setAccountView({ ...next, generation });
     if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
@@ -134,7 +141,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
     setAdoption((pending) => pending && (pending.signal.aborted || pending.generation !== loadGeneration)
       ? null
       : pending);
-    void readAccountView()
+    void readAccountView(manageMethods)
       .then(async (next) => {
         if (!current()) return;
         setAccountView({ ...next, generation: loadGeneration });
@@ -158,7 +165,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
         }
       });
     return () => { active = false; };
-  }, [authBoundary, getScreenScope, loadGeneration, loadAttempt, setAdoption,
+  }, [authBoundary, getScreenScope, loadGeneration, loadAttempt, manageMethods, setAdoption,
     setAdoptionCheckFailed, setBusy, setError, setLoadedGeneration, setLoading, setShowLogin]));
 
   useEffect(() => {
@@ -337,6 +344,8 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
   }, [autoSignIn, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin, finishEmbeddedSignIn]);
 
   const current = accountView?.generation === accountGeneration ? accountView : null;
+  const loginSnapshot = loginMethods?.generation === accountGeneration ? loginMethods.snapshot : null;
+  const signInMethod = loginSnapshot?.currentMethod ?? current?.signInMethod;
   const accounts = current?.accounts ?? [];
   const active = accounts.find((account) => account.active);
   const remembered = accounts.filter(
@@ -467,6 +476,8 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
               account={active}
               active
               displayName={current?.displayName}
+              emailLabel={manageMethods ? maskEmail(loginSnapshot?.currentMethodEmail ?? null) : undefined}
+              signInLabel={manageMethods && signInMethod ? t(signInLabels[signInMethod]) : undefined}
               role={manageMethods ? undefined : current?.role}
             />
             {!manageMethods ? <ActionRow
@@ -481,7 +492,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
         ) : null}
 
         {active && manageMethods ? (
-          <AccountLoginMethods key={accountGeneration} generation={accountGeneration} />
+          <AccountLoginMethods key={accountGeneration} generation={accountGeneration} onSnapshot={setLoginMethods} />
         ) : null}
 
         {__DEV__ ? (
@@ -618,6 +629,7 @@ function AccountRow({
   onPress,
   onRemove,
   role,
+  signInLabel,
 }: {
   account: LocalAccount;
   active?: boolean;
@@ -627,6 +639,7 @@ function AccountRow({
   onPress?: () => void;
   onRemove?: () => void;
   role?: string | null;
+  signInLabel?: string;
 }) {
   useUiLocale();
   const colors = useUiTheme();
@@ -635,6 +648,7 @@ function AccountRow({
   const name = presentationName ?? (active ? t("common.currentAccount") : emailLabel ?? t("account.remembered"));
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
+    signInLabel,
     emailLabel !== name ? emailLabel : null,
   ]
     .filter(Boolean)
@@ -721,11 +735,15 @@ function safeReturnPath(value?: string) {
     : "/";
 }
 
-async function readAccountView() {
+async function readAccountView(manageMethods: boolean) {
   const accounts = await listLocalAccounts();
   const active = accounts.find((account) => account.active);
-  if (!active) return { accounts, displayName: null, role: null };
-  const displayName = await readLocalAccountDisplayName(active.userId);
+  if (!active) return { accounts, displayName: null, role: null, signInMethod: undefined };
+  const [displayName, session] = await Promise.all([
+    readLocalAccountDisplayName(active.userId),
+    manageMethods ? readAdoptedLocalSession().catch(() => null) : null,
+  ]);
+  const signInMethod = session?.identity?.userId === active.userId ? session.signInMethod : undefined;
   try {
     const repository = await getDefaultLedgerReportingRepository();
     const journeyId = await repository.getSelectedJourneyId();
@@ -734,9 +752,10 @@ async function readAccountView() {
       accounts,
       displayName,
       role: actor?.role ?? null,
+      signInMethod,
     };
   } catch {
-    return { accounts, displayName, role: null };
+    return { accounts, displayName, role: null, signInMethod };
   }
 }
 

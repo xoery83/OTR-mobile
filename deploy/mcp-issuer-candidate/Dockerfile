@@ -11,7 +11,7 @@ COPY mcp ./mcp
 COPY browser/auth-consent ./browser/auth-consent
 COPY src ./src
 COPY docs/mcp ./docs/mcp
-COPY assets/TripXO-AppIcon.png assets/google-sign-in-mark.png ./assets/
+COPY assets/TripXO-AppIcon.png assets/google-sign-in-mark.png assets/apple-sign-in-mark.png ./assets/
 COPY scripts/auth/build-oauth-consent.mjs ./scripts/auth/build-oauth-consent.mjs
 COPY scripts/source-pdf-v2-linux/profile.mjs ./scripts/source-pdf-v2-linux/profile.mjs
 ARG MCP_ISSUER_TARGET=isolated
