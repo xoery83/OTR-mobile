@@ -409,7 +409,10 @@ it("uses one row per provider and preserves the draft when returning", async () 
   expect(state.openURL).toHaveBeenCalledExactlyOnceWith(`claude://claude.ai/new?q=${encodeURIComponent(t("capture.connections.tripXoDraft"))}`);
   expect(state.copyPrompt).not.toHaveBeenCalled();
   expect(button("capture.composer.submit")).toBeUndefined();
-  state.nodes.find(node => node.title === t("capture.composer.aiTitle")).onBack();
+  const panel = state.nodes.find(node => node.title === t("capture.composer.aiTitle"));
+  expect(panel.footer).toBeTruthy();
+  expect(provider(t("capture.connections.accessInfo"))).toBeDefined();
+  panel.onBack();
   render(snapshot, 1, { hosted: true });
   expect(state.nodes.find((n) => n.multiline).value).toBe("Keep this note");
   expect(props.onClear).not.toHaveBeenCalled();
@@ -778,7 +781,7 @@ it("Files image uses its local preview while retaining the opaque source lease",
 vi.mock("@/components/SheetRoutePanel", () => ({
   SheetRoutePanel: (props: any) => {
     state.nodes.push(props);
-    return createElement("div", {}, props.children);
+    return createElement("div", {}, props.children, props.footer);
   },
 }));
 

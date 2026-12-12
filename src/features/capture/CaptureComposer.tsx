@@ -24,7 +24,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { UiButton, UiText } from "@/ui/controls";
 import { UiGlassSurface } from "@/ui/UiGlassSurface";
-import { CaptureConnections } from "./CaptureConnections";
+import { AiConnectionsSheet, CaptureConnections } from "./CaptureConnections";
 import { UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -823,6 +823,9 @@ export function CaptureComposer({
   } : undefined;
   if (hosted) {
     if (!visible) return null;
+    if (content == null && page === "ai" && !onSignInForConnections) {
+      return <AiConnectionsSheet title={header} onBack={close} />;
+    }
     const nested = page !== "composer" || Boolean(onBack ?? onParentBack);
     // The landscape iPhone reports a separate native scroll inset when focusing the editor.
     // In portrait and on iPad, the host adjustment is sufficient.
