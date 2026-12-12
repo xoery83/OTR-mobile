@@ -23,7 +23,7 @@ items keep their own verdicts and acceptance requirements.
 
 | Dimension | Current verdict | What closes the gate |
 | --- | --- | --- |
-| MCP-AUTH-V2 infrastructure | `AUTH_V2_NO_GO` | Sydney routed shutdown, restart and pinned rollback passed. The synthetic backup restore/fence passed on the Sydney database image. Complete the routed fence rehearsal before reopening traffic. Routed credential isolation and the tested private Storage object path passed. The routed Writer lock-timeout and unread-response Recovery passed on one synthetic Expense. Verify key rotation, ingress redaction, alerting and ordinary Native release compatibility. The previously qualified local process-interruption and scanner tests remain distinct evidence. Finish legacy reauthorization and the minimal real-client safety and Consumer regression. [Security record](SEC01_MCP_AUTH_V2.md) · [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) |
+| MCP-AUTH-V2 infrastructure | `AUTH_V2_NO_GO` | Sydney routed shutdown, restart and pinned rollback passed. Routed Writer recovery, credential separation and representative Consumer cases are closed. The remaining work is listed in the frozen Closure Checklist. [Security record](SEC01_MCP_AUTH_V2.md) · [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) |
 | Consumer platform and experience | `CONSUMER_UX_NO_GO` | Two calibrated Claude Disconnect checks are complete. The Owner accepted the platform limitation with first-party revoke guidance. App-first setup and independent ChatGPT private distribution stay in this Programme gate. [Consumer E2E](MCP_CONSUMER_TASK_E2E.md) |
 | Common business capabilities | `BUSINESS_ACCEPTANCE_NO_GO` | Use the frozen 103-row matrix. Where the owning execution path and permissions match, reuse historical, automated, real Handler, independent database and Native evidence. Batch remaining coverage by execution path, with ChatGPT primary and Claude covering platform differences. An evidence gap alone leaves implementation status undetermined. Settlement remains read-only and the approved Beta scope applies. [Existing acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md) |
 | Sydney Shared DEV cutover | `DEPLOY_NO_GO` | Require the OAuth candidate evidence and explicit handling of any platform safety limitation. The separate Programme verdicts do not automatically gate OAuth architecture closure. The Owner separately authorizes the actual cutover, protected Supabase changes and any migration of existing grants or users. |
@@ -56,21 +56,33 @@ the actual hosted iPad Import entry, the native explanation dialog and
 return to the original text draft. UI guard,
 typecheck, focused navigation tests and Auth CI passed.
 
-## Evidence required before a switch
+## Frozen Closure Checklist
 
-1. Pin source SHA and build the isolated candidate. Verify startup, migration, diagnostics and shutdown.
-2. Verify identity continuity across expiry, denial for disabled or revoked Accounts, durable Consent, and client/account isolation.
-3. Execute concurrent issue, refresh and revocation across nodes. Retry after restart and interrupted responses. Validate backup restoration against revocation history.
-4. Prove positive and negative credential behavior for MCP, ordinary App APIs, PostgREST and complete Storage/RLS.
-5. Verify both platforms with independent synthetic Accounts. Record refresh Resource behavior, actual tool reads and representative writes with operation and Receipt readback.
-6. Verify Reader cold recovery, account switching and existing ChatGPT reauthorization. Rehearse disabling the new issuer and rollback without permitting a weaker Resource check.
+Owner direction on 12 December 2026 NZDT limits this closure to the rows below.
+Reuse evidence on unchanged paths. New findings enter the Beta backlog unless
+they materially affect security, data correctness or ordinary use. The Owner
+separately authorizes the actual Shared DEV switch, protected Supabase changes
+and any migration of existing users.
+
+| Status and area | Existing evidence | Minimum remaining action | Closure condition |
+| --- | --- | --- | --- |
+| Closed · OAuth, credential separation and representative Consumer business | Real ChatGPT and Claude issued, refreshed, revoked and reauthorized bound credentials; first-party cross-client revocation remained independent. Synthetic actual ingress verified both credential directions, ordinary App receipts, PostgREST and private Storage object/RLS checks. Real P3 and Expense returned original receipts. Claude Disconnect limitation is accepted and documented. [Security evidence](SEC01_MCP_AUTH_V2.md) · [Consumer evidence](MCP_CONSUMER_TASK_E2E.md) | Reuse the evidence. Check only an affected path if a later fix changes it. | No additional combination coverage. Original Lunch UNKNOWN remains receipt-only. |
+| Closed · Writer recovery | Actual Sydney routing proved the pre-commit lock timeout, original operation UNKNOWN, Native exact-key no committed result, and original receipt recovery after the client discarded a committed reply. Database count was one Expense and two immutable typed receipts. [Writer evidence](SEC01_MCP_AUTH_V2.md) | None. | Both original operation paths and unchanged Create receipt are documented. |
+| Open · One routed restore | Sydney closure, restart and pinned rollback passed. Backup and revoke fencing passed on PostgreSQL 17.6. The new, empty temporary database has the current schema with zero Accounts, Trips, grants and Consent. [Restore runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#rollback-and-restore) | Complete one synthetic backup, fenced restore and route reopening with the current candidate in the temporary isolated topology. Remove its disposable services after collecting evidence. | After the restore, old access and refresh fail, normal identity still works, and fresh authorization can read through the restored route. No long-running restore environment. |
+| Open · Existing host monitor and security evidence | Nine candidate ingress checks passed. Existing Sydney five-minute monitor has a local journal sink and lacks candidate targets. Local key overlap and log checks are recorded. [Security evidence](SEC01_MCP_AUTH_V2.md) | Add only candidate Issuer, Resource and App health checks to the existing monitor. Verify one failure and recovery through the existing path. Verify release key custody, the restore generation change and that the selected ingress logging configuration omits credential material. Reuse the prior rotation regressions. | The existing monitor detects the candidate failure and return to health. Deployment evidence contains the applicable key and redaction controls. |
+| Open · Standard Native compatibility | Physical iPad OTP, account switching, offline cache, Reader/Revoke, text and prior PDF draft, and P3/Expense bidirectional sync within 15 seconds. Local Apple and Google modules and app configuration passed their focused suites. | On the ordinary release profile, verify Apple and Google once on a real target. Reuse signed OTP, App API and off-network evidence where their integration path is unchanged. | Normal sign-in and business access work on the release profile. Existing offline and first-party evidence remains applicable. |
+| Open · Cutover packet | Source, image and scoped staging evidence are pinned. The previous isolated image and disabled-issuer rollback remain recoverable. [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) | Publish the exact Main revision and image, deployment and rollback steps, existing ChatGPT reauthorization plan and remaining risks. Complete the final independent gate review. | Issue `AUTH_V2_GO` or `AUTH_V2_NO_GO` with the evidence packet. Owner approves any real switch separately. |
+
+The ordinary synthetic nonmember Trip-creation receipt returned
+`503 TRIP_CREATE_CLOSED` with no data. The authorized receipt controls
+passed. Track the closed-response classification in the backlog. Full
+business-matrix coverage and provider onboarding and distribution items
+retain their separate Programme gates.
 
 ## Owner Action Queue
 
-- Real ChatGPT and Claude connector authorization needs registered clients and authorized test accounts once the isolated endpoint and consent flow are ready. Preserve the ability to work on all local integration in parallel.
-- Sydney cutover, protected Supabase configuration changes and migration of existing ChatGPT users each require separate authorization.
-
-Consolidate only real identity, protected configuration, external communication and product or release decisions in the Owner Action Queue. Continue the other gates independently.
+- Ordinary Apple or Google sign-in may need the Owner to complete the existing provider prompt or device authentication. Consolidate only real identity or protected rollout actions.
+- The actual Shared DEV switch, protected Supabase configuration and real-user authorization migration require separate approval.
 
 ## Sydney credential qualification target
 
