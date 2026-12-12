@@ -134,6 +134,9 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
   assert.equal(mounted.options.approval.connection.role, "approval");
   assert.equal(mounted.options.resourcePorts.tripCreateConnection.role, "trip");
   assert.equal(mounted.options.resourcePorts.metadataConnection.role, "metadata");
+  assert.deepEqual(mounted.options.resourcePorts.dependencies.tripBetaRuntimeAvailability, {
+    mcpMetadataOwnerRequired: true,
+  });
   const metadata = mounted.options.resourcePorts.dependencies.tripMetadataV2Port;
   assert.equal(metadata.options.selectIssuer, mounted.options.selectIssuer);
   for (const operation of ["snapshot", "update", "receipt"]) assert.equal(typeof metadata[operation], "function");

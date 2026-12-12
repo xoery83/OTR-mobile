@@ -103,6 +103,7 @@ export async function assembleSharedDevCandidate(api, input) {
         dependencies: {
           ...input.options.resourcePorts?.dependencies,
           tripMetadataV2Port,
+          tripBetaRuntimeAvailability: { mcpMetadataOwnerRequired: true },
           coreConnection: api.createCorePgHttpConnection(core, hash, undefined, {
             sustainedDev: true, betaLifecycle: true,
           }),

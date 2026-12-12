@@ -239,8 +239,8 @@ export function createMcpBetaAccountBinding(
         const handle = buildBackend({
           ...backendDependencies,
           tripBetaRuntimeAvailability: {
+            ...backendDependencies.tripBetaRuntimeAvailability,
             mcpCurrencyCommitUnavailable,
-            mcpMetadataOwnerRequired: preserveCompletedWriteReceipt,
           },
           ...(metadataPort ? { tripMetadataV2Port: metadataPort(grant) } : {}),
           ...(lifecyclePort ? { tripLifecyclePort: lifecyclePort(grant) } : {}),
