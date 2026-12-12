@@ -246,6 +246,53 @@ test("planned listener shutdown preserves accepted HTTPS traffic and refuses new
   assert.equal(issuerDispatches, 1);
 });
 
+test("issuer records only the response status of an exact-host revocation POST", { timeout: 4500 }, async (t) => {
+  const endpoints = await listenerEndpoints(t);
+  const observations = [];
+  const issuer = "https://localhost";
+  const issuerHttp = createMcpIssuerHttp({
+    provider: {
+      issuer,
+      callback: () => (request, response) => {
+        request.resume();
+        response.writeHead(200).end();
+      },
+    },
+    enabled: () => true,
+  });
+  const listeners = await startMcpIssuerCandidateListeners({
+    ...endpoints,
+    candidate: { issuer, issuerHttp, resourceHttp: () => new Response(null) },
+    observeRevocationResponse(status) { observations.push(status); },
+  });
+  t.after(() => listeners.close());
+
+  async function send(method, target, host = "localhost") {
+    const socket = connectTls({
+      port: listeners.issuerAddress.port,
+      host: "127.0.0.1",
+      servername: "localhost",
+      ca: endpoints.issuerEndpoint.tls.cert,
+    });
+    const reply = readThroughClose(socket);
+    await once(socket, "secureConnect");
+    const body = "token=qualification-value";
+    socket.end(
+      method + " " + target + " HTTP/1.1\r\nHost: " + host +
+      "\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded" +
+      "\r\nContent-Length: " + body.length + "\r\n\r\n" + body,
+    );
+    return reply;
+  }
+
+  assert.match(await send("POST", "/token"), /200 OK/);
+  assert.match(await send("GET", "/token/revocation"), /405 Method Not Allowed/);
+  assert.match(await send("POST", "/token/revocation", "unexpected.example.invalid"), /400 Bad Request/);
+  assert.deepEqual(observations, []);
+  assert.match(await send("POST", "/token/revocation?fixture=redact"), /200 OK/);
+  assert.deepEqual(observations, [200]);
+});
+
 test("listener shutdown deadline closes an incomplete TLS handshake and aborts active resource requests", { timeout: 4500 }, async (t) => {
   const endpoints = await listenerEndpoints(t);
   const accepted = Promise.withResolvers();

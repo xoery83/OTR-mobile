@@ -208,6 +208,16 @@ Rotate state encryption separately from signing and cookie keys. Give every node
 
 For planned cookie rotation install the same old and new cookie key set on every node before changing its preferred signing order. Keep both versions through the lifetime of cookies issued with the previous key. In a separate rehearsal Chrome left Consent pending on one process and completed the original callback on the peer with reversed cookie signing preference. Validate expiry, cache behavior and retirement in the approved deployment.
 
+### Revocation response diagnostics
+
+The issuer writes a `mcp_issuer_revocation_response` event with a numeric HTTP
+status or null for an incomplete response. It observes only POST requests to
+the revocation route on the exact issuer host. It records no request data.
+Use the event to distinguish a platform action with no observed issuer
+request from one that reached the issuer. HTTP 200 also covers unknown or
+out-of-client tokens. Verify durable Grant, credential and Reader state
+before recording revocation as passed.
+
 ## Rollback and restore
 
 Stop candidate issuance, hide the candidate entry from discovery, fail closed on its protected resource and mark unsupported status as unavailable. Retain the existing App identity and data. If rolling back state to a prior backup, do not re-enable the same reference-token namespace until the complete durable revocation history has been proven current. The fallback restore procedure stops all candidate processes, calls revokeRestoredIssuerState for the exact issuer on the restored database, verifies the old Grant and Reader observation are ineligible, switches to an unused index key and requires fresh authorization. Rotate session cookies before opening traffic. Do not run restore fencing on a live issuer. Obtain explicit authorization before any real migration or failover. Do not reuse or exchange historical hosted OAuth tokens or restore a weaker validation path.

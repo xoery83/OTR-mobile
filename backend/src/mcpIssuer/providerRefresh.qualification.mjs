@@ -18,6 +18,8 @@ const resource = "https://mcp.example.invalid/mcp";
 const authIssuer = "https://auth.example.invalid/auth/v1";
 const accountId = randomUUID();
 const clientId = randomUUID();
+const peerClientId = randomUUID();
+const peerClientSecret = randomBytes(32).toString("base64url");
 const authSessionId = randomUUID();
 const identityLifetime = 1_200_000;
 const jwk = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" });
@@ -82,6 +84,12 @@ const provider = createMcpIssuer({
     client_name: "Isolated qualification",
     token_endpoint_auth_method: "none",
     redirect_uris: ["https://client.example.invalid/callback"],
+  }, {
+    client_id: peerClientId,
+    client_name: "Independent confidential client",
+    token_endpoint_auth_method: "client_secret_basic",
+    client_secret: peerClientSecret,
+    redirect_uris: ["https://peer-client.example.invalid/callback"],
   }],
   jwks: { keys: [{ ...jwk, kid: "qualification" }] },
   cookieKeys: [randomBytes(32).toString("hex")],
@@ -90,8 +98,10 @@ const provider = createMcpIssuer({
   verifyActiveGrant,
 });
 const client = await provider.Client.find(clientId);
+const peerClient = await provider.Client.find(peerClientId);
 
-async function issue(authorityExpiry) {
+async function issue(authorityExpiry, selectedClient = client) {
+  const clientId = selectedClient.clientId;
   const grant = new provider.Grant({ clientId, accountId });
   grant.addOIDCScope("openid offline_access");
   grant.addResourceScope(resource, "openid");
@@ -107,7 +117,7 @@ async function issue(authorityExpiry) {
     expiresAt: authorityExpiry,
   });
   return new provider.RefreshToken({
-    client, accountId, grantId, resource,
+    client: selectedClient, accountId, grantId, resource,
     scope: "openid offline_access",
     gty: "authorization_code",
   }).save();
@@ -128,17 +138,37 @@ await new Promise((resolve, reject) => {
 });
 
 try {
-  async function refresh(refreshToken, requestedResource) {
-    const response = await fetch("http://127.0.0.1:" + server.address().port + "/token", {
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const peerAuthorization = "Basic " + Buffer.from(
+    peerClientId + ":" + peerClientSecret,
+  ).toString("base64");
+
+  async function refresh(refreshToken, requestedResource, authorization) {
+    const response = await fetch(origin + "/token", {
       method: "POST",
+      headers: authorization ? { authorization } : {},
       body: new URLSearchParams({
         grant_type: "refresh_token",
-        client_id: clientId,
+        ...(authorization ? {} : { client_id: clientId }),
         refresh_token: refreshToken,
         ...(requestedResource === undefined ? {} : { resource: requestedResource }),
       }),
     });
     return { status: response.status, body: await response.json() };
+  }
+
+  async function revoke(token, authorization) {
+    const response = await fetch(origin + "/token/revocation", {
+      method: "POST",
+      headers: authorization ? { authorization } : {},
+      body: new URLSearchParams({
+        ...(authorization ? {} : { client_id: clientId }),
+        token,
+        token_type_hint: "refresh_token",
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "");
   }
 
   assert.equal((await provider.RefreshToken.find(expired))?.isExpired, false);
@@ -223,6 +253,45 @@ try {
     Date.now = systemNow;
   }
   console.log("MCP issuer short access lifetime, refresh window, Resource inheritance and continuity recovery passed");
+
+  // Distinct clients use the same account and resource. The irreversible
+  // effect must be verified through state and refresh, since RFC 7009 also
+  // returns 200 for a token the authenticated client cannot revoke.
+  const publicTokens = await refresh(await issue(Date.now() + 600_000));
+  const peerTokens = await refresh(
+    await issue(Date.now() + 600_000, peerClient),
+    undefined,
+    peerAuthorization,
+  );
+  assert.equal(publicTokens.status, 200);
+  assert.equal(peerTokens.status, 200);
+  const publicAccess = await provider.AccessToken.find(publicTokens.body.access_token);
+  const peerAccess = await provider.AccessToken.find(peerTokens.body.access_token);
+  assert.equal(publicAccess.accountId, peerAccess.accountId);
+  assert.equal(publicAccess.aud, peerAccess.aud);
+  assert.notEqual(publicAccess.grantId, peerAccess.grantId);
+
+  await revoke(publicTokens.body.refresh_token, peerAuthorization);
+  assert.ok(await provider.RefreshToken.find(publicTokens.body.refresh_token));
+  assert.ok(await provider.AccessToken.find(publicTokens.body.access_token));
+  await revoke(peerTokens.body.refresh_token);
+  assert.ok(await provider.RefreshToken.find(peerTokens.body.refresh_token));
+  assert.ok(await provider.AccessToken.find(peerTokens.body.access_token));
+
+  await revoke(publicTokens.body.refresh_token);
+  await revoke(publicTokens.body.refresh_token);
+  assert.equal(await provider.Grant.find(publicAccess.grantId), undefined);
+  assert.equal(await provider.AccessToken.find(publicTokens.body.access_token), undefined);
+  assert.equal(await provider.RefreshToken.find(publicTokens.body.refresh_token), undefined);
+  const revokedRefresh = await refresh(publicTokens.body.refresh_token);
+  assert.equal(revokedRefresh.status, 400);
+  assert.equal(revokedRefresh.body.error, "invalid_grant");
+  assert.ok(await provider.Grant.find(peerAccess.grantId));
+  assert.ok(await provider.AccessToken.find(peerTokens.body.access_token));
+  const retainedPeer = await refresh(peerTokens.body.refresh_token, undefined, peerAuthorization);
+  assert.equal(retainedPeer.status, 200);
+  assert.equal((await provider.AccessToken.find(retainedPeer.body.access_token)).grantId, peerAccess.grantId);
+  console.log("MCP issuer RFC 7009 revocation, repeated requests and same-account client isolation passed");
 } finally {
   await new Promise(resolve => server.close(resolve));
 }
