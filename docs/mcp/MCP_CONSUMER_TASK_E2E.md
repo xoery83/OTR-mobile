@@ -243,6 +243,35 @@ Together the two directions prove first-party Revoke Access isolation on
 the Sydney isolation candidate. Claude's platform Disconnect remains a
 separate compatibility gate.
 
+### Claude Disconnect after revocation discovery correction
+
+[PR #592](https://github.com/xoery83/OTR-mobile/pull/592) was installed on
+Sydney isolation at Main `a48c3e7875f1cc2b4246cda2573453b21be7a6fe`. Both
+public discovery documents returned the issuer's revocation endpoint and
+the same client authentication methods and signing algorithms as the token
+endpoint, including the registered public Client method. All nine ingress
+checks passed.
+
+Claude Disconnect first showed Not connected on the existing Connector
+while its current Grant and Refresh Token remained live. On the same
+independent Free account, the tester then removed the disposable Connector,
+added it again from the exact Remote MCP URL with the approved public Client,
+completed real Email OTP and Consent, and returned to a new Connector
+showing 59 discovered tools. One live Claude Grant and Refresh Token and
+the ChatGPT peer family were present. On the new Connector, Disconnect
+again changed Claude to Not connected. Immediate and delayed independent
+PostgreSQL readback kept both families active. A 42-second observation
+window spanning the action contained zero exact-route revocation response
+events. Nonexistent-token controls on the same public Client returned HTTP
+200 and produced exact-route events before and after the window.
+
+This leaves platform-side revocation unverified after a new Connector
+installation on the corrected candidate. Claude's backend discovery cache
+and off-route transport were outside the observation. QA1067 Revoke Access
+then removed the remaining synthetic Claude family's access and refresh
+authority while the ChatGPT peer retained its live family. No business
+data was changed.
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
