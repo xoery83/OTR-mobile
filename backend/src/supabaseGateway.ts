@@ -5074,6 +5074,7 @@ async function calculateSettlementPreview(
   service: SupabaseClient,
   tripId: string,
   throughTimestamp: string,
+  purpose: "settlement" | "personal-review" = "settlement",
 ) {
   const latest = await service
     .from("settlements")
@@ -5126,7 +5127,7 @@ async function calculateSettlementPreview(
   let preview: SettlementPreview;
   try {
     source = normalizeSettlementSource(result.data as SettlementPreviewInput);
-    preview = buildSettlementPreview(source);
+    preview = buildSettlementPreview(source, purpose);
   } catch (error) {
     throw settlementReviewReadFailure(
       "settlement_review_preview_projection",
@@ -5200,7 +5201,7 @@ async function calculatePersonalSettlementReview(
 ) {
   const throughTimestamp = new Date().toISOString();
   const [calculated, actor, lineage, financialSource] = await Promise.all([
-    calculateSettlementPreview(service, tripId, throughTimestamp),
+    calculateSettlementPreview(service, tripId, throughTimestamp, "personal-review"),
     service
       .from("journey_members")
       .select("id, role")
