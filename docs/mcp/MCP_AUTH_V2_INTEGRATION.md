@@ -62,6 +62,14 @@ platform delivery evidence or a verified Trip.XO revocation fault.
 
 Consolidate only real identity, protected configuration, external communication and product or release decisions in the Owner Action Queue. Continue the other gates independently.
 
+## Sydney credential qualification target
+
+Readback of the running isolation containers found GoTrue v2.199.0,
+PostgREST v14.18, Storage v1.98.7, and PostgreSQL 17.6. Use these routed
+versions and the installed Storage policies for final credential
+qualification. The prior local PostgREST v16.8 and Storage v1.109.0
+evidence remains reusable for the contract and test coverage.
+
 ## Local qualification
 
 - The assembled HTTPS candidate exposed the frozen 59 tools after real GoTrue Email OTP, one explicit Consent and PKCE callback in Chrome. It rendered the trusted approval page and rejected an MCP credential on its first-party API. The Native wire Reader showed NOT_CONNECTED, UNKNOWN before use, CONNECTED after Account read, and REVOKED after Consent withdrawal. An independent Account stayed NOT_CONNECTED. The installed Native UI and actual consumer platforms remain separate. Auth qualification also runs the PostgreSQL Reader fixture for exact Account and Client evidence, revoked and expired sessions, replacement access evidence, and the existing write and revocation lock ordering.

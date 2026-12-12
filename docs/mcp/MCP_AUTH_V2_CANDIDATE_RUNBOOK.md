@@ -295,7 +295,12 @@ were preserved. Count-only database readback retained the active ChatGPT
 Grant and Refresh Token while Claude remained revoked throughout both
 rehearsals. Shared DEV health read HTTP 200. No database snapshot was
 restored in this rehearsal. The separate backup restoration and fencing
-gate is still open for the exact routed candidate.
+gate is still open for the exact routed candidate. In a subsequent
+real ChatGPT read, the platform requested reconnection. The new database
+sample showed zero current ChatGPT Grants and one stored refresh record
+within its own expiry. The cause of that later state was not established.
+The rollback checks qualify routed availability and its immediate persisted
+readback. Continuous real-client access remains open.
 
 ### Restore procedure
 
@@ -308,7 +313,8 @@ used loopback-only ingress, separate synthetic source and restore databases
 and the checked migrations. Three checks passed. Backup restore with a new
 index generation revoked stale Native Reader status and access/refresh
 tokens, preserved the peer issuer, and accepted a fresh grant. The reconnect
-case serialized two issuers and kept the pending Consent and peer tuples.
+case serialized concurrent requests for the same issuer across two PostgreSQL
+connection pools and preserved the pending Consent and peer tuples.
 The first-party revoke case fenced pending Consent and code exchange and
 preserved ordinary App identity. No isolated active or Shared DEV data was
 copied. This qualifies PostgreSQL restore and the application fence on the
