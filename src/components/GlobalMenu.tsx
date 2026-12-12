@@ -47,6 +47,7 @@ import {
   selectedTripMenuId,
   maskEmail,
   accountSignInLabels,
+  accountPresentationName,
   moduleReturnPath,
   type GlobalMenuModule,
 } from "./globalMenuModel";
@@ -145,31 +146,34 @@ export function GlobalMenu({
     [queryClient],
   );
 
-  const [menuVisible, setMenuVisible] = useState(false);
+  const [menu, setMenu] = useState({ visible: false, epoch: 0 });
+  const menuEpoch = useRef(0);
   const [loginEmail, setLoginEmail] = useState<{
     generation: number;
     accountId: string;
     method: AccountSignInMethod;
     mask: string | null;
+    epoch: number;
   } | null>(null);
   const accountId = identity?.userId;
   const signInMethod = currentIdentityRead?.signInMethod;
   useEffect(() => {
-    if (!menuVisible || !accountId || !signInMethod) return;
+    if (!menu.visible || !accountId || !signInMethod) return;
     const controller = new AbortController();
     void readCurrentLoginMethods(controller.signal).then(snapshot => {
-      if (!controller.signal.aborted && generation === getAccountGeneration() &&
-          snapshot.currentMethod === signInMethod)
+      if (!controller.signal.aborted && menu.epoch === menuEpoch.current &&
+          generation === getAccountGeneration() && snapshot.currentMethod === signInMethod)
         setLoginEmail({
-          generation, accountId, method: signInMethod,
+          generation, accountId, method: signInMethod, epoch: menu.epoch,
           mask: maskEmail(snapshot.currentMethodEmail ?? null),
         });
     }).catch(() => {
-      if (!controller.signal.aborted && generation === getAccountGeneration())
+      if (!controller.signal.aborted && menu.epoch === menuEpoch.current &&
+          generation === getAccountGeneration())
         setLoginEmail(null);
     });
     return () => controller.abort();
-  }, [menuVisible, accountId, generation, signInMethod]);
+  }, [menu, accountId, generation, signInMethod]);
 
   useEffect(() => {
     let active = true;
@@ -316,7 +320,7 @@ export function GlobalMenu({
   const showUpdates = Boolean(identity?.userId) &&
     !shellShowsUpdates(pathname, params, Boolean(workingTrip));
   // The fallback menu is personal. A remembered Trip must not add its cards here.
-  const unreadUpdates = useUpdatesSignal(null, pathname, menuVisible && showUpdates);
+  const unreadUpdates = useUpdatesSignal(null, pathname, menu.visible && showUpdates);
   const count = unreadUpdates && unreadUpdates > 0
     ? formatUiNumber(unreadUpdates)
     : null;
@@ -461,8 +465,9 @@ export function GlobalMenu({
     actor.generation === generation && actor.journeyId === (journeyId ?? null)
       ? actor.role
       : null;
-  const displayName = currentIdentityRead?.profileName ?? identity?.displayName;
-  const verifiedMask = loginEmail && loginEmail.generation === generation &&
+  const displayName = currentIdentityRead?.profileName ??
+    (typeof identity?.displayName === "string" ? accountPresentationName(identity) : null);
+  const verifiedMask = menu.visible && loginEmail?.epoch === menu.epoch && loginEmail.generation === generation &&
     loginEmail.accountId === accountId && loginEmail.method === signInMethod ? loginEmail.mask : null;
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
@@ -476,8 +481,7 @@ export function GlobalMenu({
       <AppNavigationMenu
         nativeToolbar={nativeToolbar}
         onVisibilityChange={(visible) => {
-          if (!visible) setLoginEmail(null);
-          setMenuVisible(visible);
+          setMenu({ visible, epoch: ++menuEpoch.current });
         }}
         identity={identity ? {
           primary: displayName || t("common.currentAccount"),

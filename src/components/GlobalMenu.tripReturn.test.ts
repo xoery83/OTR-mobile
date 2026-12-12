@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   mountedRoster: null as null | [unknown, unknown],
   mountedIdentity: null as unknown,
   menuVisible: false,
+  menuEpoch: { current: 0 },
   loginEmail: null as unknown,
   layoutCursor: 0,
   layouts: [] as { deps: readonly unknown[]; cleanup?: () => void }[],
@@ -40,7 +41,7 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (value: unknown) => {
     const i = state.stateCursor++;
-    const current = i === 4 ? state.menuVisible : i === 5 ? state.loginEmail : i === 2 ? state.mountedIdentity : state.mountedRoster && i < 2
+    const current = i === 4 ? { visible: state.menuVisible, epoch: state.menuEpoch.current } : i === 5 ? state.loginEmail : i === 2 ? state.mountedIdentity : state.mountedRoster && i < 2
       ? state.mountedRoster[i] : value;
     return [current, (state.setters[i] ??= vi.fn())];
   },
@@ -56,7 +57,7 @@ vi.mock("react", async (original) => ({
     }
     state.cleanup = () => state.layouts.forEach((layout) => layout.cleanup?.());
   },
-  useRef: () => [state.requestRef, state.membersOwnerRef, state.ref][state.refCursor++],
+  useRef: () => [state.requestRef, state.membersOwnerRef, state.ref, state.menuEpoch][state.refCursor++],
   useSyncExternalStore: (_: unknown, get: () => unknown) => get(),
   useMemo: (make: () => unknown, deps: readonly unknown[]) => {
     const index = state.cursor++;
@@ -137,6 +138,7 @@ beforeEach(() => {
   state.mountedRoster = null;
   state.mountedIdentity = null;
   state.menuVisible = false;
+  state.menuEpoch.current = 0;
   state.loginEmail = null;
   vi.mocked(readCurrentLoginMethods).mockReset();
   state.layouts = [];
@@ -591,7 +593,7 @@ it("uses the current provider's verified masked address when the menu opens", as
   expect(render().props.identity.secondary).toBe("account.methodGoogle");
   state.effects.at(-2)!.run();
   await vi.waitFor(() => expect(state.setters[5]).toHaveBeenCalledWith({
-    generation: 1, accountId: "a", method: "google", mask: "g•••@provider.invalid",
+    generation: 1, accountId: "a", method: "google", epoch: 0, mask: "g•••@provider.invalid",
   }));
   state.loginEmail = state.setters[5].mock.lastCall[0];
   expect(render().props.identity.secondary).toBe("g•••@provider.invalid");
@@ -614,4 +616,23 @@ it("does not request verified login details on menu mount with the menu closed",
   render();
   state.effects.at(-2)!.run();
   expect(readCurrentLoginMethods).not.toHaveBeenCalled();
+});
+
+it("discards a pending email read synchronously when the menu closes and reopens", async () => {
+  state.mountedIdentity = {
+    generation: 1,
+    signInMethod: "google",
+    identity: { userId: "a", displayName: "Account A", email: "otp@example.invalid" },
+  };
+  state.menuVisible = true;
+  let release!: (value: Awaited<ReturnType<typeof readCurrentLoginMethods>>) => void;
+  vi.mocked(readCurrentLoginMethods).mockReturnValue(new Promise(resolve => { release = resolve; }));
+  const menu = render();
+  state.effects.at(-2)!.run();
+  menu.props.onVisibilityChange(false);
+  menu.props.onVisibilityChange(true);
+  release({ currentMethod: "google", currentMethodEmail: "stale@provider.invalid", methods: ["google"] });
+  await Promise.resolve();
+  expect(state.setters[5]).not.toHaveBeenCalled();
+  expect(render().props.identity.secondary).toBe("account.methodGoogle");
 });

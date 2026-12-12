@@ -89,6 +89,7 @@ on:
       - "src/components/GlobalMenu.tsx"
       - "src/components/GlobalMenu.tripReturn.test.ts"
       - "src/components/globalMenuModel.ts"
+      - "src/components/globalMenuModel.test.ts"
       - "src/data/auth/**"
       - "src/data/repositories/defaultAccountProfileRepository*.ts"
       - "src/domain/auth/**"
