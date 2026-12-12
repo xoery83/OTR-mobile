@@ -76,7 +76,7 @@ rotated the original Refresh Token using its own Resource when omitted. The
 same Grant and authority deadline held. Actual platform auto-refresh then passed on Sydney isolation at Main
 `8a74fd23d`. After a formal reauthorization, the interrupted read resumed.
 The test then waited until PostgreSQL found zero active Access Tokens under
-the new Grant and one active Refresh Token. With those credentials naturally
+the new Grant and one active Refresh Token. With those Access Tokens naturally
 expired, a single read-only ChatGPT question returned the current Trip dates
 with HTTP 200 and no further login or Consent. PostgreSQL counted four active
 Access Tokens and the consumed Refresh Token count advanced from 13 to 17
