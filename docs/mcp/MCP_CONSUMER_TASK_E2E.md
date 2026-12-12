@@ -46,6 +46,36 @@ verifies the account-level Reader and draft lifecycle. Independent private
 installation, real refresh rotation, revoke/reconnect and cross-client
 coexistence remain open.
 
+### Real platform reauthorization and refresh window
+
+At 15:10 NZDT the Owner's existing Claude Free account resumed testing. Claude
+marked its isolated Connector login expired. Reconnect went through one real
+Email OTP, formal Consent and automatic return. The platform displayed
+Connected and listed 59 tools. A new conversation requested the current title
+and checkout of the previously edited P3 stay. It returned the ChatGPT title,
+the original property name and the scheduled 10:30 checkout, distinguished
+from the property's 11:00 checkout policy. The user approved four platform
+read-only tool prompts: List trips, Get operating guide, List trip items and
+Get trip item. The two current provider bindings and observations were verified
+independently for the same synthetic Account, and QA1066 displayed both as
+Connected after returning from the browser.
+
+The original ChatGPT Access Token then expired naturally. A read-only request
+prompted Reconnect. PostgreSQL observed no valid Access Token, one unconsumed
+Refresh Token and no current ChatGPT binding. Claude stayed current. On this
+tested authorization the identity and Grant binding ended after 3,600 seconds,
+and the original Access Token expired 48.029 seconds after that binding.
+The data establishes that no rotation succeeded. The platform's exact refresh
+request parameters remain unknown.
+
+The next source candidate caps the MCP Access Token at 300 seconds and clips
+it to the remaining verified authority. Both AI Clients use that rule.
+A pinned-provider loopback test advanced beyond the original Access Token,
+rejected a different Resource without consuming the Refresh Token, then
+rotated the original Refresh Token using its own Resource when omitted. The
+same Grant and authority deadline held. Actual platform automatic refresh for
+the updated candidate remains open.
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,

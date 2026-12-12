@@ -2,6 +2,8 @@ import { Provider, errors } from "oidc-provider";
 import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
 
+const mcpAccessTokenMaxSeconds = 300;
+
 function exactHttps(value) {
   const url = new URL(value);
   if (
@@ -84,6 +86,20 @@ export function createMcpIssuer({
     clients: [...registrations.values()],
     pkce: { required: () => true },
     allowOmittingSingleRegisteredRedirectUri: false,
+    ttl: {
+      AccessToken(ctx, token) {
+        const nowSeconds = Math.floor(Date.now() / 1_000);
+        const expiresAt = Math.min(
+          nowSeconds + mcpAccessTokenMaxSeconds,
+          Math.floor((ctx?.state.mcpAccessAuthorityExpiresAt ?? 0) / 1_000),
+        );
+        if (expiresAt <= nowSeconds) throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
+        // The provider samples its clock again when encoding an opaque token.
+        token.exp = expiresAt;
+        ctx.state.mcpAccessTokenExpiresAt = expiresAt * 1_000;
+        return expiresAt - nowSeconds;
+      },
+    },
     rotateRefreshToken: true,
     revokeGrantPolicy: () => true,
     features: {
@@ -197,8 +213,9 @@ export function createMcpIssuer({
         },
         ctx.state.mcpSignal,
       );
-      if (!live || live.accountId !== accountId || !(live.expiresAt > Date.now()))
+      if (!live || live.accountId !== accountId || live.expiresAt - Date.now() < 1_000)
         return undefined;
+      ctx.state.mcpAccessAuthorityExpiresAt = live.expiresAt;
       return { accountId, claims: async () => ({ sub: accountId }) };
     },
   });
@@ -262,6 +279,9 @@ export function createMcpIssuer({
       await adapter.transaction(async () => {
         await next();
         if (ctx.status >= 500) throw new Error("OAuth request failed");
+        const accessExpiresAt = ctx.state.mcpAccessTokenExpiresAt;
+        if (ctx.status === 200 && accessExpiresAt !== undefined && accessExpiresAt <= Date.now())
+          throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
         ctx.state.mcpSignal.throwIfAborted();
       });
     } catch {
