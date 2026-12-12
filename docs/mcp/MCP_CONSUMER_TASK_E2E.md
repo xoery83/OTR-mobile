@@ -344,7 +344,7 @@ update operation and confirmed revision 2 with unchanged amount, category,
 occurred time, payer, split, DRAFT and EXCLUDED. QA1067 was already on that
 Expense detail. One-second captures before and after platform confirmation
 show the old title in frame 05 and the new title in frame 06. Frame 06
-completed 4.920 seconds after the timestamp recorded immediately before
+completed within 4.920 seconds of the timestamp recorded immediately before
 clicking Allow once. This is a conservative upper bound covering the
 network, owning access, local installation and render. There was no
 device interaction during that interval.
