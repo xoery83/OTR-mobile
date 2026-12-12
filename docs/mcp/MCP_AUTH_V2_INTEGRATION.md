@@ -53,7 +53,7 @@ Beta Programme acceptance items.
 [PR #599](https://github.com/xoery83/OTR-mobile/pull/599) places the localized
 guidance behind a bottom-right information button. Signed QA1070 verified
 the actual hosted iPad Import entry, the native explanation dialog and
-return to the original draft with an attachment still selected. UI guard,
+return to the original text draft. UI guard,
 typecheck, focused navigation tests and Auth CI passed.
 
 ## Evidence required before a switch
