@@ -205,15 +205,15 @@ Trip.XO and read the expected empty Trip list. The isolated PostgreSQL
 read found one live Grant and one eligible Refresh Token family for each
 provider before the iPad action.
 
-On physical QA1067, the user selected Claude's row, then confirmed Revoke
-Access. The shared AI Connections panel showed ChatGPT Connected and Claude
+On physical QA1067, the user opened the management ellipsis on Claude's
+row, then confirmed Revoke Access. The shared AI Connections panel showed ChatGPT Connected and Claude
 Revoked. The independent database read found zero live Claude Grants and
 zero active Claude Refresh Tokens. The issued Claude Consent was revoked
 and the retired Grant had no child credentials or codes. ChatGPT retained
 one live Grant and one active Refresh Token.
 
-In the same ChatGPT conversation, a fresh Trip query again returned HTTP
-200 and the empty list. Independent PostgreSQL recorded one additional
+In the same conversation ChatGPT reported HTTP 200 and the empty Trip list
+after a new query. Independent PostgreSQL recorded one additional
 ChatGPT refresh rotation and preserved the live Grant and active family.
 There were no business writes. This covers live Claude-targeted revoke while
 ChatGPT remains usable on the same account. Reverse-direction isolation is
