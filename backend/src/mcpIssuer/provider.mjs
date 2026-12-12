@@ -2,6 +2,8 @@ import { Provider, errors } from "oidc-provider";
 import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
 
+const mcpAccessTokenMaxSeconds = 300;
+
 function exactHttps(value) {
   const url = new URL(value);
   if (
@@ -84,6 +86,15 @@ export function createMcpIssuer({
     clients: [...registrations.values()],
     pkce: { required: () => true },
     allowOmittingSingleRegisteredRedirectUri: false,
+    ttl: {
+      AccessToken(ctx) {
+        const remainingSeconds = Math.floor(
+          (ctx?.state.mcpAccessAuthorityExpiresAt - Date.now()) / 1_000,
+        );
+        if (!(remainingSeconds > 0)) throw Error("MCP_ACCESS_AUTHORITY_EXPIRED");
+        return Math.min(mcpAccessTokenMaxSeconds, remainingSeconds);
+      },
+    },
     rotateRefreshToken: true,
     revokeGrantPolicy: () => true,
     features: {
@@ -197,8 +208,9 @@ export function createMcpIssuer({
         },
         ctx.state.mcpSignal,
       );
-      if (!live || live.accountId !== accountId || !(live.expiresAt > Date.now()))
+      if (!live || live.accountId !== accountId || live.expiresAt - Date.now() < 1_000)
         return undefined;
+      ctx.state.mcpAccessAuthorityExpiresAt = live.expiresAt;
       return { accountId, claims: async () => ({ sub: accountId }) };
     },
   });

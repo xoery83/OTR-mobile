@@ -19,13 +19,14 @@ const authIssuer = "https://auth.example.invalid/auth/v1";
 const accountId = randomUUID();
 const clientId = randomUUID();
 const authSessionId = randomUUID();
+const identityLifetime = 1_200_000;
 const jwk = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" });
 const rows = new Map();
 let continuityAvailable = true;
 const identity = createSupabaseMcpIdentity({
   issuer: authIssuer,
   publishableKey: "sb_publishable_fixture",
-  maxLifetimeMs: 120_000,
+  maxLifetimeMs: identityLifetime,
   key: async () => { throw Error("No login token in this fixture"); },
   readContinuity: async () => continuityAvailable ? "ACTIVE" : "UNKNOWN",
 });
@@ -72,7 +73,7 @@ async function issue(authorityExpiry) {
     sessionId: randomUUID(),
     consentEvidenceId: randomUUID(),
     policyHash: "a".repeat(64),
-    authenticatedAt: authorityExpiry - 120_000,
+    authenticatedAt: authorityExpiry - identityLifetime,
     loginExpiresAt: authorityExpiry,
     identityExpiresAt: authorityExpiry,
     expiresAt: authorityExpiry,
@@ -85,7 +86,10 @@ async function issue(authorityExpiry) {
 }
 
 const expired = await issue(Date.now() - 10_000);
-const current = await issue(Date.now() + 60_000);
+const currentExpiry = Date.now() + 600_000;
+const current = await issue(currentExpiry);
+const nearExpiry = Date.now() + 60_000;
+const near = await issue(nearExpiry);
 const interrupted = await issue(Date.now() + 60_000);
 const server = createServer(provider.callback());
 await new Promise((resolve, reject) => {
@@ -94,13 +98,14 @@ await new Promise((resolve, reject) => {
 });
 
 try {
-  async function refresh(refreshToken) {
+  async function refresh(refreshToken, requestedResource) {
     const response = await fetch("http://127.0.0.1:" + server.address().port + "/token", {
       method: "POST",
       body: new URLSearchParams({
         grant_type: "refresh_token",
         client_id: clientId,
         refresh_token: refreshToken,
+        ...(requestedResource === undefined ? {} : { resource: requestedResource }),
       }),
     });
     return { status: response.status, body: await response.json() };
@@ -125,6 +130,14 @@ try {
   assert.equal(access.aud, resource);
   assert.equal(access.clientId, clientId);
   assert.equal(access.accountId, accountId);
+  assert.equal(accepted.body.expires_in, 300);
+  assert.ok(access.exp * 1_000 < currentExpiry);
+
+  const shortened = await refresh(near);
+  assert.equal(shortened.status, 200);
+  assert.ok(shortened.body.expires_in > 0 && shortened.body.expires_in <= 60);
+  const shortenedAccess = await provider.AccessToken.find(shortened.body.access_token);
+  assert.ok(shortenedAccess.exp * 1_000 <= nearExpiry);
 
   continuityAvailable = false;
   const unavailable = await refresh(interrupted);
@@ -138,7 +151,30 @@ try {
   assert.equal(recovered.status, 200);
   assert.equal(typeof recovered.body.refresh_token, "string");
   assert.notEqual(recovered.body.refresh_token, interrupted);
-  console.log("MCP issuer refresh expiry, Resource inheritance and continuity recovery passed");
+  const systemNow = Date.now;
+  // Advance beyond the 300-second token and provider clock tolerance.
+  Date.now = () => systemNow() + 316_000;
+  try {
+    assert.equal(await provider.AccessToken.find(accepted.body.access_token), undefined);
+    const wrongResource = await refresh(
+      accepted.body.refresh_token,
+      "https://another-resource.example.invalid/mcp",
+    );
+    assert.equal(wrongResource.status, 400);
+    assert.equal(wrongResource.body.error, "invalid_target");
+    assert.equal(Boolean((await provider.RefreshToken.find(accepted.body.refresh_token))?.consumed), false);
+
+    const renewed = await refresh(accepted.body.refresh_token);
+    assert.equal(renewed.status, 200);
+    assert.equal(Boolean((await provider.RefreshToken.find(accepted.body.refresh_token))?.consumed), true);
+    const successor = await provider.AccessToken.find(renewed.body.access_token);
+    assert.equal(successor.aud, resource);
+    assert.equal(successor.grantId, access.grantId);
+    assert.ok(successor.exp * 1_000 <= currentExpiry);
+  } finally {
+    Date.now = systemNow;
+  }
+  console.log("MCP issuer short access lifetime, refresh window, Resource inheritance and continuity recovery passed");
 } finally {
   await new Promise(resolve => server.close(resolve));
 }
