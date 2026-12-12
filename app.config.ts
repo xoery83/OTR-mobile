@@ -51,8 +51,10 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
   };
   const inviteOrigin = `https://${devTripInvitation.host}`;
   const privatePlugin = process.env.OTR_PRIVATE_CHATGPT_PLUGIN_URL;
-  const validPrivatePlugin =
-    privatePlugin && /^https:\/\/chatgpt\.com\/plugins\/plugins_[a-f0-9]{32}$/.test(privatePlugin);
+  const validPrivatePlugin = privatePlugin && (
+    /^https:\/\/chatgpt\.com\/plugins\/plugins_[a-f0-9]{32}$/.test(privatePlugin) ||
+    (isolatedNativeQa && /^https:\/\/chatgpt\.com\/plugins\/plugin_asdk_app_[a-f0-9]{32}$/.test(privatePlugin))
+  );
   if (isolatedNativeQa && privatePlugin && !validPrivatePlugin)
     throw Error("MCP_ISOLATED_QA_PLUGIN_URL_INVALID");
   const privateChatGptPluginUrl =
