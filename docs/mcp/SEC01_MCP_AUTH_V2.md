@@ -20,4 +20,23 @@ Track against the MCP-AUTH-V2 deployment gate. Actual evidence is required befor
 
 - Sydney routed Writer recovery on isolated `2e98219b`, 12 December 2026 NZDT. The approved synthetic Expense was created once. A single bounded lock was held only on the new synthetic update's canonical idempotency key, with no Writer role or database configuration changes. The routed MCP Apply returned `UNKNOWN` with HTTP 503 and the original key. PostgreSQL recorded no receipt for that update. MCP query returned `UNKNOWN` and Native exact-key query returned `NO_COMMITTED_RESULT` for the same operation. The lock fixture rolled back. Its first script expected UNKNOWN on both Readers and stopped after Native returned the correct exact-key state. The observed responses and direct receipt readback qualify this case. Both earlier UNKNOWN attempts were left untouched.
 - A separate legitimate update of the same synthetic Expense used its own operation identifier and exact Preview. The client read the HTTP status and closed without reading the response body. Native and MCP then read the same original `CONFIRMED` receipt independently. PostgreSQL verified the APPLIED revision-2 receipt, unchanged revision-1 Create receipt and one Expense. Final totals were one fixture Trip, one Expense, two typed receipts and one revision-2 APPLIED update. No write was replayed to resolve an uncertainty. The isolated App and current Shared DEV health both returned 200. This proves the routed lock-timeout and unread-response cases. The existing local two-process interruption and synthetic rate-scanner tests remain separate evidence.
-- Sydney monitoring inventory: the existing five-minute `otr-sydney-monitor` timer executed successfully, but its configured targets are the Shared DEV Backend, AI and Media hosts. It does not cover the isolated Issuer, MCP or App hosts. Its alert path writes to the local journal. No monitor-owned outbound delivery was configured and downstream notification was unverified. A qualified candidate probe is available through the existing ingress checker. Scheduled candidate supervision and an actual failure/recovery notification at the approved sink remain open. No monitor configuration or outbound alert was changed or sent.
+## Sydney monitoring and key custody
+
+- The existing five-minute Sydney monitor now also checks the isolated
+  Issuer, Resource and App. The expected statuses are 204, 401 and 200.
+  An injected 503 and timeout followed by recovery exercised the existing
+  local journal alert conditions. The next natural timer cycle recorded
+  all three healthy responses. Existing targets and alert routing were
+  preserved. The installed script SHA-256 is
+  `3f3bae6380a371f42ecda3ecdaf0643efe19732805246f3d28fdca460583c478`.
+  The existing monitor has no separately configured outbound notification.
+- Read-only host inspection verified the isolated candidate configuration
+  directory at mode 0700, with its mounted configuration and secret file
+  at mode 0600 under the deployment account. Parsed Caddy routing
+  configuration omitted access logging and credential overrides for the
+  isolated Auth, Issuer and Resource virtual hosts. A synthetic invalid
+  route returned 404 and the marker appeared in neither retained edge
+  nor candidate logs. This covers the tested routes and log sinks.
+- The private routed restore verified the exact issuer fence and fresh
+  index and browser cookie generations. Planned state and signing key
+  overlap retain their prior scoped evidence. [Restore and key rotation](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#sydney-private-routed-restore)
