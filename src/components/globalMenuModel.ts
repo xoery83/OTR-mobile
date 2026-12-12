@@ -1,3 +1,4 @@
+import type { AccountSignInMethod } from "@/domain/auth/localSession";
 import { isTripWorkspacePath } from "./tripShellNavigation";
 export type GlobalMenuModule = "TODAY" | "LEDGER" | "TRIP" | "CAPTURE" | "UPDATES";
 
@@ -36,6 +37,12 @@ export function accountPresentationName(account: { displayName: string; email: s
   const label = name.toLowerCase();
   return name && label !== email && label !== email?.split("@")[0] ? name : null;
 }
+
+export const accountSignInLabels = {
+  apple: "account.methodApple",
+  google: "account.methodGoogle",
+  email: "account.methodEmail",
+} as const satisfies Record<AccountSignInMethod, string>;
 
 export function maskEmail(email: string | null) {
   if (!email) return null;

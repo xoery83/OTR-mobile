@@ -34,10 +34,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 
 import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
+import { readCurrentLoginMethods } from "@/data/auth/linkAppleAccount";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccountSwitchCoordinator";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
-import type { AccountIdentity } from "@/domain/auth/localSession";
+import type { AccountIdentity, AccountSignInMethod } from "@/domain/auth/localSession";
 
 import { resetAccountTripStack } from "./tripShellNavigation";
 import { AppNavigationMenu, type AppNavigationMenuItem } from "./AppNavigationMenu";
@@ -45,6 +46,7 @@ import {
   contextualMenuDestinations,
   selectedTripMenuId,
   maskEmail,
+  accountSignInLabels,
   moduleReturnPath,
   type GlobalMenuModule,
 } from "./globalMenuModel";
@@ -124,6 +126,7 @@ export function GlobalMenu({
     generation: number;
     identity: AccountIdentity | null;
     profileName?: string | null;
+    signInMethod?: AccountSignInMethod;
   } | null>(null);
   const currentIdentityRead = identityRead?.generation === generation ? identityRead : null;
   const identity = currentIdentityRead?.identity;
@@ -142,6 +145,32 @@ export function GlobalMenu({
     [queryClient],
   );
 
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [loginEmail, setLoginEmail] = useState<{
+    generation: number;
+    accountId: string;
+    method: AccountSignInMethod;
+    mask: string | null;
+  } | null>(null);
+  const accountId = identity?.userId;
+  const signInMethod = currentIdentityRead?.signInMethod;
+  useEffect(() => {
+    if (!menuVisible || !accountId || !signInMethod) return;
+    const controller = new AbortController();
+    void readCurrentLoginMethods(controller.signal).then(snapshot => {
+      if (!controller.signal.aborted && generation === getAccountGeneration() &&
+          snapshot.currentMethod === signInMethod)
+        setLoginEmail({
+          generation, accountId, method: signInMethod,
+          mask: maskEmail(snapshot.currentMethodEmail ?? null),
+        });
+    }).catch(() => {
+      if (!controller.signal.aborted && generation === getAccountGeneration())
+        setLoginEmail(null);
+    });
+    return () => controller.abort();
+  }, [menuVisible, accountId, generation, signInMethod]);
+
   useEffect(() => {
     let active = true;
     const current = () => active && generation === getAccountGeneration();
@@ -156,10 +185,11 @@ export function GlobalMenu({
           setIdentityRead(null);
           return;
         }
-        setIdentityRead({ generation, identity: session.identity });
+        const method = session.signInMethod ? { signInMethod: session.signInMethod } : {};
+        setIdentityRead({ generation, identity: session.identity, ...method });
         const identity = session.identity;
         void readLocalAccountDisplayName(identity.userId).then(profileName => {
-          if (current()) setIdentityRead({ generation, identity, profileName });
+          if (current()) setIdentityRead({ generation, identity, profileName, ...method });
         });
         try {
           const actorContext = journeyId
@@ -285,7 +315,6 @@ export function GlobalMenu({
   const returnTo = moduleReturnPath(module);
   const showUpdates = Boolean(identity?.userId) &&
     !shellShowsUpdates(pathname, params, Boolean(workingTrip));
-  const [menuVisible, setMenuVisible] = useState(false);
   // The fallback menu is personal. A remembered Trip must not add its cards here.
   const unreadUpdates = useUpdatesSignal(null, pathname, menuVisible && showUpdates);
   const count = unreadUpdates && unreadUpdates > 0
@@ -433,9 +462,11 @@ export function GlobalMenu({
       ? actor.role
       : null;
   const displayName = currentIdentityRead?.profileName ?? identity?.displayName;
+  const verifiedMask = loginEmail && loginEmail.generation === generation &&
+    loginEmail.accountId === accountId && loginEmail.method === signInMethod ? loginEmail.mask : null;
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
-    maskEmail(identity?.email ?? null),
+    verifiedMask ?? (signInMethod ? t(accountSignInLabels[signInMethod]) : null),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -444,7 +475,10 @@ export function GlobalMenu({
     <>
       <AppNavigationMenu
         nativeToolbar={nativeToolbar}
-        onVisibilityChange={setMenuVisible}
+        onVisibilityChange={(visible) => {
+          if (!visible) setLoginEmail(null);
+          setMenuVisible(visible);
+        }}
         identity={identity ? {
           primary: displayName || t("common.currentAccount"),
           initial: personInitials(displayName),

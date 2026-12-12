@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { readCurrentLoginMethods } from "@/data/auth/linkAppleAccount";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
@@ -12,6 +13,8 @@ const state = vi.hoisted(() => ({
   ownerParams: null as null | { tripId: string; view: string },
   mountedRoster: null as null | [unknown, unknown],
   mountedIdentity: null as unknown,
+  menuVisible: false,
+  loginEmail: null as unknown,
   layoutCursor: 0,
   layouts: [] as { deps: readonly unknown[]; cleanup?: () => void }[],
   actions: null as any,
@@ -37,7 +40,7 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (value: unknown) => {
     const i = state.stateCursor++;
-    const current = i === 2 ? state.mountedIdentity : state.mountedRoster && i < 2
+    const current = i === 4 ? state.menuVisible : i === 5 ? state.loginEmail : i === 2 ? state.mountedIdentity : state.mountedRoster && i < 2
       ? state.mountedRoster[i] : value;
     return [current, (state.setters[i] ??= vi.fn())];
   },
@@ -85,6 +88,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: () => () => {},
 }));
+vi.mock("@/data/auth/linkAppleAccount", () => ({ readCurrentLoginMethods: vi.fn() }));
 vi.mock("@/data/auth/authRepository", () => ({ readCommittedLocalSession: vi.fn() }));
 vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({
   createDefaultAccountSwitchCoordinator: () => ({ logout: state.logout }),
@@ -132,6 +136,9 @@ beforeEach(() => {
   state.ownerParams = null;
   state.mountedRoster = null;
   state.mountedIdentity = null;
+  state.menuVisible = false;
+  state.loginEmail = null;
+  vi.mocked(readCurrentLoginMethods).mockReset();
   state.layouts = [];
   state.actions = null;
   state.memo = [];
@@ -568,4 +575,43 @@ it("drops the previous Account's Trip stack on successful logout", async () => {
       ],
     },
   });
+});
+
+it("uses the current provider's verified masked address when the menu opens", async () => {
+  state.mountedIdentity = {
+    generation: 1,
+    signInMethod: "google",
+    identity: { userId: "a", displayName: "Account A", email: "otp@example.invalid" },
+  };
+  state.menuVisible = true;
+  vi.mocked(readCurrentLoginMethods).mockResolvedValue({
+    currentMethod: "google", currentMethodEmail: "google@provider.invalid", methods: ["google", "email"],
+  });
+
+  expect(render().props.identity.secondary).toBe("account.methodGoogle");
+  state.effects.at(-2)!.run();
+  await vi.waitFor(() => expect(state.setters[5]).toHaveBeenCalledWith({
+    generation: 1, accountId: "a", method: "google", mask: "g•••@provider.invalid",
+  }));
+  state.loginEmail = state.setters[5].mock.lastCall[0];
+  expect(render().props.identity.secondary).toBe("g•••@provider.invalid");
+
+  state.generation = 2;
+  state.mountedIdentity = {
+    generation: 2,
+    signInMethod: "apple",
+    identity: { userId: "b", displayName: "Account B", email: "b@example.invalid" },
+  };
+  expect(render().props.identity.secondary).toBe("account.methodApple");
+});
+
+it("does not request verified login details on menu mount with the menu closed", () => {
+  state.mountedIdentity = {
+    generation: 1,
+    signInMethod: "google",
+    identity: { userId: "a", displayName: "Account A", email: "otp@example.invalid" },
+  };
+  render();
+  state.effects.at(-2)!.run();
+  expect(readCurrentLoginMethods).not.toHaveBeenCalled();
 });
