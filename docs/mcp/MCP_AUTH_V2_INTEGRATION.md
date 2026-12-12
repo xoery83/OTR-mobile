@@ -15,6 +15,37 @@ The Owner approved formal integration of oidc-provider 9.16.1. The issuer and tr
 
 The candidate Resource host serves the existing first-party Operation Approval interface under its own HTTPS origin. The browser uses the pinned Supabase Auth origin for sign-in and the exact Resource origin for approval requests. The owning approval service checks the candidate Grant as well as the existing Consent and lifecycle SQL. Isolated qualification uses its own protected role/profile with the candidate Resource pinned. The candidate lifecycle writer checks live issuer authority on the original Metadata transaction and holds the exact Grant and Consent through the lifecycle command and Receipt commit.
 
+## Independent acceptance gates
+
+The Owner's final integration Goal closes the unified OAuth candidate.
+The same evidence is tracked in three dimensions. Programme and backlog
+items keep their own verdicts and acceptance requirements.
+
+| Dimension | Current verdict | What closes the gate |
+| --- | --- | --- |
+| MCP-AUTH-V2 infrastructure | `AUTH_V2_NO_GO` | Sydney routed shutdown, restart and pinned rollback passed. The synthetic backup restore/fence passed on the Sydney database image. Complete the routed fence rehearsal before reopening traffic. Record credential isolation across MCP, App APIs, PostgREST and Storage/RLS. Verify key rotation, ingress redaction, alerting, Writer recovery, and ordinary Native Apple, Google, OTP, API and offline compatibility. Finish legacy reauthorization and the minimal real-client safety and Consumer regression. [Security record](SEC01_MCP_AUTH_V2.md) · [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) |
+| Consumer platform and experience | `CONSUMER_UX_NO_GO` | Two calibrated Claude Disconnect checks are complete. The platform limitation and proposed user guidance await an Owner decision. App-first setup and independent ChatGPT private distribution stay in this Programme gate. [Consumer E2E](MCP_CONSUMER_TASK_E2E.md) |
+| Common business capabilities | `BUSINESS_ACCEPTANCE_NO_GO` | Use the frozen 103-row matrix. Where the owning execution path and permissions match, reuse historical, automated, real Handler, independent database and Native evidence. Batch remaining coverage by execution path, with ChatGPT primary and Claude covering platform differences. An evidence gap alone leaves implementation status undetermined. Settlement remains read-only and the approved Beta scope applies. [Existing acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md) |
+| Sydney Shared DEV cutover | `DEPLOY_NO_GO` | Require the OAuth candidate evidence and explicit handling of any platform safety limitation. The separate Programme verdicts do not automatically gate OAuth architecture closure. The Owner separately authorizes the actual cutover, protected Supabase changes and any migration of existing grants or users. |
+
+### Claude Disconnect decision
+
+The bounded diagnostic covered an existing Claude Connector and one freshly
+installed Connector after the discovery correction. Both Claude interfaces
+showed Not connected. During the fresh test, the candidate emitted zero
+exact-route revoke response events in 42 seconds, between successful controls
+on that route. Independent database reads kept the Claude Grant and refresh
+authority live. The edge observation could not establish what Anthropic sent.
+The first-party revoke invalidated the Claude credentials while the ChatGPT peer
+retained authority. [Live evidence](MCP_CONSUMER_TASK_E2E.md#claude-disconnect-after-revocation-discovery-correction)
+
+Owner decision for Consumer UX acceptance: whether to accept that residual
+platform behavior with a visible first-party revoke instruction. Suggested
+copy: “To remove Claude’s access to your Trip.XO account, open Trip.XO →
+AI Connections → Claude → Revoke Access.” The shared first-party action is
+available for configured AI clients. Investigation can resume with new
+platform delivery evidence or a verified Trip.XO revocation fault.
+
 ## Evidence required before a switch
 
 1. Pin source SHA and build the isolated candidate. Verify startup, migration, diagnostics and shutdown.
@@ -29,7 +60,15 @@ The candidate Resource host serves the existing first-party Operation Approval i
 - Real ChatGPT and Claude connector authorization needs registered clients and authorized test accounts once the isolated endpoint and consent flow are ready. Preserve the ability to work on all local integration in parallel.
 - Sydney cutover, protected Supabase configuration changes and migration of existing ChatGPT users each require separate authorization.
 
-Current recommendation is DEPLOY_NO_GO until the evidence above is recorded.
+Consolidate only real identity, protected configuration, external communication and product or release decisions in the Owner Action Queue. Continue the other gates independently.
+
+## Sydney credential qualification target
+
+Readback of the running isolation containers found GoTrue v2.199.0,
+PostgREST v14.18, Storage v1.98.7, and PostgreSQL 17.6. Use these routed
+versions and the installed Storage policies for final credential
+qualification. The prior local PostgREST v16.8 and Storage v1.109.0
+evidence remains reusable for the contract and test coverage.
 
 ## Local qualification
 

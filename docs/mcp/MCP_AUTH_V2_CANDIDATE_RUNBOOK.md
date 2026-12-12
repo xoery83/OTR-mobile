@@ -277,7 +277,49 @@ before recording revocation as passed.
 
 ## Rollback and restore
 
+### Sydney routed closure, restart and pinned rollback
+
+The routed rehearsal started from isolated image
+`sha256:227785c84cc9c4098ac3865b75f5a6520ded802eb2a9a07d07eb7ac5ba4b3c0e`
+(`acf02d233`). A temporary rehearsal image reused the existing mounts,
+environment and database with the candidate enable callback forced closed.
+All eight closed ingress checks returned 503, including the two Reader and
+two revoke requests, with the expected response constraints. The ordinary
+isolated App health endpoint still returned HTTP 200. The same current
+image was restarted and passed all nine enabled checks.
+
+The separate routed rollback staged the already approved predecessor
+`a48c3e787` and returned to `acf02d233`. Both builds passed nine enabled
+checks. The isolated network, read-only mounts, environment and database
+were preserved. Count-only database readback retained the active ChatGPT
+Grant and Refresh Token while Claude remained revoked throughout both
+rehearsals. Shared DEV health read HTTP 200. No database snapshot was
+restored in this rehearsal. The separate backup restoration and fencing
+gate is still open for the exact routed candidate. In a subsequent
+real ChatGPT read, the platform requested reconnection. The new database
+sample showed zero current ChatGPT Grants and one stored refresh record
+within its own expiry. The cause of that later state was not established.
+The rollback checks qualify routed availability and its immediate persisted
+readback. Continuous real-client access remains open.
+
+### Restore procedure
+
 Stop candidate issuance, hide the candidate entry from discovery, fail closed on its protected resource and mark unsupported status as unavailable. Retain the existing App identity and data. If rolling back state to a prior backup, do not re-enable the same reference-token namespace until the complete durable revocation history has been proven current. The fallback restore procedure stops all candidate processes, calls revokeRestoredIssuerState for the exact issuer on the restored database, verifies the old Grant and Reader observation are ineligible, switches to an unused index key and requires fresh authorization. Rotate session cookies before opening traffic. Do not run restore fencing on a live issuer. Obtain explicit authorization before any real migration or failover. Do not reuse or exchange historical hosted OAuth tokens or restore a weaker validation path.
+
+On 12 December 2026 NZDT the repository restore integration test ran on Sydney against the isolated candidate's exact PostgreSQL image
+`sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00`
+(PostgreSQL 17.6), with Node 24.24.0. A disposable database container
+used loopback-only ingress, separate synthetic source and restore databases
+and the checked migrations. Three checks passed. Backup restore with a new
+index generation revoked stale Native Reader status and access/refresh
+tokens, preserved the peer issuer, and accepted a fresh grant. The reconnect
+case serialized concurrent requests for the same issuer across two PostgreSQL
+connection pools and preserved the pending Consent and peer tuples.
+The first-party revoke case fenced pending Consent and code exchange and
+preserved ordinary App identity. No isolated active or Shared DEV data was
+copied. This qualifies PostgreSQL restore and the application fence on the
+matching image. It did not attach the public candidate to the restored
+fixture or open external traffic after restore.
 
 The local PostgreSQL restore drill captured a real pre-revocation snapshot, proved the old lookup generation could expose old state after restore, then proved a new index generation blocked the old token and accepted a fresh grant. Auth qualification runs this drill against disposable PostgreSQL with a loopback-only port and separate source and restore databases. An observed Native Reader connection restored from the old snapshot was initially CONNECTED. The fence made that exact issuer REVOKED and invalidated both old access and refresh artifacts. A separate issuer stayed CONNECTED, and a fresh grant for the original Account restored CONNECTED under the new index generation. The positive controls use synthetic identity and Consent fixture rows. A Shared DEV rollback rehearsal and old-login migration still need separate evidence.
 
