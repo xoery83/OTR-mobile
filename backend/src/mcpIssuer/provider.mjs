@@ -1,4 +1,5 @@
 import { Provider, errors } from "oidc-provider";
+import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
 
 function exactHttps(value) {
@@ -23,6 +24,7 @@ function exactHttps(value) {
 export function createMcpIssuer({
   issuer,
   resource,
+  identityScopes,
   adapter,
   clients,
   jwks,
@@ -41,6 +43,9 @@ export function createMcpIssuer({
         : issuer,
   );
   const resourceUrl = exactHttps(resource);
+  if (!Array.isArray(identityScopes) || !isMcpOidcScopeSet(identityScopes.join(" "))) {
+    throw new TypeError("Approved identity scopes are required");
+  }
   if (issuerUrl.href === resourceUrl.href || issuerUrl.search || resourceUrl.search) {
     throw new TypeError("Issuer and resource require separate canonical URIs");
   }
@@ -123,7 +128,7 @@ export function createMcpIssuer({
         },
       },
     },
-    scopes: ["openid", "email", "offline_access"],
+    scopes: [...identityScopes],
     interactions: { url: (_ctx, interaction) => "/oauth/interaction/" + interaction.uid },
     async loadExistingGrant(ctx) {
       const { client, session, result } = ctx.oidc;
@@ -196,6 +201,36 @@ export function createMcpIssuer({
         return undefined;
       return { accountId, claims: async () => ({ sub: accountId }) };
     },
+  });
+
+  provider.use(async (ctx, next) => {
+    // A fresh authorization needs its own verified browser identity. The
+    // previous protocol Session must not decide consent or trigger provider
+    // logout that would revoke another Client's already-issued Grant.
+    if (ctx.method !== "GET" || ctx.path !== "/auth" || !ctx.req.headers.cookie)
+      return next();
+
+    const sessionName = provider.cookieName("session");
+    const cookies = ctx.req.headers.cookie.split(";").map((cookie) => cookie.trim());
+    const retained = cookies.filter((cookie) => {
+      const name = cookie.split("=", 1)[0];
+      return name !== sessionName && name !== sessionName + ".sig";
+    });
+    if (retained.length === cookies.length) return next();
+    ctx.req.headers.cookie = retained.join("; ");
+    await next();
+
+    const location = ctx.response.get("Location");
+    if (ctx.status === 303 && /^\/oauth\/interaction\/[A-Za-z0-9_-]+$/.test(location)) {
+      ctx.cookies.set(sessionName, null, {
+        signed: true,
+        secure: ctx.secure,
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        overwrite: true,
+      });
+    }
   });
 
   provider.use(async (ctx, next) => {
