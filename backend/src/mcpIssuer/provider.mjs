@@ -228,6 +228,21 @@ export function createMcpIssuer({
   });
 
   provider.use(async (ctx, next) => {
+    await next();
+    if (ctx.status !== 200 || ctx.oidc?.route !== "discovery") return;
+    const metadata = ctx.body;
+    if (!metadata?.revocation_endpoint) return;
+    // Both endpoints use the provider's client authentication middleware.
+    // RFC 8414 otherwise defaults revocation authentication to Basic only.
+    metadata.revocation_endpoint_auth_methods_supported =
+      metadata.token_endpoint_auth_methods_supported;
+    const signingAlgorithms = metadata.token_endpoint_auth_signing_alg_values_supported;
+    if (signingAlgorithms) {
+      metadata.revocation_endpoint_auth_signing_alg_values_supported = signingAlgorithms;
+    }
+  });
+
+  provider.use(async (ctx, next) => {
     if (ctx.method !== "GET" || ctx.path !== "/auth") return next();
 
     const incoming = new URLSearchParams(ctx.querystring);

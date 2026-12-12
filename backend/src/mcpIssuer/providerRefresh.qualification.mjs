@@ -143,6 +143,25 @@ await new Promise((resolve, reject) => {
 
 try {
   const origin = "http://127.0.0.1:" + server.address().port;
+  for (const path of [
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/openid-configuration",
+  ]) {
+    const response = await fetch(origin + path);
+    assert.equal(response.status, 200);
+    const metadata = await response.json();
+    assert.equal(new URL(metadata.revocation_endpoint).pathname, "/token/revocation");
+    assert.ok(metadata.revocation_endpoint_auth_methods_supported.includes("none"));
+    assert.ok(metadata.revocation_endpoint_auth_methods_supported.includes("client_secret_basic"));
+    assert.deepEqual(
+      metadata.revocation_endpoint_auth_methods_supported,
+      metadata.token_endpoint_auth_methods_supported,
+    );
+    assert.deepEqual(
+      metadata.revocation_endpoint_auth_signing_alg_values_supported,
+      metadata.token_endpoint_auth_signing_alg_values_supported,
+    );
+  }
   const peerAuthorization = "Basic " + Buffer.from(
     peerClientId + ":" + peerClientSecret,
   ).toString("base64");
