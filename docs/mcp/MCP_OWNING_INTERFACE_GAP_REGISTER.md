@@ -1,3 +1,27 @@
+# Shared DEV target rollout preflight — 13 December 2026
+
+The public Caddy Issuer matcher does not expose `/healthz`. It returns a local
+503 fallback for that path. The trusted loopback request to the same live
+Issuer, with the ingress CA and canonical Host, returned 204. Public
+discovery remains part of the perimeter checks. No health check was weakened.
+
+The actual Shared DEV Metadata snapshot with definition MD5
+`10416fb3c367b19dd14153f86b924aab` restricts both snapshot modes to the owner.
+The #615 candidate therefore stays closed. Its successor uses the existing
+private Metadata role and a standalone member read. The transaction patch
+updates only that function and preserves its signature, owner and grants.
+It leaves non-null operation reads, the writer, Consent and original
+receipts on their existing paths. The ordinary read denies removed accounts,
+unrelated accounts, deleted Trips and nullable creator mismatches.
+
+The patch rehearsed in a disposable database using the exact live preimage
+and synthetic accounts. Authorized owner and member returned the expected
+revision. Unrelated, removed, ownerless unrelated and deleted Trip requests
+were rejected. Member use of the operation-scoped snapshot was denied. The
+resulting definition MD5 was `63083d1b9df722e2433bcc7156f628e8`. Rollback
+restored the exact live definition. Applying this change to Shared DEV
+requires separate protected SQL approval before candidate rollout.
+
 # Shared DEV runtime completeness — 13 December 2026
 
 | Evidence | Result |

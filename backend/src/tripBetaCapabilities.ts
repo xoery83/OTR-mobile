@@ -13,7 +13,6 @@ type Context = Awaited<
 >;
 export type TripBetaRuntimeAvailability = {
   mcpCurrencyCommitUnavailable?: boolean;
-  mcpMetadataOwnerRequired?: boolean;
 };
 type LedgerCapabilities = z.infer<typeof ledgerCapabilitySchema>;
 const ledgerCapabilityFactsSchema = z.object({
@@ -100,6 +99,7 @@ export function buildTripBetaCapabilities(
     } else
       switch (id) {
         case "otr.trip.list":
+        case "otr.trip.get":
         case "otr.trip.create":
         case "otr.people.list":
         case "otr.permissions.read":
@@ -110,9 +110,6 @@ export function buildTripBetaCapabilities(
         case "otr.trip.lifecycle.operation.get":
         case "otr.item.lifecycle.base":
           allowed = true;
-          break;
-        case "otr.trip.get":
-          allowed = !runtime?.mcpMetadataOwnerRequired || context.canManageTrip;
           break;
         case "otr.trip.lifecycle.base":
           allowed = context.canManageTrip;

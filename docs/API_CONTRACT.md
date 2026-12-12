@@ -432,6 +432,12 @@ transport and finite PG adapter exist, but its new owning SQL functions/receipt
 store are not installed or Runtime-verified. Production/Hosted activation is not
 implied. No cover sync or destination inference is provided.
 
+The Shared DEV MCP Trip detail Reader uses the ordinary Trip read ACL. It
+permits the creator, a Trip member or a linked Journey member, subject to
+account and access-revocation checks. This read is independent of the
+operation-scoped snapshot used inside a Metadata update. Updates and original
+operation receipts retain their existing owner and operation checks.
+
 ## WP-TRIPS-DISCOVERY/INDEX — local Backend code integrated, runtime unchanged
 
 Authenticated `GET /v2/trips?cursor=<uuid>&limit=<1..25>` lists only Trip IDs

@@ -40,24 +40,15 @@ const ledger = {
   canManageExpenseValuation: true,
   canManageLedgerValuationPolicy: false,
 };
-it("reports the Shared DEV Metadata snapshot owner boundary without changing the App contract", () => {
-  const row = (canManageTrip: boolean, candidate: boolean) =>
-    buildTripBetaCapabilities({ ...context, canManageTrip }, ledger, true, false, false, {
-      mcpMetadataOwnerRequired: candidate,
-    }).capabilities.find((entry) => entry.id === "otr.trip.get");
-  expect(row(false, true)).toMatchObject({
-    implemented: true, allowed: false, reasonCode: "OWNING_AUTHORITY_REQUIRED",
-  });
-  expect(row(true, true)).toMatchObject({ implemented: true, allowed: true });
-  expect(row(false, false)).toMatchObject({ implemented: true, allowed: true });
-});
-
 it("maps exactly the frozen103 IDs and reports partial contract branches honestly", () => {
   const result = buildTripBetaCapabilities(context, ledger, true, false, false);
   expect(result.capabilities.map((c) => c.id)).toEqual(
     registry.capabilities.map((c) => c.capabilityId),
   );
   expect(result.capabilities).toHaveLength(103);
+  expect(result.capabilities.find((c) => c.id === "otr.trip.get")).toMatchObject({
+    implemented: true, allowed: true, reasonCode: null,
+  });
   expect(result.capabilities.find((c) => c.id === "otr.p2.create")).toMatchObject({
     implemented: true,
     allowed: true,
