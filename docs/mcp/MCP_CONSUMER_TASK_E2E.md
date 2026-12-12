@@ -193,9 +193,32 @@ route. No Trip mutation was submitted.
 
 This proves first-party Claude revoke and reconnect through the current App
 and real Claude client. ChatGPT had no active Grant on this independent
-Account during the physical case. Same-Account cross-client isolation is
-covered by the PostgreSQL regression and still needs a live dual-provider
-revoke. Claude's platform Disconnect remains a separate compatibility gate.
+Account during that original physical case. The following case covers a
+live peer on the same account.
+
+### Same-account live dual-client revoke
+
+The same independent synthetic Trip.XO Account used the existing private
+ChatGPT Beta Test plugin with a real Email OTP and one formal Consent.
+The browser returned to ChatGPT. A new conversation explicitly selected
+Trip.XO and read the expected empty Trip list. The isolated PostgreSQL
+read found one live Grant and one eligible Refresh Token family for each
+provider before the iPad action.
+
+On physical QA1067, the user opened the management ellipsis on Claude's
+row, then confirmed Revoke Access. The shared AI Connections panel showed ChatGPT Connected and Claude
+Revoked. The independent database read found zero live Claude Grants and
+zero active Claude Refresh Tokens. The issued Claude Consent was revoked
+and the retired Grant had no child credentials or codes. ChatGPT retained
+one live Grant and one active Refresh Token.
+
+In the same conversation ChatGPT reported HTTP 200 and the empty Trip list
+after a new query. Independent PostgreSQL recorded one additional
+ChatGPT refresh rotation and preserved the live Grant and active family.
+There were no business writes. This covers live Claude-targeted revoke while
+ChatGPT remains usable on the same account. Reverse-direction isolation is
+covered by the PostgreSQL regression and still needs a live case. Claude's
+platform Disconnect remains a separate compatibility gate.
 
 ### ChatGPT finance and first-account Expense
 
