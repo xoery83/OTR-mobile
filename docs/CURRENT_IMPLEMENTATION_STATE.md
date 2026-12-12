@@ -1,5 +1,7 @@
 ## MCP-AUTH-V2 isolated integration — 12 December 2026 NZDT
 
+- [Shared DEV protected installation package](mcp/MCP_AUTH_V2_SHARED_DEV_INSTALL.md) after #607. Nine live catalog checks passed read-only. Dormant install and empty removal rehearsed on local PostgreSQL 17. No Shared DEV writes. Await explicit approval for dormant database preparation only. Keep candidate roles and routes closed. DEPLOY_NO_GO.
+
 - The exact Sydney isolation image completed the frozen one-time private
   routed restore. Old MCP access and refresh failed, ordinary identity
   remained usable, and fresh Consent restored MCP read and Native Reader
