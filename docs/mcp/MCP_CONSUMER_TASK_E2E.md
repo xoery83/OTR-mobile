@@ -140,6 +140,25 @@ revocation, repeated revocation, rejection of peer revocation and independent
 peer refresh. Keep that automated result distinct from the real Claude
 platform flow. The isolated test account was left disconnected.
 
+#### Atomic Claude reconnect on the isolated candidate
+
+With the exact same independent Claude Free account and registered connector,
+the operator chose Connect, completed the Trip.XO Email OTP and allowed one
+Consent. The callback returned automatically. The running Sydney isolated
+candidate was `9a205b38d`. PostgreSQL changed from two live Grants and two
+active Refresh Tokens to one live stamped Grant and one active Refresh Token
+for the exact connection. Both previous Grants were marked revoked and
+neither had any remaining access, refresh or authorization-code artifacts.
+One new Claude conversation made the natural-language Trip list request
+with one platform tool confirmation. The exact `otr.trip.list` detail
+showed HTTP 200 and the correct empty trip list.
+
+The independent live check inspected durable state without obtaining the old
+credentials. Automated PostgreSQL qualification separately verified rejection
+of retired credentials, the tuple lock waiting for a concurrent exchange through two issuer
+pools, exact peer isolation, and transaction rollback before commit. Claude platform Disconnect and first-party Revoke Access remain separate acceptance cases.
+
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
