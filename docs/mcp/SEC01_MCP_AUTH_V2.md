@@ -25,9 +25,9 @@ Track against the MCP-AUTH-V2 deployment gate. Actual evidence is required befor
 - The existing five-minute Sydney monitor now also checks the isolated
   Issuer, Resource and App. The expected statuses are 204, 401 and 200.
   An injected 503 and timeout followed by recovery exercised the existing
-  local journal alert conditions. The next natural timer cycle recorded
-  all three healthy responses. Existing targets and alert routing were
-  preserved. The installed script SHA-256 is
+  alert classification without emitting an alarm. The next natural timer
+  cycle recorded all three healthy responses in the local journal. Existing
+  targets and alert routing were preserved. The installed script SHA-256 is
   `3f3bae6380a371f42ecda3ecdaf0643efe19732805246f3d28fdca460583c478`.
   The existing monitor has no separately configured outbound notification.
 - Read-only host inspection verified the isolated candidate configuration

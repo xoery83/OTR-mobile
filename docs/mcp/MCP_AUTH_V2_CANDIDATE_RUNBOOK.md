@@ -357,6 +357,7 @@ pending. The Owner's separate approval covers the actual switch.
 | Main baseline checked on 12 December 2026 NZDT | `d055800df6e80820439e859fb74423e10e896e8a` |
 | Backend, MCP and deployment sources | `2e98219b92c43c7ac912dd74dbe89952f131fd18`. The diff to the Main baseline under `backend/`, `mcp/` and `deploy/` is empty. Native changes and acceptance documents are reviewed separately. |
 | Sydney isolated image | `sha256:91a1f08d128caf97641c1f72775d999e56dced3b71717db000991fb10e992182` |
+| Rehearsed isolation rollback image | `a48c3e787`, `sha256:5132dc488a8d6afe5345ac6916ae3763d6d3ff8e9872cda0a7fa90a05535ae72`. Pin and verify the approved target artifact and revoke generation before a real switch. |
 | Configuration | Separate HTTPS Issuer and MCP Resource, explicit ChatGPT and Claude registrations, exact callbacks, immutable Resource, existing Consent and scoped PostgreSQL roles. Carry forward only approved settings and secret references for the target. |
 
 1. After explicit approval, pin the target origin, profile, registrations,
