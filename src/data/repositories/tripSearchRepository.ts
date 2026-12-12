@@ -71,8 +71,9 @@ const roots = `WITH roots AS (
  AND NOT EXISTS(SELECT 1 FROM trip_deletion_tombstones x WHERE x.account_id=d.account_id AND x.trip_id=d.id)
  AND EXISTS(SELECT 1 FROM trip_discovery_snapshots s WHERE s.account_id=d.account_id)
  AND NOT EXISTS(SELECT 1 FROM local_trip_containers l WHERE l.account_id=d.account_id AND l.id=d.id))`;
+// Refresh counters can advance while the accepted manifest and access stay the same.
 const certificateFields =
-  "epoch,revision,access_revision,applied_generation,actor_person_binding_hash,roster_hash,manifest_sha256,ordinary_order_version,business_version,read_version,temporal_version,complete";
+  "epoch,revision,access_revision,actor_person_binding_hash,roster_hash,manifest_sha256,ordinary_order_version,business_version,read_version,temporal_version,complete";
 
 type SearchSource = {
   inventory(scope: AccountScope): Promise<string>;
@@ -102,14 +103,20 @@ export function createTripSearchRepository(
   account: () => Promise<string>,
 ) {
   async function inventory(scope: AccountScope) {
-    return JSON.stringify(
-      await database.getFirstAsync(
-        "SELECT (SELECT count(*) FROM local_trip_containers WHERE account_id=?) local_count,(SELECT max(updated_at) FROM local_trip_containers WHERE account_id=?) local_updated,(SELECT refreshed_at FROM trip_discovery_snapshots WHERE account_id=?) discovery_refreshed",
-        scope.accountId,
-        scope.accountId,
-        scope.accountId,
-      ),
+    // Discovery rewrites its timestamp even when every searchable row is identical.
+    const row = await database.getFirstAsync<{ content: string }>(
+      roots + `
+      SELECT json_group_array(json_array(id,name,destination,start_date,end_date,access_revision,revoked)) AS content
+      FROM (
+        SELECT r.*,s.access_revision,s.revoked FROM roots r
+        LEFT JOIN trip_core_scopes s ON s.account_id=? AND s.trip_id=r.id
+        ORDER BY r.id
+      )`,
+      scope.accountId,
+      scope.accountId,
+      scope.accountId,
     );
+    return row?.content ?? "[]";
   }
   async function root(scope: AccountScope, tripId: string) {
     return database.getFirstAsync<SearchTrip>(
@@ -140,9 +147,8 @@ export function createTripSearchRepository(
     const fence = await database.getFirstAsync<{
       access_revision: number;
       revoked: number;
-      refresh_generation: number;
     }>(
-      "SELECT access_revision,revoked,refresh_generation FROM trip_core_scopes WHERE account_id=? AND trip_id=?",
+      "SELECT access_revision,revoked FROM trip_core_scopes WHERE account_id=? AND trip_id=?",
       scope.accountId,
       tripId,
     );
@@ -166,7 +172,9 @@ export function createTripSearchRepository(
           await database.withTransactionAsync(async () => {
             if (corpus) {
               await assertAccountRequestContext(corpus.scope, account);
-              if ((await inventory(corpus.scope)) !== corpus.inventory) valid = false;
+              const content = await inventory(corpus.scope);
+              inventories.set(JSON.stringify(corpus.scope), content);
+              if (content !== corpus.inventory) valid = false;
             }
             for (const proof of proofs) {
               await assertAccountRequestContext(proof.scope, account);
@@ -305,8 +313,6 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
           local.scope.generation !== scope.generation))
     )
       throw new Error("SEARCH_ACTOR_SCOPE");
-    const inventory = await source.inventory(scope);
-    await assertAccountRequestContext(scope, account);
     return {
       trip: before.trip,
       snapshot,
@@ -320,7 +326,6 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
           before.fingerprint,
           local?.source.fingerprint ?? null,
         ]),
-        inventory,
       },
     };
   }
@@ -328,19 +333,20 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
     proofs: readonly SearchProof[],
     corpus?: Pick<SearchPage, "scope" | "inventory">,
   ) {
+    const inventories = new Map<string, string>();
     if (corpus) {
       await assertAccountRequestContext(corpus.scope, account);
-      if ((await source.inventory(corpus.scope)) !== corpus.inventory) return false;
+      const content = await source.inventory(corpus.scope);
+      if (content !== corpus.inventory) return false;
+      inventories.set(JSON.stringify(corpus.scope), content);
     }
     for (const proof of proofs) {
       await assertAccountRequestContext(proof.scope, account);
+      const key = JSON.stringify(proof.scope);
+      if (!inventories.has(key)) inventories.set(key, await source.inventory(proof.scope));
+      if (inventories.get(key) !== proof.inventory) return false;
       const latest = await current(proof.scope, proof.tripId, proof.includesItems, false);
-      if (
-        !latest ||
-        latest.proof.fingerprint !== proof.fingerprint ||
-        latest.proof.inventory !== proof.inventory
-      )
-        return false;
+      if (!latest || latest.proof.fingerprint !== proof.fingerprint) return false;
     }
     if (corpus) await assertAccountRequestContext(corpus.scope, account);
     return (await source.validateAccountFence?.(proofs, corpus)) ?? true;
@@ -381,7 +387,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
           afterTrip = row.id;
           continue;
         }
-        proofs.push(value.proof);
+        proofs.push({ ...value.proof, inventory: inventoryKey });
         if (cursor?.within && cursor.within.fingerprint !== value.proof.fingerprint)
           throw new Error("SEARCH_STALE");
         if (!input.tripId && input.category !== "ITINERARY" && !cursor?.within) {
@@ -452,12 +458,8 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
       if (result.category === "TRIPS" && result.id !== result.tripId) return null;
       await assertAccountRequestContext(proof.scope, account);
       const value = await current(proof.scope, result.tripId, proof.includesItems);
-      if (
-        !value ||
-        value.proof.fingerprint !== proof.fingerprint ||
-        value.proof.inventory !== proof.inventory
-      )
-        return null;
+      if (!value || value.proof.fingerprint !== proof.fingerprint) return null;
+      if (!(await validate([proof]))) return null;
       if (result.category === "TRIPS")
         return { kind: "TRIP" as const, tripId: value.trip.id };
       const snapshot = value.snapshot;
@@ -470,7 +472,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
             })
           : null);
       const family = item && searchableItem(item);
-      if (!item || !family || !(await validate([value.proof]))) return null;
+      if (!item || !family) return null;
       return {
         kind: "ITEM_DETAIL_ROUTE" as const,
         family,
