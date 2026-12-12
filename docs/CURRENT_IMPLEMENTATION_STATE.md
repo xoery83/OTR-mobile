@@ -21,6 +21,13 @@ The approved Sydney isolation runs `acf02d233a041430a4ae938fbf06831a382c002f` wi
 - [PR #594](https://github.com/xoery83/OTR-mobile/pull/594) passed Auth CI and independent review. Sydney isolation rejected an uppercase Expense category before issuing a Preview digest. The independent account with an unnamed Trip owner passed a separate NZD 4.50 Expense Create and title-only Update with the original APPLIED receipts and one database object. The existing foreground iPad detail showed the edit within 4.920 seconds of the platform confirmation. A Native title edit advanced the same Expense to revision 3, which ChatGPT then reported on a new read. The original NZD 18.40 operation remains UNKNOWN with zero receipts and was not replayed. [Expense evidence](mcp/MCP_CONSUMER_TASK_E2E.md#expense-category-guard-and-bidirectional-expense-round-trip).
 - `DEPLOY_NO_GO` for Shared DEV cutover. Independent first-time installation uses a Claude Free account with zero custom connectors and a separate synthetic Trip.XO Account. ChatGPT remains the main business acceptance platform. Independent ChatGPT private distribution is tracked separately. The independent Claude account passed automatic refresh after natural Access Token expiry with one rotation on the same Grant and HTTP 200 without renewed Consent. Claude platform Disconnect, the remaining business cases and cutover approval remain open.
 
+### Independent release verdicts
+
+- **AUTH_V2_NO_GO.** Sydney isolation passed routed closure, restart and the pinned code rollback. All gated endpoints failed closed and the ordinary App health endpoint stayed available. Both enabled builds returned nine passing checks and the authority counts were unchanged. A synthetic backup restore on the same Sydney PostgreSQL 17.6 image passed after revocation fencing. Routed reopening after restore, runtime security and ordinary App release regression remain open.
+- **CONSUMER_UX_NO_GO.** Claude platform Disconnect leaves the Trip.XO Grant valid. App-first setup and independent private distribution stay in the Beta Programme. The first-party Revoke Access flow passed both directions. Two bounded Disconnect checks are complete. Residual-risk acceptance is an Owner decision.
+- **BUSINESS_ACCEPTANCE_NO_GO.** The frozen matrix records verified shared paths and remaining evidence by capability outside the final OAuth closure. The supported cases include genuine Trip, P3 and Expense writes and Native readback.
+- **DEPLOY_NO_GO.** Approval for Sydney Shared DEV cutover is separate. [Independent gates and Owner boundaries](mcp/MCP_AUTH_V2_INTEGRATION.md#independent-acceptance-gates)
+
 ### Prior isolated qualifications
 
 
