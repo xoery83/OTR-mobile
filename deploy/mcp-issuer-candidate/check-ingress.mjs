@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createPublicKey } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
