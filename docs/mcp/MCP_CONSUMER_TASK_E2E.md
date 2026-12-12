@@ -328,11 +328,21 @@ to the exact Claude Client and canonical MCP Resource, one fresh observation,
 zero other active Client Grants, zero memberships and zero owned trips.
 This case ran against isolated runtime `8a74fd23d`.
 
-This passes independent Free custom setup, first formal connection and the
-empty-account read case. The user still needs to add the connector manually
-and have a Trip.XO Account. App-initiated zero-setup installation, this
-independent user's physical-device status, automatic refresh, revocation and
-reconnect remain separate checks. No timing breakdown was collected.
+After all Access Tokens for this Claude Grant expired naturally, the
+independent PostgreSQL baseline had zero usable Access Tokens, one active
+Refresh Token and zero consumed Refresh Tokens. A second fresh conversation
+requested the same read. One Claude tool approval was shown. Claude completed
+the tool with HTTP 200 and the empty result without reopening Trip.XO login or
+Consent. The same bound Grant then had one usable Access Token, one active
+Refresh Token and one consumed Refresh Token. This proves live Claude refresh
+rotation and reuse of the original authorized resource. The wire refresh
+request body was not observed. No timing breakdown was collected.
+
+This passes independent Free custom setup, first formal connection, empty
+account read and automatic refresh. The user still needs to add the connector
+manually and have a Trip.XO Account. App-initiated zero-setup installation, this
+independent user's physical-device status, revocation and reconnect remain
+separate checks.
 
 ## Claude First independent account — 11 December 2026 NZDT
 
