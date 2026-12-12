@@ -149,14 +149,14 @@ Layer1拥有Server/Sync工程，Layer2拥有Guide/Plan，Layer3拥有MCP运行�
 
 | 类型 | 验收项 | 已有证据 | 剩余缺口 |
 | --- | --- | --- | --- |
-| CHATGPT_ONLY | 私有插件发现、安装、从 App 进入与聊天工具发现 | 既有 Owner 私有插件有实际对话和预览；独立账户曾受私有分发限制。 [Consumer E2E](../MCP_CONSUMER_TASK_E2E.md#private-app-tool-discovery-reconciliation) | 用独立私有候选读取其真实回调与 Client，完成零安装／零连接和新 Issuer 实测。 |
-| CHATGPT_ONLY | 真实确认、Preview／Save、401 恢复、刷新请求 | 既有平台有真实确认与 refresh 控制。 [既有实测](../MCP_CONSUMER_TASK_E2E.md#physical-ipad-p6-create-and-automatic-oauth-refresh) | 在新 Issuer 确认实际 refresh 参数，验证最少合理确认与撤销后重连。 |
+| CHATGPT_ONLY | 私有插件发现、安装、从 App 进入与聊天工具发现 | Owner 既有 ChatGPT 账户安装新隔离私有插件并完成正式授权、工具调用和普通 Trip 读取。QA1066 打开同一链接后，独立 Free 账户看到 Plugin not found。 [隔离实测](../MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad) | 取得私有分发资格或批准正式发布后，完成独立账户零安装／零连接验收。 |
+| CHATGPT_ONLY | 真实确认、Preview／Save、401 恢复、刷新请求 | 新 Issuer 的真实 ChatGPT P3 标题修改经过 L1 Preview、一次平台确认及一次 Save，原操作有唯一 APPLIED 回执。 [隔离实测](../MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad) | 验证真实刷新参数及轮换、撤销后重连、首次平台写入确认后的持续体验。 |
 | CLAUDE_ONLY | 普通新 Claude Free 用户建立独立 Custom Connector | 既有 Free 账号首次连接隔离 Connector，通过真实 OTP、Consent、返回与读取。 [当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt) | 用未配置 Connector 的独立 Claude 用户和独立 Trip.XO 合成账号，核对实际授权、Callback 和首次读取。 |
 | CLAUDE_ONLY | 工具发现、Schema、参数与批准机制 | 真实 List trips、Trip Create、P3 Create／Update 已运行。观察到「允许一次」的逐工具提示，保留操作编号错配证据。 [Claude 隔离 Consumer 实测](../MCP_CONSUMER_TASK_E2E.md#claude-isolated-consumer-observations--12-december-2026-nzdt) | 在新会话确认 #554 后无指导预览。使用代表性用例记录平台确认和恢复，省去其他平台已覆盖的公共字段组合。 |
 | CLAUDE_ONLY | 真实 refresh、撤销、再次授权和恢复 | 候选替换后继续使用原连接和原 P3 预览完成更新。隔离协议测试覆盖带 Resource 与省略 Resource。 [候选部署流程](../MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) | 记录 Claude 实际凭据续期、撤销后的旧授权拒绝，以及同账号重连。进程生命周期证据单独保留。 |
 | CROSS_CLIENT | 同一 Trip.XO Account 同时连接两个客户端 | 两个合成注册和独立 Pool 已验证绑定；真实 Claude + 普通 App API 显示权威 CONNECTED。 [当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt) | 两个真实客户端同 Account 并存，逐项撤销仅影响对应 Client，另一个可继续读写。 |
 | CROSS_CLIENT | 不同客户端、不同账号、切换和 Trip 权限 | 候选有 Account 隔离、ACL、Trip access-loss 与 Reader 证据。 [SEC01](../SEC01_MCP_AUTH_V2.md) | 真实平台与签名 Native 确认冷恢复、切换后状态、拒绝非授权 Trip 和缓存不可延续授权。 |
-| COMMON | 两个 App 入口、草稿及双向数据一致性 | 既有环境实测和新隔离普通 API 的 P3 数据回读。 [字段矩阵](../MCP_FIELD_COVERAGE_MATRIX.md) | 新候选签名 Native、草稿、设备浏览器返回、前台 ≤15 秒。结果可复用至同执行路径的客户端。 |
+| COMMON | 两个 App 入口、草稿及双向数据一致性 | QA1066 的两个入口均显示权威 ChatGPT 已连接，Safari 往返保留 Import 草稿和 PDF。实测同一 P3 标题从提交至前台可见上界为 8.31 秒。 [隔离实测](../MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad) | 追加适用的其他端口和对象类别的跨端往返与异常恢复，限相同执行路径复用已通过证据。 |
 | AUTOMATED | 资源、Client、Scope、PKCE、精确回调与 Token 生命周期 | 候选 ISO HTTPS、持久化、跨进程 refresh／revoke 和独立读回。 [SEC01](../SEC01_MCP_AUTH_V2.md) | 新 Client 注册时核对真实参数，与平台行合并验收仍缺的协议证据。 |
 | AUTOMATED | MCP / App / PostgREST / Storage RLS 及运维边界 | 本机真实 Storage 和隔离服务验证、回滚及候选证据。 [SEC01](../SEC01_MCP_AUTH_V2.md) · [Storage Evidence](../MCP_AUTH_V2_LOCAL_STORAGE.json) | 部署前核对精确运行环境、密钥与备份恢复、告警和现役切换门。 |
 

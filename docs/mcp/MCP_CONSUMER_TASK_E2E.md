@@ -10,6 +10,42 @@ Trip and P3 operations. The [unified acceptance matrix](beta-contract-v1/MCP_BET
 contains the current per-Capability evidence and platform/Auth checks. Earlier
 sections below record their historical scope.
 
+## ChatGPT isolated Consumer and QA1066 iPad
+
+The approved Sydney isolated build `882c5c9cc` ran with a dedicated ChatGPT
+registration alongside Claude. The Owner's existing ChatGPT account installed
+and connected the private Trip.XO Beta Test plugin with one real OTP and one
+Trip.XO Consent, returned to ChatGPT, and read the expected synthetic Trip in a
+fresh chat. The exact grant and a fresh server observation were read back under
+the approved Client, canonical Resource and expected synthetic Account.
+
+A fresh chat used the explicit plugin and a natural-language title-only edit on
+an existing P3 stay. The server Preview was L1 at revision 3. The operator
+confirmed the platform's Allow once control for a single Save. ChatGPT returned
+APPLIED. PostgreSQL independently identified one APPLIED receipt under the original
+operation, one matching Item at revision 4, the new title, the same property
+and the unchanged 10:30 checkout. The preview digest and the receipt's canonical
+intent digest serve different inputs. The database comparison identifies the
+original operation and outcome. No write was replayed.
+
+On physical isolated QA1066, the old title was visible in frame 13 and the new
+title in frame 14. The App remained foreground throughout and received no
+touches after the platform confirmation. The earliest new frame's capture end,
+the original receipt timestamp recorded before commit, the more conservative
+of the two measured clock offsets and a 50 ms allowance give an observed upper
+estimate of 8.31 seconds. This covers one isolated foreground P3 edit and the
+actual visible label. No further latency distribution or full platform approval
+policy was established by this case.
+
+From Import AI Connections, QA1066 opened the private plugin in Safari. The
+independent Free ChatGPT account already signed into Safari saw Plugin not found.
+Returning to the App refreshed the state for the signed-in synthetic Trip.XO
+Account that had authorized on desktop and displayed Connected in both Import
+and Settings. The original unsent note, PDF and Trip target survived. This
+verifies the account-level Reader and draft lifecycle. Independent private
+installation, real refresh rotation, revoke/reconnect and cross-client
+coexistence remain open.
+
 ## Claude isolated Consumer observations — 12 December 2026 NZDT
 
 On isolated Main `67e77cd36`, the Owner's existing Claude Free account created

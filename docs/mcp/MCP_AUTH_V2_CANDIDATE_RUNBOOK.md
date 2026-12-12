@@ -135,6 +135,21 @@ The mounted candidate advertised authorization-response issuer identification. T
 
 The two client IDs, candidate MCP URL and exact ChatGPT callback must come from the isolated deployment/registration record. Enter any client secrets only in the owning platform configuration. Keep secrets and tokens out of acceptance evidence.
 
+#### ChatGPT isolated activation — 12 December 2026 NZDT
+
+A separate predefined ChatGPT Client was admitted only on the approved Sydney
+isolation after the disabled overlay was checked. The live candidate
+`882c5c9cc65e2ada6d109ec1047721f281ff1259` preserves the existing Claude
+registration. Its image is
+`sha256:38067bb16e137ccd0e5f0a2db086bc917256a02533e1dd0821af6bd918b10e7f`.
+Use the exact configured HTTPS callback and confidential Client credentials.
+Discovery offers the approved `openid offline_access` scopes. Registered
+authorization requests that qualify for offline access enter formal Consent
+even when the platform omits `prompt`. The old issuer and Shared DEV were
+outside this activation. Restore the previously retained isolation artifact
+with its matching deployment overlay if isolation recovery is needed.
+[Real private connection, write and Native evidence](MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad)
+
 #### ChatGPT isolated preflight — 12 December 2026 NZDT
 
 The Owner's current desktop account opened Plugins → Add → Add custom MCP
