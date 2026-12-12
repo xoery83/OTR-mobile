@@ -341,13 +341,13 @@ it("routes concurrent nonempty P1–P6 and Expense lists through the Beta MCP ha
   const expense = artifact.requests.find((row: { method: string; status: number; path: string }) =>
     row.method === "GET" && row.status === 200 && row.path.includes("/expenses/"),
   ).response;
-  f.gateway.bootstrapLedger = vi.fn(async () => ({
+  f.gateway.bootstrapLedger = vi.fn<DevBackendGateway['bootstrapLedger']>(async () => ({
     journey: {
       id: trip, title: "Synthetic", startDate: null, endDate: null,
       settlementCurrency: "NZD", settlementScale: 2, valuationPolicy: "REFERENCE_RATE", updatedAt: now,
     },
     expenses: [{ ...expense, journeyId: trip }],
-    members: [], households: [], corrections: [],
+    members: [], households: [], corrections: [], rateQuotes: [],
     actor: {
       userId: a, memberId: expense.creatorMemberId, role: "owner",
       capabilities: {
