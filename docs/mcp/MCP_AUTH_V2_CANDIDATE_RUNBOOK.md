@@ -468,4 +468,4 @@ if any protected prerequisite is missing.
 
 ## Owner Action Queue
 
-- Controlled rollout approval is recorded. The target preflight stopped on the isolated image boundary. Review a qualified Shared DEV artifact and its impact before resuming. Protected Auth changes and real-user migration require separate approval.
+- The earlier cutover stopped at target preflight. Only the [dormant Shared DEV database package](MCP_AUTH_V2_SHARED_DEV_INSTALL.md) is pending approval. Use its reviewed transaction instead of applying the Consent source separately. No login enablement, route switch or migration is authorized. Require fresh target qualification and separate approval before switching.
