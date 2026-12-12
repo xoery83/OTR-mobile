@@ -163,6 +163,7 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
     nativeEndpoint: native && { ...nativeCompanion.endpoint, handle: native.handle },
     options: {
       ...options,
+      maxIdentityLifetimeMs: databases.maxIdentityLifetimeMs,
       consentStore,
       profileBootstrap,
       resourcePorts: {

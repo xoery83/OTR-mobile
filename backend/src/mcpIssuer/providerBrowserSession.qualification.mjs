@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const candidatePath = pathToFileURL(resolve(process.argv[2]));
+const production = process.argv[3] === "--production-lifetimes";
 const { createMcpIssuer, createMcpIssuerBrowserSession } = await import(candidatePath);
 const { default: MemoryAdapter } = await import(
   new URL("./node_modules/oidc-provider/lib/adapters/memory_adapter.js", candidatePath)
@@ -45,6 +46,7 @@ const provider = createMcpIssuer({
   issuer,
   resource,
   identityScopes,
+  connectionLifetimeProfile: production ? "production" : "development",
   adapter: store,
   clients: [
     {
@@ -318,6 +320,12 @@ try {
   assert.equal(access.clientId, nextClientId);
   assert.equal(access.aud, resource);
   assert.ok(issued.expires_in > 0 && issued.expires_in <= 60);
+  if (production) {
+    const refresh = await provider.RefreshToken.find(issued.refresh_token);
+    assert.equal(refresh.grantId, approvedGrantId);
+    assert.ok((refresh.exp - Math.floor(Date.now() / 1_000)) > 0);
+    assert.ok(refresh.exp - Math.floor(Date.now() / 1_000) <= 60);
+  }
   assert.equal((await provider.Grant.find(priorGrantId)).clientId, previousClientId);
   assert.equal(
     (await provider.Session.find(priorSession.id)).accountId,
