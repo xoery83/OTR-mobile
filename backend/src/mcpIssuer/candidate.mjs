@@ -38,6 +38,7 @@ export function createMcpIssuerCandidate({
   browserUi,
   resourcePorts,
   approval,
+  selectIssuer,
   enabled,
   readiness,
   statusQuery,
@@ -111,7 +112,7 @@ export function createMcpIssuerCandidate({
       resource,
       policyHash: pin.policyHash,
     },
-    createMcpOperationApprovalStore(approval.connection, "MANAGED_L3_TRIP_DELETE", verifyApproval),
+    createMcpOperationApprovalStore(approval.connection, "MANAGED_L3_TRIP_DELETE", verifyApproval, selectIssuer),
     approval.csrfSecret,
   );
   const resourceOrigin = new URL(resource).origin;
@@ -178,6 +179,7 @@ export function createMcpIssuerCandidate({
       undefined,
       (grant) => createMcpL3LifecyclePort(resourcePorts.metadataConnection, grant, {
         managedAdmissionUsesWriterTransaction: true,
+        selectIssuer,
       }),
       undefined,
       undefined,
@@ -215,7 +217,7 @@ export function createMcpIssuerCandidate({
       resource,
       authorizer: authorize,
       operationApproval: approvalService.port,
-      riskAdmission: createMcpRiskAdmission(approval.connection, true),
+      riskAdmission: createMcpRiskAdmission(approval.connection, true, selectIssuer),
       approvalHttp,
       approvalPage: browserAssets.approvalPage(resourceOrigin),
       enabled,

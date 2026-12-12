@@ -86,6 +86,7 @@ export function createMcpOperationApprovalStore(
   connection: CorePgConnection,
   authority: "METADATA" | "L3_TRIP_DELETE" | "MANAGED_L3_TRIP_DELETE" = "METADATA",
   verifyCurrent?: McpOperationApprovalAuthority,
+  selectIssuer?: (lease: import("./managedWriteAdmission").ManagedConsentQuery) => Promise<void>,
 ) {
   const functionName = {
     L3_TRIP_DELETE: "mcp_l3_trip_delete_approval",
@@ -105,6 +106,7 @@ export function createMcpOperationApprovalStore(
       const value = await connection.withLease(async (lease) => {
         await lease.query("BEGIN");
         try {
+          if (selectIssuer) await selectIssuer(lease);
           if (verifyCurrent && action === "DECIDE" &&
               (!verification?.row || verification.row.id !== id || verification.row.accountId !== actor ||
                 !(await verifyCurrent(verification.row, verification.signal, lease))))

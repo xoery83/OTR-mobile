@@ -27,6 +27,13 @@ export function validateSharedDevTarget(config, authOrigin) {
       !supabaseGateway.config.publishableKey ||
       options.browserUi.publishableKey !== supabaseGateway.config.publishableKey)
     throw new TypeError("Shared DEV target must match the pinned issuer, resource, and canonical Auth");
+  const hosted = sharedDevTarget.hostedClientIds;
+  const clients = options.clients?.map((client) => client.client_id);
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  if (!Array.isArray(hosted) || !hosted.length || !clients?.length ||
+      [...hosted, ...clients].some((id) => typeof id !== "string" || !uuid.test(id)) ||
+      new Set([...hosted, ...clients]).size !== hosted.length + clients.length)
+    throw new TypeError("Shared DEV requires distinct Hosted and candidate client registrations");
   const host = "db." + new URL(authOrigin).hostname;
   const business = businessRoles.map((name) => config.sharedDevBusinessDatabases?.[name]);
   for (const db of [databases?.state, databases?.authority, config.managedConsent?.database, ...business]) {
@@ -70,8 +77,18 @@ export async function assembleSharedDevCandidate(api, input) {
     const approvalConnection = api.createMcpOperationApprovalPgConnection(db.approval);
     owningConnections.push(approvalConnection);
     const hash = async (bytes) => createHash("sha256").update(bytes).digest("hex");
+    // The setting selects the verifier. The database independently locks the
+    // matching live Grant and Consent. Never pass request data as the selector.
+    const { issuer, clients, pin } = input.options;
+    const selector = JSON.stringify({
+      issuer, clients: clients.map((client) => client.client_id),
+      policyId: pin.policy.id, policyVersion: pin.policy.version, policyHash: pin.policyHash,
+    });
     options = {
       ...input.options,
+      async selectIssuer(lease) {
+        await lease.query("SELECT set_config('otr.mcp_candidate.selector', $1, true)", [selector]);
+      },
       approval: { ...input.options.approval, connection: approvalConnection },
       resourcePorts: {
         ...input.options.resourcePorts,

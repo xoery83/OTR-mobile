@@ -6,19 +6,21 @@ import { checkCandidateIngress, checkSharedDevIngress } from "./check-ingress.mj
 const origin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
 const issuer = "https://issuer.example.invalid";
 const resource = "https://tools.example.invalid/mcp";
+const hosted = "11111111-1111-4111-8111-111111111111";
+const candidate = "22222222-2222-4222-8222-222222222222";
 const authIssuer = origin + "/auth/v1";
 
 function fixture() {
   const db = { host: "db." + new URL(origin).hostname, port: 5432, database: "postgres" };
   const pool = { ...db, user: "otr_candidate_oauth_runtime", password: "fixture", ssl: true };
   return {
-    sharedDevTarget: { issuer, resource, appApi: "https://api-dev.xoery.art" },
+    sharedDevTarget: { issuer, resource, hostedClientIds: [hosted], appApi: "https://api-dev.xoery.art" },
     issuerEndpoint: { url: issuer },
     resourceEndpoint: { url: resource },
     options: {
-      issuer, authIssuer,
+      issuer, authIssuer, clients: [{ client_id: candidate }],
       readiness: async () => true,
-      pin: { policy: { resource }, policyHash: "fixture" },
+      pin: { policy: { resource, id: "test", version: "v1" }, policyHash: "fixture" },
       browserUi: { authOrigin: origin, publishableKey: "fixture" },
       resourcePorts: { dependencies: {}, expenseConnection: "owning-writer" },
     },
@@ -32,6 +34,9 @@ function fixture() {
 test("Shared DEV pins the canonical environment, exact URI and scoped runtime", () => {
   assert.deepEqual(validateSharedDevTarget(fixture(), origin), { authIssuer });
   for (const update of [
+    (input) => { delete input.sharedDevTarget.hostedClientIds; },
+    (input) => { input.options.clients[0].client_id = hosted; },
+    (input) => { input.options.clients[0].client_id = "invalid"; },
     (input) => { input.options.pin.policy.resource += "/"; },
     (input) => { input.options.authIssuer = "https://foreign.example.invalid/auth/v1"; },
     (input) => { input.databases.authority.host = "other.example.invalid"; },
@@ -112,6 +117,14 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
     },
   };
   const mounted = await assembleSharedDevCandidate(api, input);
+  let selection;
+  await mounted.options.selectIssuer({ query: async (sql, args) => {
+    assert.equal(sql, "SELECT set_config('otr.mcp_candidate.selector', $1, true)");
+    selection = JSON.parse(args[0]);
+  } });
+  assert.deepEqual(selection, {
+    issuer, clients: [candidate], policyId: "test", policyVersion: "v1", policyHash: "fixture",
+  });
   assert.deepEqual(opened, ["core", "trip", "metadata", "expense", "approval"]);
   assert.equal(mounted.options.approval.connection.role, "approval");
   assert.equal(mounted.options.resourcePorts.tripCreateConnection.role, "trip");
