@@ -149,7 +149,7 @@ Layer1拥有Server/Sync工程，Layer2拥有Guide/Plan，Layer3拥有MCP运行�
 
 | 类型 | 验收项 | 已有证据 | 剩余缺口 |
 | --- | --- | --- | --- |
-| CHATGPT_ONLY | 私有插件发现、安装、从 App 进入与聊天工具发现 | Owner 既有 ChatGPT 账户安装新隔离私有插件并完成正式授权、工具调用和普通 Trip 读取。QA1066 打开同一链接后，独立 Free 账户看到 Plugin not found。 [隔离实测](../MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad) | 具备私有分发资格后，完成独立账户零安装／零连接验收。 |
+| CHATGPT_ONLY | 私有插件发现、安装、从 App 进入与聊天工具发现 | Owner 既有 ChatGPT 账户安装新隔离私有插件并完成正式授权、工具调用和普通 Trip 读取。QA1066 打开同一链接后，独立 Free 账户看到 Plugin not found。 [隔离实测](../MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad) | 独立 ChatGPT 私有分发单独记录。首次零安装／零连接验收使用下方 Claude Free 路径。 |
 | CHATGPT_ONLY | 真实确认、Preview／Save、401 恢复、刷新请求 | 新 Issuer 的真实 ChatGPT P3 标题修改经过 L1 Preview、一次平台确认及一次 Save，原操作有唯一 APPLIED 回执。 [隔离实测](../MCP_CONSUMER_TASK_E2E.md#chatgpt-isolated-consumer-and-qa1066-ipad) | 验证真实 401 恢复、刷新参数及轮换、撤销后重连，以及首次平台写入确认后的持续体验。 |
 | CLAUDE_ONLY | 普通新 Claude Free 用户建立独立 Custom Connector | 既有 Free 账号首次连接隔离 Connector，通过真实 OTP、Consent、返回与读取。 [当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt) | 用未配置 Connector 的独立 Claude 用户和独立 Trip.XO 合成账号，核对实际授权、Callback 和首次读取。 |
 | CLAUDE_ONLY | 工具发现、Schema、参数与批准机制 | 真实 List trips、Trip Create、P3 Create／Update 已运行。观察到「允许一次」的逐工具提示，保留操作编号错配证据。 [Claude 隔离 Consumer 实测](../MCP_CONSUMER_TASK_E2E.md#claude-isolated-consumer-observations--12-december-2026-nzdt) | 在新会话确认 #554 后无指导预览。使用代表性用例记录平台确认和恢复，省去其他平台已覆盖的公共字段组合。 |
