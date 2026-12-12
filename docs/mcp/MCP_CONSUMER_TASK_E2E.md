@@ -215,10 +215,33 @@ one live Grant and one active Refresh Token.
 In the same conversation ChatGPT reported HTTP 200 and the empty Trip list
 after a new query. Independent PostgreSQL recorded one additional
 ChatGPT refresh rotation and preserved the live Grant and active family.
-There were no business writes. This covers live Claude-targeted revoke while
-ChatGPT remains usable on the same account. Reverse-direction isolation is
-covered by the PostgreSQL regression and still needs a live case. Claude's
-platform Disconnect remains a separate compatibility gate.
+There were no business writes. The Claude chat subsequently displayed a real
+authentication-required tool card. A fresh Email OTP and formal Consent
+automatically returned to Claude and resumed the original empty-list query.
+The database observed the new live Claude family alongside ChatGPT.
+
+### Same-account reverse-direction live revoke
+
+With both real Clients authorized for the same synthetic Trip.XO Account,
+the user opened the ChatGPT management ellipsis on physical QA1067 and
+confirmed Revoke Access. The iPad then showed ChatGPT Revoked and Claude
+Connected. Independent PostgreSQL found zero live ChatGPT Grants, zero
+active ChatGPT Refresh Tokens, and the issued ChatGPT Consent revoked.
+Claude retained one active Grant and one active Refresh Token. A new
+read-only request in the existing Claude conversation used the actual
+List trips tool after one platform-level tool confirmation. The expanded
+tool response showed HTTP 200 and the expected empty list. The same
+database read still showed one live Claude family.
+
+A new request in the original ChatGPT chat displayed the platform's reconnect
+card. After Email OTP and one fresh Consent, the browser returned to the
+same chat and it reported HTTP 200 with the empty Trip list. The database
+confirmed one new live ChatGPT family and one live Claude family. The
+retired ChatGPT Grant and its revoked Consent remained retired, with no
+child credentials or codes. No Trip or other business write was requested.
+Together the two directions prove first-party Revoke Access isolation on
+the Sydney isolation candidate. Claude's platform Disconnect remains a
+separate compatibility gate.
 
 ### ChatGPT finance and first-account Expense
 
