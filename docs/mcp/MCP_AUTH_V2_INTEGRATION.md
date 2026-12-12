@@ -26,7 +26,7 @@ items keep their own verdicts and acceptance requirements.
 | MCP-AUTH-V2 infrastructure | `AUTH_V2_GO` | The frozen checklist is closed. Sydney routed shutdown, restart, pinned rollback, private restore, Writer recovery, credential separation and representative Consumer cases passed. The signed standard iPad profile passed the final sign-in check and independent review. [Security record](SEC01_MCP_AUTH_V2.md) · [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) |
 | Consumer platform and experience | `CONSUMER_UX_NO_GO` | Two calibrated Claude Disconnect checks are complete. The Owner accepted the platform limitation with first-party revoke guidance. App-first setup and independent ChatGPT private distribution stay in this Programme gate. [Consumer E2E](MCP_CONSUMER_TASK_E2E.md) |
 | Common business capabilities | `BUSINESS_ACCEPTANCE_NO_GO` | Use the frozen 103-row matrix. Where the owning execution path and permissions match, reuse historical, automated, real Handler, independent database and Native evidence. Batch remaining coverage by execution path, with ChatGPT primary and Claude covering platform differences. An evidence gap alone leaves implementation status undetermined. Settlement remains read-only and the approved Beta scope applies. [Existing acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md) |
-| Sydney Shared DEV cutover | `DEPLOY_GO` recommendation | The candidate is ready to submit for approval. The runbook requires target pins and abort checks before traffic is enabled. The Owner separately authorizes the actual cutover, protected Supabase changes and any real-user migration. [Cutover packet](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-cutover-packet) |
+| Sydney Shared DEV cutover | `DEPLOY_NO_GO` | The Owner approved controlled cutover. The exact isolated image rejected canonical Shared DEV Auth in preflight. Qualify a Shared DEV assembly with its own target pins and rollback before enabling traffic. Protected Supabase changes and real-user migration remain separate. [Preflight stop and cutover packet](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-cutover-packet) |
 
 ### Claude Disconnect decision
 
@@ -71,7 +71,7 @@ and any migration of existing users.
 | Closed · One routed restore | The exact isolated candidate restored one pre-revocation backup of a disposable synthetic database over private HTTPS. The restored deployment denied old access and refresh, preserved first-party identity and returned `REVOKED` in the Reader. Fresh Consent and PKCE restored MCP read access and Reader `CONNECTED`. The temporary services and database were removed. [Restore evidence](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#sydney-private-routed-restore) | None. | Passed within the isolated topology. |
 | Closed · Existing host monitor and security evidence | The five-minute Sydney monitor now checks the isolated Issuer, Resource and App. Injected failures and recovery passed the existing alert classification without emitting an alarm. A natural timer tick logged all three healthy statuses in the local journal. Candidate file permissions, edge logging configuration and the fixture generation change were verified. [Security evidence](SEC01_MCP_AUTH_V2.md#sydney-monitoring-and-key-custody) | Retain the existing checks. Apply the same controls to the approved Shared DEV target at staging. | Passed for the isolated candidate and the existing local journal. |
 | Closed · Standard Native compatibility | Signed standard iPad QA1071 replaced QA1055 in place and launched. The Owner completed Google and Apple sign-ins. A separate device view confirmed that My Trips and its ordinary controls loaded after the login sequence. Existing physical OTP, account switching, offline cache, Reader/Revoke, draft and within-15-second sync evidence remains applicable. | None. | Passed the ordinary signed profile and reused qualifying first-party evidence. |
-| Closed · Cutover packet | Independent review verified the frozen closure evidence, ordinary signed build and pinned candidate. The architecture verdict and controlled rollout recommendation are recorded. [Cutover packet](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-cutover-packet) | None for candidate closure. | Owner approves an actual switch separately. |
+| Closed · Isolated candidate packet | Independent review verified the frozen closure evidence, ordinary signed build and pinned isolation candidate. Later Shared DEV preflight established that the image cannot start on the canonical target. [Cutover packet](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-cutover-packet) | Shared DEV target qualification continues through the separate deployment gate. | Architecture acceptance is scoped to the isolated candidate. |
 
 The ordinary synthetic nonmember Trip-creation receipt returned
 `503 TRIP_CREATE_CLOSED` with no data. The authorized receipt controls
@@ -81,7 +81,7 @@ retain their separate Programme gates.
 
 ## Owner Action Queue
 
-- Decide whether to approve the Shared DEV cutover. Protected Supabase changes and real-user migration remain separately governed.
+- Shared DEV rollout approval is recorded. The deployment stop requires a target-qualified artifact. Protected Supabase changes and real-user migration remain separately governed.
 
 ## Sydney credential qualification target
 
