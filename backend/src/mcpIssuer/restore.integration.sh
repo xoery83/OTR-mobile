@@ -7,7 +7,7 @@ issuer_password=$(openssl rand -hex 24)
 container=$(docker run --detach --publish 127.0.0.1::5432 \
   --env POSTGRES_USER=labowner --env POSTGRES_DB=mcp_issuer_test \
   --env POSTGRES_PASSWORD="$owner_password" postgres:17.12-bookworm)
-cleanup() { docker rm -f "$container" >/dev/null; }
+cleanup() { docker rm -fv "$container" >/dev/null; }
 trap cleanup EXIT
 
 ready=false
