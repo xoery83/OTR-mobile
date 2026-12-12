@@ -1,4 +1,4 @@
-import { useEffect, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { SheetNavigationHeader, useSheetContentSize } from "./SheetNavigationHeader";
 import { SheetBackSwipeEdge, SheetScrollView } from "./SheetScrollView";
@@ -6,7 +6,7 @@ import { useSheetMotion } from "./SheetHost";
 import { useSheetRouteLayout } from "./sheetRouteContext";
 
 export function SheetRoutePanel({
-  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, compact = false, leadingIcon, children, overlay, bodyStyle,
+  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, compact = false, leadingIcon, children, footer, overlay, bodyStyle,
 }: {
   title: string;
   onBack?: () => void;
@@ -19,12 +19,14 @@ export function SheetRoutePanel({
   protectContentTouches?: boolean;
   compact?: boolean;
   children: ReactNode;
+  footer?: ReactNode;
   overlay?: ReactNode;
   bodyStyle?: StyleProp<ViewStyle>;
 }) {
   const { requestClose } = useSheetMotion();
   const { reportContentHeight, reportHeaderHeight } = useSheetRouteLayout();
-  const onContentSizeChange = useSheetContentSize(reportContentHeight, reportHeaderHeight);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const onContentSizeChange = useSheetContentSize(reportContentHeight, reportHeaderHeight, footer ? footerHeight : 0);
   const { height } = useWindowDimensions();
   useEffect(() => {
     if (ownsScroll) onContentSizeChange(0, compact ? height * 0.5 : height);
@@ -62,6 +64,7 @@ export function SheetRoutePanel({
           {children}
         </SheetScrollView>
       )}
+      {footer ? <View onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}>{footer}</View> : null}
       {overlay}
     </>
   );

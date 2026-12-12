@@ -44,6 +44,7 @@ export function SheetNavigationHeader({ title, level, onLeadingAction, leadingDi
 export function useSheetContentSize(
   reportHeight: (height: number) => void,
   reportHeaderHeight: (height: number) => void,
+  footerHeight = 0,
 ) {
   const headerHeight = useHeaderHeight();
   const focused = useIsFocused();
@@ -51,7 +52,7 @@ export function useSheetContentSize(
   useLayoutEffect(() => {
     if (!focused) return;
     reportHeaderHeight(headerHeight);
-    if (contentHeight !== undefined) reportHeight(headerHeight + contentHeight);
-  }, [focused, contentHeight, headerHeight, reportHeight, reportHeaderHeight]);
+    if (contentHeight !== undefined) reportHeight(headerHeight + contentHeight + footerHeight);
+  }, [focused, contentHeight, headerHeight, footerHeight, reportHeight, reportHeaderHeight]);
   return useCallback((_width: number, height: number) => setContentHeight(height), []);
 }

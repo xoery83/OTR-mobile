@@ -409,7 +409,10 @@ it("uses one row per provider and preserves the draft when returning", async () 
   expect(state.openURL).toHaveBeenCalledExactlyOnceWith(`claude://claude.ai/new?q=${encodeURIComponent(t("capture.connections.tripXoDraft"))}`);
   expect(state.copyPrompt).not.toHaveBeenCalled();
   expect(button("capture.composer.submit")).toBeUndefined();
-  state.nodes.find(node => node.title === t("capture.composer.aiTitle")).onBack();
+  const panel = state.nodes.find(node => node.title === t("capture.composer.aiTitle"));
+  expect(panel.footer).toBeTruthy();
+  expect(provider(t("capture.connections.accessInfo"))).toBeDefined();
+  panel.onBack();
   render(snapshot, 1, { hosted: true });
   expect(state.nodes.find((n) => n.multiline).value).toBe("Keep this note");
   expect(props.onClear).not.toHaveBeenCalled();
@@ -778,7 +781,7 @@ it("Files image uses its local preview while retaining the opaque source lease",
 vi.mock("@/components/SheetRoutePanel", () => ({
   SheetRoutePanel: (props: any) => {
     state.nodes.push(props);
-    return createElement("div", {}, props.children);
+    return createElement("div", {}, props.children, props.footer);
   },
 }));
 
@@ -934,8 +937,14 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED"));
   expect(state.readConnectionStatus).not.toHaveBeenCalled();
 
-  expect(renderConnections()).toContain(t("capture.connections.disconnectNotice"));
+  expect(renderConnections()).not.toContain(t("capture.connections.disconnectNotice"));
   expect(renderConnections()).not.toContain(t("capture.connections.disconnectNoticeWithRevoke"));
+  provider(t("capture.connections.accessInfo")).onPress();
+  expect(state.confirm).toHaveBeenLastCalledWith(
+    t("capture.connections.accessInfo"),
+    t("capture.connections.disconnectNotice"),
+    [{ text: t("common.close") }],
+  );
   expect(renderConnections()).not.toContain(t("capture.connections.currentAccount", { account: "QA" }));
   expect(renderConnections()).not.toContain(t("capture.connections.refresh"));
   expect(renderConnections()).not.toContain(t("capture.connections.status.REVOKED"));
@@ -1107,7 +1116,13 @@ it.each([
       renderConnections();
       expect(action()?.disabled).toBe(false);
     });
-    expect(renderConnections()).toContain(t("capture.connections.disconnectNoticeWithRevoke"));
+    expect(renderConnections()).not.toContain(t("capture.connections.disconnectNoticeWithRevoke"));
+    provider(t("capture.connections.accessInfo")).onPress();
+    expect(state.confirm).toHaveBeenLastCalledWith(
+      t("capture.connections.accessInfo"),
+      t("capture.connections.disconnectNoticeWithRevoke"),
+      [{ text: t("common.close") }],
+    );
     expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.UNKNOWN"));
     expect(provider(t("capture.connections.revokeAction", { provider: "Gemini" }))).toBeUndefined();
     expect(provider(t("capture.connections.revokeAction", { provider: "ChatGPT" }))).toBeUndefined();

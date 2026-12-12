@@ -20,8 +20,7 @@ vi.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: () => state.focused }),
   useFocusEffect: (effect: () => void | (() => void)) => { state.cleanup = effect() ?? undefined; },
 }));
-vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
-vi.mock("@/features/capture/CaptureConnections", () => ({ CaptureConnections: "connections" }));
+vi.mock("@/features/capture/CaptureConnections", () => ({ AiConnectionsSheet: "connections" }));
 vi.mock("@/features/day-feed/hostedManualItinerary", () => ({ ManualItineraryExitContext: {} }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 

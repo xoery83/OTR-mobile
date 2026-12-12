@@ -4,6 +4,7 @@ import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { useNetworkState } from "expo-network";
 import { AppIcon } from "@/components/AppIcon";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { UiButton, UiText } from "@/ui/controls";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
@@ -30,7 +31,13 @@ const providers = [
   { id: "muse", name: "Muse", logo: museLogo },
 ] as const;
 
-function AiConnectionOptions() {
+type AiConnectionsSheetOptions = { title: string; onBack?: () => void };
+
+export function AiConnectionsSheet(sheet: AiConnectionsSheetOptions) {
+  return <AiConnectionOptions sheet={sheet} />;
+}
+
+function AiConnectionOptions({ sheet }: { sheet?: AiConnectionsSheetOptions }) {
   useUiLocale();
   const [feedback, setFeedback] = useState<"promptCopied" | "promptAvailable" | "openFailed" | "openFailedWithPrompt" | null>(null);
   const styles = useThemedStyles(createStyles);
@@ -244,7 +251,7 @@ function AiConnectionOptions() {
     }
   }
 
-  return (
+  const options = (
     <>
       <View style={styles.providerGroup}>
         {providers.map(({ id, name, logo }, index) => {
@@ -316,11 +323,6 @@ function AiConnectionOptions() {
           );
         })}
       </View>
-      <UiText style={styles.detail}>
-        {t(current?.accountId && revocableProviders?.length
-          ? "capture.connections.disconnectNoticeWithRevoke"
-          : "capture.connections.disconnectNotice")}
-      </UiText>
       {currentRevocation?.state === "unconfirmed" && (
         <UiText accessibilityRole="alert" style={styles.detail}>
           {t("capture.connections.revokeUnconfirmed")}
@@ -336,7 +338,32 @@ function AiConnectionOptions() {
       )}
     </>
   );
+  const info = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("capture.connections.accessInfo")}
+      onPress={() => Alert.alert(
+        t("capture.connections.accessInfo"),
+        t(current?.accountId && revocableProviders?.length
+          ? "capture.connections.disconnectNoticeWithRevoke"
+          : "capture.connections.disconnectNotice"),
+        [{ text: t("common.close") }],
+      )}
+      style={({ pressed }) => [styles.infoAction, pressed && styles.pressed]}
+    >
+      <AppIcon name="info.circle" size={18} color={colors.textSecondary} />
+    </Pressable>
+  );
+  if (sheet) {
+    return (
+      <SheetRoutePanel {...sheet} footer={<View style={styles.infoFooter}>{info}</View>}>
+        <View style={styles.page}>{options}</View>
+      </SheetRoutePanel>
+    );
+  }
+  return <>{options}{info}</>;
 }
+
 export function CaptureConnections({
   page,
   onBack,
@@ -403,6 +430,12 @@ const createStyles = (c: UiColors) =>
     },
     fullRow: { paddingRight: visual.space.row },
     revokeAction: { minWidth: 44, alignItems: "center", justifyContent: "center" },
+    infoFooter: { paddingRight: visual.space.page },
+    infoAction: {
+      alignSelf: "flex-end", minWidth: 44, minHeight: 44,
+      alignItems: "center", justifyContent: "center",
+      borderRadius: visual.radius.control,
+    },
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
     pressed: { backgroundColor: c.accentSurface },
     logoBox: { width: 34, height: 34, borderRadius: visual.radius.control, backgroundColor: c.groupedBackground, alignItems: "center", justifyContent: "center" },
