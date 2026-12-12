@@ -12,6 +12,8 @@ Trip is the travel container with structured destinations, dates, metadataRevisi
 
 First discover the authorized Trip, current capability facts, relevant complete pages, full ItemSnapshots, Expenses and Roster. Exact user Trip IDs still need a current get. Missing snapshots are not empty results. Stage downstream edits WAITING_RESULT with typed references. Ask a focused selection question for ambiguous Trips/people. Supported capability, runtime implementation and current object permission are different facts. Preserve all 103 contracted abilities even when runtime is unavailable; block only the affected execution branch.
 
+For paged reads, request at most 25 records where the capability accepts a limit. Pass the returned nextCursor unchanged and keep the same filters until there are no more pages. An invalid argument requires correcting the request. Authentication failures require reconnecting, and a forbidden result requires stopping that operation. A temporarily unavailable read may be retried. For UNKNOWN writes, read the original operation and Receipt with the original operation ID. Do not resend the write.
+
 Manual authored data uses MANUAL admission. Do not set actor/role/account in requests. Current Backend ACL/CAS is final. Organizer cannot automatically manage another person's PRIVATE or non-WHOLE_GROUP Item. Visibility controls access; Participation identifies participants and does not share or connect Accounts. Recommended PRIVATE/SELF needs explicit preview and lawful actor Person binding; never invent that binding.
 
 ## CAPABILITIES

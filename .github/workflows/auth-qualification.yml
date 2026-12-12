@@ -48,6 +48,7 @@ on:
       - "mcp/package*.json"
       - "mcp/read.ts"
       - "mcp/beta.ts"
+      - "mcp/beta.test.ts"
       - "mcp/managedDevBeta.ts"
       - "mcp/managedNativeAvailability.test.ts"
       - "mcp/managedNativeConsent.ts"
@@ -155,12 +156,13 @@ jobs:
             backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts \
             backend/src/auth/managedOAuthConsent.ts backend/src/supabaseGateway.ts backend/src/isolatedSupabase.ts \
             backend/src/sharedDevMcpTransport.ts backend/src/accountProfileBootstrap.ts src/data/api/client.ts src/data/operations/isolatedNativeQa.js \
-            src/data/operations/isolatedNativeQaFetch.ts mcp/beta.ts deploy/mcp-issuer-candidate \
+            src/data/operations/isolatedNativeQaFetch.ts mcp/beta.ts mcp/beta.test.ts mcp/read.test.ts deploy/mcp-issuer-candidate \
             browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx \
             src/features/auth/ProviderSignInPill.tsx assets/apple-sign-in-mark.png assets/google-sign-in-mark.png; then
             exit 0
           fi
           npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts backend/src/expenseConsistency.test.ts backend/src/mcpBetaAccountBinding.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
+          npx vitest run --config mcp/vitest.config.mts mcp/beta.test.ts mcp/read.test.ts
           node --test backend/src/mcpIssuer/{bearer,brandedBrowser,issuerHttp,storageAcceptance}.test.mjs
           node --test deploy/mcp-issuer-candidate/*.test.mjs
           bash backend/src/mcpIssuer/connectionObservation.integration.sh

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   Client,
@@ -8,6 +9,7 @@ import {
 import { createDevBackendHandler, type DevBackendGateway } from "../backend/src/app";
 import { buildCoreActorCollection } from "../backend/src/tripCoreV2Collection";
 import type { CoreHttpConnection } from "../backend/src/tripCoreV2Http";
+import { buildTripItemPage, type TripItemListQuery } from "../backend/src/tripItemsRead";
 import {
   coreDefaults,
   corePlaceSchema,
@@ -21,6 +23,7 @@ import {
 import { coreDateBoundary } from "../src/domain/trip/tripCoreV2Temporal";
 import { projectCoreItem } from "../src/domain/trip/tripCoreV2Views";
 import { createReadTools } from "./read";
+import { betaCapabilities, createBetaMcpHandler } from "./beta";
 import { createMcpHandler } from "./server";
 import { loopbackServer } from "./http";
 import { itemSchema } from "./contract";
@@ -169,6 +172,12 @@ function fixture(memberPersonId?: string) {
     read: {
       collection: async (account: string) =>
         buildCoreActorCollection(graph, asActor(account), state, [], hash),
+      items: async (account: string, t: string, query: TripItemListQuery) => {
+        if (t !== trip) throw Error("NOT_VISIBLE");
+        const actor = asActor(account);
+        const collection = await buildCoreActorCollection(graph, actor, state, [], hash);
+        return buildTripItemPage(graph, actor, collection, new Set(), query, hash);
+      },
       item: async (account: string, t: string, id: string) =>
         t === trip ? projectCoreItem(graph, asActor(account), id) : null,
     },
@@ -186,7 +195,7 @@ function fixture(memberPersonId?: string) {
         }),
       );
     };
-  return { actor, graph, ids, state, gateway, commands, read, seen };
+  return { actor, graph, ids, state, gateway, commands, backend, read, seen };
 }
 async function protocol(
   f = fixture(),
@@ -324,6 +333,88 @@ it("P3 Item and edit-base reads share the same actor and preserve the same DTO",
   ]);
   expect(f.commands.mutate).not.toHaveBeenCalled();
 });
+it("routes concurrent nonempty P1–P6 and Expense lists through the Beta MCP handler", async () => {
+  const f = fixture();
+  const artifact = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer1/EXPENSE_HTTP_PG.json", import.meta.url), "utf8",
+  ));
+  const expense = artifact.requests.find((row: { method: string; status: number; path: string }) =>
+    row.method === "GET" && row.status === 200 && row.path.includes("/expenses/"),
+  ).response;
+  f.gateway.bootstrapLedger = vi.fn<DevBackendGateway["bootstrapLedger"]>(async () => ({
+    journey: {
+      id: trip, title: "Synthetic", startDate: null, endDate: null,
+      settlementCurrency: "NZD", settlementScale: 2, valuationPolicy: "REFERENCE_RATE", updatedAt: now,
+    },
+    expenses: [{ ...expense, journeyId: trip }],
+    members: [], households: [], corrections: [], rateQuotes: [],
+    actor: {
+      userId: a, memberId: expense.creatorMemberId, role: "owner",
+      capabilities: {
+        canRead: true, canCreateExpense: true, canEditOwnExpense: true,
+        canCorrectAnyExpense: true, canSuggestCorrection: true, canResolveOwnExpenseConflict: true,
+        canAddOwnPaymentEvidence: true, canManageExpenseValuation: true,
+        canManageLedgerValuationPolicy: true,
+      },
+    },
+    cursor: null, serverTime: now,
+  }));
+  const resource = "https://mcp.example.invalid/mcp";
+  const handle = createBetaMcpHandler({
+    resource,
+    riskBasedWrites: true,
+    confirm: async () => { throw Error("READ_MUST_NOT_REQUIRE_WRITE_CONFIRMATION"); },
+    authorize: async () => ({
+      accountId: a,
+      clientId: "synthetic-client",
+      resource,
+      scopes: ["otr.trips.read"],
+      expiresAt: Date.now() + 60_000,
+      read: f.read(),
+      betaBackend: ({ method, path, headers }, signal) => f.backend(new Request(
+        new URL(path, resource), {
+          method,
+          headers: { ...headers, Authorization: "Bearer a" },
+          signal,
+        },
+      )),
+    }),
+  });
+  const capabilityIds = ["p1", "p2", "p3", "p4", "p5", "p6", "expense"];
+  await Promise.all(capabilityIds.map(async (domain, index) => {
+    const capability = betaCapabilities.find(({ capabilityId }) => capabilityId === `otr.${domain}.list`)!;
+    const response = await handle(new Request(resource, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: index + 1, method: "tools/call",
+        params: {
+          name: capability.toolName,
+          arguments: { call: {
+            capabilityId: capability.capabilityId, toolName: capability.toolName,
+            pathParams: { tripId: trip },
+            query: domain === "expense" ? { limit: 25 } : { family: domain.toUpperCase(), limit: 25 },
+            request: {},
+          } },
+        },
+      }),
+    }));
+    expect(response.status).toBe(200);
+    const wire = await response.text();
+    const rpc = JSON.parse(response.headers.get("Content-Type")?.includes("text/event-stream")
+      ? wire.split("\n").find((line) => line.startsWith("data:"))!.slice(5) : wire);
+    expect(rpc).not.toHaveProperty("error");
+    expect(rpc.result, domain + ": " + JSON.stringify(rpc.result)).not.toHaveProperty("isError", true);
+    const result = rpc.result.structuredContent.result;
+    const rows = result[domain === "expense" ? "expenses" : "items"];
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({
+      ...(domain === "expense" ? { id: expense.id } : { itemId: f.ids[index] }),
+    })]));
+  }));
+  expect(f.gateway.bootstrapLedger).toHaveBeenCalledExactlyOnceWith(a, trip);
+  expect(f.commands.mutate).not.toHaveBeenCalled();
+});
+
 it("real SDK HTTP discovery and four read-only tool calls use owning Backend boundaries", async () => {
   const p = await protocol();
   const tools = await p.client.listTools();

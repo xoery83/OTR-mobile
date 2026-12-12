@@ -71,6 +71,11 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
     createCorePgConnection: connection("core"),
     createTripPgConnection: connection("trip"),
     createTripMetadataPgConnection: connection("metadata"),
+    createTripMetadataV2PgStorage(metadata, options) {
+      assert.equal(metadata.role, "metadata");
+      assert.equal(options.managedAdmissionUsesWriterTransaction, true);
+      return { snapshot: async () => {}, update: async () => {}, receipt: async () => {}, options };
+    },
     createMcpExpenseWriterPgConnection: connection("expense"),
     createMcpOperationApprovalPgConnection: connection("approval"),
     createCorePgHttpConnection(core) {
@@ -129,6 +134,12 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
   assert.equal(mounted.options.approval.connection.role, "approval");
   assert.equal(mounted.options.resourcePorts.tripCreateConnection.role, "trip");
   assert.equal(mounted.options.resourcePorts.metadataConnection.role, "metadata");
+  assert.deepEqual(mounted.options.resourcePorts.dependencies.tripBetaRuntimeAvailability, {
+    mcpMetadataOwnerRequired: true,
+  });
+  const metadata = mounted.options.resourcePorts.dependencies.tripMetadataV2Port;
+  assert.equal(metadata.options.selectIssuer, mounted.options.selectIssuer);
+  for (const operation of ["snapshot", "update", "receipt"]) assert.equal(typeof metadata[operation], "function");
   assert.equal(mounted.nativeEndpoint, undefined);
   assert.equal(await mounted.options.readiness(), true);
   assert.deepEqual(events, ["writer-checked"]);

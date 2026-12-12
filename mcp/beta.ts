@@ -151,6 +151,24 @@ const result = (value: Record<string, unknown>, isError = false): CallToolResult
   content: [{ type: "text", text: JSON.stringify(value) }],
   structuredContent: value,
 });
+const owningError = z.object({
+  error: z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/) }),
+});
+
+function responseFailure(status: number, body: unknown) {
+  const parsed = owningError.safeParse(body);
+  if (parsed.success) return { body, code: parsed.data.error.code };
+  const code =
+    status === 400 || status === 422 ? "INVALID_PAYLOAD" :
+    status === 401 ? "AUTH_REQUIRED" :
+    status === 403 ? "FORBIDDEN" :
+    status === 404 ? "NOT_FOUND" :
+    status === 409 ? "CONFLICT" :
+    status === 429 ? "RATE_LIMITED" :
+    status >= 500 ? "MCP_REQUEST_UNAVAILABLE" : "REQUEST_REJECTED";
+  return { body: { error: { code } }, code };
+}
+
 function callFailure(error: unknown, sent: boolean) {
   const message = error instanceof Error ? error.message : undefined;
   if (!sent && message === "OPERATION_IDENTITY_MISMATCH")
@@ -766,6 +784,8 @@ export function createBetaMcpHandler(
             executionPlan?: unknown;
           };
           let sent = false;
+          let reading = false;
+          let backendStatus: number | undefined;
           try {
             const { capability: c, call } = parseBetaCall(input.call);
             if (input.mode === "APPLY" && options.inChatProbe)
@@ -1170,17 +1190,17 @@ export function createBetaMcpHandler(
               );
             if (write && !captureReady()) return captureUnavailable();
             sent = write;
+            reading = !write;
             const response = await requestContext().boundary.run(() =>
               requestContext().auth.betaBackend!(
                 downstream,
                 requestContext().boundary.signal,
               ),
             );
-            const body = await readBoundedJson(
-              response,
-              8388608,
-              requestContext().boundary,
-            );
+            backendStatus = response.status;
+            const readBody = readBoundedJson(response, 8388608, requestContext().boundary);
+            // Proxy and ingress failures can have empty or non-JSON bodies.
+            const body = response.ok ? await readBody : await readBody.catch(() => undefined);
             emit(
               "SERVER_RESPONSE",
               {
@@ -1220,7 +1240,8 @@ export function createBetaMcpHandler(
                 },
                 true,
               );
-            if (!response.ok)
+            if (!response.ok) {
+              const failure = responseFailure(response.status, body);
               return result(
                 {
                   outcome:
@@ -1228,13 +1249,17 @@ export function createBetaMcpHandler(
                       ? "UNKNOWN"
                       : response.status === 409
                         ? "CONFLICT"
-                        : "REJECTED",
+                        : (response.status >= 500 && !metadataLeaseBusy) || response.status === 429
+                          ? "UNAVAILABLE"
+                          : "REJECTED",
                   httpStatus: response.status,
-                  error: body,
+                  error: failure.body,
+                  error_code: failure.code,
                   ...(write ? { recovery } : {}),
                 },
                 true,
               );
+            }
             // Validate without replacing the original owning receipt with a parsed/model result.
             betaResponseSchema(c.capabilityId).parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
@@ -1245,10 +1270,15 @@ export function createBetaMcpHandler(
               result: body,
             });
           } catch (error) {
+            const failure = reading
+              ? { code: backendStatus === undefined ? "MCP_REQUEST_UNAVAILABLE" : "MCP_INVALID_BACKEND_RESPONSE" }
+              : callFailure(error, sent);
             return result(
               {
-                outcome: sent ? "UNKNOWN" : "REJECTED",
-                error: callFailure(error, sent),
+                outcome: sent ? "UNKNOWN" : reading ? "UNAVAILABLE" : "REJECTED",
+                error: failure,
+                ...((reading || sent) ? { error_code: failure.code } : {}),
+                ...(backendStatus === undefined ? {} : { httpStatus: backendStatus }),
                 ...(sent
                   ? {
                       recovery: {
@@ -1301,6 +1331,9 @@ export function createBetaMcpHandler(
     let observation: Pick<BetaRpcObservation, "method" | "tool"> | undefined;
     let observedStatus = 503;
     let stage: McpFailureStage = "authorize";
+    const reportUnavailable = (failure: McpFailureStage) => {
+      try { onUnavailable?.(failure); } catch { /* Best-effort diagnostics. */ }
+    };
     try {
       const verified = await boundary.run(async () => options.authorize?.(request, (next) => {
         stage = next;
@@ -1428,6 +1461,7 @@ export function createBetaMcpHandler(
         const sdkHandler = createSdkMcpHandler(() => server!, {
           responseMode: "auto",
           maxRequestBodySize: 1048576,
+          onerror: () => reportUnavailable("transport"),
         });
         const response = await boundary.run(() => sdkHandler.fetch(wireRequest));
         const body = await boundary.run(() => response.arrayBuffer());
@@ -1446,7 +1480,7 @@ export function createBetaMcpHandler(
       return response;
     } catch {
       observedStatus = boundary.signal.aborted ? 504 : 503;
-      onUnavailable?.(stage);
+      reportUnavailable(stage);
       return reply(observedStatus, "MCP_REQUEST_UNAVAILABLE");
     } finally {
       if (observation) {
@@ -1460,7 +1494,7 @@ export function createBetaMcpHandler(
           /* Observation cannot change request handling. */
         }
       }
-      await server?.close();
+      try { await server?.close(); } catch { reportUnavailable("transport"); }
       if (!retainedBoundary) boundary.close();
     }
   };

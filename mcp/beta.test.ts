@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import manifest from "../docs/mcp/beta-layer1/SERVER_API_MANIFEST.json";
 import { tripDiscoveryBoundary } from "../backend/src/tripDiscovery";
 import {
   betaCapabilities,
@@ -139,15 +140,26 @@ it("passes the default Trip List through the authenticated discovery contract", 
   expect(discoverTrips).toHaveBeenCalledWith(f.auth.accountId, null, 20, "ACTIVE", expect.any(AbortSignal));
 });
 
-it("discovers exactly all 103 frozen capabilities with concrete schemas and the original Guide", async () => {
-  const f = fixture();
+it("discovers exactly 59 production tools and 103 frozen capabilities with concrete schemas", async () => {
+  const f = fixture(true);
   const listed = await f.rpc("tools/list");
   const tools = listed.result.tools;
+  expect(tools).toHaveLength(59);
+  expect(new Set(tools.map((tool: { name: string }) => tool.name)).size).toBe(59);
   const ids = tools.flatMap((t: any) => t._meta?.capabilityIds ?? []);
   expect(ids.sort()).toEqual(betaCapabilities.map((c) => c.capabilityId).sort());
   expect(new Set(ids).size).toBe(103);
+  expect(manifest.capabilities).toHaveLength(103);
+  const mappings = new Map(manifest.capabilities.map((entry) => [entry.capabilityId, entry]));
+  for (const capability of betaCapabilities) {
+    expect(mappings.get(capability.capabilityId)).toMatchObject({
+      method: capability.method, path: capability.path, toolName: capability.toolName,
+    });
+  }
   for (const t of tools) expect(t.inputSchema.type).toBe("object");
-  const legacyList = tools.find(({ name }: { name: string }) => name === "list_trip_items");
+  const legacyFixture = fixture();
+  const legacy = (await legacyFixture.rpc("tools/list")).result.tools;
+  const legacyList = legacy.find(({ name }: { name: string }) => name === "list_trip_items");
   expect(legacyList.inputSchema.properties.call.anyOf[0].properties.query.properties)
     .toHaveProperty("includeDeleted");
   for (const section of ["OPERATING", "FIELDS", "CAPABILITIES", "ALL"]) {
@@ -155,7 +167,7 @@ it("discovers exactly all 103 frozen capabilities with concrete schemas and the 
     expect(g.isError).not.toBe(true);
     expect(g.structuredContent.text.length).toBeGreaterThan(100);
   }
-  const raw = await f.tool("get_otr_operating_guide", { section: "ALL" });
+  const raw = await legacyFixture.tool("get_otr_operating_guide", { section: "ALL" });
   expect(raw.structuredContent.text).toBe(
     readFileSync(new URL("../docs/mcp/beta-layer2/GUIDE.md", import.meta.url), "utf8"),
   );
@@ -317,4 +329,48 @@ it("denies missing read/write scopes and a foreign resource", async () => {
   expect(f.backend).not.toHaveBeenCalled();
   f.auth.resource = "https://foreign.example.invalid/mcp";
   expect((await f.handle(new Request(resource, { method: "POST" }))).status).toBe(401);
+});
+
+const metadataRead = {
+  capabilityId: "otr.trip.get",
+  toolName: "get_trip",
+  pathParams: { tripId: randomUUID() },
+  query: {},
+  request: {},
+};
+
+it.each([
+  [400, { error: { code: "INVALID_PAYLOAD" } }, "INVALID_PAYLOAD", "REJECTED"],
+  [401, { error: { code: "MCP_AUTH_REQUIRED" } }, "MCP_AUTH_REQUIRED", "REJECTED"],
+  [403, { error: { code: "TRIP_METADATA_FORBIDDEN" } }, "TRIP_METADATA_FORBIDDEN", "REJECTED"],
+  [403, null, "FORBIDDEN", "REJECTED"],
+  [409, { error: { code: "STALE_PREVIEW" } }, "STALE_PREVIEW", "CONFLICT"],
+  [429, null, "RATE_LIMITED", "UNAVAILABLE"],
+  [503, { error: { code: "TRIP_METADATA_CLOSED" } }, "TRIP_METADATA_CLOSED", "UNAVAILABLE"],
+  [503, null, "MCP_REQUEST_UNAVAILABLE", "UNAVAILABLE"],
+] as const)("preserves status %i and classifies owning and unstructured read failures", async (status, body, code, outcome) => {
+  const f = fixture(true);
+  f.backend.mockResolvedValueOnce(body === null
+    ? new Response("upstream returned non-JSON", { status })
+    : Response.json(body, { status }));
+  const response = await f.tool(metadataRead.toolName, { call: metadataRead });
+  expect(response.isError).toBe(true);
+  expect(response.structuredContent).toEqual({
+    outcome, httpStatus: status, error_code: code, error: { error: { code } },
+  });
+  expect(JSON.parse(response.content[0].text)).toEqual(response.structuredContent);
+  expect(f.backend).toHaveBeenCalledOnce();
+});
+
+it("treats invalid success bodies and thrown transport errors as unavailable reads", async () => {
+  const f = fixture(true);
+  f.backend.mockResolvedValueOnce(Response.json({ wrongShape: true }));
+  f.backend.mockRejectedValueOnce(new Error("private diagnostic"));
+  const brokenBody = await f.tool(metadataRead.toolName, { call: metadataRead });
+  expect(brokenBody.structuredContent).toMatchObject({
+    outcome: "UNAVAILABLE", httpStatus: 200, error_code: "MCP_INVALID_BACKEND_RESPONSE",
+  });
+  const brokenTransport = await f.tool(metadataRead.toolName, { call: metadataRead });
+  expect(brokenTransport.structuredContent).toMatchObject({ outcome: "UNAVAILABLE", error_code: "MCP_REQUEST_UNAVAILABLE" });
+  expect(JSON.stringify(brokenTransport)).not.toContain("private diagnostic");
 });

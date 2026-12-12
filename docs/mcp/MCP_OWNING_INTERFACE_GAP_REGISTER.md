@@ -1,3 +1,15 @@
+# Shared DEV runtime completeness — 13 December 2026
+
+| Evidence | Result |
+| --- | --- |
+| 59 tools / 103 frozen capabilities / 42 owning HTTP method-and-path pairs | Discovery verifies exact capability IDs and schemas. Registry-to-manifest and route review covered existing handlers. P1–P6 use Core, Expenses and Settlement reads use Ledger, and Trip details use Metadata V2. Settlement remains read-only. |
+| Trip detail, update and original receipt | Shared DEV used the metadata role for lifecycle but did not mount its V2 port. Assembly now passes the existing port. Managed writes use the same transaction for Grant, Consent, CAS and the original receipt. The target role already has connection limit 1, no inherited or bypass-RLS privilege, issuer schema usage and both grant/consent locks. The candidate retains the existing owner bound for MCP Metadata reads. |
+| Frozen availability gaps | Currency commit is implemented in the ordinary App. Its MCP route remains closed because it lacks the candidate writer transaction. The candidate now reports that status explicitly. General Ledger history and original operation still have excluded owning schema branches, separate from Expense history/receipt coverage. |
+| 403, 503, invalid parameters and UNKNOWN | Actual owning error is preserved, including when a proxy error body is empty or non-JSON. Unavailable reads may retry. Writes with uncertain dispatch must use the original operation and receipt. A third-party Connector may still assign its own outer error label. |
+| Dot first-pass P4/P6/Expense internal errors | Three Shared DEV rounds gave nine successful reads. The exact failing request trace was unavailable and no root cause is established. The candidate passes a seven-way nonempty synthetic MCP Handler and Backend route test and records only a bounded failure stage. No pool, serialization or retry policy change. |
+| Nelson access | Shared DEV readback found one Nelson Tour with V3 metadata, an original create receipt and a linked creator-owner. It found no Trip named Nelson Hiking. The local Web environment points to a different Supabase origin. The deployed Web record's exact Trip ID, Account and membership were not independently confirmed. Preserve the recorded 403. If a transfer is needed, use an owner-approved export, explicit identity mapping and a dry-run before any import. |
+| Install and rollback | Package the rebuilt index and Shared DEV assembly together. Use the existing controlled rollout and prior image/config rollback. No live changes were made. After approval, prove synthetic owner detail/update/original receipt, cross-account rejection, representative concurrent reads, an App foreground readback and normal OAuth/Revoke. |
+
 # V4 update — 4 November 2026
 
 S2 owning sparse Stay/Room port delivered at main4c8d0fd9; original Core gap is
