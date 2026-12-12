@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const candidatePath = pathToFileURL(resolve(process.argv[2]));
-const { createMcpIssuer } = await import(candidatePath);
+const { createMcpIssuer, createMcpIssuerBrowserSession } = await import(candidatePath);
 const { default: MemoryAdapter } = await import(
   new URL("./node_modules/oidc-provider/lib/adapters/memory_adapter.js", candidatePath)
 );
@@ -13,6 +13,7 @@ const { default: Keygrip } = await import(
   new URL("./node_modules/keygrip/index.js", candidatePath)
 );
 const resource = "https://resource.example.invalid/mcp";
+const issuer = "https://127.0.0.1";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const previousClientId = randomUUID();
 const nextClientId = randomUUID();
@@ -30,11 +31,16 @@ const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 });
 let accountLookups = 0;
 const seenNonSessionCookies = [];
+const store = {
+  Adapter: MemoryAdapter,
+  transaction: (callback) => callback(),
+  lockInteraction: async () => true,
+};
 const provider = createMcpIssuer({
-  issuer: "https://127.0.0.1",
+  issuer,
   resource,
   identityScopes,
-  adapter: { Adapter: MemoryAdapter, transaction: (callback) => callback() },
+  adapter: store,
   clients: [
     {
       client_id: previousClientId,
@@ -87,7 +93,36 @@ const cookie = `tripxo_fixture=retained; ${session}; ${sessionName}.sig=${new Ke
 // Only the fixture's interaction handler substitutes deterministic identity and Consent.
 // Authorization, browser resume, callback and exchange still use the packaged provider.
 const providerHttp = provider.callback();
+const brandedBrowser = createMcpIssuerBrowserSession({
+  issuer,
+  pin: {
+    contractVersion: 1,
+    policyHash: "a".repeat(64),
+    identityScopes,
+    policy: {
+      id: "mcp",
+      version: "qualification",
+      resource,
+      permissions: ["otr.read"],
+      business_scopes: ["otr.trips.read", "otr.trips.write"],
+      allow_reuse: false,
+      grant_ttl_seconds: 600,
+    },
+  },
+  clients: { [nextClientId]: { name: "ChatGPT", redirects: [callback] } },
+  identity: {},
+  consent: {},
+  profileBootstrap: {},
+  login: async () => null,
+  render: (view) => view.kind,
+})
+  .bindStore(store)
+  .attach({ provider, approve: async () => null });
 const server = createServer((req, res) => {
+  if (req.method === "GET" && req.url.startsWith("/oauth/interaction/")) {
+    brandedBrowser.render(req, res).catch(() => res.writeHead(500).end());
+    return;
+  }
   if (req.method !== "POST" || req.url !== "/qualification/interaction") {
     providerHttp(req, res);
     return;
@@ -134,7 +169,7 @@ try {
     assert.deepEqual(payload.scopes_supported.sort(), [...identityScopes].sort());
   }
   seenNonSessionCookies.length = 0;
-  const start = (redirect) => {
+  const start = (redirect, prompt) => {
     const url = new URL("http://127.0.0.1:" + server.address().port + "/auth");
     url.search = new URLSearchParams({
       response_type: "code",
@@ -147,6 +182,7 @@ try {
       state,
       ui_locales: "zh-CN",
     });
+    if (prompt) url.searchParams.set("prompt", prompt);
     return fetch(url, { headers: { Cookie: cookie }, redirect: "manual" });
   };
 
@@ -154,6 +190,14 @@ try {
   assert.equal(invalid.status, 400);
   assert.deepEqual(invalid.headers.getSetCookie(), []);
   await invalid.body?.cancel();
+
+  const silent = await start(callback, "none");
+  const silentCallback = new URL(silent.headers.get("location"));
+  assert.equal(silent.status, 303);
+  assert.equal(silentCallback.origin + silentCallback.pathname, callback);
+  assert.equal(silentCallback.searchParams.get("error"), "login_required");
+  assert.deepEqual(silent.headers.getSetCookie(), []);
+  await silent.body?.cancel();
 
   const accepted = await start(callback);
   assert.equal(accepted.status, 303);
@@ -164,6 +208,8 @@ try {
   assert.equal(interaction.prompt.name, "login");
   assert.equal(interaction.session?.accountId, undefined);
   assert.equal(interaction.params.client_id, nextClientId);
+  assert.equal(interaction.params.prompt, "consent");
+  assert.equal(interaction.params.scope, scope);
   const setCookies = accepted.headers.getSetCookie();
   assert.ok(
     setCookies.some(
@@ -178,7 +224,7 @@ try {
   assert.ok(
     setCookies.some((value) => value.startsWith(provider.cookieName("resume") + "=")),
   );
-  assert.deepEqual(seenNonSessionCookies, [true, true]);
+  assert.deepEqual(seenNonSessionCookies, [true, true, true]);
   assert.equal(accountLookups, 0);
   assert.equal(
     (await provider.Session.find(priorSession.id)).accountId,
@@ -215,6 +261,15 @@ try {
     await response.body?.cancel();
     return new URL(location, provider.issuer);
   };
+
+  const branded = await fetch("http://127.0.0.1:" + server.address().port + location, {
+    headers: {
+      Cookie: Array.from(jar, ([name, value]) => name + "=" + value).join("; "),
+    },
+  });
+  assert.equal(branded.status, 200);
+  assert.equal(await branded.text(), "LOGIN");
+  storeCookies(branded);
 
   const loginResume = await request("/qualification/interaction", "POST");
   assert.match(loginResume.pathname, /^\/auth\/[A-Za-z0-9_-]+$/);

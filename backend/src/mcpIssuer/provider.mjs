@@ -204,11 +204,30 @@ export function createMcpIssuer({
   });
 
   provider.use(async (ctx, next) => {
+    if (ctx.method !== "GET" || ctx.path !== "/auth") return next();
+
+    const incoming = new URLSearchParams(ctx.querystring);
+    const registration = registrations.get(incoming.get("client_id"));
+    const requested = incoming.get("scope")?.split(" ") ?? [];
+    // The provider drops offline_access without a consent prompt. An
+    // admitted client that omits prompt still has to obtain formal Consent.
+    if (
+      !incoming.has("prompt") &&
+      incoming.get("response_type") === "code" &&
+      incoming.get("resource") === resource &&
+      registration?.redirect_uris.includes(incoming.get("redirect_uri")) &&
+      requested.includes("offline_access") &&
+      requested.length === identityScopes.length &&
+      identityScopes.every((scope) => requested.includes(scope))
+    ) {
+      incoming.set("prompt", "consent");
+      ctx.querystring = incoming.toString();
+    }
+
     // A fresh authorization needs its own verified browser identity. The
     // previous protocol Session must not decide consent or trigger provider
     // logout that would revoke another Client's already-issued Grant.
-    if (ctx.method !== "GET" || ctx.path !== "/auth" || !ctx.req.headers.cookie)
-      return next();
+    if (!ctx.req.headers.cookie) return next();
 
     const sessionName = provider.cookieName("session");
     const cookies = ctx.req.headers.cookie.split(";").map((cookie) => cookie.trim());
