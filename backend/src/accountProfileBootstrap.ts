@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { createSharedDevMcpTransport, sharedDevMcpAuthOrigin } from "./sharedDevMcpTransport";
 import { z } from "zod";
 import { approvedDevProjectRef, createIsolatedSupabaseTransport, isIsolatedSupabaseUserBearer, type IsolatedSupabasePin } from "./isolatedSupabase";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
@@ -45,6 +46,16 @@ export function createIsolatedAccountProfileBootstrapPort(
   const transport = createIsolatedSupabaseTransport(config.url, pin);
   return ownProfileBootstrap(transport.origin, config.publishableKey, transport.fetch,
     (token) => isIsolatedSupabaseUserBearer(token, pin.approvedIsolatedAuthIssuer));
+}
+
+export function createSharedDevMcpAccountProfileBootstrapPort(
+  config: Pick<ProfileBootstrapConfig, "url" | "publishableKey">,
+): AccountProfileBootstrapPort {
+  const fetchImplementation = createSharedDevMcpTransport(config.url);
+  if (!config.publishableKey)
+    throw Error("ACCOUNT_PROFILE_DEV_CONFIG_REQUIRED");
+  return ownProfileBootstrap(sharedDevMcpAuthOrigin, config.publishableKey, fetchImplementation,
+    (token) => isIsolatedSupabaseUserBearer(token, sharedDevMcpAuthOrigin + "/auth/v1"));
 }
 
 // The same normal JWT verifies the identity and performs the RLS-protected profile operation.

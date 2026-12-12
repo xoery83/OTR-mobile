@@ -13,6 +13,12 @@
   `DEPLOY_NO_GO` pending a qualified Shared DEV candidate. No live
   route was changed.
   [Frozen closure and cutover packet](mcp/MCP_AUTH_V2_INTEGRATION.md#frozen-closure-checklist)
+- Shared DEV target preflight found the existing hosted ES256 identity and
+  Consent table. The unified OAuth, Consent and Expense Writer logins,
+  dedicated policy, state observations, continuity and Reader functions
+  were unavailable. The target-only assembly uses the existing owning ports.
+  True target startup and rollback require separate protected provisioning.
+  [Target preflight](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#target-preflight-readback--12-december-2026-nzdt)
 
 The earlier approved Sydney isolation build `acf02d233a041430a4ae938fbf06831a382c002f` ran with distinct ChatGPT and Claude registrations. Image digest is `sha256:227785c84cc9c4098ac3865b75f5a6520ded802eb2a9a07d07eb7ac5ba4b3c0e`. All nine public ingress checks passed after startup. The pinned rollback image `a48c3e787` preserves first-party revoke generation enforcement. The older `9a205b38d` image cannot enforce that state. Shared DEV health returned 200. [Candidate runbook](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md)
 

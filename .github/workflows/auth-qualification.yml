@@ -72,6 +72,7 @@ on:
       - "backend/src/mcpL3LifecycleAdmission.ts"
       - "backend/src/tripLifecycle.ts"
       - "backend/src/tripLifecycle.test.ts"
+      - "backend/src/sharedDevMcpTransport.ts"
       - "deploy/mcp-issuer-candidate/**"
       - "docs/ops/import-b2-slice3-20261113/dev-functions-before.json"
       - "browser/auth-consent/**"
@@ -145,7 +146,7 @@ jobs:
             backend/src/mcpIssuer backend/src/tripCreatePgStorage.ts backend/src/tripCreatePgStorage.test.ts \
             backend/src/mcpL3LifecycleAdmission.ts backend/src/tripLifecycle.ts backend/src/tripLifecycle.test.ts \
             backend/src/auth/managedOAuthConsent.ts backend/src/supabaseGateway.ts backend/src/isolatedSupabase.ts \
-            backend/src/accountProfileBootstrap.ts src/data/api/client.ts src/data/operations/isolatedNativeQa.js \
+            backend/src/sharedDevMcpTransport.ts backend/src/accountProfileBootstrap.ts src/data/api/client.ts src/data/operations/isolatedNativeQa.js \
             src/data/operations/isolatedNativeQaFetch.ts mcp/beta.ts deploy/mcp-issuer-candidate \
             browser/auth-consent scripts/auth/build-oauth-consent.mjs src/features/auth/McpOAuthConsent.tsx; then
             exit 0
@@ -167,6 +168,10 @@ jobs:
           docker build --file deploy/mcp-issuer-candidate/Dockerfile --tag otr-mcp-issuer-candidate-check .
           docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1); await import("node:fs/promises").then(fs => Promise.all([fs.access("browser.mjs"), fs.access("config.mjs"), fs.access("check-ingress.mjs")])); const { throws } = await import("node:assert/strict"); throws(() => m.createMcpIssuerCandidate({ pin: { policy: { resource: "https://example.invalid/mcp" } }, enabled: () => false, readiness: async () => false }), /Candidate browser Auth origin/)'
           docker image inspect --format '{{.Id}}' otr-mcp-issuer-candidate-check
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (m.createSupabaseMcpSharedDevGateway !== undefined) process.exit(1)'
+          docker build --file deploy/mcp-issuer-candidate/Dockerfile --build-arg MCP_ISSUER_TARGET=shared-dev --tag otr-mcp-issuer-shared-dev-check .
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-shared-dev-check --input-type=module -e 'const m = await import("./index.mjs"); const { throws } = await import("node:assert/strict"); const config = { url: m.sharedDevMcpAuthOrigin, publishableKey: "fixture", secretKey: "fixture" }; await import("./shared-dev-config.mjs"); m.createSupabaseMcpSharedDevGateway(config); throws(() => m.createSupabaseMcpCandidateGateway(config, { approvedIsolatedAuthIssuer: config.url + "/auth/v1", protectedSupabaseOrigins: [] }), /isolated Supabase origin/)'
+          docker image inspect --format '{{.Id}}' otr-mcp-issuer-shared-dev-check
       - name: PostgreSQL rollback codes
         run: |
           node --test scripts/supabase/check-sqlstates.test.mjs

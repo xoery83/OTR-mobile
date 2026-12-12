@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export default async function createMountedCandidate(api) {
+export async function readOwningConfig(api) {
   const filename = process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
   if (!filename || !isAbsolute(filename))
     throw new TypeError("Candidate requires the separately mounted owning configuration");
@@ -10,8 +10,16 @@ export default async function createMountedCandidate(api) {
   if (typeof module.default !== "function")
     throw new TypeError("Invalid candidate owning configuration");
 
+  return module.default(api);
+}
+
+export default async function createMountedCandidate(api) {
+  return assembleMountedCandidate(api, await readOwningConfig(api));
+}
+
+export async function assembleMountedCandidate(api, input, sharedDev) {
   const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway, nativeCompanion, managedConsent } =
-    await module.default(api);
+    input;
   let ports;
   let gateway;
   let native;
@@ -21,7 +29,9 @@ export default async function createMountedCandidate(api) {
   try {
     if (typeof options.readiness !== "function")
       throw new TypeError("Candidate owning readiness check is required");
-    if (!supabaseGateway || supabaseGateway.pin?.approvedIsolatedAuthIssuer !== options.authIssuer)
+    if (!supabaseGateway || (sharedDev
+      ? sharedDev.authIssuer !== options.authIssuer
+      : supabaseGateway.pin?.approvedIsolatedAuthIssuer !== options.authIssuer))
       throw new TypeError("Candidate identity and data Gateway must share the approved Supabase origin");
     if (nativeCompanion) {
       const origin = new URL(nativeCompanion.endpoint?.url);
@@ -37,6 +47,8 @@ export default async function createMountedCandidate(api) {
       if (core?.host !== state.host || core.port !== (state.port ?? 5432) || core.database !== state.database)
         throw new TypeError("The colocated Core and OAuth roles require the same isolated database endpoint");
     }
+    if (sharedDev && (!managedConsent || nativeCompanion))
+      throw new TypeError("Shared DEV requires scoped managed Consent and the existing ordinary App backend");
     if (managedConsent) {
       const { database: db, expiresAt } = managedConsent;
       const state = databases.state;
@@ -63,13 +75,28 @@ export default async function createMountedCandidate(api) {
                     AND a.attname NOT IN ('state','decided_at','revoked_at','consent_expires_at')
                     AND has_column_privilege(c.oid, a.attnum, 'UPDATE')
                 )
+                ${sharedDev ? `AND NOT EXISTS (
+                  SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                    AND a.attnum > 0 AND NOT a.attisdropped
+                    AND has_column_privilege(c.oid, a.attnum, 'INSERT') IS DISTINCT FROM
+                      (a.attname IN ('id','session_key','secret_hash','oauth_session','native_snapshot',
+                                     'policy','state','challenge_expires_at','consent_expires_at'))
+                )` : ""}
                 AS ready
               FROM pg_class c
               JOIN pg_policy p ON p.polrelid = c.oid
               JOIN pg_roles role ON role.oid = current_user::regrole
               WHERE c.oid = to_regclass('public.otr_mcp_managed_consents')
-                AND p.polname = 'isolated_mcp_consent' AND p.polcmd = '*' AND p.polpermissive
-                AND NOT EXISTS (SELECT 1 FROM pg_policy other WHERE other.polrelid = c.oid AND other.oid <> p.oid)
+                AND p.polname = '${sharedDev ? "shared_dev_mcp_candidate_consent" : "isolated_mcp_consent"}'
+                AND p.polcmd = '*' AND p.polpermissive
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_policy other
+                   WHERE other.polrelid = c.oid AND other.oid <> p.oid
+                     ${sharedDev ? `AND EXISTS (
+                       SELECT 1 FROM unnest(other.polroles) AS applicable(role_oid)
+                        WHERE CASE WHEN role_oid = 0 THEN true
+                                   ELSE pg_has_role(role.oid, role_oid, 'MEMBER') END)` : ""}
+                )
                 AND p.polroles = ARRAY[current_user::regrole::oid]
                 AND pg_get_expr(p.polqual, c.oid) = format('((oauth_session ->> %L::text) = %L::text)', 'issuer', $1::text)
                 AND pg_get_expr(p.polwithcheck, c.oid) = pg_get_expr(p.polqual, c.oid)`,
@@ -92,9 +119,13 @@ export default async function createMountedCandidate(api) {
         grantTtlSeconds: policy.grant_ttl_seconds,
       }), { issuer: options.issuer });
     }
-    gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
+    gateway = sharedDev
+      ? api.createSupabaseMcpSharedDevGateway(supabaseGateway.config)
+      : api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
     const { url, publishableKey } = supabaseGateway.config;
-    profileBootstrap = api.createIsolatedAccountProfileBootstrapPort({ url, publishableKey }, supabaseGateway.pin);
+    profileBootstrap = sharedDev
+      ? api.createSharedDevMcpAccountProfileBootstrapPort({ url, publishableKey })
+      : api.createIsolatedAccountProfileBootstrapPort({ url, publishableKey }, supabaseGateway.pin);
     ports = api.createMcpIssuerDeploymentPorts({
       authIssuer: options.authIssuer,
       publishableKey: options.browserUi?.publishableKey,

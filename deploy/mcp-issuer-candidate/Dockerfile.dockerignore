@@ -24,6 +24,7 @@
 !deploy/
 !deploy/mcp-issuer-candidate/
 !deploy/mcp-issuer-candidate/config.mjs
+!deploy/mcp-issuer-candidate/shared-dev-config.mjs
 !deploy/mcp-issuer-candidate/check-ingress.mjs
 **/node_modules
 **/node_modules/**

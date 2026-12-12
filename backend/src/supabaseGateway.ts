@@ -1,3 +1,4 @@
+import { createSharedDevMcpTransport } from "./sharedDevMcpTransport";
 import { z } from "zod";
 import { approvedDevProjectRef, createIsolatedSupabaseTransport, type IsolatedSupabasePin } from "./isolatedSupabase";
 import type { PreparedExpenseExecutor, PreparedExpenseWrite, PreparedPaymentRecordExecutor, PreparedPaymentRecordWrite } from "./mcpIssuer/expenseWriter";
@@ -633,7 +634,14 @@ export function createSupabaseMcpCandidateGateway(
   config: SupabaseDevConfig,
   deploymentPin: IsolatedSupabasePin,
 ): DevBackendGateway & { tripReadReady(): Promise<boolean> } {
-  const fetchImplementation = createIsolatedSupabaseTransport(config.url, deploymentPin).fetch;
+  return createSupabaseMcpGateway(config, createIsolatedSupabaseTransport(config.url, deploymentPin).fetch);
+}
+
+export function createSupabaseMcpSharedDevGateway(config: SupabaseDevConfig) {
+  return createSupabaseMcpGateway(config, createSharedDevMcpTransport(config.url));
+}
+
+function createSupabaseMcpGateway(config: SupabaseDevConfig, fetchImplementation: typeof fetch) {
   const service = client(config.url, config.secretKey, fetchImplementation);
   return Object.assign(createSupabaseGateway(config, fetchImplementation, service), {
     async tripReadReady(): Promise<boolean> {

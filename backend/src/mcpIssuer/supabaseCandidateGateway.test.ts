@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createSupabaseDevGateway, createSupabaseMcpCandidateGateway } from "../supabaseGateway";
+import { createSupabaseDevGateway, createSupabaseMcpCandidateGateway, createSupabaseMcpSharedDevGateway } from "../supabaseGateway";
 
 const candidateOrigin = "https://supabase-isolated.example.invalid";
 const productionOrigin = "https://supabase-production.example.invalid";
@@ -70,4 +70,19 @@ it("qualifies candidate Trips PostgREST with one pinned zero-row request per che
     expect(init?.body).toBeUndefined();
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer " + config.secretKey);
   }
+});
+
+it("uses only the canonical Shared DEV gateway in the dedicated profile", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json([]));
+  vi.stubGlobal("fetch", request);
+  const gateway = createSupabaseMcpSharedDevGateway({ ...config, url: devOrigin });
+  expect(await gateway.tripReadReady()).toBe(true);
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    devOrigin + "/rest/v1/trips?select=id&limit=0",
+    expect.objectContaining({ redirect: "error", method: "GET" }),
+  );
+  expect(() => createSupabaseMcpSharedDevGateway(config)).toThrow(/canonical Shared DEV/);
+  expect(() => createSupabaseMcpSharedDevGateway({ ...config, url: devOrigin + "/x/.." }))
+    .toThrow(/canonical Shared DEV/);
+  expect(request).toHaveBeenCalledTimes(1);
 });
