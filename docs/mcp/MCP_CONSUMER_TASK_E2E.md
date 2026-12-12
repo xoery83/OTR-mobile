@@ -124,15 +124,15 @@ one current Grant and one active Refresh Token before reconnect. The old
 family therefore survived the new consent and exchange.
 
 The isolated diagnostic runtime `dff2ed79b` then passed all seven public
-ingress checks. A request to the advertised revocation endpoint with a
-nonexistent synthetic token returned HTTP 200 and produced the expected
-status-only event. In the real replay, Claude refreshed the usable token,
-read the empty list, and showed Not connected after Disconnect. No revocation
-POST reached the observed issuer route in the immediate or delayed readback.
-The database still had two current Grants and two active Refresh Tokens.
-This distinguishes the observed platform flow from an issuer-side refusal
-of a captured RFC 7009 request. It does not establish what happened upstream
-of the observed issuer route.
+ingress checks. Requests to the advertised revocation endpoint before and
+after the observation window used nonexistent synthetic tokens. Each returned
+HTTP 200 and produced the expected status-only event. In the live replay,
+Claude refreshed the usable token, read the empty list, and showed Not
+connected after Disconnect. Neither the immediate nor delayed readback
+recorded a matching revocation response or incomplete-response close event
+at the issuer's exact POST route. The database still had two current Grants
+and two active Refresh Tokens. The observations do not establish whether a
+request stalled, used a different route or was never sent.
 
 A separate real provider HTTP qualification used a same-Account public Client
 and confidential Client with fixture credentials to verify exact owner
