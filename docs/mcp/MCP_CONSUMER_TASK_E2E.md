@@ -54,12 +54,12 @@ establishes the empty Ledger case. It does not exercise non-empty totals.
 
 ChatGPT then showed a platform approval for the Expense tool explicitly in
 PREVIEW mode. After Allow once, the server rejected the proposed NZD 18.40
-draft expense because the linked payer and participant had no display-name
-snapshot. No validated digest or Apply followed. Independent PostgreSQL
-found one linked member with blank Trip and Profile names, and zero Expenses.
-The profile bootstrap deliberately represents an unset name as an empty value.
-The installed Trip creator trigger's existing Owner fallback handles NULL
-only, so the empty profile name propagated to its Trip member.
+draft expense because the participant display-name snapshot was blank. The
+same linked person was selected as payer. No validated digest or Apply
+followed. Independent PostgreSQL found one linked member with blank Trip and
+Profile names, and zero Expenses. That result is consistent with the empty
+name from Profile bootstrap and the installed Trip creator trigger's
+NULL-only Owner fallback.
 
 The QA1066 self-name editor could not load in isolation. The isolated
 companion and database do not mount the existing ordinary self-nickname
