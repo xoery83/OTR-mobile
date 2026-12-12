@@ -328,6 +328,38 @@ preserves the explicit lowercase value in Preview. The original
 `UNKNOWN` operation stays intact. A different legitimate synthetic
 Expense is required for the next live Apply qualification.
 
+### Expense category guard and bidirectional Expense round trip
+
+On isolation `a48c3e787`, a separate NZD 4.50 Auckland bus fare used the
+verified lowercase `transport` category, the existing unnamed Trip owner
+as payer and sole participant, an EXACT split, DRAFT and EXCLUDED.
+ChatGPT applied the final valid Preview once. Independent PostgreSQL
+found one Expense and one matching typed APPLIED Create receipt at
+revision 1. The owning create helper recorded its separate internal receipt
+for the same single object. The original Lunch command had no receipt.
+
+ChatGPT then previewed and applied a title-only update on the same Expense.
+The database matched the second typed APPLIED receipt to the original
+update operation and confirmed revision 2 with unchanged amount, category,
+occurred time, payer, split, DRAFT and EXCLUDED. QA1067 was already on that
+Expense detail. One-second captures before and after platform confirmation
+show the old title in frame 05 and the new title in frame 06. Frame 06
+completed within 4.920 seconds of the timestamp recorded immediately before
+clicking Allow once. This is a conservative upper bound covering the
+network, owning access, local installation and render. There was no
+device interaction during that interval.
+
+[PR #594](https://github.com/xoery83/OTR-mobile/pull/594) passed Auth CI
+and independent review and was installed at isolated Main `acf02d233`.
+A new ChatGPT validation-only request for a different synthetic snack with
+literal `FOOD` returned `EXPENSE_CATEGORY_ID_REQUIRED` with the canonical
+list, without a digest or Apply. The database found no receipt for that
+attempt. The later Native-only edit added a title suffix to the same bus
+fare. PostgreSQL matched one additional typed APPLIED receipt and revision
+3 with the same captured business fields. A new ChatGPT read that did not
+supply the suffix reported the revision 3 title, NZD 4.50 and `transport`
+with HTTP 200. There was one Expense throughout the two title edits.
+
 ## Claude isolated Consumer observations — 12 December 2026 NZDT
 
 On isolated Main `67e77cd36`, the Owner's existing Claude Free account created
