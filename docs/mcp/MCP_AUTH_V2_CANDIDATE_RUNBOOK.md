@@ -1,5 +1,9 @@
 # MCP OAuth candidate acceptance runbook
 
+For the active Sydney environment, use the [Shared DEV deployment](#shared-dev-deployment)
+record and its recovery instructions. The earlier isolation and preflight
+sections below describe qualification history.
+
 Published acceptance requires separate Owner authorization. Use synthetic Accounts and trips in the approved isolated environment. Record the effective source SHA and image digest from the deployed environment. Keep the existing Sydney deployment and its clients on the existing route during qualification.
 
 ## Fresh isolated MemberAccess Reader
@@ -356,7 +360,7 @@ inspection confirmed My Trips and its normal UI. This observation
 covers the last device screen after the sequence. The two provider
 completions are Owner-observed.
 
-**Shared DEV preflight decision — `DEPLOY_NO_GO`.** The Owner approved
+**Historical isolated image preflight — `DEPLOY_NO_GO`.** The Owner approved
 the controlled cutover. The exact isolated image listed below rejected
 the canonical Shared DEV Supabase origin when its exported Gateway was
 invoked in a read-only container with networking disabled and placeholder
@@ -454,8 +458,8 @@ PostgreSQL catalog metadata in a `BEGIN READ ONLY` transaction. It confirmed
 the existing Consent table. The expected candidate OAuth, Consent and
 Expense writer logins were unavailable. The dedicated candidate Consent
 policy, grant observations and identity and Reader functions were absent.
-No application or Account rows were queried. These findings keep
-`DEPLOY_NO_GO` in effect.
+No application or Account rows were queried. That target remained
+`DEPLOY_NO_GO` until the reviewed installation and live qualification below.
 
 The first cutover recommendation checked the isolation image, source and
 rollback without validating the target assembly against Shared DEV.
@@ -466,6 +470,87 @@ Run that sequence against the separately authorized target. Reserve the
 old Backend route while staging and keep candidate issuance disabled
 if any protected prerequisite is missing.
 
-## Owner Action Queue
+## Shared DEV deployment
 
-- The earlier cutover stopped at target preflight. Only the [dormant Shared DEV database package](MCP_AUTH_V2_SHARED_DEV_INSTALL.md) is pending approval. Use its reviewed transaction instead of applying the Consent source separately. No login enablement, route switch or migration is authorized. Require fresh target qualification and separate approval before switching.
+The Owner authorized the target installation, activation, one-time private
+verification and controlled switch. On **12 December 2026, 10:11:38–10:12:17 UTC**,
+Sydney moved to the Shared DEV image. Current state is **DEPLOYED** with
+post-switch verification in progress. Retain the restricted operator
+bundle `610-private-20261212` for the signed-off scripts, evidence and
+checksums. Never put credentials or browser state in this repository.
+
+| Component | Live baseline |
+| --- | --- |
+| Source | Main `408071f76696c2272d7cfca42349ccd6dc56e8b9` (#610), Auth CI [48954845247](https://github.com/xoery83/OTR-mobile/actions/runs/48954845247) |
+| Image | `tripxo-mcp-issuer-shared-dev@sha256:03c0aad6f76f57256116f119f35b5c9985510d72f52973ac929b6caeb10501ab` |
+| Issuer and Resource | `https://mcp-issuer-dev.xoery.art` and `https://api-dev.xoery.art/mcp` |
+| Identity | Existing Shared DEV Supabase Auth. Registered ChatGPT and Claude clients require fresh authorization. No bulk Grant conversion. |
+| App Writer | Single active Writer from `f4825f03d416659b6369c5facf6d168eb2a2f23b` (#609). Five successful settlement review responses after the projection fix. |
+| Runtime | Manual restart, profile expiry 12 March 2027 at 09:09:50 UTC. Verify inventory and renew through the existing controls before expiry. |
+
+The [original #608 approval package](MCP_AUTH_V2_SHARED_DEV_INSTALL.md) was installed dormant.
+The follow-up activation enabled three scoped logins, retained NOLOGIN for
+the state group and granted only schema usage and two lock functions to
+the four existing gateways. The legacy Core Consent path excludes the new Issuer.
+Independent readback verified the one-time client had no active Consent
+or Grant children after revocation. Its access returned 401 and refresh
+returned 400. The listener and temporary registration were removed and
+all 23 original mount files matched.
+
+The private C04 flow used real OTP, Consent, callback and PKCE. It discovered
+59 tools, refused a different Account's PRIVATE Item with 404 and applied a
+single P6 edit. SQL and the ordinary App API matched the APPLIED Receipt
+and Item revision 2. After cutover Claude returned the same note, visible
+on the standard iPad. Ordinary App Email OTP, collection, Receipt and
+Reader succeeded. The Resource denied an App credential with 401.
+The existing five-minute monitor recorded 71 healthy cycles from 10:15
+through 16:05 UTC on 12 December, with no alerts or certificate errors.
+
+The [Hosted verifier](../../mcp/managedNativeConsent.ts) accepts signed
+compact JWTs. The running image's compiled [V2 verifier](../../backend/src/mcpIssuer/bearer.mjs)
+rejects the period separators before token lookup. Readback of the
+read-only image at 16:23 UTC confirmed this check and the Resource route
+in bundle `f9bcc1cd5dff4ae400bd72968fbd4a864fe19614c33dca9032688fcabf506480`.
+The old plugin prompted for authorization without exposing a downstream
+HTTP result. Direct replay of a legacy platform token was not measured.
+The App credential 401 above covers only the ordinary App session.
+
+### Remaining target verification
+
+The ChatGPT custom MCP form awaits the platform trust acknowledgement.
+The first Claude binding and Consent expired after 3,600 seconds. A longer
+Refresh Token lifetime does not extend that authorization. The iPad can
+show the previous observation until it returns from a provider. Verify
+against the current Reader and original Account after reauthorization.
+
+The second C04 operation requested a Preview and reached a reconnect
+prompt. At 16:12 UTC there was no Apply, zero Receipts and revision 2.
+Use the original operation in the protected record, recheck its Receipt
+and current Item before proceeding and reconcile an uncertain result by
+the original key. Complete ChatGPT read, time the physical foreground
+update and verify first-party revoke with the other client retained.
+
+### Shared DEV safe shutdown and recovery
+
+Use the restricted bundle's `SHARED-DEV-HANDOFF.md` and verify
+`CUTOVER-SHA256SUMS` before executing its commands. Use the sealed V2
+edge backup identified in that record. Quiesce competing edge edits.
+Read disk and runtime pins separately.
+
+1. Run `draft_v2.py close`, then `status`. Confirm both pins are closed.
+   Independently probe ordinary App health, Issuer discovery, Resource
+   metadata, unauthenticated MCP and Reader in order. Closure produced
+   `200 / 503 / 503 / 503 / 503`. The open baseline was
+   `200 / 200 / 200 / 401 / 401`.
+2. Drain in-flight work, reconcile original operations and run
+   `service_v2.py disable`. Check the stopped service and ordinary
+   Writer. Restore the prior monitor file via `monitor_v2.py rollback`
+   with the exact recorded hash. Leave the timer and alerts active.
+   Preserve business data and revocation state. Never restore legacy
+   Hosted MCP credential acceptance or the isolated image.
+3. On drift, keep access closed and resolve the mismatched pins. For a
+   qualified recovery verify the original role, mount, image and Writer
+   inventory with the edge closed. Run `service_v2.py enable-public`,
+   qualify private health and the App, then `draft_v2.py open`. Verify
+   both pins, public responses and the target monitor checks. Restore
+   the monitor patch if rolled back and check two five-minute cycles.
