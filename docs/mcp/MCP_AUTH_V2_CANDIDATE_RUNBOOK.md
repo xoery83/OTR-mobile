@@ -256,6 +256,17 @@ provider-side Disconnect verification separately.
 
 ### Revocation response diagnostics
 
+The candidate publishes the authentication methods and signing algorithms
+shared by the token and revocation endpoints in both OAuth and OIDC discovery.
+Before this change, the Sydney isolation discovery advertised a revocation
+URL but omitted its authentication methods. A scoped control confirmed that
+the registered public Claude Client could use the existing endpoint with
+client ID and no secret. RFC 8414 instead defaults omitted revocation
+authentication metadata to `client_secret_basic`. Repeat the real Claude
+Disconnect with newly discovered metadata and compare the endpoint event,
+persisted Grant and Reader status. The discovery correction alone does not
+establish that Claude will send the request. [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414#section-2)
+
 The issuer writes a `mcp_issuer_revocation_response` event with a numeric HTTP
 status or null for an incomplete response. It observes only POST requests to
 the revocation route on the exact issuer host. It records no request data.
