@@ -98,6 +98,31 @@ it("embeds the approved internal pair and leaves the standard identity and QA pr
     .toBe("https://api-dev.xoery.art");
 });
 
+const currentPrivatePlugin = "https://chatgpt.com/plugins/plugin_asdk_app_" + "a".repeat(32);
+
+it("accepts the current private ChatGPT link only in the isolated signing profile", () => {
+  isolatedEnvironment();
+  vi.stubEnv("OTR_PRIVATE_CHATGPT_PLUGIN_URL", currentPrivatePlugin);
+  expect(candidate().extra?.privateChatGptPluginUrl).toBe(currentPrivatePlugin);
+
+  vi.unstubAllEnvs();
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("OTR_PRIVATE_CHATGPT_PLUGIN_URL", currentPrivatePlugin);
+  expect(candidate().extra?.privateChatGptPluginUrl).toBeUndefined();
+});
+
+it.each([
+  currentPrivatePlugin + "?address=other",
+  currentPrivatePlugin + "#other",
+  currentPrivatePlugin + "/",
+  currentPrivatePlugin.replace("chatgpt.com", "chatgpt.com.example.invalid"),
+])("rejects variations outside the exact isolated private plugin route", (url) => {
+  isolatedEnvironment();
+  vi.stubEnv("OTR_PRIVATE_CHATGPT_PLUGIN_URL", url);
+  expect(candidate).toThrow("MCP_ISOLATED_QA_PLUGIN_URL_INVALID");
+});
+
 it("strips inherited Associated Domains from the isolated signing configuration", () => {
   isolatedEnvironment();
   const config = structuredClone(staticConfig.expo) as Parameters<typeof appConfig>[0]["config"];
