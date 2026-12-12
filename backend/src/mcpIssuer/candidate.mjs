@@ -135,6 +135,7 @@ export function createMcpIssuerCandidate({
   const provider = createMcpIssuer({
     issuer,
     resource,
+    identityScopes: pin.identityScopes,
     adapter: store,
     clients,
     jwks: signing.jwks,

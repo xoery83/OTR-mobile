@@ -1,4 +1,5 @@
 import { Provider, errors } from "oidc-provider";
+import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
 
 function exactHttps(value) {
@@ -23,6 +24,7 @@ function exactHttps(value) {
 export function createMcpIssuer({
   issuer,
   resource,
+  identityScopes,
   adapter,
   clients,
   jwks,
@@ -41,6 +43,9 @@ export function createMcpIssuer({
         : issuer,
   );
   const resourceUrl = exactHttps(resource);
+  if (!Array.isArray(identityScopes) || !isMcpOidcScopeSet(identityScopes.join(" "))) {
+    throw new TypeError("Approved identity scopes are required");
+  }
   if (issuerUrl.href === resourceUrl.href || issuerUrl.search || resourceUrl.search) {
     throw new TypeError("Issuer and resource require separate canonical URIs");
   }
@@ -123,7 +128,7 @@ export function createMcpIssuer({
         },
       },
     },
-    scopes: ["openid", "email", "offline_access"],
+    scopes: [...identityScopes],
     interactions: { url: (_ctx, interaction) => "/oauth/interaction/" + interaction.uid },
     async loadExistingGrant(ctx) {
       const { client, session, result } = ctx.oidc;

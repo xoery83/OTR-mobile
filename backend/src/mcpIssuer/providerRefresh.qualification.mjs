@@ -47,6 +47,7 @@ const verifyActiveGrant = createMcpIssuerAuthority({
 const provider = createMcpIssuer({
   issuer,
   resource,
+  identityScopes: ["openid", "offline_access"],
   clients: [{
     client_id: clientId,
     client_name: "Isolated qualification",

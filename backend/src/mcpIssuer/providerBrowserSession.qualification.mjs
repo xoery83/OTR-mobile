@@ -21,7 +21,8 @@ const nextAccountId = randomUUID();
 const clientSecret = randomBytes(32).toString("base64url");
 const verifier = randomBytes(32).toString("base64url");
 const state = randomUUID();
-const scope = "openid email offline_access";
+const identityScopes = ["openid", "offline_access"];
+const scope = identityScopes.join(" ");
 let approvedGrantId;
 const cookieKey = randomBytes(32).toString("hex");
 const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
@@ -32,6 +33,7 @@ const seenNonSessionCookies = [];
 const provider = createMcpIssuer({
   issuer: "https://127.0.0.1",
   resource,
+  identityScopes,
   adapter: { Adapter: MemoryAdapter, transaction: (callback) => callback() },
   clients: [
     {
@@ -122,6 +124,16 @@ await new Promise((resolve, reject) => {
   server.listen(0, "127.0.0.1", resolve);
 });
 try {
+  for (const path of [
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/openid-configuration",
+  ]) {
+    const discovery = await fetch("http://127.0.0.1:" + server.address().port + path);
+    assert.equal(discovery.status, 200);
+    const payload = await discovery.json();
+    assert.deepEqual(payload.scopes_supported.sort(), [...identityScopes].sort());
+  }
+  seenNonSessionCookies.length = 0;
   const start = (redirect) => {
     const url = new URL("http://127.0.0.1:" + server.address().port + "/auth");
     url.search = new URLSearchParams({
