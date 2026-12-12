@@ -307,7 +307,10 @@ export function buildTransferPlan(balances: MemberBalance[]): SettlementTransfer
   return transfers;
 }
 
-export function buildSettlementPreview(input: SettlementPreviewInput): SettlementPreview {
+export function buildSettlementPreview(
+  input: SettlementPreviewInput,
+  purpose: "settlement" | "personal-review" = "settlement",
+): SettlementPreview {
   if (!Number.isInteger(input.settingsRevision) || input.settingsRevision < 1)
     throw new Error("Settlement settings revision is invalid.");
   if (!Number.isFinite(Date.parse(input.throughTimestamp)))
@@ -359,7 +362,10 @@ export function buildSettlementPreview(input: SettlementPreviewInput): Settlemen
       throw new Error("Expense settlement currency does not match Journey.");
     }
     const payerName = memberNames.get(expense.payerMemberId);
-    if (!payerName) throw new Error("Settlement payer is not a Journey member.");
+    // Personal reviews can have blank labels. Membership is checked by ID,
+    // and settlement snapshots still require non-empty display names.
+    if (typeof payerName !== "string" || (!payerName && purpose !== "personal-review"))
+      throw new Error("Settlement payer is not a Journey member.");
 
     const participantNames = new Map(
       expense.participants.map((participant) => [
@@ -372,7 +378,8 @@ export function buildSettlementPreview(input: SettlementPreviewInput): Settlemen
       .map((split) => {
         const name =
           participantNames.get(split.memberId) ?? memberNames.get(split.memberId);
-        if (!name) throw new Error("Settlement participant is not a Journey member.");
+        if (typeof name !== "string" || (!name && purpose !== "personal-review"))
+          throw new Error("Settlement participant is not a Journey member.");
         if (split.settlementMinor === null)
           throw new Error("Settlement split is unresolved.");
         return {

@@ -78,6 +78,36 @@ function preview(expenses: SettlementExpenseCandidate[], memberOrder = members) 
 }
 
 describe("Stage 7.1 settlement preview", () => {
+  it("keeps blank labels only for known personal review members", () => {
+    const unnamed = members.map(({ memberId }) => ({
+      memberId,
+      displayNameSnapshot: "",
+    }));
+    const item = { ...expense("one", "a"), participants: unnamed };
+    const input = {
+      journeyId: "journey",
+      throughTimestamp: "2026-09-12T00:00:00.000Z",
+      settlementCurrency: "NZD",
+      settlementScale: 2,
+      settingsRevision: 4,
+      members: unnamed,
+      expenses: [item],
+    };
+    expect(() => buildSettlementPreview(input)).toThrow(/payer/);
+    const review = buildSettlementPreview(input, "personal-review");
+    expect(review.inputs[0].payer).toEqual({ memberId: "a", displayNameSnapshot: "" });
+    expect(review.inputs[0].splits[0].member.displayNameSnapshot).toBe("");
+    expect(review.transfers).toEqual(preview([expense("one", "a")]).transfers);
+    for (const missing of ["a", "b"]) {
+      expect(() =>
+        buildSettlementPreview(
+          { ...input, members: unnamed.filter((member) => member.memberId !== missing) },
+          "personal-review",
+        ),
+      ).toThrow(/payer|Participant/);
+    }
+  });
+
   it("reconstructs confirmed balances from immutable inputs after later changes", () => {
     const confirmed = preview([expense("one", "a")]);
     const current = preview([expense("one", "a"), expense("two", "b")]);
