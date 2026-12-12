@@ -199,6 +199,36 @@ export function createMcpIssuer({
   });
 
   provider.use(async (ctx, next) => {
+    // A fresh authorization needs its own verified browser identity. The
+    // previous protocol Session must not decide consent or trigger provider
+    // logout that would revoke another Client's already-issued Grant.
+    if (ctx.method !== "GET" || ctx.path !== "/auth" || !ctx.req.headers.cookie)
+      return next();
+
+    const sessionName = provider.cookieName("session");
+    const cookies = ctx.req.headers.cookie.split(";").map((cookie) => cookie.trim());
+    const retained = cookies.filter((cookie) => {
+      const name = cookie.split("=", 1)[0];
+      return name !== sessionName && name !== sessionName + ".sig";
+    });
+    if (retained.length === cookies.length) return next();
+    ctx.req.headers.cookie = retained.join("; ");
+    await next();
+
+    const location = ctx.response.get("Location");
+    if (ctx.status === 303 && /^\/oauth\/interaction\/[A-Za-z0-9_-]+$/.test(location)) {
+      ctx.cookies.set(sessionName, null, {
+        signed: true,
+        secure: ctx.secure,
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        overwrite: true,
+      });
+    }
+  });
+
+  provider.use(async (ctx, next) => {
     const controller = new AbortController();
     const disconnected = () => controller.abort();
     ctx.res.once("close", disconnected);
