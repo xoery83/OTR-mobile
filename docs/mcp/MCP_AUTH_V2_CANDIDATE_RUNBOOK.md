@@ -356,11 +356,29 @@ inspection confirmed My Trips and its normal UI. This observation
 covers the last device screen after the sequence. The two provider
 completions are Owner-observed.
 
-**Deployment recommendation — `DEPLOY_GO` for controlled Shared DEV
-cutover, pending Owner approval.** The switch, protected Supabase changes
-and real-user authorization migration each retain their approval boundaries.
-The deployment operator must verify target pins and pass the staging checks
-below before enabling traffic.
+**Shared DEV preflight decision — `DEPLOY_NO_GO`.** The Owner approved
+the controlled cutover. The exact isolated image listed below rejected
+the canonical Shared DEV Supabase origin when its exported Gateway was
+invoked in a read-only container with networking disabled and placeholder
+credentials. The repository ingress checker also refused Shared DEV before
+making a request. The deployed companion and its profile bootstrap use the
+same isolation boundary, and the isolated Consent installer is scoped to
+`ISOLATED_CONSUMER_QA`. The isolated image therefore cannot be promoted
+directly.
+
+The prior `DEPLOY_GO` recommendation has been withdrawn. `AUTH_V2_GO`
+still records the isolated architecture acceptance. Shared DEV's ordinary
+health returned 200 and its anonymous MCP and App connection Reader returned
+401 before the cutover stopped. The current Shared DEV and isolated images
+were verified. Traffic, data and Auth configuration were left untouched.
+
+Resume with a reviewed target assembly and artifact that use the canonical
+Shared DEV identity and owning business ports under exact target pins.
+Keep the existing isolation guard in force for the QA assembly. Qualify the
+target's state and Consent generation, scoped Writer, App Reader, separate
+AI registrations and recoverable rollback before opening traffic. Protected
+Supabase changes and real-user migration each retain their approval
+boundaries. The staging steps below apply to that qualified target.
 
 | Item | Pinned candidate |
 | --- | --- |
@@ -401,4 +419,4 @@ separate Programme gates.
 
 ## Owner Action Queue
 
-- Decide whether to approve the controlled Sydney Shared DEV cutover above. Any protected Auth changes and real-user migration require separate approval.
+- Controlled rollout approval is recorded. The target preflight stopped on the isolated image boundary. Review a qualified Shared DEV artifact and its impact before resuming. Protected Auth changes and real-user migration require separate approval.
