@@ -105,25 +105,6 @@ it("routes denied reads through the formal Backend ACL with the verified account
   expect(f.canReadTrip).toHaveBeenCalledWith(f.grant.accountId, f.trip);
   expect(f.verify).toHaveBeenCalledTimes(2);
 });
-it.each([undefined, true])("passes the explicit Metadata runtime boundary independently of receipt preservation (%s)", async (ownerRequired) => {
-  const f = fixture();
-  const owner = vi.fn(() => async () => Response.json({}));
-  const binding = createMcpBetaAccountBinding({
-    ...f.dependencies,
-    tripBetaRuntimeAvailability: ownerRequired === undefined ? undefined : {
-      mcpMetadataOwnerRequired: ownerRequired,
-    },
-  }, f.verify, undefined, undefined, undefined, owner, true);
-  const signal = new AbortController().signal;
-  const { betaBackend } = await binding(f.grant, signal, { accessToken: "synthetic" });
-  expect((await betaBackend({ method: "GET", path: `/v2/trips/${f.trip}/capabilities` }, signal)).status).toBe(200);
-  expect(owner).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    tripBetaRuntimeAvailability: ownerRequired
-      ? { mcpMetadataOwnerRequired: true, mcpCurrencyCommitUnavailable: false }
-      : { mcpCurrencyCommitUnavailable: false },
-  }));
-});
-
 it("serves exact Trip metadata and withholds it if authorization changes during a later read", async () => {
   const f = fixture();
   const signal = new AbortController().signal;

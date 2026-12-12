@@ -371,3 +371,29 @@ it("checks candidate issuer and authorization on the same transaction before met
   expect(statements.indexOf("SELECT candidate_grant_and_consent")).toBeLessThan(statements.findIndex(sql => sql.includes("trip_metadata_update_command")));
   expect(query).toHaveBeenLastCalledWith("COMMIT");
 });
+
+it("uses the formal membership reader only for a standalone Shared DEV snapshot", async () => {
+  const snapshot = { formatVersion: 2, actorAccountId: actor, tripId, metadataRevision: 1, metadata: before };
+  const verify = vi.fn(async (sql: string, _parameters?: readonly unknown[]) => {
+    if (sql.includes("finite_scope_allowed")) return { rows: [{ allowed: false }] };
+    if (sql.includes("trip_metadata_snapshot")) return { rows: [{ result: snapshot }] };
+    return { rows: [] };
+  });
+  const storage = createTripMetadataV2PgStorage({
+    withLease: async (work) => work({ query: verify, retire: vi.fn() }),
+  }, { managedAdmissionUsesWriterTransaction: true, readWithTripMembership: true });
+
+  await expect(storage.snapshot(actor, tripId, operationId)).resolves.toEqual(snapshot);
+  expect(verify.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN", expect.stringContaining("trip_metadata_snapshot"), "COMMIT",
+  ]);
+  expect(verify.mock.calls[1][1]).toEqual([actor, tripId, null]);
+
+  await expect(storage.update(actor, request, vi.fn(async () => true))).rejects.toMatchObject({
+    status: 503, code: "TRIP_METADATA_CLOSED",
+  });
+  expect(verify.mock.calls.some(([sql]) => sql.includes("trip_metadata_update_command"))).toBe(false);
+  await expect(storage.receipt(actor, operationId)).rejects.toMatchObject({
+    status: 503, code: "TRIP_METADATA_CLOSED",
+  });
+});

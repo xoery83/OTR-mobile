@@ -26,6 +26,7 @@ type MetadataQuery = (
 >;
 type ManagedMetadataOptions = Readonly<{
   managedAdmissionUsesWriterTransaction: true;
+  readWithTripMembership?: boolean;
   selectIssuer?: (lease: ManagedConsentQuery) => Promise<void>;
 }>;
 
@@ -34,7 +35,9 @@ async function queryMetadataOnLease(
   options: ManagedMetadataOptions | undefined,
   ...[sql, parameters, actor, trip, operation, kind, admission]: Parameters<MetadataQuery>
 ): ReturnType<MetadataQuery> {
+  const memberRead = kind === "snapshot" && options?.readWithTripMembership;
   const scope = async () => {
+    if (memberRead) return;
     const result = await lease.query(
       "SELECT public.trip_metadata_finite_scope_allowed($1::uuid,$2::uuid,$3::uuid) AS allowed",
       [actor, trip, operation],
@@ -72,7 +75,7 @@ async function queryMetadataOnLease(
     });
     await lease.query("SET LOCAL idle_in_transaction_session_timeout TO DEFAULT");
   }
-  const result = (await lease.query(sql, parameters)).rows[0]?.result;
+  const result = (await lease.query(sql, memberRead ? [actor, trip, null] : parameters)).rows[0]?.result;
   const checked =
     result === null && kind === "receipt"
       ? null

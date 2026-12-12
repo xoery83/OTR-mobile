@@ -13,6 +13,12 @@ Expense reads, and SDK discovery asserts the frozen 59 tools and 103 capabilitie
 The current deployment was unchanged during qualification. Exact candidate
 rollout and target acceptance remain pending. See the [runtime repair evidence](mcp/MCP_OWNING_INTERFACE_GAP_REGISTER.md#shared-dev-runtime-completeness--13-december-2026).
 
+Target preflight found that public Caddy returns its 503 fallback for
+`/healthz`. The existing trusted private probe returned 204. The live
+Metadata SQL accepts only owners, so #615 remains staged. The narrowly scoped
+member-reader correction and a reversible protected SQL patch were
+qualified on synthetic data. See the [target rollout record](mcp/MCP_OWNING_INTERFACE_GAP_REGISTER.md#shared-dev-target-rollout-preflight--13-december-2026).
+
 ## MCP-AUTH-V2 Sydney Shared DEV — 13 December 2026 NZDT
 
 **AUTH_V2_GO · DEPLOY_GO · DEPLOYED · VERIFIED.** The Owner
