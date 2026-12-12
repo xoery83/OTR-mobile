@@ -85,6 +85,20 @@ connected. The number of token rotations is measured independently from the
 conversation and is not a tool-call count. The actual Resource parameter for
 these platform refreshes was not captured. Revocation remains a separate case.
 
+### Claude platform disconnect
+
+On isolated `8a74fd23d`, Claude's formal Connector menu showed Connected.
+The operator selected Disconnect and confirmed it for the existing synthetic
+connection. Claude then displayed Not connected. Independent database
+reads immediately and at the follow-up still counted one current Claude
+authorization and one current ChatGPT authorization for the same Account.
+After an external round trip, QA1066 again displayed both as Connected.
+This establishes that the platform disconnect and Trip.XO grant state
+diverged in this case. The actual provider revocation HTTP request was
+unobserved, so its presence and rejection remain unverified. The platform
+test leaves Claude disconnected and preserves the evidence. Explicit
+server-side revocation and cross-client revocation isolation remain open.
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
