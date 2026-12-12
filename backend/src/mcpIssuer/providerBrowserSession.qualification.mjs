@@ -36,6 +36,7 @@ const store = {
   Adapter: MemoryAdapter,
   transaction: (callback) => callback(),
   lockInteraction: async () => true,
+  lockConnectionGeneration: async () => "0",
   async completeCodeExchange(binding) {
     completedExchanges.push(binding);
   },

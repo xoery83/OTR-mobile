@@ -16,5 +16,6 @@ CREATE TABLE public.otr_mcp_managed_consents (
   native_snapshot jsonb,
   policy jsonb,
   consent_expires_at timestamptz,
-  decided_at timestamptz
+  decided_at timestamptz,
+  revoked_at timestamptz
 );

@@ -53,6 +53,7 @@ const state = vi.hoisted(() => ({
   readCommittedSession: vi.fn(),
   readConnectionStatus: vi.fn(),
   readSavedConnectionStatus: vi.fn(),
+  revokeConnection: vi.fn(),
   connectionAppStateListener: undefined as ((state: string) => void) | undefined,
   privatePluginUrl: undefined as string | undefined,
 }));
@@ -67,6 +68,7 @@ vi.mock("@/data/auth/authRepository", async (original) => ({
 vi.mock("@/data/auth/mcpConnectionStatusRepository", () => ({
   readMcpConnectionStatus: state.readConnectionStatus,
   readSavedMcpConnectionStatus: state.readSavedConnectionStatus,
+  revokeMcpConnection: state.revokeConnection,
 }));
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ openDraft: state.openDraft, openClaudeDraft: state.openClaudeDraft }),
@@ -262,6 +264,7 @@ beforeEach(() => {
   state.online = true;
   state.readCommittedSession.mockReset().mockResolvedValue(null);
   state.readConnectionStatus.mockReset();
+  state.revokeConnection.mockReset();
   state.readSavedConnectionStatus.mockReset().mockResolvedValue(undefined);
   state.connectionAppStateListener = undefined;
   state.readSpeechLanguages.mockResolvedValue([]);
@@ -387,7 +390,7 @@ it("all attachments remain in one horizontal tray and removal only targets the s
 it("uses one row per provider and preserves the draft when returning", async () => {
   const snapshot = { ...empty, editorText: "Keep this note" };
   state.readCommittedSession.mockResolvedValue({ identity: { userId: "qa", displayName: "QA" } });
-  state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "UNAVAILABLE", claude: "CONNECTED" });
+  state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: "UNAVAILABLE", claude: "CONNECTED" } });
   const { props } = render(snapshot, 1, { hosted: true });
   state.nodes.find(node => node.action?.icon === "sparkles").action.onPress();
   state.runEffects = true;
@@ -914,7 +917,7 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   state.readCommittedSession.mockResolvedValue({
     identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
   });
-  state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "CONNECTED", claude: "UNAVAILABLE" });
+  state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: "CONNECTED", claude: "UNAVAILABLE" } });
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
@@ -932,6 +935,8 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
 
   expect(renderConnections()).not.toContain(t("capture.connections.currentAccount", { account: "QA" }));
   expect(renderConnections()).not.toContain(t("capture.connections.refresh"));
+  expect(provider(t("capture.connections.revokeAction", { provider: "ChatGPT" }))).toBeUndefined();
+  expect(provider(t("capture.connections.revokeAction", { provider: "Claude" }))).toBeUndefined();
 });
 
 it.each(["CONNECTED", "REVOKED", "UNAVAILABLE"] as const)(
@@ -950,7 +955,7 @@ it.each(["CONNECTED", "REVOKED", "UNAVAILABLE"] as const)(
       });
       const initialStatus = result === "REVOKED" ? "CONNECTED" : "NOT_CONNECTED";
       const initialDisplay = initialStatus === "CONNECTED" ? "LAST_CONNECTED" : initialStatus;
-      state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: initialStatus, claude: "UNAVAILABLE" });
+      state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: initialStatus, claude: "UNAVAILABLE" } });
       state.runEffects = true;
       renderConnections();
       state.runEffects = false;
@@ -969,7 +974,7 @@ it.each(["CONNECTED", "REVOKED", "UNAVAILABLE"] as const)(
         state.readConnectionStatus.mockRejectedValueOnce(new Error("Reader unavailable"));
         state.readSavedConnectionStatus.mockRejectedValue(new Error("Evidence store unavailable"));
       } else {
-        state.readConnectionStatus.mockResolvedValue({ chatgpt: result, claude: "UNAVAILABLE" });
+        state.readConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: result, claude: "UNAVAILABLE" } });
       }
       state.connectionAppStateListener?.("background");
       state.connectionAppStateListener?.("active");
@@ -1010,8 +1015,8 @@ it.each(["NOT_CONNECTED", "CONNECTED"] as const)(
       return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
     };
     state.readCommittedSession.mockResolvedValue({ identity: { userId: "synthetic-account" } });
-    state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "UNAVAILABLE", claude: saved });
-    state.readConnectionStatus.mockResolvedValue({ chatgpt: "UNAVAILABLE", claude: "CONNECTED" });
+    state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: "UNAVAILABLE", claude: saved } });
+    state.readConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: "UNAVAILABLE", claude: "CONNECTED" } });
     state.runEffects = true;
     renderConnections();
     state.runEffects = false;
@@ -1051,6 +1056,60 @@ it.each(["NOT_CONNECTED", "CONNECTED"] as const)(
       expect(provider("Claude").accessibilityState.busy).toBe(false);
       expect(state.readConnectionStatus).toHaveBeenCalledOnce();
     }
+  },
+);
+
+it.each(["REVOKED", "UNCONFIRMED"] as const)(
+  "requires confirmation before revoking a provider and shows the result (%s)",
+  async (result) => {
+    const renderConnections = () => {
+      state.cursor = 0;
+      state.buttons = [];
+      return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+    };
+    state.readCommittedSession.mockResolvedValue({ identity: { userId: "synthetic-account" } });
+    state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { claude: "UNKNOWN", chatgpt: "CONNECTED" }, revocableProviders: ["claude"] });
+    if (result === "REVOKED") {
+      state.revokeConnection.mockResolvedValue({ accountId: "synthetic-account", providers: { claude: "REVOKED", chatgpt: "CONNECTED" }, revocableProviders: ["claude"] });
+    } else {
+      state.revokeConnection.mockRejectedValue(new Error("response lost"));
+    }
+    const action = () => provider(t("capture.connections.revokeAction", { provider: "Claude" }));
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    await vi.waitFor(() => {
+      renderConnections();
+      expect(action()?.disabled).toBe(false);
+    });
+    expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.UNKNOWN"));
+    expect(provider(t("capture.connections.revokeAction", { provider: "Gemini" }))).toBeUndefined();
+    expect(provider(t("capture.connections.revokeAction", { provider: "ChatGPT" }))).toBeUndefined();
+    expect(state.readConnectionStatus).not.toHaveBeenCalled();
+
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    action().onPress();
+    expect(state.revokeConnection).not.toHaveBeenCalled();
+    expect(state.confirm.mock.lastCall?.[0]).toBe(t("capture.connections.revokeQuestion", { provider: "Claude" }));
+    const [cancel, revoke] = state.confirm.mock.lastCall?.[2];
+    expect(cancel.style).toBe("cancel");
+    expect(revoke.style).toBe("destructive");
+    revoke.onPress();
+    revoke.onPress();
+    expect(state.revokeConnection).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accountId: "synthetic-account" }), "claude", expect.anything(),
+    );
+    await vi.waitFor(() => {
+      const html = renderConnections();
+      if (result === "REVOKED") {
+        expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.REVOKED"));
+      } else {
+        expect(html).toContain(t("capture.connections.revokeUnconfirmed"));
+      }
+    });
+    expect(state.readConnectionStatus).not.toHaveBeenCalled();
   },
 );
 

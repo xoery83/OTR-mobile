@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Clipboard, Linking, Platform, Pressable, Image, View, StyleSheet } from "react-native";
+import { Alert, AppState, Clipboard, Linking, Platform, Pressable, Image, View, StyleSheet } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { useNetworkState } from "expo-network";
@@ -8,8 +8,9 @@ import { UiButton, UiText } from "@/ui/controls";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import {
-  readMcpConnectionStatus, readSavedMcpConnectionStatus,
+  readMcpConnectionStatus, readSavedMcpConnectionStatus, revokeMcpConnection,
 } from "@/data/auth/mcpConnectionStatusRepository";
+import type { McpConnectionProvider, McpConnectionSnapshot } from "@/data/auth/mcpConnectionStatus";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -28,7 +29,6 @@ const providers = [
   { id: "gemini", name: "Gemini", logo: geminiLogo },
   { id: "muse", name: "Muse", logo: museLogo },
 ] as const;
-type ActiveProvider = "chatgpt" | "claude";
 
 function AiConnectionOptions() {
   useUiLocale();
@@ -52,15 +52,33 @@ function AiConnectionOptions() {
     }));
   }, []);
   const pendingRoundTrip = useRef<{ generation: number } | null>(null);
+  const revokeLifetime = useRef<{
+    controller: AbortController;
+    busy: boolean;
+    read?: AbortController;
+  } | null>(null);
+  const [revocation, setRevocation] = useState<{
+    generation: number;
+    provider: McpConnectionProvider;
+    state: "busy" | "unconfirmed";
+  } | null>(null);
   const [snapshot, setSnapshot] = useState<{
     generation: number;
     refreshIndex: number;
-    signedIn?: true;
-    providers?: Awaited<ReturnType<typeof readMcpConnectionStatus>>;
-    saved?: Awaited<ReturnType<typeof readSavedMcpConnectionStatus>>;
+    accountId?: string;
+    live?: McpConnectionSnapshot;
+    saved?: McpConnectionSnapshot;
   } | null>(null);
   const current = snapshot?.generation === generation ? snapshot : null;
   const refreshing = refreshIndex > 0 && current?.refreshIndex !== refreshIndex;
+  const currentRevocation = revocation?.generation === generation ? revocation : null;
+  const revocableProviders = (current?.live ?? current?.saved)?.revocableProviders;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    revokeLifetime.current = { controller, busy: false };
+    return () => controller.abort();
+  }, [generation]);
 
   useEffect(() => {
     let previous = AppState.currentState;
@@ -77,6 +95,7 @@ function AiConnectionOptions() {
 
   useEffect(() => {
     const controller = new AbortController();
+    if (revokeLifetime.current) revokeLifetime.current.read = controller;
     const update = (value: NonNullable<typeof snapshot>) => {
       if (!controller.signal.aborted && generation === getAccountGeneration()) {
         setSnapshot((previous) =>
@@ -99,10 +118,10 @@ function AiConnectionOptions() {
         const accountScope = { accountId: identity.userId, generation };
         const saved = await readSavedMcpConnectionStatus(accountScope).catch(() => undefined);
         if (controller.signal.aborted || generation !== getAccountGeneration()) return;
-        const providers = onlineRef.current && refreshIndex > 0
+        const live = onlineRef.current && refreshIndex > 0
           ? await readMcpConnectionStatus(accountScope, controller.signal).catch(() => undefined)
           : undefined;
-        update({ ...scope, providers, saved, signedIn: true });
+        update({ ...scope, live, saved, accountId: identity.userId });
       } catch {
         update(scope);
       }
@@ -110,14 +129,63 @@ function AiConnectionOptions() {
     return () => controller.abort();
   }, [generation, refreshIndex]);
 
-  function statusFor(provider: ActiveProvider) {
+  function statusFor(provider: McpConnectionProvider) {
+    if (currentRevocation?.provider === provider && currentRevocation.state === "busy") return "REVOKING";
     if (refreshing && online) return "REFRESHING";
-    const latest = current?.providers?.[provider];
-    const saved = current?.saved?.[provider];
+    const latest = current?.live?.providers[provider];
+    const saved = current?.saved?.providers[provider];
     if (latest && latest !== "UNKNOWN" && latest !== "UNAVAILABLE")
       return latest === "CONNECTED" && !online ? "LAST_CONNECTED" : latest;
     if (saved === "CONNECTED") return "LAST_CONNECTED";
     return online ? latest ?? saved ?? "UNAVAILABLE" : "UNAVAILABLE";
+  }
+
+  function confirmRevoke(provider: McpConnectionProvider, name: string) {
+    const accountId = current?.accountId;
+    const lifetime = revokeLifetime.current;
+    if (!accountId || !revocableProviders?.includes(provider) || !lifetime || lifetime.busy ||
+      refreshing || generation !== getAccountGeneration()) return;
+    const { signal } = lifetime.controller;
+    Alert.alert(
+      t("capture.connections.revokeQuestion", { provider: name }),
+      t("capture.connections.revokeDescription", { provider: name }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("capture.connections.revoke"),
+          style: "destructive",
+          onPress: () => {
+            if (signal.aborted || lifetime.busy || generation !== getAccountGeneration()) return;
+            lifetime.busy = true;
+            lifetime.read?.abort();
+            pendingRoundTrip.current = null;
+            setFeedback(null);
+            setRevocation({ generation, provider, state: "busy" });
+            const forgetPriorStatus = (evidence: McpConnectionSnapshot | undefined) => evidence && ({
+              ...evidence,
+              providers: { ...evidence.providers, [provider]: "UNKNOWN" as const },
+            });
+            setSnapshot((value) => value?.generation === generation ? {
+              ...value,
+              live: forgetPriorStatus(value.live),
+              saved: forgetPriorStatus(value.saved),
+            } : value);
+            const stillCurrent = () => !signal.aborted && generation === getAccountGeneration();
+            void revokeMcpConnection({ accountId, generation }, provider, signal)
+              .then((live) => {
+                if (!stillCurrent()) return;
+                setSnapshot((value) => value?.generation === generation ? { ...value, live } : value);
+                setRevocation(live.providers[provider] === "REVOKED" || live.providers[provider] === "NOT_CONNECTED"
+                  ? null : { generation, provider, state: "unconfirmed" });
+              })
+              .catch(() => {
+                if (stillCurrent()) setRevocation({ generation, provider, state: "unconfirmed" });
+              })
+              .finally(() => { lifetime.busy = false; });
+          },
+        },
+      ],
+    );
   }
 
   const prompt = t("capture.connections.tripXoDraft");
@@ -175,51 +243,74 @@ function AiConnectionOptions() {
           const connected = status === "CONNECTED" || status === "LAST_CONNECTED";
           const available = supported && (id !== "chatgpt" || typeof privateChatGptPluginUrl === "string");
           const checking = status === "REFRESHING";
-          const needsSignIn = supported && current !== null && !current.signedIn;
+          const needsSignIn = supported && current !== null && !current.accountId;
+          const managing = supported && !!current?.accountId && revocableProviders?.includes(id);
+          const busy = currentRevocation?.state === "busy";
           const rowDetail = needsSignIn
             ? t("capture.connections.signInRequired")
-            : !available && (!supported || current?.signedIn)
+            : !available && !managing && (!supported || current?.accountId)
               ? t("capture.connections.comingLater")
-              : undefined;
-          const disabled = !current?.signedIn || !available || checking;
-          return (
-            <Pressable
-              key={id}
-              accessibilityRole="button"
-              accessibilityLabel={name}
-              accessibilityValue={{ text: status && (connected || !rowDetail)
+              : status === "REVOKING" || status === "REVOKED"
                 ? t(`capture.connections.status.${status}`)
-                : rowDetail }}
-              accessibilityState={{ disabled, busy: checking }}
-              disabled={disabled}
-              onPress={() => {
-                if (disabled || current?.generation !== getAccountGeneration()) return;
-                setFeedback(null);
-                if (id === "chatgpt" && typeof privateChatGptPluginUrl === "string") {
-                  void openLink(privateChatGptPluginUrl);
-                } else if (id === "claude") {
-                  if (connected) void openClaudeChat();
-                  else void openLink("https://claude.ai/customize/connectors");
-                }
-              }}
-              style={({ pressed }) => [styles.providerRow, index > 0 && styles.divider, pressed && styles.pressed]}
-            >
-              <View style={styles.logoBox}>
-                <Image source={logo} style={[styles.providerLogo, { tintColor: colors.textPrimary }]} accessible={false} />
-              </View>
-              <UiText style={[styles.title, styles.providerName]}>{name}</UiText>
-              {connected ? (
-                <View style={styles.connectedTag}>
-                  <UiText style={styles.connectedText}>{t("capture.connections.status.CONNECTED")}</UiText>
+                : undefined;
+          const disabled = !current?.accountId || !available || checking || busy;
+          return (
+            <View key={id} style={[styles.providerLine, index > 0 && styles.divider]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={name}
+                accessibilityValue={{ text: status && (connected || !rowDetail)
+                  ? t(`capture.connections.status.${status}`)
+                  : rowDetail }}
+                accessibilityState={{ disabled, busy: checking || status === "REVOKING" }}
+                disabled={disabled}
+                onPress={() => {
+                  if (disabled || revokeLifetime.current?.busy || current?.generation !== getAccountGeneration()) return;
+                  setFeedback(null);
+                  setRevocation(null);
+                  if (id === "chatgpt" && typeof privateChatGptPluginUrl === "string") {
+                    void openLink(privateChatGptPluginUrl);
+                  } else if (id === "claude") {
+                    if (connected) void openClaudeChat();
+                    else void openLink("https://claude.ai/customize/connectors");
+                  }
+                }}
+                style={({ pressed }) => [styles.providerRow, !managing && styles.fullRow, pressed && styles.pressed]}
+              >
+                <View style={styles.logoBox}>
+                  <Image source={logo} style={[styles.providerLogo, { tintColor: colors.textPrimary }]} accessible={false} />
                 </View>
-              ) : rowDetail ? (
-                <UiText style={styles.detail}>{rowDetail}</UiText>
-              ) : null}
-              {!disabled ? <AppIcon name="chevron.right" size={13} color={colors.textSecondary} /> : null}
-            </Pressable>
+                <UiText style={[styles.title, styles.providerName]}>{name}</UiText>
+                {connected ? (
+                  <View style={styles.connectedTag}>
+                    <UiText style={styles.connectedText}>{t("capture.connections.status.CONNECTED")}</UiText>
+                  </View>
+                ) : rowDetail ? (
+                  <UiText style={styles.detail}>{rowDetail}</UiText>
+                ) : null}
+                {!disabled ? <AppIcon name="chevron.right" size={13} color={colors.textSecondary} /> : null}
+              </Pressable>
+              {managing && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("capture.connections.revokeAction", { provider: name })}
+                  accessibilityState={{ disabled: refreshing || busy }}
+                  disabled={refreshing || busy}
+                  onPress={() => confirmRevoke(id, name)}
+                  style={({ pressed }) => [styles.revokeAction, pressed && styles.pressed]}
+                >
+                  <AppIcon name="ellipsis" size={17} color={colors.textSecondary} />
+                </Pressable>
+              )}
+            </View>
           );
         })}
       </View>
+      {currentRevocation?.state === "unconfirmed" && (
+        <UiText accessibilityRole="alert" style={styles.detail}>
+          {t("capture.connections.revokeUnconfirmed")}
+        </UiText>
+      )}
       {(feedback === "promptAvailable" || feedback === "openFailedWithPrompt") && (
         <UiText selectable style={styles.detail}>{prompt}</UiText>
       )}
@@ -290,10 +381,13 @@ const createStyles = (c: UiColors) =>
     title: { ...visual.type.row, color: c.textPrimary },
     detail: { ...visual.type.meta, color: c.textSecondary },
     providerGroup: { backgroundColor: c.surface, borderRadius: visual.radius.card, overflow: "hidden" },
+    providerLine: { flexDirection: "row", alignItems: "stretch" },
     providerRow: {
-      flexDirection: "row", alignItems: "center", minHeight: 58,
-      paddingHorizontal: visual.space.row, paddingVertical: visual.space.heading, gap: visual.space.card,
+      flex: 1, flexDirection: "row", alignItems: "center", minHeight: 58,
+      paddingLeft: visual.space.row, paddingVertical: visual.space.heading, gap: visual.space.card,
     },
+    fullRow: { paddingRight: visual.space.row },
+    revokeAction: { minWidth: 44, alignItems: "center", justifyContent: "center" },
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
     pressed: { backgroundColor: c.accentSurface },
     logoBox: { width: 34, height: 34, borderRadius: visual.radius.control, backgroundColor: c.groupedBackground, alignItems: "center", justifyContent: "center" },

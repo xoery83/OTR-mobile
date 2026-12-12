@@ -28,6 +28,32 @@ resource and current OTR Consent. An unbound provider remains Unavailable.
 Return only Account ID and the per-provider status. The response is private
 and uncached. Availability and connection state confer no tool permission.
 
+### First-party MCP access revocation — Owner decision, 12 December 2026
+
+`POST /mcp/connections` accepts only the supported provider key from the
+existing Native app session and returns the same authoritative Account and
+per-provider status shape as GET. Derive the Account from server-verified
+first-party credentials. Resolve the issuer, registered Client and Resource
+using protected server configuration. The request may not supply those
+identifiers or access the consumer's credentials. A compatible GET client
+can send `X-Trip-XO-MCP-Connection-Capabilities: 1` to receive the optional
+`revocableProviders` list. The response to an older GET client keeps its exact
+previous shape. The POST response can include the same list.
+
+Revoke the selected connection's effective OAuth Grants and associated
+Access Tokens, Refresh Tokens and business Consent in one transaction.
+Invalidate pending authorization from before that revocation so it cannot
+restore the old authority. Keep durable evidence for the Reader. Repeated
+requests must be safe. Other Accounts, Clients and ordinary App sessions
+retain their authorization. A later fresh OAuth and Consent may create a new
+Grant. No grant or consent can become valid again through rollback of a
+running application version.
+
+Qualify immediate bearer denial, Refresh rejection, the Reader response,
+failure and retry, concurrent exchange and refresh, and peer isolation.
+Separately verify what the real platform sends when the user disconnects
+inside that platform.
+
 ### Positive status reader
 
 For a configured client, validate the issuer's exact, unique active grant

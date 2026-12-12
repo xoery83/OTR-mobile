@@ -13,6 +13,15 @@ ordinary eligibility. Preserve metering, budget and rate limits, original
 operation recovery, and emergency shutdown. Production is outside this
 decision.
 
+## AI Connections access management
+
+The Account holder can revoke Trip.XO access for one connected AI provider
+from the shared AI Connections panel in Settings or Import. Selecting the
+provider row still opens its existing connection or chat destination. The
+revoke action asks for confirmation and affects only the current Trip.XO
+Account and selected provider. The user can connect again through the normal
+authorization flow.
+
 ## Phase A Manual Create
 
 P2 Flight, P3 Stay, P4 Rental and P5 Transport support multiple same-type items in

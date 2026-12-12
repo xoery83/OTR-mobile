@@ -37,6 +37,7 @@ function fixture() {
   let cid = "authorization-id";
   let providerAccount: string | undefined;
   let result = false;
+  let connectionGeneration = "0";
   const params = {
     response_type: "code",
     client_id: clientId,
@@ -150,6 +151,7 @@ function fixture() {
     },
     transaction: async (work) => work(),
     lockInteraction: async () => !result,
+    lockConnectionGeneration: async () => connectionGeneration,
   });
   const interactionResult = vi.fn(
     async (
@@ -229,6 +231,13 @@ function fixture() {
     request,
     params,
     headers,
+    revokeConnection: () => { connectionGeneration = "1"; },
+    restartLogin: () => {
+      result = false;
+      uid = "login-next-id";
+      cid = "authorization-next-id";
+      providerAccount = undefined;
+    },
     nextPrompt: (account = accountId) => {
       result = false;
       uid = "consent-id";
@@ -315,6 +324,34 @@ it("keeps Consent closed if first-party proof or the own-profile bootstrap canno
   expect(f.consent.getOrCreateChallenge).not.toHaveBeenCalled();
   expect(f.approve).not.toHaveBeenCalled();
   expect(await f.send(fields)).toBe(issuer + "/auth/login-id");
+});
+
+it("rejects an earlier signed-in Consent tab after revoke and permits fresh browser authorization", async () => {
+  const f = fixture();
+  const login = await f.show();
+  await f.send({ action: "login", csrf: login!.csrf });
+  f.nextPrompt();
+  const review = await f.show();
+  expect(review?.kind).toBe("CONSENT");
+  f.revokeConnection();
+  expect(await f.verifyProvider()).toBeNull();
+  expect(await f.send({ action: "allow", csrf: review!.csrf, consent: consentId })).toBeNull();
+  expect(f.consent.decideById).not.toHaveBeenCalled();
+  expect(f.approve).not.toHaveBeenCalled();
+  await f.show();
+  expect(f.res.writeHead).toHaveBeenLastCalledWith(403, { "Cache-Control": "no-store" });
+
+  f.restartLogin();
+  const restarted = await f.show();
+  expect(restarted?.kind).toBe("LOGIN");
+  await f.send({ action: "login", csrf: restarted!.csrf });
+  expect(await f.verifyProvider()).toEqual(binding);
+  f.nextPrompt();
+  const fresh = await f.show();
+  expect(await f.send({ action: "allow", csrf: fresh!.csrf, consent: consentId })).toBe(
+    issuer + "/auth/consent-id",
+  );
+  expect(f.approve).toHaveBeenCalledOnce();
 });
 
 it("returns denied Consent without issuing a provider grant", async () => {
