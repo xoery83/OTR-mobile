@@ -154,11 +154,29 @@ For existing connections, open the provider’s documented ChatGPT Plugins or Cl
 Do not embed an unverified deep link, install URL or prefilled prompt that claims
 automatic installation. Public users receive no temporary DEV connection steps.
 
+## Revoke access — Owner decision, 12 December 2026
+
+Keep the existing provider row and its normal destination. Expose **Revoke
+Access** as a separate action for supported provider entries in the shared
+Settings and Import panel. Use an account-scoped server capability to show
+the action. Older backends without that capability retain the existing row
+behavior. Localize the action and confirmation. The prompt
+identifies the selected provider, explains that its Trip.XO permissions will
+be removed, and allows cancellation before a request is sent. Preserve the
+active panel and Import draft.
+
+After a confirmed request, take the resulting status from the Auth-owned
+Reader for the same Account. Discard a response for a different or replaced
+Account. If the result is uncertain, show that the status could not be
+confirmed and reconcile by reading it. Do not automatically replay the
+mutation or mark it successful from local state. A new connection follows
+the normal OAuth flow. Provider-side Disconnect is a separate compatibility
+case and must be tested on its own.
+
 ## Account connection state
 
-Auth confirms no production Native Connected Client/Grant status Reader is READY.
-Its private online QA checker is not a Native status repository. Therefore show
-no Connected/Not connected/expired/Revoke status or action yet. An explanation
+Before the Native status Reader and Revoke Access decision, the private online
+QA checker alone did not support a connection status or revoke action. An explanation
 may say connection status is managed in the AI platform. Never persist a local
 connected boolean, AI token or inferred grant. Leaving the app/opening a link does
 not change OTR authentication, Trip ACL, business state or launch behavior.

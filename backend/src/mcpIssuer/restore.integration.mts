@@ -379,6 +379,106 @@ async function exerciseReconnect(source: IssuerAdapter) {
   console.log("PASS PostgreSQL reconnect serializes two issuers, rolls back replacement, and preserves pending Consent and peer tuples");
 }
 
+async function exerciseFirstPartyRevocation(source: IssuerAdapter, foreignSource: IssuerAdapter) {
+  const peer = createMcpIssuerPgAdapter({ ...options, pool: reconnectPeer });
+  const tuple = { accountId, clientId, resource };
+  const request = { ...tuple, policyHash: pin.policyHash };
+  const issued = await seedConnection(options.issuer, source);
+  const pending = await pendingExchange(source);
+  const pendingOnly = await pendingExchange(source);
+  const otherClient = await pendingExchange(source, { ...tuple, clientId: randomUUID() });
+  const otherAccount = await pendingExchange(source, { ...tuple, accountId: randomUUID() });
+  const otherResource = await pendingExchange(source, { ...tuple, resource: resource + "/peer" });
+  const foreign = await seedConnection(foreignIssuer, foreignSource);
+  for (const unrelated of [otherClient, otherAccount, otherResource]) await issueExchange(source, unrelated);
+
+  const sessionId = randomUUID();
+  const evidenceId = randomUUID();
+  const snapshot = { issuer: options.issuer, accountId, clientId, sessionId };
+  await fixtureOwner.query(
+    `INSERT INTO public.otr_mcp_managed_consents
+       (id, session_key, state, oauth_session, native_snapshot, policy, consent_expires_at)
+     VALUES ($1,$2,'SESSION_OPEN',$3,'{}','{}','infinity'),
+            ($4,NULL,'PENDING',$5,$5,$6,'infinity')`,
+    [randomUUID(), `${accountId}:${sessionId}`, JSON.stringify({ issuer: options.issuer, accountId, sessionId }),
+      evidenceId, JSON.stringify(snapshot), JSON.stringify({ policyHash: pin.policyHash })],
+  );
+
+  const refresh = new source.Adapter("RefreshToken");
+  const access = new source.Adapter("AccessToken");
+  const codes = new source.Adapter("AuthorizationCode");
+  const generation = () => source.transaction(() => source.lockConnectionGeneration(tuple));
+  await source.checkIssuanceSchema();
+  const permissions = await primary.query<{ write_consent: boolean; write_fence: boolean }>(
+    `SELECT has_table_privilege(current_user, 'public.otr_mcp_managed_consents', 'UPDATE') AS write_consent,
+            has_table_privilege(current_user, 'mcp_oauth_state.connection_revocations', 'UPDATE') AS write_fence`,
+  );
+  assert.deepEqual(permissions.rows, [{ write_consent: false, write_fence: false }]);
+  assert.equal(await generation(), "0");
+  await assert.rejects(source.transaction(async () => {
+    await source.revokeConnection(request, signal);
+    throw Error("fixture revoke rollback");
+  }), /fixture revoke rollback/);
+  assert.equal(await generation(), "0");
+  assert.equal((await refresh.find(issued.refresh))?.jti, issued.refresh);
+  assert.equal((await codes.find(pending.code))?.jti, pending.code);
+  assert.equal((await fixtureOwner.query("SELECT state FROM public.otr_mcp_managed_consents WHERE id=$1", [evidenceId])).rows[0]?.state, "PENDING");
+
+  let notifyReady!: () => void;
+  const ready = new Promise<void>((resolve) => { notifyReady = resolve; });
+  let commitIssue!: () => void;
+  const permitCommit = new Promise<void>((resolve) => { commitIssue = resolve; });
+  const issueResult = issueExchange(source, pending, {
+    afterIssue: async () => { notifyReady(); await permitCommit; },
+  });
+  await Promise.race([ready, issueResult]);
+  const revokeResult = peer.revokeConnection(request, signal);
+  try {
+    const deadline = Date.now() + 1_000;
+    let waiting = false;
+    do {
+      const result = await fixtureOwner.query<{ waiting: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+           WHERE application_name = 'mcp_reconnect_peer_fixture' AND wait_event_type = 'Lock') AS waiting`,
+      );
+      waiting = result.rows[0]?.waiting === true;
+      if (!waiting) await delay(10);
+    } while (!waiting && Date.now() < deadline);
+    assert(waiting, "revocation must wait for in-flight code exchange on the same tuple");
+  } finally {
+    commitIssue();
+    await Promise.all([issueResult, revokeResult]);
+  }
+
+  assert.equal(await generation(), "1");
+  await source.revokeConnection(request, signal);
+  assert.equal(await generation(), "2");
+  for (const affected of [issued, pending]) {
+    assert.equal(await access.find(affected.access), undefined);
+    assert.equal(await refresh.find(affected.refresh), undefined);
+  }
+  assert.equal(await codes.find(pending.code), undefined);
+  assert.equal(await codes.find(pendingOnly.code), undefined);
+  await assert.rejects(issueExchange(peer, pendingOnly), assert.AssertionError);
+  const consentStates = await fixtureOwner.query<{ state: string }>(
+    `SELECT state FROM public.otr_mcp_managed_consents
+     WHERE oauth_session->>'issuer'=$1 AND oauth_session->>'accountId'=$2
+       AND oauth_session->>'clientId'=$3 AND state IN ('APPROVED','PENDING')`,
+    [options.issuer, accountId, clientId],
+  );
+  assert.equal(consentStates.rowCount, 0);
+  assert.equal((await fixtureOwner.query("SELECT state FROM public.otr_mcp_managed_consents WHERE id=$1", [evidenceId])).rows[0]?.state, "REVOKED");
+  assert.equal((await fixtureOwner.query("SELECT 1 FROM auth.sessions WHERE id=$1 AND user_id=$2", [authSessionId, accountId])).rowCount, 1);
+  for (const unrelated of [otherClient, otherAccount, otherResource]) {
+    assert.equal((await refresh.find(unrelated.refresh))?.jti, unrelated.refresh);
+  }
+  assert.equal((await new foreignSource.Adapter("RefreshToken").find(foreign.refresh))?.jti, foreign.refresh);
+  const fresh = await pendingExchange(peer);
+  await issueExchange(peer, fresh);
+  assert.equal((await refresh.find(fresh.refresh))?.jti, fresh.refresh);
+  console.log("PASS PostgreSQL first-party revocation fences pending Consent and code exchange, rolls back atomically, and preserves normal App identity and peers");
+}
+
 try {
   await fixtureOwner.query(
     "INSERT INTO auth.users (id, is_anonymous) VALUES ($1,false)",
@@ -474,6 +574,7 @@ try {
     "PASS PostgreSQL restore fence revokes stale Native status and tokens, preserves peer issuer, and allows a fresh grant",
   );
   await exerciseReconnect(source);
+  await exerciseFirstPartyRevocation(source, foreignSource);
 } finally {
   await Promise.all([
     primary.end(),

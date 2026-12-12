@@ -25,6 +25,7 @@ const session = z.strictObject({
   csrf: opaque,
   flow: opaque,
   expiresAt: milliseconds,
+  connectionGeneration: z.string().regex(/^(0|[1-9][0-9]*)$/).optional(),
   identity: z
     .strictObject({
       accountId: z.uuid(),
@@ -70,6 +71,7 @@ type Store = {
   Adapter: new (model: "McpBrowserSession" | "Interaction") => BrowserAdapter;
   transaction<T>(work: () => Promise<T>): Promise<T>;
   lockInteraction(uid: string): Promise<boolean>;
+  lockConnectionGeneration(tuple: { accountId: string; clientId: string; resource: string }): Promise<string>;
 };
 
 type Consent = Pick<
@@ -317,10 +319,14 @@ export function createMcpIssuerBrowserSession(options: {
       ) {
         const params = parseParams(ctx.oidc.params);
         const expectedFlow = params && flow(ctx.oidc.entities.Interaction?.cid, params);
-        if (!expectedFlow) return null;
+        if (!params || !expectedFlow) return null;
         const data = await lookup(browserCookie(ctx.req));
         if (!data || data.flow !== expectedFlow || data.identity?.accountId !== accountId)
           return null;
+        if (!(await store.transaction(async () =>
+          (await store.lockConnectionGeneration({ accountId, clientId: params.client_id,
+            resource: params.resource })) === (data.connectionGeneration ?? "0"),
+        ))) return null;
         return live(data.identity, signal);
       }
 
@@ -432,14 +438,14 @@ export function createMcpIssuerBrowserSession(options: {
               if (info.prompt === "consent" && !bound)
                 return res.writeHead(403, { "Cache-Control": "no-store" }).end();
               const scope = bound && makeScope(info, bound);
-              const approved = scope && bound && (await readApproval(scope, bound));
-              const pending =
-                scope && bound && !approved
-                  ? await reviewed(scope, bound, AbortSignal.timeout(5000))
-                  : null;
-              const review = approved
-                ? { id: approved.evidenceId, expiresAt: approved.expiresAt }
-                : pending?.challenge;
+              const review = scope && bound && await store.transaction(async () => {
+                if ((await store.lockConnectionGeneration(scope)) !== (data.connectionGeneration ?? "0"))
+                  return null;
+                const approved = await readApproval(scope, bound);
+                return approved
+                  ? { id: approved.evidenceId, expiresAt: approved.expiresAt }
+                  : (await reviewed(scope, bound, AbortSignal.timeout(5000)))?.challenge;
+              });
               if (bound && !review)
                 return res.writeHead(403, { "Cache-Control": "no-store" }).end();
               const view: McpIssuerBrowserView = {
@@ -543,11 +549,13 @@ export function createMcpIssuerBrowserSession(options: {
                   signal.throwIfAborted();
                   if (profile.accountId !== binding.accountId || profile.ready !== true)
                     throw new McpIssuerIdentityUnavailable();
+                  const connectionGeneration = await store.lockConnectionGeneration(makeScope(info, binding));
                   const rotated = randomBytes(32).toString("base64url");
                   await save(rotated, {
                     ...current,
                     csrf: randomBytes(32).toString("base64url"),
                     identity: binding,
+                    connectionGeneration,
                   });
                   await adapter.destroy(decision.id);
                   const redirect = await finish({
@@ -574,6 +582,8 @@ export function createMcpIssuerBrowserSession(options: {
                   return restart.href;
                 }
                 const scope = makeScope(info, binding);
+                if ((await store.lockConnectionGeneration(scope)) !== (current.connectionGeneration ?? "0"))
+                  return null;
                 const consentId = z.uuid().safeParse(decision.form.get("consent")).data;
                 if (!consentId || decision.form.getAll("consent").length !== 1)
                   return null;

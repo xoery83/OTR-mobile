@@ -36,23 +36,38 @@ const responseFor = {
 };
 const disabled = () => new Response(null, { status: 503, headers });
 
-test("enabled probes only the configured TLS origins and fixed unsigned GET routes", async () => {
+test("enabled probes fixed unsigned routes and rejects unauthenticated revoke at both ingress points", async () => {
   const requests = [];
   const result = await checkCandidateIngress(config, "enabled", async (url, options) => {
-    assert.equal(options.method, "GET");
     assert.equal(options.credentials, "omit");
     assert.equal(options.redirect, "error");
-    assert.equal(options.headers, undefined);
     assert(options.signal instanceof AbortSignal);
-    requests.push(url);
+    if (options.method === "POST") {
+      assert.match(url, /\/mcp\/connections$/);
+      assert.deepEqual(options.headers, { "Content-Type": "application/json" });
+      assert.deepEqual(JSON.parse(options.body), { provider: "claude" });
+    } else {
+      assert.equal(options.method, "GET");
+      assert.equal(options.headers, undefined);
+      assert.equal(options.body, undefined);
+    }
+    requests.push([options.method, url]);
     return responseFor[url]();
   });
-  assert.deepEqual(requests, Object.keys(responseFor));
-  assert.equal(result.checks.length, 7);
+  const expected = Object.keys(responseFor).flatMap((url) =>
+    url.endsWith("/mcp/connections") ? [["GET", url], ["POST", url]] : [["GET", url]],
+  );
+  assert.deepEqual(requests, expected);
+  assert.equal(result.checks.length, 9);
+  await assert.rejects(checkCandidateIngress(config, "enabled", (url, options) =>
+    options.method === "POST" && url.startsWith(config.appApi)
+      ? new Response(null, { status: 405, headers })
+      : responseFor[url](),
+  ), /app_native_revoke_authentication: Unexpected HTTP status 405/);
 });
 
 test("disabled requires closed non-cacheable routes and rejects leaked bodies", async () => {
-  assert.equal((await checkCandidateIngress(config, "disabled", disabled)).checks.length, 6);
+  assert.equal((await checkCandidateIngress(config, "disabled", disabled)).checks.length, 8);
   await assert.rejects(
     checkCandidateIngress(config, "disabled", () => new Response("redacted fixture", { status: 503, headers })),
     /issuer_health: Invalid contract response/,

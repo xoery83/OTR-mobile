@@ -54,6 +54,70 @@ async function fixture() {
 }
 
 describe("MCP issuer Supabase identity continuity", () => {
+  it("revokes only the registered provider of the verified first-party Account", async () => {
+    const f = await fixture();
+    const resource = "https://resource.example.invalid/mcp";
+    const clientId = "595cdee9-4693-4f97-9528-02439793ff01";
+    const revoke = vi.fn(async () => {});
+    const readConnections = vi.fn(async (account: string) => ({
+      accountId: account,
+      providers: { chatgpt: "REVOKED", claude: "UNAVAILABLE" } as const,
+    }));
+    const host = createMcpIssuerResourceHost({
+      issuer: "https://issuer.example.invalid",
+      resource,
+      identity: f.identity,
+      authorizer: Object.assign(vi.fn(), { observeSuccessfulRead: vi.fn() }),
+      operationApproval: { prepare: vi.fn(), check: vi.fn() },
+      riskAdmission: vi.fn(),
+      enabled: () => true,
+      readConnections,
+      connectionRevocation: { clients: { chatgpt: clientId }, revoke },
+    });
+    const firstParty = await f.token();
+    const post = (body: unknown, token?: string, query = "", contentType = "application/json") =>
+      host(new Request(resource + "/connections" + query, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": contentType, ...(token && { Authorization: "Bearer " + token }) },
+      }));
+    expect((await post({ provider: "chatgpt" }))?.status).toBe(401);
+    expect((await post({ provider: "chatgpt" }, "opaque-mcp-access-token"))?.status).toBe(401);
+    expect((await post({ provider: "google" }, firstParty))?.status).toBe(400);
+    expect((await post({ provider: "claude" }, firstParty))?.status).toBe(400);
+    expect((await post({ provider: "chatgpt", accountId: otherAccount }, firstParty))?.status).toBe(400);
+    expect((await post({ provider: "chatgpt" }, firstParty, "", "application/jsonp"))?.status).toBe(415);
+    expect(await post({ provider: "chatgpt" }, firstParty, "?provider=claude")).toBeNull();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(readConnections).not.toHaveBeenCalled();
+
+    revoke.mockRejectedValueOnce(Error("transaction rolled back"));
+    expect((await post({ provider: "chatgpt" }, firstParty))?.status).toBe(503);
+    expect(readConnections).not.toHaveBeenCalled();
+    const response = await post({ provider: "chatgpt" }, firstParty, "", "Application/JSON; charset=utf-8");
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(revoke).toHaveBeenLastCalledWith(accountId, clientId, expect.any(AbortSignal));
+    expect(await response?.json()).toEqual({
+      accountId,
+      providers: { chatgpt: "REVOKED", claude: "UNAVAILABLE" },
+      revocableProviders: ["chatgpt"],
+    });
+    readConnections.mockRejectedValueOnce(Object.assign(Error("readback unavailable"), { status: 401 }));
+    expect((await post({ provider: "chatgpt" }, firstParty))?.status).toBe(503);
+    expect(revoke).toHaveBeenCalledTimes(3);
+    const read = (capabilities?: string) => host(new Request(resource + "/connections", {
+      headers: {
+        Authorization: "Bearer " + firstParty,
+        ...(capabilities && { "X-Trip-XO-MCP-Connection-Capabilities": capabilities }),
+      },
+    }));
+    const legacy = { accountId, providers: { chatgpt: "REVOKED", claude: "UNAVAILABLE" } };
+    expect(await (await read())?.json()).toEqual(legacy);
+    expect(await (await read("2"))?.json()).toEqual(legacy);
+    expect(await (await read("1"))?.json()).toEqual({ ...legacy, revocableProviders: ["chatgpt"] });
+  });
+
   it("never forwards an opaque MCP token from the Native Reader to Supabase", async () => {
     const f = await fixture();
     const resource = "https://resource.example.invalid/mcp";

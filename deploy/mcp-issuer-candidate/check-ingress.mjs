@@ -49,11 +49,15 @@ export async function checkCandidateIngress(config, mode, send = fetch) {
     throw Error("Choose either the disabled or enabled check.");
   const { issuer, resource, appReader, resourceReader, protectedMetadata } = preflightTargets(config);
   const checks = [];
-  async function check(label, url, expected, inspect) {
+  async function check(label, url, expected, inspect, method = "GET") {
     let response;
     try {
       response = await send(url, {
-        method: "GET",
+        method,
+        ...(method === "POST" ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: "claude" }),
+        } : {}),
         redirect: "error",
         credentials: "omit",
         signal: AbortSignal.timeout(10000),
@@ -91,8 +95,11 @@ export async function checkCandidateIngress(config, mode, send = fetch) {
   const jwks = issuer + "/jwks";
   async function checkReaders(status) {
     await check("resource_native_reader", resourceReader, status, closedResponse);
-    if (appReader !== resourceReader)
+    await check("resource_native_revoke_authentication", resourceReader, status, closedResponse, "POST");
+    if (appReader !== resourceReader) {
       await check("app_native_reader", appReader, status, closedResponse);
+      await check("app_native_revoke_authentication", appReader, status, closedResponse, "POST");
+    }
   }
   if (mode === "disabled") {
     await check("issuer_health", issuer + "/healthz", 503, closedResponse);

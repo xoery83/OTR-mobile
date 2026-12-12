@@ -220,6 +220,12 @@ export function createMcpIssuerCandidate({
       approvalPage: browserAssets.approvalPage(resourceOrigin),
       enabled,
       readConnections: readback.readConnections,
+      connectionRevocation: {
+        clients: nativeClients,
+        revoke: (accountId, clientId, signal) => store.revokeConnection({
+          accountId, clientId, resource, policyHash: pin.policyHash,
+        }, signal),
+      },
     }),
     pruneExpired: store.pruneExpired,
   };

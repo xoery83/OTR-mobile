@@ -98,7 +98,7 @@ Run the first command after the candidate is mounted in its approved disabled st
 
 The mounted module can import the existing Trip, Core, Metadata and approval connection factories from the image API. Supply `supabaseGateway.config` with the isolated URL and secret references, and `supabaseGateway.pin` with the independently approved isolated Auth issuer and protected origins from the deployment record. The launcher builds the candidate Gateway and checks its Auth issuer against the identity configuration before creating database pools. The isolation origin must match Auth Discovery and the data client, and must be distinct from Shared DEV and the environment's listed protected Supabase origins. The Gateway rejects foreign requests and redirects before sending project credentials. Supply the isolated Backend business ports through `resourcePorts.dependencies`. The launcher provides the isolated Gateway. The existing Shared DEV gateway stays under its current environment pin. The policy pin must include the same 103 Capability IDs exported by `betaCapabilities` and must be approved for the exact candidate Resource. Point the Consent service at that same policy and issuer.
 
-Apply `20261211000100_mcp_oauth_issuer_state.sql`, `20261211000200_mcp_oauth_issuer_observations.sql` and `20261212000100_mcp_oauth_grant_issuance.sql` in order to an approved isolated database, followed by `identityAuthority.sql`, `connectionObservationAuthority.sql` and `writeAuthority.sql` after the owning role and Consent tables exist. Apply `expenseWriteAuthority.sql`, `expenseCommitEvidenceAuthority.sql`, `paymentRecordWriteAuthority.sql` and `expenseResolutionWriteAuthority.sql` in that order to install the private Payment Record and typed chain resolution delegates for the same Expense principal. Qualify the original decision and revision, exact journal replay and cross-Expense key refusal before enabling the candidate. If identity is installed by `supabase_admin` and the connection snapshot is installed by `postgres`, verify that the identity function grants EXECUTE to `postgres` as the snapshot definer. For an existing isolated installation with that exact ownership and a missing grant, apply the final identity grant as `supabase_admin` and rerun the connection Reader with the scoped runtime role. Confirm independent data, index, signing, cookie and approval secrets. With issuance disabled, verify that both listeners return 503 and no MCP data is served. Qualify the owning dependency readiness directly. Enable the instance behind the isolated ingress, verify `/healthz` returns 204 and verify protected-resource metadata before opening access to approved test clients. Keep the disabled state recoverable without rotating or reusing legacy secrets.
+Apply `20261211000100_mcp_oauth_issuer_state.sql`, `20261211000200_mcp_oauth_issuer_observations.sql` and `20261212000100_mcp_oauth_grant_issuance.sql` in order to an approved isolated database, followed by `identityAuthority.sql`, `connectionObservationAuthority.sql` and `writeAuthority.sql` after the owning role and Consent tables exist. Apply `20261212000200_mcp_connection_revocation.sql` after the owning Consent table is present and before enabling either first-party connection operation. Apply `expenseWriteAuthority.sql`, `expenseCommitEvidenceAuthority.sql`, `paymentRecordWriteAuthority.sql` and `expenseResolutionWriteAuthority.sql` in that order to install the private Payment Record and typed chain resolution delegates for the same Expense principal. Qualify the original decision and revision, exact journal replay and cross-Expense key refusal before enabling the candidate. If identity is installed by `supabase_admin` and the connection snapshot is installed by `postgres`, verify that the identity function grants EXECUTE to `postgres` as the snapshot definer. For an existing isolated installation with that exact ownership and a missing grant, apply the final identity grant as `supabase_admin` and rerun the connection Reader with the scoped runtime role. Confirm independent data, index, signing, cookie and approval secrets. With issuance disabled, verify that both listeners return 503 and no MCP data is served. Qualify the owning dependency readiness directly. Enable the instance behind the isolated ingress, verify `/healthz` returns 204 and verify protected-resource metadata before opening access to approved test clients. Keep the disabled state recoverable without rotating or reusing legacy secrets.
 
 During the isolated OAuth browser login, the candidate verifies the first-party Auth proof and runs the existing first-party Account profile bootstrap before advancing to Consent. This initializes only the current Account's own profile under RLS and does not grant MCP permissions. If the user declines Consent, the Account profile remains and no OAuth Grant is issued. An unverified profile prevents the browser interaction from advancing. Existing profiles are preserved.
 
@@ -229,6 +229,30 @@ column. Drain the previous issuer before enabling
 this code for the same state database so all code exchanges share the same
 lock order and replacement rule. An application rollback may retain the
 additive column and index. It does not restore any retired credentials.
+
+### First-party Revoke Access
+
+Forward the exact `/mcp/connections` path for both GET and POST from the
+approved isolated App API origin directly to the candidate Resource listener.
+The ordinary Hosted App route has a zero-body cap for this path. Run
+`check-ingress.mjs` to verify each unauthorized POST is rejected with 401
+while enabled, or 503 while disabled.
+
+Drain all old issuer and browser nodes before exposing server capability or
+handling a revoke. A rollback must preserve generation checks, or keep
+authorization and token issuance closed until old browser interactions are
+fenced or expired. Keep durable revocation state and retired Grant artifacts.
+After an uncertain POST response, read the authoritative state before
+considering a new deliberate revoke. A deliberate new request targets the
+current authorization.
+
+First verify that an unauthenticated POST is denied. Then use a real first-party
+synthetic session and confirm a scoped Revoke Access while two provider
+authorizations exist. Read back the selected provider, the peer provider
+and the user's Native session. Prove the old selected bearer and Refresh
+Token are denied and confirm a fresh Consent can bind a different valid
+Grant. Check both Native entrances and Import draft retention. Continue
+provider-side Disconnect verification separately.
 
 ### Revocation response diagnostics
 

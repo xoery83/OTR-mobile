@@ -19,6 +19,8 @@ const grantModels = new Set([
 ]);
 const artifacts = "mcp_oauth_state.artifacts";
 const bindings = "mcp_oauth_state.grant_bindings";
+const connectionRevocations = "mcp_oauth_state.connection_revocations";
+type ConnectionTuple = Omit<McpIssuerGrantKey, "grantId">;
 const models = new Set([
   "Grant",
   "Session",
@@ -183,6 +185,36 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
       [issuer, grantKey],
     );
     if (result.rowCount === 1) lease.exchangeGrantKeys.add(grantKey);
+  }
+
+  async function lockConnectionGeneration({ accountId, clientId, resource }: ConnectionTuple) {
+    if (!connection.getStore()?.open)
+      throw Error("MCP_ISSUER_STATE_TRANSACTION_REQUIRED");
+    const tuple = [issuer, accountId, clientId, resource];
+    await query(
+      `SELECT pg_advisory_xact_lock(hashtextextended(
+         jsonb_build_array('mcp-code-exchange', $1::text, $2::uuid, $3::text, $4::text)::text, 0))`,
+      tuple,
+    );
+    const result = await query<{ generation: string }>(
+      `SELECT generation::text FROM ${connectionRevocations}
+       WHERE issuer = $1 AND account_id = $2::uuid AND client_id = $3 AND resource = $4`,
+      tuple,
+    );
+    return result.rows[0]?.generation ?? "0";
+  }
+
+  async function revokeConnection(
+    { accountId, clientId, resource, policyHash }: ConnectionTuple & { policyHash: string },
+    signal: AbortSignal,
+  ) {
+    await transaction(async () => {
+      signal.throwIfAborted();
+      await query("SELECT mcp_oauth_state.mcp_revoke_connection($1,$2::uuid,$3,$4,$5)", [
+        issuer, accountId, clientId, resource, policyHash,
+      ]);
+      signal.throwIfAborted();
+    });
   }
 
   async function completeCodeExchange({ grantId, accountId, clientId, resource }: McpIssuerGrantKey) {
@@ -440,8 +472,17 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
     transaction,
     grantBindings,
     completeCodeExchange,
+    lockConnectionGeneration,
+    revokeConnection,
     async checkIssuanceSchema() {
       await query(`SELECT issued_at FROM ${artifacts} WHERE false`, []);
+      await query(`SELECT generation FROM ${connectionRevocations} WHERE false`, []);
+      const result = await query<{ allowed: boolean }>(
+        `SELECT has_function_privilege(current_user,
+           'mcp_oauth_state.mcp_revoke_connection(text,uuid,text,text,text)', 'EXECUTE') AS allowed`,
+        [],
+      );
+      if (result.rows[0]?.allowed !== true) throw Error("MCP_ISSUER_CONNECTION_REVOKE_UNAVAILABLE");
     },
     pruneExpired,
     revokeRestoredIssuerState,

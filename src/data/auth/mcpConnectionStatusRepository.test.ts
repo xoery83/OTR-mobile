@@ -1,14 +1,17 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
+import { mcpConnectionsSchema } from "./mcpConnectionStatus";
 import {
   readMcpConnectionStatus,
   readSavedMcpConnectionStatus,
+  revokeMcpConnection,
 } from "./mcpConnectionStatusRepository";
 
 const fixture = vi.hoisted(() => ({
   accountId: "11111111-1111-4111-8111-111111111111",
   rows: new Map<string, string>(),
   get: vi.fn(),
+  post: vi.fn(),
 }));
 
 vi.mock("expo-secure-store", () => ({
@@ -19,7 +22,7 @@ vi.mock("./authRepository", () => ({
   requireAdoptedUserId: async () => fixture.accountId,
 }));
 vi.mock("@/data/api/authenticatedClient", () => ({
-  createAuthenticatedApiClient: () => ({ get: fixture.get }),
+  createAuthenticatedApiClient: () => ({ get: fixture.get, post: fixture.post }),
 }));
 
 const primary = "11111111-1111-4111-8111-111111111111";
@@ -30,6 +33,7 @@ beforeEach(() => {
   fixture.accountId = primary;
   fixture.rows.clear();
   fixture.get.mockReset();
+  fixture.post.mockReset();
 });
 it("keeps prior confirmations scoped per Account, and replaces one only on a verified result", async () => {
   const signal = new AbortController().signal;
@@ -38,14 +42,14 @@ it("keeps prior confirmations scoped per Account, and replaces one only on a ver
       accountId: fixture.accountId,
       providers: { chatgpt, claude: "UNAVAILABLE" },
     });
-    return await readMcpConnectionStatus(scope(), signal);
+    return (await readMcpConnectionStatus(scope(), signal)).providers;
   };
   expect(await readSavedMcpConnectionStatus(scope())).toBeUndefined();
   expect((await observe("UNKNOWN")).chatgpt).toBe("UNKNOWN");
-  expect((await readSavedMcpConnectionStatus(scope()))?.chatgpt).toBe("UNKNOWN");
+  expect((await readSavedMcpConnectionStatus(scope()))?.providers.chatgpt).toBe("UNKNOWN");
   expect((await observe("CONNECTED")).chatgpt).toBe("CONNECTED");
   expect((await observe("UNAVAILABLE")).chatgpt).toBe("UNAVAILABLE");
-  expect((await readSavedMcpConnectionStatus(scope()))?.chatgpt).toBe("CONNECTED");
+  expect((await readSavedMcpConnectionStatus(scope()))?.providers.chatgpt).toBe("CONNECTED");
 
   const oldScope = scope();
   fixture.accountId = secondary;
@@ -56,9 +60,9 @@ it("keeps prior confirmations scoped per Account, and replaces one only on a ver
 
   fixture.accountId = primary;
   advanceAccountGeneration();
-  expect((await readSavedMcpConnectionStatus(scope()))?.chatgpt).toBe("CONNECTED");
+  expect((await readSavedMcpConnectionStatus(scope()))?.providers.chatgpt).toBe("CONNECTED");
   expect((await observe("REVOKED")).chatgpt).toBe("REVOKED");
-  expect((await readSavedMcpConnectionStatus(scope()))?.chatgpt).toBe("REVOKED");
+  expect((await readSavedMcpConnectionStatus(scope()))?.providers.chatgpt).toBe("REVOKED");
   expect(fixture.get).toHaveBeenCalledTimes(5);
 });
 
@@ -69,8 +73,8 @@ it("returns and saves Reader evidence with the React Native AbortSignal API", as
   const providers = { chatgpt: "CONNECTED", claude: "UNAVAILABLE" };
   fixture.get.mockResolvedValueOnce({ accountId: primary, providers });
 
-  await expect(readMcpConnectionStatus(scope(), controller.signal)).resolves.toEqual(providers);
-  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual(providers);
+  await expect(readMcpConnectionStatus(scope(), controller.signal)).resolves.toEqual({ accountId: primary, providers });
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual({ accountId: primary, providers });
 });
 
 it("discards a Reader response when the sheet closes before it resolves", async () => {
@@ -88,4 +92,115 @@ it("discards a Reader response when the sheet closes before it resolves", async 
     "MCP_CONNECTION_REQUEST_ABORTED",
   );
   expect(fixture.rows.size).toBe(0);
+});
+
+it("uses the same first-party connection endpoint and replaces only verified status", async () => {
+  const { signal } = new AbortController();
+  fixture.get.mockResolvedValueOnce({
+    accountId: primary, providers: { chatgpt: "CONNECTED", claude: "CONNECTED" },
+  });
+  await readMcpConnectionStatus(scope(), signal);
+  fixture.post.mockResolvedValueOnce({
+    accountId: primary, providers: { chatgpt: "REVOKED", claude: "UNKNOWN" },
+    revocableProviders: ["chatgpt", "claude"],
+  });
+  await expect(revokeMcpConnection(scope(), "chatgpt", signal)).resolves.toEqual({
+    accountId: primary, providers: { chatgpt: "REVOKED", claude: "UNKNOWN" },
+    revocableProviders: ["chatgpt", "claude"],
+  });
+  expect(fixture.post).toHaveBeenCalledExactlyOnceWith(
+    "/mcp/connections", { provider: "chatgpt" }, expect.anything(),
+  );
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual({
+    accountId: primary, providers: { chatgpt: "REVOKED", claude: "CONNECTED" },
+    revocableProviders: ["chatgpt", "claude"],
+  });
+});
+
+it("qualifies GET capabilities explicitly and clears cached support on legacy readback", async () => {
+  const { signal } = new AbortController();
+  const legacy = { accountId: primary, providers: { chatgpt: "CONNECTED", claude: "UNKNOWN" } };
+  const supported = { ...legacy, revocableProviders: ["claude"] };
+  expect(mcpConnectionsSchema.parse(legacy).revocableProviders).toBeUndefined();
+  expect(mcpConnectionsSchema.parse(supported).revocableProviders).toEqual(["claude"]);
+  expect(mcpConnectionsSchema.safeParse({ ...legacy, revocableProviders: ["gemini"] }).success)
+    .toBe(false);
+  fixture.get.mockResolvedValueOnce(supported).mockResolvedValueOnce(legacy);
+
+  await expect(readMcpConnectionStatus(scope(), signal)).resolves.toEqual(supported);
+  expect(fixture.get).toHaveBeenCalledExactlyOnceWith(
+    "/mcp/connections", mcpConnectionsSchema, { "X-Trip-XO-MCP-Connection-Capabilities": "1" },
+  );
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual(supported);
+  await expect(readMcpConnectionStatus(scope(), signal)).resolves.toEqual(legacy);
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual(legacy);
+});
+
+it("does not repeat an uncertain POST or restore its old connected badge", async () => {
+  const { signal } = new AbortController();
+  fixture.get.mockResolvedValueOnce({
+    accountId: primary, providers: { chatgpt: "CONNECTED", claude: "CONNECTED" },
+  });
+  await readMcpConnectionStatus(scope(), signal);
+  fixture.post.mockRejectedValueOnce(Error("response lost"));
+  await expect(revokeMcpConnection(scope(), "claude", signal)).rejects.toThrow("response lost");
+  expect(fixture.post).toHaveBeenCalledOnce();
+  expect(fixture.get).toHaveBeenCalledOnce();
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toEqual({
+    accountId: primary, providers: { chatgpt: "CONNECTED", claude: "UNKNOWN" },
+  });
+});
+
+it("discards a revocation response after the active Account changes", async () => {
+  const { signal } = new AbortController();
+  fixture.post.mockImplementationOnce(async () => {
+    fixture.accountId = secondary;
+    advanceAccountGeneration();
+    return { accountId: primary, providers: { chatgpt: "REVOKED", claude: "UNKNOWN" } };
+  });
+  await expect(revokeMcpConnection(scope(), "chatgpt", signal)).rejects.toThrow();
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toBeUndefined();
+});
+
+it.each(["REVOKED", "UNKNOWN"] as const)("fences stale GET evidence across a revoke that ends %s", async (terminal) => {
+  const { signal } = new AbortController();
+  const connected = {
+    accountId: primary,
+    providers: { chatgpt: "CONNECTED", claude: "CONNECTED" },
+    revocableProviders: ["chatgpt", "claude"],
+  };
+  fixture.get.mockResolvedValueOnce(connected);
+  await readMcpConnectionStatus(scope(), signal);
+  let finishRead!: (value: unknown) => void;
+  fixture.get.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
+  const stale = expect(readMcpConnectionStatus(scope(), signal)).rejects.toThrow(
+    "MCP_CONNECTION_READ_SUPERSEDED",
+  );
+  await vi.waitFor(() => expect(fixture.get).toHaveBeenCalledTimes(2));
+
+  let finishRevoke!: (value: unknown) => void;
+  let loseRevokeResponse!: (error: Error) => void;
+  fixture.post.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finishRevoke = resolve;
+    loseRevokeResponse = reject;
+  }));
+  const mutation = revokeMcpConnection(scope(), "chatgpt", signal);
+  const outcome = terminal === "REVOKED"
+    ? expect(mutation).resolves.toMatchObject({ providers: { chatgpt: terminal } })
+    : expect(mutation).rejects.toThrow("response lost");
+  await vi.waitFor(() => expect(fixture.post).toHaveBeenCalledOnce());
+  await expect(readMcpConnectionStatus(scope(), signal)).rejects.toThrow("MCP_CONNECTION_READ_SUPERSEDED");
+  expect(fixture.get).toHaveBeenCalledTimes(2);
+
+  if (terminal === "REVOKED") {
+    finishRevoke({ ...connected, providers: { ...connected.providers, chatgpt: terminal } });
+  } else {
+    loseRevokeResponse(new Error("response lost"));
+  }
+  await outcome;
+  finishRead(connected);
+  await stale;
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toMatchObject({
+    providers: { chatgpt: terminal, claude: "CONNECTED" },
+  });
 });
