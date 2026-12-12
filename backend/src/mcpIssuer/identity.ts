@@ -1,4 +1,4 @@
-import { errors, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { decodeJwt, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import {
   classifySupabaseAuthAccount,
@@ -143,6 +143,13 @@ export function createSupabaseMcpIdentity(options: {
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
     )
       return null;
+
+    // Reject foreign issuers before key selection. Only verified claims can bind a login.
+    try {
+      if (decodeJwt(token).iss !== issuer.href) return null;
+    } catch {
+      return null;
+    }
 
     const boundary = createRequestBoundary(5000, signal);
     try {

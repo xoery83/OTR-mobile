@@ -33,9 +33,10 @@ async function fixture() {
   const readContinuity = vi.fn<
     Parameters<typeof createSupabaseMcpIdentity>[0]["readContinuity"]
   >(async () => "ACTIVE");
+  const key = vi.fn(async () => publicKey);
   const identity = createSupabaseMcpIdentity({
     issuer,
-    key: async () => publicKey,
+    key,
     publishableKey: "sb_publishable_local_fixture",
     readContinuity,
     request,
@@ -45,6 +46,7 @@ async function fixture() {
   return {
     identity,
     token,
+    key,
     request,
     readContinuity,
     advance: (ms: number) => {
@@ -118,7 +120,7 @@ describe("MCP issuer Supabase identity continuity", () => {
     expect(await (await read("1"))?.json()).toEqual({ ...legacy, revocableProviders: ["chatgpt"] });
   });
 
-  it("never forwards an opaque MCP token from the Native Reader to Supabase", async () => {
+  it("rejects MCP credentials at the Native Reader before reaching Supabase", async () => {
     const f = await fixture();
     const resource = "https://resource.example.invalid/mcp";
     const readConnections = vi.fn(async (account: string) => ({
@@ -139,6 +141,17 @@ describe("MCP issuer Supabase identity continuity", () => {
       headers: { Authorization: "Bearer " + token },
     }));
     expect((await read("opaque-mcp-access-token"))?.status).toBe(401);
+    const { privateKey } = await generateKeyPair("ES256");
+    const mcpIdToken = await new SignJWT({})
+      .setIssuer("https://issuer.example.invalid")
+      .setAudience("claude-client")
+      .setSubject(accountId)
+      .setIssuedAt(startTime / 1000)
+      .setExpirationTime(startTime / 1000 + 60)
+      .setProtectedHeader({ alg: "ES256", typ: "JWT", kid: "mcp-signing-key" })
+      .sign(privateKey);
+    expect((await read(mcpIdToken))?.status).toBe(401);
+    expect(f.key).not.toHaveBeenCalled();
     expect(f.request).not.toHaveBeenCalled();
     expect(readConnections).not.toHaveBeenCalled();
     const reply = await read(await f.token());
