@@ -24,7 +24,7 @@ items keep their own verdicts and acceptance requirements.
 | Dimension | Current verdict | What closes the gate |
 | --- | --- | --- |
 | MCP-AUTH-V2 infrastructure | `AUTH_V2_NO_GO` | Sydney routed shutdown, restart and pinned rollback passed. The synthetic backup restore/fence passed on the Sydney database image. Complete the routed fence rehearsal before reopening traffic. Record credential isolation across MCP, App APIs, PostgREST and Storage/RLS. Verify key rotation, ingress redaction, alerting, Writer recovery, and ordinary Native Apple, Google, OTP, API and offline compatibility. Finish legacy reauthorization and the minimal real-client safety and Consumer regression. [Security record](SEC01_MCP_AUTH_V2.md) · [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) |
-| Consumer platform and experience | `CONSUMER_UX_NO_GO` | Two calibrated Claude Disconnect checks are complete. The platform limitation and proposed user guidance await an Owner decision. App-first setup and independent ChatGPT private distribution stay in this Programme gate. [Consumer E2E](MCP_CONSUMER_TASK_E2E.md) |
+| Consumer platform and experience | `CONSUMER_UX_NO_GO` | Two calibrated Claude Disconnect checks are complete. The Owner accepted the platform limitation with first-party revoke guidance. App-first setup and independent ChatGPT private distribution stay in this Programme gate. [Consumer E2E](MCP_CONSUMER_TASK_E2E.md) |
 | Common business capabilities | `BUSINESS_ACCEPTANCE_NO_GO` | Use the frozen 103-row matrix. Where the owning execution path and permissions match, reuse historical, automated, real Handler, independent database and Native evidence. Batch remaining coverage by execution path, with ChatGPT primary and Claude covering platform differences. An evidence gap alone leaves implementation status undetermined. Settlement remains read-only and the approved Beta scope applies. [Existing acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md) |
 | Sydney Shared DEV cutover | `DEPLOY_NO_GO` | Require the OAuth candidate evidence and explicit handling of any platform safety limitation. The separate Programme verdicts do not automatically gate OAuth architecture closure. The Owner separately authorizes the actual cutover, protected Supabase changes and any migration of existing grants or users. |
 
@@ -39,12 +39,15 @@ authority live. The edge observation could not establish what Anthropic sent.
 The first-party revoke invalidated the Claude credentials while the ChatGPT peer
 retained authority. [Live evidence](MCP_CONSUMER_TASK_E2E.md#claude-disconnect-after-revocation-discovery-correction)
 
-Owner decision for Consumer UX acceptance: whether to accept that residual
-platform behavior with a visible first-party revoke instruction. Suggested
-copy: “To remove Claude’s access to your Trip.XO account, open Trip.XO →
-AI Connections → Claude → Revoke Access.” The shared first-party action is
-available for configured AI clients. Investigation can resume with new
-platform delivery evidence or a verified Trip.XO revocation fault.
+On 12 December 2026 the Owner accepted the residual platform behavior for
+the OAuth architecture goal. The shared AI Connections panel tells users
+that third-party disconnect may leave account access active and points to
+Trip.XO's existing **Revoke access** action. Trip.XO first-party revoke and
+cross-client isolation retain their existing acceptance requirements.
+Claude platform revocation remains unverified. Further Disconnect testing
+requires a relevant platform change or new server evidence. Claude
+zero-configuration setup and independent ChatGPT private distribution remain
+Beta Programme acceptance items.
 
 ## Evidence required before a switch
 

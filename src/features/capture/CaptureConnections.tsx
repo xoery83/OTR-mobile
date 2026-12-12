@@ -316,6 +316,11 @@ function AiConnectionOptions() {
           );
         })}
       </View>
+      <UiText style={styles.detail}>
+        {t(current?.accountId && revocableProviders?.length
+          ? "capture.connections.disconnectNoticeWithRevoke"
+          : "capture.connections.disconnectNotice")}
+      </UiText>
       {currentRevocation?.state === "unconfirmed" && (
         <UiText accessibilityRole="alert" style={styles.detail}>
           {t("capture.connections.revokeUnconfirmed")}

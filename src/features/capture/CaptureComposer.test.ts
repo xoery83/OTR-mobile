@@ -934,6 +934,8 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED"));
   expect(state.readConnectionStatus).not.toHaveBeenCalled();
 
+  expect(renderConnections()).toContain(t("capture.connections.disconnectNotice"));
+  expect(renderConnections()).not.toContain(t("capture.connections.disconnectNoticeWithRevoke"));
   expect(renderConnections()).not.toContain(t("capture.connections.currentAccount", { account: "QA" }));
   expect(renderConnections()).not.toContain(t("capture.connections.refresh"));
   expect(renderConnections()).not.toContain(t("capture.connections.status.REVOKED"));
@@ -1105,6 +1107,7 @@ it.each([
       renderConnections();
       expect(action()?.disabled).toBe(false);
     });
+    expect(renderConnections()).toContain(t("capture.connections.disconnectNoticeWithRevoke"));
     expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.UNKNOWN"));
     expect(provider(t("capture.connections.revokeAction", { provider: "Gemini" }))).toBeUndefined();
     expect(provider(t("capture.connections.revokeAction", { provider: "ChatGPT" }))).toBeUndefined();
