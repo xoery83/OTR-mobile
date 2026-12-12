@@ -78,6 +78,8 @@ const keySchema = z.uuid();
 const operationIdentityHint =
   "Use the same UUID for idempotencyKey and the operation identity in call.request.operationId or call.request.envelope.idempotencyKey, when present. Preserve that UUID across PREVIEW, APPLY and recovery.";
 const operationKeySchema = keySchema.describe(operationIdentityHint);
+const expenseParticipantSnapshotHint =
+  " For participants in the current authorized Trip roster, use each verified ledgerMemberId as memberId. Copy its nonblank displayName into displayNameSnapshot. When the display name is blank, use that same verified ledgerMemberId internally as the snapshot and refer to the person by their role or as an unnamed traveler in the conversation. Never invent a name or substitute an unverified identifier.";
 const action = {
   idempotencyKey: operationKeySchema,
   mode: z.enum(["PREVIEW", "APPLY"]).default("PREVIEW"),
@@ -701,6 +703,9 @@ export function createBetaMcpHandler(
             (options.riskBasedWrites &&
             (name === "create_trip_item" || name === "update_trip_item")
               ? " P5 identity_state v1 allows explicit UNKNOWN/null facts and explicitly unnumbered NOT_APPLICABLE service_number; do not invent operator or service facts. Enrich the same Item and opaque service key under current CAS; tentative service facts never imply Booking or Ticket confirmation."
+              : "") +
+            (options.riskBasedWrites && (name === "expense_create" || name === "expense_update")
+              ? expenseParticipantSnapshotHint
               : "") +
             (name === "ledger_history"
               ? " Current History is discriminated by targetKind; Personal Payment events preserve original PostgreSQL snapshot JSON text, never an expenseId."

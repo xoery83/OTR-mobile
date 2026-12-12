@@ -390,6 +390,12 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
     expect(update?._meta).toMatchObject({
       authorizationPolicyVersion: "otr.mcp-beta.risk/1.1.0",
     });
+    for (const name of ["expense_create", "expense_update"]) {
+      const expenseWrite = tools.tools.find((tool) => tool.name === name);
+      expect(expenseWrite?.description).toContain(
+        "When the display name is blank, use that same verified ledgerMemberId internally",
+      );
+    }
     const createTool = tools.tools.find((t) => t.name === "create_trip_item");
     expect(createTool?.description).toContain(
       "quality UNKNOWN, basis DERIVED_CIVIL and civil_resolution PENDING",
