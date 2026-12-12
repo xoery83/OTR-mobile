@@ -152,6 +152,19 @@ isolated Auth database. The malformed domain did not resolve during the
 subsequent DNS check. The corrected run required an exact screen-read
 match to the approved test mailbox before requesting OTP.
 
+### QA1065 physical iPad offline cold launch
+
+On 12 December 2026 at 13:00 NZDT, the wired physical iPad entered
+Airplane Mode with its Wi-Fi disconnected. CoreDevice terminated and
+launched the isolated signed QA1065 bundle `art.xoery.otr.mcpqa`. My
+Trips opened with the existing session and cached synthetic Trip. The
+Trip showed the existing P3 stay. Its Import composer retained the
+same note, selected Trip and staged PDF card. No import was submitted.
+The Airplane icon was visible through these screens. Wi-Fi was restored
+and verified afterward. This covers an existing local session and
+cached data on QA1065. It does not establish an expired-session or
+Apple/Google sign-in result on this build.
+
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
 existing Shared DEV path. This control did not exercise the isolated issuer
