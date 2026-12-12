@@ -46,6 +46,28 @@ verifies the account-level Reader and draft lifecycle. Independent private
 installation, real refresh rotation, revoke/reconnect and cross-client
 coexistence remain open.
 
+### ChatGPT finance and first-account Expense
+
+The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
+matching independent PostgreSQL readback for the same isolated Trip. That
+establishes the empty Ledger case. It does not exercise non-empty totals.
+
+ChatGPT then showed a platform approval for the Expense tool explicitly in
+PREVIEW mode. After Allow once, the server rejected the proposed NZD 18.40
+draft expense because the participant display-name snapshot was blank. The
+same linked person was selected as payer. No validated digest or Apply
+followed. Independent PostgreSQL found one linked member with blank Trip and
+Profile names, and zero Expenses. That result is consistent with the empty
+name from Profile bootstrap and the installed Trip creator trigger's
+NULL-only Owner fallback.
+
+The QA1066 self-name editor could not load in isolation. The isolated
+companion and database do not mount the existing ordinary self-nickname
+port. Keep the Expense and repeated-confirmation checkpoints open.
+Use the existing joined-member display-name rules to resolve the blank
+input. Preserve stable Person identity, permissions and the original
+Expense schema. Do not invent a user's name in the Consumer prompt.
+
 ## Claude isolated Consumer observations — 12 December 2026 NZDT
 
 On isolated Main `67e77cd36`, the Owner's existing Claude Free account created
