@@ -31,7 +31,13 @@ const restoreURL = testURL(
 );
 assert(liveURL.port === backupURL.port && liveURL.port === restoreURL.port);
 const binaryDirectory = process.env.OTR_MCP_ISSUER_PG_UTILS;
-assert(binaryDirectory?.startsWith("/"));
+const dockerContainer = process.env.OTR_MCP_ISSUER_TEST_PG_CONTAINER;
+assert(
+  dockerContainer
+    ? !binaryDirectory && /^[a-f0-9]{64}$/.test(dockerContainer)
+    : binaryDirectory?.startsWith("/"),
+  "restore drill requires local PostgreSQL tools or its disposable container",
+);
 const target = new URL(restoreURL);
 target.username = liveURL.username;
 target.password = liveURL.password;
@@ -52,26 +58,30 @@ const options = {
   dataKeys: new Map([["initial", randomBytes(32)]]),
 };
 
-function run(tool: string, url: URL, args: string[], input?: Buffer) {
-  return execFileSync(
-    join(binaryDirectory!, tool),
-    [
-      "-h",
-      url.hostname,
-      "-p",
-      url.port,
-      "-U",
-      url.username,
-      "-d",
-      url.pathname.slice(1),
-      ...args,
-    ],
-    {
-      env: { ...process.env, PGPASSWORD: decodeURIComponent(url.password) },
-      input,
-      timeout: 10000,
-    },
-  );
+function run(tool: "pg_dump" | "pg_restore", url: URL, args: string[], input?: Buffer) {
+  const connection = [
+    "-h",
+    url.hostname,
+    "-p",
+    dockerContainer ? "5432" : url.port,
+    "-U",
+    url.username,
+    "-d",
+    url.pathname.slice(1),
+  ];
+  const options = {
+    env: { ...process.env, PGPASSWORD: decodeURIComponent(url.password) },
+    input,
+    timeout: 10000,
+  };
+  if (dockerContainer) {
+    return execFileSync(
+      "docker",
+      ["exec", "-i", "--env", "PGPASSWORD", dockerContainer, tool, ...connection, ...args],
+      options,
+    );
+  }
+  return execFileSync(join(binaryDirectory!, tool), [...connection, ...args], options);
 }
 
 try {

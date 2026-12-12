@@ -152,6 +152,7 @@ jobs:
           node --test backend/src/mcpIssuer/{bearer,brandedBrowser,issuerHttp,storageAcceptance}.test.mjs
           node --test deploy/mcp-issuer-candidate/*.test.mjs
           bash backend/src/mcpIssuer/connectionObservation.integration.sh
+          bash backend/src/mcpIssuer/restore.integration.sh
           bash backend/src/mcpIssuer/expenseWriteAuthority.integration.sh
           mcp_issuer_candidate="$RUNNER_TEMP/otr-mcp-issuer-candidate"
           mkdir -p "$mcp_issuer_candidate"
