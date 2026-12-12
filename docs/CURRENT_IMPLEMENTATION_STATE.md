@@ -4,8 +4,11 @@
   routed restore. Old MCP access and refresh failed, ordinary identity
   remained usable, and fresh Consent restored MCP read and Native Reader
   status. The disposable database was removed. Candidate checks were
-  qualified in the existing five-minute monitor. The standard signed
-  Apple and Google device checks and final review remain open.
+  qualified in the existing five-minute monitor. The Owner completed
+  Apple and Google sign-in on signed standard iPad QA1071. Separate
+  post-login device inspection confirmed My Trips. Independent closure
+  review passed. The candidate is `AUTH_V2_GO` with a controlled
+  `DEPLOY_GO` recommendation pending Owner cutover approval.
   [Frozen closure and cutover packet](mcp/MCP_AUTH_V2_INTEGRATION.md#frozen-closure-checklist)
 
 The earlier approved Sydney isolation build `acf02d233a041430a4ae938fbf06831a382c002f` ran with distinct ChatGPT and Claude registrations. Image digest is `sha256:227785c84cc9c4098ac3865b75f5a6520ded802eb2a9a07d07eb7ac5ba4b3c0e`. All nine public ingress checks passed after startup. The pinned rollback image `a48c3e787` preserves first-party revoke generation enforcement. The older `9a205b38d` image cannot enforce that state. Shared DEV health returned 200. [Candidate runbook](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md)
