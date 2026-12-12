@@ -1,24 +1,23 @@
 ## MCP-AUTH-V2 Sydney Shared DEV — 13 December 2026 NZDT
 
-**AUTH_V2_GO · DEPLOY_GO · DEPLOYED · verification pending.** The Owner
+**AUTH_V2_GO · DEPLOY_GO · DEPLOYED · VERIFIED.** The Owner
 approved the controlled switch and scoped target activation. Sydney serves
 the [Shared DEV deployment](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-deployment)
 from Main `408071f76696c2272d7cfca42349ccd6dc56e8b9` (#610). Keep the
 current route and single Writer. Do not repeat installation or cutover.
 
-- The temporary private client passed Consent, PKCE, 59-tool discovery,
-  cross-Account refusal, one P6 Apply and original Receipt recovery. Its
-  credentials were revoked and its registration was removed. Ordinary App
-  sign-in, Reader, collection and Receipt readback passed after the switch.
-  Claude read the same Item as the iPad. The five-minute monitor recorded
-  71 healthy cycles through 16:05 UTC on 12 December.
-- The ChatGPT custom connector requires a personal trust acknowledgement.
-  Claude's first binding expired after one hour. Reconnect the synthetic
-  Account with fresh Consent. Continue the existing operation only after
-  checking its Receipt and revision. Confirm ChatGPT read, foreground
-  sync within 15 seconds and first-party revoke isolation on this target.
-  Keep private distribution, Claude onboarding and the wider capability
-  matrix separate. No real-user migration or product release is authorized.
+- After fresh Consent, Claude updated one synthetic P6 note. SQL and
+  the ordinary App API verified the original APPLIED Receipt and revision 3.
+  The standard iPad displayed the edit within 4.39 seconds in the foreground.
+  ChatGPT read the same revision before and after first-party Claude revocation.
+- After its active access token count reached zero, ChatGPT refreshed and
+  read again. Cleanup revoked the test authorizations. The one-time client's
+  credentials were revoked and its registration was removed. Keep the
+  private platform registrations. Future access requires fresh authorization.
+- The five-minute monitor recorded 89 healthy cycles through 17:35 UTC
+  on 12 December. See [target verification and recovery](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-verification)
+  for operating limits. Distribution, onboarding and the wider capability
+  matrix stay separate. No user migration or public release took place.
 
 ## MCP-AUTH-V2 isolated integration — 12 December 2026 NZDT
 

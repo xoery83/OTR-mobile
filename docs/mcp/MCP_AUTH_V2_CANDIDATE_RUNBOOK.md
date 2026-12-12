@@ -474,10 +474,9 @@ if any protected prerequisite is missing.
 
 The Owner authorized the target installation, activation, one-time private
 verification and controlled switch. On **12 December 2026, 10:11:38–10:12:17 UTC**,
-Sydney moved to the Shared DEV image. Current state is **DEPLOYED** with
-post-switch verification in progress. Retain the restricted operator
-bundle `610-private-20261212` for the signed-off scripts, evidence and
-checksums. Never put credentials or browser state in this repository.
+Sydney moved to the Shared DEV image. **AUTH_V2_GO · DEPLOY_GO · DEPLOYED · VERIFIED.**
+Retain the restricted operator bundle `610-private-20261212` for the
+signed-off scripts, evidence and checksums. Never put credentials or browser state in this repository.
 
 | Component | Live baseline |
 | --- | --- |
@@ -503,8 +502,11 @@ single P6 edit. SQL and the ordinary App API matched the APPLIED Receipt
 and Item revision 2. After cutover Claude returned the same note, visible
 on the standard iPad. Ordinary App Email OTP, collection, Receipt and
 Reader succeeded. The Resource denied an App credential with 401.
-The existing five-minute monitor recorded 71 healthy cycles from 10:15
-through 16:05 UTC on 12 December, with no alerts or certificate errors.
+The existing five-minute monitor recorded 89 consecutive healthy cycles
+from 10:15 through 17:35 UTC on 12 December, with no alerts or certificate
+errors. After cleanup the image revision and digest still matched, both
+edge configurations were open, the same Writer was running and its
+predecessor was stopped.
 
 The [Hosted verifier](../../mcp/managedNativeConsent.ts) accepts signed
 compact JWTs. The running image's compiled [V2 verifier](../../backend/src/mcpIssuer/bearer.mjs)
@@ -515,20 +517,41 @@ The old plugin prompted for authorization without exposing a downstream
 HTTP result. Direct replay of a legacy platform token was not measured.
 The App credential 401 above covers only the ordinary App session.
 
-### Remaining target verification
+### Shared DEV verification
 
-The ChatGPT custom MCP form awaits the platform trust acknowledgement.
-The first Claude binding and Consent expired after 3,600 seconds. A longer
-Refresh Token lifetime does not extend that authorization. The iPad can
-show the previous observation until it returns from a provider. Verify
-against the current Reader and original Account after reauthorization.
+The first Claude binding expired after 3,600 seconds. Before resuming,
+the operator checked the original operation and found zero Receipts and
+revision 2. Fresh authorization allowed one Preview and one Apply using
+the original operation. Independent SQL found one APPLIED Receipt. The
+ordinary App API verified both original Receipt hashes, revision 3 and
+the exact synthetic note. On a physical iPad running standard QA1071 the
+foreground detail updated without input within **4.39 seconds** and was
+stable within **5.11 seconds**, including clock uncertainty. Keep both
+operations closed.
 
-The second C04 operation requested a Preview and reached a reconnect
-prompt. At 16:12 UTC there was no Apply, zero Receipts and revision 2.
-Use the original operation in the protected record, recheck its Receipt
-and current Item before proceeding and reconcile an uncertain result by
-the original key. Complete ChatGPT read, time the physical foreground
-update and verify first-party revoke with the other client retained.
+ChatGPT connected through an Owner-approved private Shared DEV registration,
+Email OTP, Consent and callback. It read the same revision and note.
+The iPad showed both connections after returning from their respective
+providers. First-party Revoke Access for Claude revoked its Grants and
+business Consent and left no active Claude access or refresh tokens.
+The ChatGPT binding remained valid. The 17:31:14 UTC snapshot showed zero
+active access tokens. The next read returned revision 3. At 17:31:30 UTC
+one more refresh token had been consumed, one access token was active
+and the resource had a fresh observation.
+The request body was not captured. The ordinary App Reader confirmed
+ChatGPT CONNECTED and Claude REVOKED.
+
+Final cleanup revoked the synthetic ChatGPT authorization too. At 17:32:42
+UTC all three post-switch test bindings and Consents were revoked. Both
+clients had zero active test credentials. The private registrations remain.
+Reconnect normally for future access. Refresh cannot extend an expired
+identity binding. The iPad may show a previous observation until it returns
+from the provider. Check current Reader evidence for the selected Account.
+
+The restricted bundle retains the original cutover snapshot and later
+timestamped evidence in `PUBLIC-SHA256SUMS`. Use `consumer-confirm.json`
+and `consumer-peer.json` for the refresh interval and `consumer-cleanup.json`
+for the final state. The accepted Claude Disconnect limitation is unchanged.
 
 ### Shared DEV safe shutdown and recovery
 
