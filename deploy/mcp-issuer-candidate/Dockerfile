@@ -14,12 +14,21 @@ COPY docs/mcp ./docs/mcp
 COPY assets/TripXO-AppIcon.png assets/google-sign-in-mark.png ./assets/
 COPY scripts/auth/build-oauth-consent.mjs ./scripts/auth/build-oauth-consent.mjs
 COPY scripts/source-pdf-v2-linux/profile.mjs ./scripts/source-pdf-v2-linux/profile.mjs
-RUN node backend/src/mcpIssuer/build.mjs /artifact/index.mjs \
+ARG MCP_ISSUER_TARGET=isolated
+COPY deploy/mcp-issuer-candidate/shared-dev-config.mjs /app/shared-dev-config.mjs
+RUN case "$MCP_ISSUER_TARGET" in \
+      isolated) node backend/src/mcpIssuer/build.mjs /artifact/index.mjs ;; \
+      shared-dev) node backend/src/mcpIssuer/build.mjs /artifact/index.mjs --shared-dev \
+        && cp shared-dev-config.mjs /artifact/shared-dev-config.mjs ;; \
+      *) exit 2 ;; \
+    esac \
  && node scripts/auth/build-oauth-consent.mjs /artifact/browser.mjs \
  && cp backend/src/mcpIssuer/package*.json backend/src/mcpIssuer/start.mjs /artifact/ \
  && npm ci --prefix /artifact --ignore-scripts --omit=dev
 
 FROM node:24-bookworm-slim
+ARG MCP_ISSUER_TARGET=isolated
+LABEL art.xoery.mcp.issuer-target=${MCP_ISSUER_TARGET}
 ENV NODE_ENV=production
 WORKDIR /artifact
 COPY --from=build --chown=node:node /artifact/ ./

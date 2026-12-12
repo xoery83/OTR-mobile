@@ -10,6 +10,8 @@ const target = resolve(
 );
 const require = createRequire(resolve(repository, "package.json"));
 const { build } = require("esbuild");
+const sharedDev = process.argv[3] === "--shared-dev";
+if (process.argv[3] && !sharedDev) throw Error("Unknown MCP issuer build target.");
 
 await build({
   absWorkingDir: repository,
@@ -47,6 +49,11 @@ await build({
         'export { assertMcpIssuerExpenseWriterReady } from "./expenseWriter.ts"',
         'export { betaCapabilities } from "../../../mcp/beta.ts"',
       )
+      .concat(sharedDev ? [
+        'export { createSupabaseMcpSharedDevGateway } from "../supabaseGateway.ts"',
+        'export { createSharedDevMcpAccountProfileBootstrapPort } from "../accountProfileBootstrap.ts"',
+        'export { sharedDevMcpAuthOrigin } from "../sharedDevMcpTransport.ts"',
+      ] : [])
       .join("\n"),
     resolveDir: directory,
   },

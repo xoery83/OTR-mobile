@@ -417,6 +417,55 @@ Revoke Access is the authoritative user action. Private plugin distribution,
 zero-configuration Claude onboarding and the wider business matrix remain
 separate Programme gates.
 
+## Shared DEV target assembly
+
+Build a separate immutable image using the existing Dockerfile with
+`--build-arg MCP_ISSUER_TARGET=shared-dev`. Set
+`OTR_MCP_ISSUER_CONFIG_MODULE=/artifact/shared-dev-config.mjs` and mount the
+owning module read-only using the existing owning-config variable. The
+default build retains the isolated assembly. The Shared DEV module pins
+the canonical hosted Auth/Data and direct PostgreSQL endpoints. Supply
+`sharedDevTarget` with exact `issuer`, `resource` and `appApi` values from
+the target record. Supply `sharedDevBusinessDatabases` entries for
+`core`, `trip`, `metadata`, `expense` and `approval`. The assembly builds
+the existing owning-role connections from those same pinned database
+settings. Keep the ordinary App backend in service. Stage the existing
+Resource Reader GET and POST separately before any routing switch. Use
+`check-ingress.mjs --shared-dev disabled|enabled approved-endpoints.json`
+only through the staging route before cutover.
+
+Reuse the existing Consent table and logic through the dedicated candidate
+role. The target expects the exact issuer-specific
+`shared_dev_mcp_candidate_consent` policy, with no other applicable policy
+for the candidate role. `shared-dev-consent.sql` adds that policy and its
+column grants to the existing table after separate approval. Keep Hosted
+Consent policies and rows. Do not run the empty QA installer on Shared DEV. Check actual schema, role, grants and
+Writer placement with the target credential set before enabling issuance.
+Candidate construction, read-only Auth discovery and isolation runs do
+not qualify those permissions. Record an actual target startup, authorized
+synthetic read and cross-account denial, then drain and restore the
+approved route and artifact before recommending a switch.
+
+### Target preflight readback — 12 December 2026 NZDT
+
+Shared DEV's hosted JWKS returned HTTP 200 with an ES256 key. The
+ordinary App health returned 200. An existing scoped Core login read
+PostgreSQL catalog metadata in a `BEGIN READ ONLY` transaction. It confirmed
+the existing Consent table. The expected candidate OAuth, Consent and
+Expense writer logins were unavailable. The dedicated candidate Consent
+policy, grant observations and identity and Reader functions were absent.
+No application or Account rows were queried. These findings keep
+`DEPLOY_NO_GO` in effect.
+
+The first cutover recommendation checked the isolation image, source and
+rollback without validating the target assembly against Shared DEV.
+The deployment workflow now puts target catalog readback, exact artifact
+startup, a synthetic authorized read and cross-Account refusal, and
+shutdown and rollback evidence before the cutover recommendation.
+Run that sequence against the separately authorized target. Reserve the
+old Backend route while staging and keep candidate issuance disabled
+if any protected prerequisite is missing.
+
 ## Owner Action Queue
 
 - Controlled rollout approval is recorded. The target preflight stopped on the isolated image boundary. Review a qualified Shared DEV artifact and its impact before resuming. Protected Auth changes and real-user migration require separate approval.

@@ -27,13 +27,16 @@ export function createIsolatedSupabaseTransport(url: string, pin: IsolatedSupaba
   )
     throw new TypeError("The MCP candidate requires its separately approved isolated Supabase origin.");
 
-  const fetchPinned: typeof fetch = (input, init) => {
+  return { origin, fetch: createOriginPinnedSupabaseFetch(origin) };
+}
+
+export function createOriginPinnedSupabaseFetch(origin: string): typeof fetch {
+  return (input, init) => {
     const destination = new URL(input instanceof Request ? input.url : input);
     if (destination.protocol !== "https:" || destination.origin !== origin || destination.username || destination.password)
       return Promise.reject(new TypeError("The MCP candidate Supabase origin does not match."));
     return fetch(input, { ...init, redirect: "error" });
   };
-  return { origin, fetch: fetchPinned };
 }
 
 

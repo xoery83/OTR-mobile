@@ -167,6 +167,10 @@ jobs:
           docker build --file deploy/mcp-issuer-candidate/Dockerfile --tag otr-mcp-issuer-candidate-check .
           docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (typeof m.createMcpIssuerCandidate !== "function") process.exit(1); await import("node:fs/promises").then(fs => Promise.all([fs.access("browser.mjs"), fs.access("config.mjs"), fs.access("check-ingress.mjs")])); const { throws } = await import("node:assert/strict"); throws(() => m.createMcpIssuerCandidate({ pin: { policy: { resource: "https://example.invalid/mcp" } }, enabled: () => false, readiness: async () => false }), /Candidate browser Auth origin/)'
           docker image inspect --format '{{.Id}}' otr-mcp-issuer-candidate-check
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-candidate-check --input-type=module -e 'const m = await import("./index.mjs"); if (m.createSupabaseMcpSharedDevGateway !== undefined) process.exit(1)'
+          docker build --file deploy/mcp-issuer-candidate/Dockerfile --build-arg MCP_ISSUER_TARGET=shared-dev --tag otr-mcp-issuer-shared-dev-check .
+          docker run --rm --network none --entrypoint node otr-mcp-issuer-shared-dev-check --input-type=module -e 'const m = await import("./index.mjs"); const { throws } = await import("node:assert/strict"); const config = { url: m.sharedDevMcpAuthOrigin, publishableKey: "fixture", secretKey: "fixture" }; await import("./shared-dev-config.mjs"); m.createSupabaseMcpSharedDevGateway(config); throws(() => m.createSupabaseMcpCandidateGateway(config, { approvedIsolatedAuthIssuer: config.url + "/auth/v1", protectedSupabaseOrigins: [] }), /isolated Supabase origin/)'
+          docker image inspect --format '{{.Id}}' otr-mcp-issuer-shared-dev-check
       - name: PostgreSQL rollback codes
         run: |
           node --test scripts/supabase/check-sqlstates.test.mjs

@@ -45,9 +45,34 @@ async function boundedJson(response) {
 }
 
 export async function checkCandidateIngress(config, mode, send = fetch) {
+  return checkBoundIngress(preflightTargets(config), mode, send);
+}
+
+export async function checkSharedDevIngress(config, mode, send = fetch) {
+  const issuer = exactHttps(config.issuer);
+  const resource = exactHttps(config.resource, "/mcp");
+  const appApi = exactHttps(config.appApi);
+  if (appApi.origin !== "https://api-dev.xoery.art" ||
+      issuer.hostname === appApi.hostname || issuer.origin === resource.origin ||
+      [issuer.hostname, resource.hostname].includes("tuqigdxrvrerfewsxqgm.supabase.co") ||
+      [issuer, resource].some((url) => url.hostname.endsWith(".")) ||
+      !Array.isArray(config.protectedOrigins) || config.protectedOrigins.length === 0)
+    throw Error("Shared DEV ingress requires the exact approved issuer, resource and App API.");
+  const protectedHosts = new Set(config.protectedOrigins.map((origin) => exactHttps(origin).hostname.replace(/\.$/, "")));
+  if ([issuer, resource].some((url) => protectedHosts.has(url.hostname)))
+    throw Error("A Shared DEV ingress target is on the protected origin list.");
+  return checkBoundIngress({
+    issuer: issuer.origin,
+    resource: resource.href,
+    appReader: appApi.origin + "/mcp/connections",
+    resourceReader: resource.origin + "/mcp/connections",
+    protectedMetadata: resource.origin + "/.well-known/oauth-protected-resource/mcp",
+  }, mode, send);
+}
+
+async function checkBoundIngress({ issuer, resource, appReader, resourceReader, protectedMetadata }, mode, send) {
   if (mode !== "disabled" && mode !== "enabled")
     throw Error("Choose either the disabled or enabled check.");
-  const { issuer, resource, appReader, resourceReader, protectedMetadata } = preflightTargets(config);
   const checks = [];
   async function check(label, url, expected, inspect, method = "GET") {
     let response;
@@ -154,12 +179,16 @@ export async function checkCandidateIngress(config, mode, send = fetch) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") throw Error("TLS verification must be enabled.");
-    const [, , mode, path] = process.argv;
-    if (process.argv.length !== 4) throw Error("Usage: node check-ingress.mjs disabled|enabled approved-endpoints.json");
+    const [, , ...args] = process.argv;
+    const sharedDev = args[0] === "--shared-dev";
+    const [mode, path] = sharedDev ? args.slice(1) : args;
+    if (args.length !== (sharedDev ? 3 : 2))
+      throw Error("Usage: node check-ingress.mjs [--shared-dev] disabled|enabled approved-endpoints.json");
     const config = await readFile(path, "utf8").then(JSON.parse).catch(() => {
       throw Error("Could not read the approved endpoint configuration.");
     });
-    console.log(JSON.stringify(await checkCandidateIngress(config, mode)));
+    const check = sharedDev ? checkSharedDevIngress : checkCandidateIngress;
+    console.log(JSON.stringify(await check(config, mode)));
   } catch (error) {
     console.error(error.code === "ERR_INVALID_URL" ? "An approved endpoint URL is invalid." : error.message);
     process.exitCode = 1;

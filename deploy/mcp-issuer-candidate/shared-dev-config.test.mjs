@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { validateSharedDevTarget } from "./shared-dev-config.mjs";
+import { assembleMountedCandidate } from "./config.mjs";
+import { checkCandidateIngress, checkSharedDevIngress } from "./check-ingress.mjs";
+
+const origin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
+const issuer = "https://issuer.example.invalid";
+const resource = "https://tools.example.invalid/mcp";
+const authIssuer = origin + "/auth/v1";
+
+function fixture() {
+  const db = { host: "db." + new URL(origin).hostname, port: 5432, database: "postgres" };
+  const pool = { ...db, user: "otr_candidate_oauth_runtime", password: "fixture", ssl: true };
+  return {
+    sharedDevTarget: { issuer, resource, appApi: "https://api-dev.xoery.art" },
+    issuerEndpoint: { url: issuer },
+    resourceEndpoint: { url: resource },
+    options: {
+      issuer, authIssuer,
+      readiness: async () => true,
+      pin: { policy: { resource }, policyHash: "fixture" },
+      browserUi: { authOrigin: origin, publishableKey: "fixture" },
+      resourcePorts: { dependencies: {}, expenseConnection: "owning-writer" },
+    },
+    databases: { state: { ...pool }, authority: { ...pool } },
+    sharedDevBusinessDatabases: { core: db, trip: db, metadata: db, expense: db, approval: db },
+    managedConsent: { database: db, expiresAt: Date.now() + 60_000 },
+    supabaseGateway: { config: { url: origin, publishableKey: "fixture" } },
+  };
+}
+
+test("Shared DEV pins the canonical environment, exact URI and scoped runtime", () => {
+  assert.deepEqual(validateSharedDevTarget(fixture(), origin), { authIssuer });
+  for (const update of [
+    (input) => { input.options.pin.policy.resource += "/"; },
+    (input) => { input.options.authIssuer = "https://foreign.example.invalid/auth/v1"; },
+    (input) => { input.databases.authority.host = "other.example.invalid"; },
+    (input) => { input.sharedDevBusinessDatabases.metadata = { ...input.sharedDevBusinessDatabases.metadata, host: "wrong.example.invalid" }; },
+    (input) => { input.databases.state.user = "postgres"; },
+    (input) => { input.databases.state.ssl = false; },
+    (input) => { input.supabaseGateway.config.url = origin + "/"; },
+    (input) => { input.sharedDevTarget.appApi = "https://other.example.invalid"; },
+  ]) {
+    const input = fixture();
+    update(input);
+    assert.throws(() => validateSharedDevTarget(input, origin), /Shared DEV/);
+  }
+});
+
+test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport", async () => {
+  const input = fixture();
+  const events = [];
+  let consentReady = true;
+  input.closeBusiness = async () => { events.push("business-close"); };
+  const api = {
+    createSupabaseMcpCandidateGateway() { assert.fail("isolated gateway used"); },
+    createIsolatedAccountProfileBootstrapPort() { assert.fail("isolated Auth used"); },
+    createSupabaseMcpSharedDevGateway(config) {
+      assert.equal(config.url, origin);
+      return { tripReadReady: async () => true };
+    },
+    createSharedDevMcpAccountProfileBootstrapPort() { return { ensure() {} }; },
+    createMcpCandidateConsentPgConnection() {
+      return {
+        close: async () => { events.push("consent-close"); },
+        async withLease(work) {
+          return work({
+            async query(sql, values) {
+              if (!sql.includes("FROM pg_class")) return { rows: [] };
+              assert.deepEqual(values, [issuer]);
+              assert.match(sql, /shared_dev_mcp_candidate_consent/);
+              assert.match(sql, /pg_has_role/);
+              return { rows: [{ ready: consentReady }] };
+            },
+          });
+        },
+      };
+    },
+    createManagedOAuthConsent(connection, policy, options) {
+      assert.equal(options.issuer, issuer);
+      return { connection, policy };
+    },
+    createMcpIssuerDeploymentPorts() {
+      return {
+        readiness: async () => true,
+        close: async () => { events.push("ports-close"); },
+      };
+    },
+    async assertMcpIssuerExpenseWriterReady(connection, database) {
+      assert.equal(connection, "owning-writer");
+      assert.equal(database, "postgres");
+      events.push("writer-checked");
+    },
+  };
+  const target = validateSharedDevTarget(input, origin);
+  const mounted = await assembleMountedCandidate(api, input, target);
+  assert.equal(mounted.nativeEndpoint, undefined);
+  assert.equal(await mounted.options.readiness(), true);
+  assert.deepEqual(events, ["writer-checked"]);
+  await mounted.closeDependencies();
+  assert.deepEqual(new Set(events), new Set(["writer-checked", "ports-close", "consent-close", "business-close"]));
+  consentReady = false;
+  events.length = 0;
+  await assert.rejects(() => assembleMountedCandidate(api, input, target), /MCP_CANDIDATE_CONSENT_STORE_NOT_READY/);
+  assert.deepEqual(new Set(events), new Set(["consent-close", "business-close"]));
+});
+
+test("only the exact Shared DEV probe can use the staged ordinary App route", async () => {
+  const config = {
+    issuer, resource, appApi: "https://api-dev.xoery.art",
+    protectedOrigins: ["https://other.example.invalid"],
+  };
+  const visited = [];
+  const send = async (url) => {
+    visited.push(url);
+    return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+  };
+  await assert.rejects(() => checkCandidateIngress(config, "disabled", send), /protected origin/);
+  assert.equal(visited.length, 0);
+  await assert.rejects(() => checkSharedDevIngress({ ...config, appApi: "https://other.example.invalid" }, "disabled", send), /exact approved/);
+  assert.equal(visited.length, 0);
+  await checkSharedDevIngress(config, "disabled", send);
+  assert.ok(visited.includes(config.appApi + "/mcp/connections"));
+});
