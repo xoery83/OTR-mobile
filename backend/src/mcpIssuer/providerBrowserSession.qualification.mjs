@@ -31,10 +31,14 @@ const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 });
 let accountLookups = 0;
 const seenNonSessionCookies = [];
+const completedExchanges = [];
 const store = {
   Adapter: MemoryAdapter,
   transaction: (callback) => callback(),
   lockInteraction: async () => true,
+  async completeCodeExchange(binding) {
+    completedExchanges.push(binding);
+  },
 };
 const provider = createMcpIssuer({
   issuer,
@@ -283,7 +287,7 @@ try {
   assert.equal(authorized.searchParams.get("iss"), provider.issuer);
   assert.ok(authorized.searchParams.get("code"));
 
-  const exchange = await fetch("http://127.0.0.1:" + server.address().port + "/token", {
+  const exchangeCode = (codeVerifier) => fetch("http://127.0.0.1:" + server.address().port + "/token", {
     method: "POST",
     headers: {
       Authorization:
@@ -292,12 +296,21 @@ try {
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code: authorized.searchParams.get("code"),
-      code_verifier: verifier,
+      code_verifier: codeVerifier,
       redirect_uri: callback,
       resource,
     }),
   });
+  assert.deepEqual(completedExchanges, []);
+  const wrongPKCE = await exchangeCode(randomBytes(32).toString("base64url"));
+  assert.equal(wrongPKCE.status, 400);
+  await wrongPKCE.body?.cancel();
+  assert.deepEqual(completedExchanges, []);
+  const exchange = await exchangeCode(verifier);
   assert.equal(exchange.status, 200);
+  assert.deepEqual(completedExchanges, [{
+    grantId: approvedGrantId, accountId: nextAccountId, clientId: nextClientId, resource,
+  }]);
   const issued = await exchange.json();
   const access = await provider.AccessToken.find(issued.access_token);
   assert.equal(access.accountId, nextAccountId);

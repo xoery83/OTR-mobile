@@ -208,6 +208,26 @@ Rotate state encryption separately from signing and cookie keys. Give every node
 
 For planned cookie rotation install the same old and new cookie key set on every node before changing its preferred signing order. Keep both versions through the lifetime of cookies issued with the previous key. In a separate rehearsal Chrome left Consent pending on one process and completed the original callback on the peer with reversed cookie signing preference. Validate expiry, cache behavior and retirement in the approved deployment.
 
+### Replacing an issued Grant on reconnect
+
+A successful authorization-code exchange replaces prior issued Grants for
+the same issuer, Trip.XO Account, registered Client and MCP Resource. The
+exchange serializes this tuple before locking its Grant. It stamps successful
+issuance in the OAuth artifact store, retires earlier issued Grants and
+invalidates their credentials within the token transaction. A failed or
+abandoned exchange preserves the existing connection. A pending Consent does
+not retire an issued Grant. Existing Grants with stored Access or Refresh
+Token artifacts count as issued during replacement. Consent records remain
+historical and immutable. Other Accounts, Clients and Resources retain
+their own authorization.
+
+Apply `20261212000100_mcp_oauth_grant_issuance.sql` to the approved isolated
+OAuth state database before starting the candidate. The issuer health check
+requires the issuance column. Drain the previous issuer before enabling
+this code for the same state database so all code exchanges share the same
+lock order and replacement rule. An application rollback may retain the
+additive column and index. It does not restore any retired credentials.
+
 ### Revocation response diagnostics
 
 The issuer writes a `mcp_issuer_revocation_response` event with a numeric HTTP

@@ -202,7 +202,10 @@ export function createMcpIssuerCandidate({
     issuerHttp: createMcpIssuerHttp({
       provider,
       enabled,
-      readiness,
+      async readiness() {
+        await store.checkIssuanceSchema();
+        return readiness();
+      },
       browserAssets,
       browser: browser.attach({ provider, approve }),
     }),

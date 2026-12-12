@@ -39,6 +39,7 @@ for fixture in \
   backend/src/mcpIssuer/connectionObservation.fixture.sql \
   supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql \
   supabase/migrations/20261211000200_mcp_oauth_issuer_observations.sql \
+  supabase/migrations/20261212000100_mcp_oauth_grant_issuance.sql \
   backend/src/mcpIssuer/identityAuthority.sql \
   backend/src/mcpIssuer/connectionObservationAuthority.sql
 do
