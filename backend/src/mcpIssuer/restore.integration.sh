@@ -32,7 +32,18 @@ fi
 source_sql() {
   docker exec -i "$container" psql -Xq -U labowner -d mcp_issuer_test -v ON_ERROR_STOP=1
 }
-source_sql < supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql
+source_sql <<'SQL'
+CREATE ROLE postgres NOLOGIN;
+SQL
+for fixture in \
+  backend/src/mcpIssuer/connectionObservation.fixture.sql \
+  supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql \
+  supabase/migrations/20261211000200_mcp_oauth_issuer_observations.sql \
+  backend/src/mcpIssuer/identityAuthority.sql \
+  backend/src/mcpIssuer/connectionObservationAuthority.sql
+do
+  source_sql < "$fixture"
+done
 source_sql <<SQL
 CREATE ROLE local_issuer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '${issuer_password}';
 GRANT otr_mcp_oauth_state TO local_issuer;
