@@ -1,4 +1,5 @@
 import { tripMetadataRevisionedUpdateSchema } from "../../src/domain/trip/tripMetadataV2Contract";
+import { createMcpRiskAdmission } from "./mcpRiskAdmission";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { parseBetaCall, betaRequest } from "../../mcp/beta";
@@ -379,4 +380,35 @@ it("holds candidate authority inside the decision transaction and never calls DE
   events.length = 0;
   await expect(decide()).resolves.toEqual(row);
   expect(events).toEqual(["BEGIN", "VERIFY", "DECIDE", "COMMIT"]);
+});
+
+it("selects candidate Consent inside the risk, plan and approval transaction only", async () => {
+  const events: string[] = [];
+  const row = fixture().row();
+  const lease = {
+    retire: vi.fn(),
+    async query(sql: string) {
+      events.push(sql);
+      return { rows: [{ result: sql.includes("_risk_")
+        ? { risk: "L2_SENSITIVE_WRITE", reserved: false } : row }] };
+    },
+  };
+  const connection: import("./tripCoreV2PgStorage").CorePgConnection = { withLease: (work) => work(lease) };
+  const select = async (tx: unknown) => {
+    expect(tx).toBe(lease);
+    events.push("SELECT_ISSUER");
+  };
+  const signal = new AbortController().signal;
+  const risk = createMcpRiskAdmission(connection, true, select);
+  for (const mode of ["ASSESS", "RESERVE", "REGISTER_PLAN"] as const) {
+    await risk(mode, approval, call, signal);
+    expect(events.splice(0)).toEqual(["BEGIN", "SELECT_ISSUER", expect.stringContaining("mcp_managed_risk_"), "COMMIT"]);
+  }
+  const store = createMcpOperationApprovalStore(connection, "MANAGED_L3_TRIP_DELETE", undefined, select);
+  for (const action of ["PREPARE", "CHECK", "READ", "DECIDE"] as const) {
+    await store(action, row.accountId, row.id, null, null, null);
+    expect(events.splice(0)).toEqual(["BEGIN", "SELECT_ISSUER", expect.stringContaining("mcp_managed_l3_"), "COMMIT"]);
+  }
+  await createMcpRiskAdmission(connection, true)("ASSESS", approval, call, signal);
+  expect(events).toEqual(["BEGIN", expect.stringContaining("mcp_managed_risk_"), "COMMIT"]);
 });

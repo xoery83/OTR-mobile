@@ -11,7 +11,11 @@ export type RiskAdmission = (
   call: unknown,
   signal: AbortSignal,
 ) => Promise<z.infer<typeof resultSchema>>;
-export function createMcpRiskAdmission(connection: CorePgConnection, managed = false): RiskAdmission {
+export function createMcpRiskAdmission(
+  connection: CorePgConnection,
+  managed = false,
+  selectIssuer?: (lease: import("./managedWriteAdmission").ManagedConsentQuery) => Promise<void>,
+): RiskAdmission {
   const prefix = managed ? "mcp_managed" : "mcp";
   return async (mode, approval, call, signal) => {
     signal.throwIfAborted();
@@ -27,6 +31,7 @@ export function createMcpRiskAdmission(connection: CorePgConnection, managed = f
     const result = await connection.withLease(async (lease) => {
       await lease.query("BEGIN");
       try {
+        if (selectIssuer) await selectIssuer(lease);
         const response = await lease.query(
           mode === "REGISTER_PLAN"
             ? `SELECT public.${prefix}_risk_plan_fence($1::uuid,$2::jsonb) AS result`

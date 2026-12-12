@@ -178,7 +178,13 @@ it("uses the candidate Metadata transaction for issuer authority before approval
       resource: "https://synthetic.example.invalid/mcp",
       managedConsent: { sessionId: randomUUID(), evidenceId: randomUUID(), policyHash: "a".repeat(64) },
     },
-    { managedAdmissionUsesWriterTransaction: true },
+    {
+      managedAdmissionUsesWriterTransaction: true,
+      async selectIssuer(tx) {
+        expect(tx).toBe(lease);
+        await tx.query("SELECT_ISSUER");
+      },
+    },
   );
 
   expect((await tripLifecycleBoundary(post(deletion), actor, port, admission)).status).toBe(401);
@@ -196,6 +202,7 @@ it("uses the candidate Metadata transaction for issuer authority before approval
     "BEGIN",
     "SET LOCAL idle_in_transaction_session_timeout='20s'",
     "SET LOCAL idle_in_transaction_session_timeout TO DEFAULT",
+    "SELECT_ISSUER",
     expect.stringContaining("mcp_managed_l3_assert_lifecycle"),
     expect.stringContaining("trip_lifecycle_command"),
     "COMMIT",
