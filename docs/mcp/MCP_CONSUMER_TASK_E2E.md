@@ -286,8 +286,9 @@ Apple/Google sign-in result on this build.
 In a fresh desktop chat on the existing private Trip.XO plugin, a read-only
 connection check returned `OTR_CONSENT_REQUIRED`. That plugin points to the
 existing Shared DEV path. This control did not exercise the isolated issuer
-or change an authorization. The real ChatGPT candidate connection and the
-independent new Claude Account remain separate acceptance steps.
+or change an authorization. Separate isolated results appear in
+[the ChatGPT case](#chatgpt-isolated-consumer-and-qa1066-ipad) and
+[the independent Claude case](#claude-free-independent-first-connection--12-december-2026-nzdt).
 
 ## Native V4 private Consumer checkpoint — 9 December 2026 NZDT
 
@@ -297,7 +298,7 @@ independent new Claude Account remain separate acceptance steps.
 | Sydney | `/mcp` returned the protected-resource challenge. The issuer advertises authorization code, S256 and refresh. The existing Sydney-bound private App returned the normal OTR Consent challenge for the synthetic account. | Exact authorization, refresh, revoke and account isolation through the installed ChatGPT plugin. |
 | Private Trip.XO plugin | Private release and ChatGPT plugin page verified. Owner reported completing Google login and observed tool discovery followed by a real tool call returning `OTR_CONSENT_REQUIRED` without a visible link. | Complete OTR Consent, confirm Account binding and read an authorized Trip. |
 | Native | Both entries share provider management and the build-scoped ChatGPT entry. The physical iPhone returned to Import with its text draft intact. The candidate queries on entry, refresh, account switch and return. | Verify attachments separately, configure reviewed provider bindings, and verify authoritative status with the same Trip.XO Account in Native and ChatGPT. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
-| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | Independent new-user Consumer runs remain pending. Claude is first for independent new-user acceptance. ChatGPT private distribution stays a separate gate. |
+| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | At this checkpoint, independent new-user runs were pending. The [later Claude Free case](#claude-free-independent-first-connection--12-december-2026-nzdt) passed manual setup and empty-list read. ChatGPT private distribution stays a separate gate. |
 
 ## Claude Free independent first connection — 12 December 2026 NZDT
 
