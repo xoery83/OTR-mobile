@@ -341,7 +341,7 @@ it("routes concurrent nonempty P1–P6 and Expense lists through the Beta MCP ha
   const expense = artifact.requests.find((row: { method: string; status: number; path: string }) =>
     row.method === "GET" && row.status === 200 && row.path.includes("/expenses/"),
   ).response;
-  f.gateway.bootstrapLedger = vi.fn<DevBackendGateway['bootstrapLedger']>(async () => ({
+  f.gateway.bootstrapLedger = vi.fn<DevBackendGateway["bootstrapLedger"]>(async () => ({
     journey: {
       id: trip, title: "Synthetic", startDate: null, endDate: null,
       settlementCurrency: "NZD", settlementScale: 2, valuationPolicy: "REFERENCE_RATE", updatedAt: now,
@@ -353,6 +353,8 @@ it("routes concurrent nonempty P1–P6 and Expense lists through the Beta MCP ha
       capabilities: {
         canRead: true, canCreateExpense: true, canEditOwnExpense: true,
         canCorrectAnyExpense: true, canSuggestCorrection: true, canResolveOwnExpenseConflict: true,
+        canAddOwnPaymentEvidence: true, canManageExpenseValuation: true,
+        canManageLedgerValuationPolicy: true,
       },
     },
     cursor: null, serverTime: now,
