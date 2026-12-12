@@ -99,6 +99,18 @@ unobserved, so its presence and rejection remain unverified. The platform
 test leaves Claude disconnected and preserves the evidence. Explicit
 server-side revocation and cross-client revocation isolation remain open.
 
+The independent Free account reproduced the discrepancy after its confirmed
+automatic refresh. Before Disconnect, the ordinary isolated App API returned
+Claude CONNECTED for the new Trip.XO Account after first-party Email OTP. The
+operator selected Disconnect for that account and Claude displayed Not
+connected. Independent PostgreSQL still found one active exact Claude Grant,
+one usable Access Token and one active Refresh Token. A later first-party
+session for the same Account independently read Claude CONNECTED again.
+Each first-party session was logged out locally. The separate OAuth Grant
+remained active. No other Client Grant or Trip membership existed on this
+Account. This test did not observe a provider revocation request and left
+Claude disconnected. It did not test cross-client revocation isolation.
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
