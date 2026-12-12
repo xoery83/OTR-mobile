@@ -50,6 +50,12 @@ requires a relevant platform change or new server evidence. Claude
 zero-configuration setup and independent ChatGPT private distribution remain
 Beta Programme acceptance items.
 
+[PR #599](https://github.com/xoery83/OTR-mobile/pull/599) places the localized
+guidance behind a bottom-right information button. Signed QA1070 verified
+the actual hosted iPad Import entry, the native explanation dialog and
+return to the original draft with an attachment still selected. UI guard,
+typecheck, focused navigation tests and Auth CI passed.
+
 ## Evidence required before a switch
 
 1. Pin source SHA and build the isolated candidate. Verify startup, migration, diagnostics and shutdown.
