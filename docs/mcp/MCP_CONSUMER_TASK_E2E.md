@@ -73,8 +73,17 @@ it to the remaining verified authority. Both AI Clients use that rule.
 A pinned-provider loopback test advanced beyond the original Access Token,
 rejected a different Resource without consuming the Refresh Token, then
 rotated the original Refresh Token using its own Resource when omitted. The
-same Grant and authority deadline held. Actual platform automatic refresh for
-the updated candidate remains open.
+same Grant and authority deadline held. Actual platform auto-refresh then passed on Sydney isolation at Main
+`8a74fd23d`. After a formal reauthorization, the interrupted read resumed.
+The test then waited until PostgreSQL found zero active Access Tokens under
+the new Grant and one active Refresh Token. With those credentials naturally
+expired, a single read-only ChatGPT question returned the current Trip dates
+with HTTP 200 and no further login or Consent. PostgreSQL counted four active
+Access Tokens and the consumed Refresh Token count advanced from 13 to 17
+on that same Grant, leaving one current Refresh Token. Claude remained
+connected. The number of token rotations is measured independently from the
+conversation and is not a tool-call count. The actual Resource parameter for
+these platform refreshes was not captured. Revocation remains a separate case.
 
 ### ChatGPT finance and first-account Expense
 
@@ -90,6 +99,13 @@ followed. Independent PostgreSQL found one linked member with blank Trip and
 Profile names, and zero Expenses. That result is consistent with the empty
 name from Profile bootstrap and the installed Trip creator trigger's
 NULL-only Owner fallback.
+
+The isolated candidate `8a74fd23d` includes the Expense tool discovery
+hint for an unnamed verified Ledger member. The same natural-language
+request in the original ChatGPT conversation was rejected again for a
+blank participant snapshot. The retest produced no validated digest or
+Expense write. A repeat in a fresh chat and deterministic Consumer handling
+of a blank roster name remain open.
 
 The QA1066 self-name editor could not load in isolation. The isolated
 companion and database do not mount the existing ordinary self-nickname
