@@ -114,6 +114,32 @@ first-party App session then received Claude UNKNOWN. This test did not
 observe a provider revocation request and left Claude disconnected. It did
 not test cross-client revocation isolation.
 
+#### Claude reconnect and observed revocation transport
+
+The same independent Claude Free account reconnected through a fresh Trip.XO
+Email OTP and one Consent confirmation. The OAuth callback returned to Claude,
+which showed Connected and 59 tools. The exact issuer, Account, Client and
+Resource then had two current Grants and two active Refresh Tokens. It had
+one current Grant and one active Refresh Token before reconnect. The old
+family therefore survived the new consent and exchange.
+
+The isolated diagnostic runtime `dff2ed79b` then passed all seven public
+ingress checks. Requests to the advertised revocation endpoint before and
+after the observation window used nonexistent synthetic tokens. Each returned
+HTTP 200 and produced the expected status-only event. In the live replay,
+Claude refreshed the usable token, read the empty list, and showed Not
+connected after Disconnect. Neither the immediate nor delayed readback
+recorded a matching revocation response or incomplete-response close event
+at the issuer's exact POST route. The database still had two current Grants
+and two active Refresh Tokens. The observations do not establish whether a
+request stalled, used a different route or was never sent.
+
+A separate real provider HTTP qualification used a same-Account public Client
+and confidential Client with fixture credentials to verify exact owner
+revocation, repeated revocation, rejection of peer revocation and independent
+peer refresh. Keep that automated result distinct from the real Claude
+platform flow. The isolated test account was left disconnected.
+
 ### ChatGPT finance and first-account Expense
 
 The real private ChatGPT read recorded NZD with zero Expenses and Settlements,
