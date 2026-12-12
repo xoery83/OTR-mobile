@@ -14,7 +14,8 @@ Grant locks. The issuer records first issuance on the Grant artifact.
 Pre-upgrade siblings with stored access or refresh artifacts also qualify
 for retirement. Pending Codes and Consent records retain their original
 session bindings and lifetime. The transaction rolls back the old retirement,
-new credentials and code consumption together if the exchange fails.
+new credentials and code consumption together if the exchange rolls back.
+If the HTTP response is lost after commit, the new Grant remains in effect.
 
 The additive migration also indexes the connection lookup. The candidate
 requires it before release. Drain the old issuer before enabling the new
