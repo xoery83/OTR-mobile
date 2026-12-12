@@ -1,6 +1,6 @@
 # MCP-AUTH-V2 integration
 
-The Owner approved formal integration of oidc-provider 9.16.1. The issuer and trusted approval integration reached Main in #516 and #517 at `a6457244d81bb305c66e0e5a4fba2bcbe6c16a2b`. The existing Sydney deployment continues with its current configuration pending a separate decision.
+The Owner approved formal integration of oidc-provider 9.16.1. The issuer and trusted approval integration reached Main in #516 and #517 at `a6457244d81bb305c66e0e5a4fba2bcbe6c16a2b`. Sydney now serves the [Shared DEV image](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-deployment) from #610. Post-switch verification remains open.
 
 ## Boundaries
 
@@ -26,7 +26,7 @@ items keep their own verdicts and acceptance requirements.
 | MCP-AUTH-V2 infrastructure | `AUTH_V2_GO` | The frozen checklist is closed. Sydney routed shutdown, restart, pinned rollback, private restore, Writer recovery, credential separation and representative Consumer cases passed. The signed standard iPad profile passed the final sign-in check and independent review. [Security record](SEC01_MCP_AUTH_V2.md) · [Candidate runbook](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) |
 | Consumer platform and experience | `CONSUMER_UX_NO_GO` | Two calibrated Claude Disconnect checks are complete. The Owner accepted the platform limitation with first-party revoke guidance. App-first setup and independent ChatGPT private distribution stay in this Programme gate. [Consumer E2E](MCP_CONSUMER_TASK_E2E.md) |
 | Common business capabilities | `BUSINESS_ACCEPTANCE_NO_GO` | Use the frozen 103-row matrix. Where the owning execution path and permissions match, reuse historical, automated, real Handler, independent database and Native evidence. Batch remaining coverage by execution path, with ChatGPT primary and Claude covering platform differences. An evidence gap alone leaves implementation status undetermined. Settlement remains read-only and the approved Beta scope applies. [Existing acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md) |
-| Sydney Shared DEV cutover | `DEPLOY_NO_GO` | The Owner approved controlled cutover. The exact isolated image rejected canonical Shared DEV Auth in preflight. Qualify a Shared DEV assembly with its own target pins and rollback before enabling traffic. Protected Supabase changes and real-user migration remain separate. [Preflight stop and cutover packet](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-cutover-packet) |
+| Sydney Shared DEV cutover | `DEPLOY_GO` · `DEPLOYED` | The [initial preflight](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-cutover-packet) stopped the isolated artifact. The approved target assembly passed private qualification and was switched once. [Remaining target verification](MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#remaining-target-verification) covers the real ChatGPT read, foreground sync and first-party revoke isolation. |
 
 ### Claude Disconnect decision
 
@@ -81,7 +81,7 @@ retain their separate Programme gates.
 
 ## Owner Action Queue
 
-- Shared DEV rollout approval is recorded. The deployment stop requires a target-qualified artifact. Protected Supabase changes and real-user migration remain separately governed.
+- The Owner approved and the team completed the controlled switch. Personal platform trust confirmation and fresh Claude Consent are pending for the synthetic Account. No real-user migration or public release is authorized.
 
 ## Sydney credential qualification target
 

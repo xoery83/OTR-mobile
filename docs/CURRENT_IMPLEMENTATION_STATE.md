@@ -1,26 +1,33 @@
+## MCP-AUTH-V2 Sydney Shared DEV — 13 December 2026 NZDT
+
+**AUTH_V2_GO · DEPLOY_GO · DEPLOYED · verification pending.** The Owner
+approved the controlled switch and scoped target activation. Sydney serves
+the [Shared DEV deployment](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#shared-dev-deployment)
+from Main `408071f76696c2272d7cfca42349ccd6dc56e8b9` (#610). Keep the
+current route and single Writer. Do not repeat installation or cutover.
+
+- The temporary private client passed Consent, PKCE, 59-tool discovery,
+  cross-Account refusal, one P6 Apply and original Receipt recovery. Its
+  credentials were revoked and its registration was removed. Ordinary App
+  sign-in, Reader, collection and Receipt readback passed after the switch.
+  Claude read the same Item as the iPad. The five-minute monitor recorded
+  71 healthy cycles through 16:05 UTC on 12 December.
+- The ChatGPT custom connector requires a personal trust acknowledgement.
+  Claude's first binding expired after one hour. Reconnect the synthetic
+  Account with fresh Consent. Continue the existing operation only after
+  checking its Receipt and revision. Confirm ChatGPT read, foreground
+  sync within 15 seconds and first-party revoke isolation on this target.
+  Keep private distribution, Claude onboarding and the wider capability
+  matrix separate. No real-user migration or product release is authorized.
+
 ## MCP-AUTH-V2 isolated integration — 12 December 2026 NZDT
 
-- [Shared DEV protected installation package](mcp/MCP_AUTH_V2_SHARED_DEV_INSTALL.md) after #607. Nine live catalog checks passed read-only. Dormant install and empty removal rehearsed on local PostgreSQL 17. No Shared DEV writes. Await explicit approval for dormant database preparation only. Keep candidate roles and routes closed. DEPLOY_NO_GO.
-
-- The exact Sydney isolation image completed the frozen one-time private
-  routed restore. Old MCP access and refresh failed, ordinary identity
-  remained usable, and fresh Consent restored MCP read and Native Reader
-  status. The disposable database was removed. Candidate checks were
-  qualified in the existing five-minute monitor. The Owner completed
-  Apple and Google sign-in on signed standard iPad QA1071. Separate
-  post-login device inspection confirmed My Trips. Independent closure
-  review passed for the isolated candidate. The Owner approved the
-  controlled cutover. The exact image subsequently rejected the
-  Shared DEV Auth origin during target preflight. Deployment is
-  `DEPLOY_NO_GO` pending a qualified Shared DEV candidate. No live
-  route was changed.
-  [Frozen closure and cutover packet](mcp/MCP_AUTH_V2_INTEGRATION.md#frozen-closure-checklist)
-- Shared DEV target preflight found the existing hosted ES256 identity and
-  Consent table. The unified OAuth, Consent and Expense Writer logins,
-  dedicated policy, state observations, continuity and Reader functions
-  were unavailable. The target-only assembly uses the existing owning ports.
-  True target startup and rollback require separate protected provisioning.
-  [Target preflight](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#target-preflight-readback--12-december-2026-nzdt)
+The routed restore and independent review passed in isolation. QA1071
+retained ordinary Apple and Google login. The isolated artifact correctly
+rejected the Shared DEV Auth origin. The [target preflight](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#target-preflight-readback--12-december-2026-nzdt)
+and [frozen checklist](mcp/MCP_AUTH_V2_INTEGRATION.md#frozen-closure-checklist)
+record the original stop. The following isolation results predate the
+Shared DEV deployment.
 
 The earlier approved Sydney isolation build `acf02d233a041430a4ae938fbf06831a382c002f` ran with distinct ChatGPT and Claude registrations. Image digest is `sha256:227785c84cc9c4098ac3865b75f5a6520ded802eb2a9a07d07eb7ac5ba4b3c0e`. All nine public ingress checks passed after startup. The pinned rollback image `a48c3e787` preserves first-party revoke generation enforcement. The older `9a205b38d` image cannot enforce that state. Shared DEV health returned 200. [Candidate runbook](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md)
 
@@ -41,7 +48,7 @@ The earlier approved Sydney isolation build `acf02d233a041430a4ae938fbf06831a382
 - Reverse direction passed on the same physical QA1067 Account. ChatGPT Revoke Access cleared its effective Grant, Refresh Token and Consent while Claude remained Connected and returned a raw HTTP 200 empty Trip list. The old ChatGPT connector asked to reconnect. Email OTP and Consent returned to the same chat, and PostgreSQL proved a new ChatGPT family while the old Grant stayed retired. [Reverse-direction revoke](mcp/MCP_CONSUMER_TASK_E2E.md#same-account-reverse-direction-live-revoke).
 - [PR #592](https://github.com/xoery83/OTR-mobile/pull/592) corrected the discovery metadata and passed Auth CI and independent review. Both public isolation documents advertise the actual revocation authentication methods. Existing and freshly re-added Claude Connectors still showed Not connected after Disconnect while the Claude Grant and Refresh Token stayed valid. The exact route recorded zero events in the observed window with positive controls before and after. QA1067 Revoke Access cleaned up the Claude test Grant and preserved ChatGPT. [Live platform retest](mcp/MCP_CONSUMER_TASK_E2E.md#claude-disconnect-after-revocation-discovery-correction).
 - [PR #594](https://github.com/xoery83/OTR-mobile/pull/594) passed Auth CI and independent review. Sydney isolation rejected an uppercase Expense category before issuing a Preview digest. The independent account with an unnamed Trip owner passed a separate NZD 4.50 Expense Create and title-only Update with the original APPLIED receipts and one database object. The existing foreground iPad detail showed the edit within 4.920 seconds of the platform confirmation. A Native title edit advanced the same Expense to revision 3, which ChatGPT then reported on a new read. The original NZD 18.40 operation remains UNKNOWN with zero receipts and was not replayed. [Expense evidence](mcp/MCP_CONSUMER_TASK_E2E.md#expense-category-guard-and-bidirectional-expense-round-trip).
-- `DEPLOY_NO_GO` for Shared DEV cutover. Independent first-time installation uses a Claude Free account with zero custom connectors and a separate synthetic Trip.XO Account. ChatGPT remains the main business acceptance platform. Independent ChatGPT private distribution is tracked separately. The independent Claude account passed automatic refresh after natural Access Token expiry with one rotation on the same Grant and HTTP 200 without renewed Consent. Claude platform Disconnect, the remaining business cases and cutover approval remain open.
+- At this isolation checkpoint, Shared DEV was `DEPLOY_NO_GO`. Independent first-time installation uses a Claude Free account with zero custom connectors and a separate synthetic Trip.XO Account. ChatGPT remains the main business acceptance platform. Independent ChatGPT private distribution is tracked separately. The independent Claude account passed automatic refresh after natural Access Token expiry with one rotation on the same Grant and HTTP 200 without renewed Consent. The Owner later accepted the Claude Disconnect limitation. The remaining business cases stay in the Beta Programme.
 
 The active isolation image subsequently moved to `2e98219b92c43c7ac912dd74dbe89952f131fd18`
 (`sha256:91a1f08d128caf97641c1f72775d999e56dced3b71717db000991fb10e992182`), merged through
@@ -50,6 +57,8 @@ The active isolation image subsequently moved to `2e98219b92c43c7ac912dd74dbe899
 The routed Writer test on the active Sydney isolated image validated two independent Expense recovery cases. A bounded lock on the synthetic operation produced MCP `UNKNOWN` and Native exact-key `NO_COMMITTED_RESULT`. A later independent edit committed once, and both routes returned the original `CONFIRMED` receipt after the client discarded the response body. PostgreSQL verified one Expense and two unchanged typed receipts across Create and Edit. The existing five-minute host monitor does not cover the candidate or prove notification delivery. [Writer and monitoring evidence](mcp/SEC01_MCP_AUTH_V2.md)
 
 ### Independent release verdicts
+
+Historical checkpoint before target qualification. Use the deployment record at the top for live status.
 
 - **AUTH_V2_NO_GO.** Sydney isolation passed routed closure, restart and the pinned code rollback. All eight checked gated endpoints failed closed and the ordinary App health endpoint stayed available. Both enabled builds returned nine passing checks and the authority counts were unchanged. A synthetic backup restore on the same Sydney PostgreSQL 17.6 image passed after revocation fencing. The Owner froze the remaining work to one routed restore, existing monitor and release security checks, ordinary Apple and Google compatibility, and the cutover packet. Writer recovery is closed. [Frozen Closure Checklist](mcp/MCP_AUTH_V2_INTEGRATION.md#frozen-closure-checklist)
 - **CONSUMER_UX_NO_GO.** Claude platform Disconnect leaves the Trip.XO Grant valid. App-first setup and independent private distribution stay in the Beta Programme. The first-party Revoke Access flow passed both directions. The Owner accepted the Claude Disconnect limitation for OAuth closure and approved first-party revoke guidance in the existing AI Connections panel. The two bounded tests did not verify platform revocation.
