@@ -2,6 +2,7 @@ import { createBetaMcpHandler } from "../../../mcp/beta";
 import { protectedResourceMetadata } from "../../../mcp/oauth";
 import { createRequestBoundary, readBoundedBytes } from "../../../src/data/api/requestBoundary";
 import {
+  mcpConnectionProvider,
   mcpConnectionsPath,
   mcpConnectionsSchema,
 } from "../../../src/data/auth/mcpConnectionStatus";
@@ -11,8 +12,7 @@ import { createMcpIssuerAuthorization } from "./authorization";
 import { z } from "zod";
 
 type BetaOptions = Parameters<typeof createBetaMcpHandler>[0];
-const connectionProvider = z.enum(["chatgpt", "claude"]);
-const revokeRequest = z.strictObject({ provider: connectionProvider });
+const revokeRequest = z.strictObject({ provider: mcpConnectionProvider });
 type Provider = z.infer<typeof revokeRequest>["provider"];
 
 export function createMcpIssuerResourceHost(options: {
@@ -36,7 +36,7 @@ export function createMcpIssuerResourceHost(options: {
 }) {
   const { issuer, resource } = options;
   const revocation = options.connectionRevocation;
-  const revocableProviders = revocation && connectionProvider.options.filter(
+  const revocableProviders = revocation && mcpConnectionProvider.options.filter(
     (provider) => Boolean(revocation.clients[provider]),
   );
   const origin = new URL(resource).origin;
@@ -80,6 +80,7 @@ export function createMcpIssuerResourceHost(options: {
     if (request.method !== "GET" && (request.method !== "POST" || !revocation)) {
       return new Response(null, { status: 405, headers: { ...headers, Allow: revocation ? "GET, POST" : "GET" } });
     }
+    let startedRevocation = false;
     try {
       const account = await options.identity.bindLogin(getBearerToken(request), request.signal);
       if (!account) return new Response(null, { status: 401, headers });
@@ -98,6 +99,7 @@ export function createMcpIssuerResourceHost(options: {
         }
         const clientId = revocation.clients[input.provider];
         if (!clientId) return new Response(null, { status: 400, headers });
+        startedRevocation = true;
         await revocation.revoke(account.accountId, clientId, request.signal);
       }
       const connections = await options.readConnections(account.accountId, request.signal);
@@ -112,7 +114,10 @@ export function createMcpIssuerResourceHost(options: {
         headers,
       });
     } catch (cause) {
+      // A late readback failure may follow a commit and must not trigger an
+      // automatic auth retry of the mutation.
       const status =
+        !startedRevocation &&
         typeof cause === "object" &&
         cause &&
         "status" in cause &&

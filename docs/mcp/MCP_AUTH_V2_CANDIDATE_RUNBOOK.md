@@ -233,8 +233,20 @@ additive column and index. It does not restore any retired credentials.
 ### First-party Revoke Access
 
 Forward the exact `/mcp/connections` path for both GET and POST from the
-approved isolated App API origin to the candidate Resource listener. First
-verify that an unauthenticated POST is denied. Then use a real first-party
+approved isolated App API origin directly to the candidate Resource listener.
+The ordinary Hosted App route has a zero-body cap for this path. Run
+`check-ingress.mjs` to verify each unauthorized POST is rejected with 401
+while enabled, or 503 while disabled.
+
+Drain all old issuer and browser nodes before exposing server capability or
+handling a revoke. A rollback must preserve generation checks, or keep
+authorization and token issuance closed until old browser interactions are
+fenced or expired. Keep durable revocation state and retired Grant artifacts.
+After an uncertain POST response, read the authoritative state before
+considering a new deliberate revoke. A deliberate new request targets the
+current authorization.
+
+First verify that an unauthenticated POST is denied. Then use a real first-party
 synthetic session and confirm a scoped Revoke Access while two provider
 authorizations exist. Read back the selected provider, the peer provider
 and the user's Native session. Prove the old selected bearer and Refresh

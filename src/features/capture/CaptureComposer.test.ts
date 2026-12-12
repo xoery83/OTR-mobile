@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { CaptureComposer } from "./CaptureComposer";
 import { CaptureConnections } from "./CaptureConnections";
 import { CaptureActivityList, captureJobTitle } from "./CaptureActivity";
+import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { fixture } from "@/data/repositories/__fixtures__/captureBatchAssessment";
 import { t, setUiLocale } from "@/ui/locale";
 import { uiPalette } from "@/ui/palette";
@@ -917,7 +918,7 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   state.readCommittedSession.mockResolvedValue({
     identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
   });
-  state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: "CONNECTED", claude: "UNAVAILABLE" } });
+  state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { chatgpt: "CONNECTED", claude: "REVOKED" } });
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
@@ -935,6 +936,8 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
 
   expect(renderConnections()).not.toContain(t("capture.connections.currentAccount", { account: "QA" }));
   expect(renderConnections()).not.toContain(t("capture.connections.refresh"));
+  expect(renderConnections()).not.toContain(t("capture.connections.status.REVOKED"));
+  expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.REVOKED"));
   expect(provider(t("capture.connections.revokeAction", { provider: "ChatGPT" }))).toBeUndefined();
   expect(provider(t("capture.connections.revokeAction", { provider: "Claude" }))).toBeUndefined();
 });
@@ -1059,20 +1062,40 @@ it.each(["NOT_CONNECTED", "CONNECTED"] as const)(
   },
 );
 
-it.each(["REVOKED", "UNCONFIRMED"] as const)(
-  "requires confirmation before revoking a provider and shows the result (%s)",
-  async (result) => {
+it.each([
+  ["POST_REVOKED", "REVOKED"],
+  ["POST_LOST", "REVOKED"],
+  ["POST_LOST", "NOT_CONNECTED"],
+  ["POST_LOST", "UNCONFIRMED"],
+  ["POST_UNKNOWN", "UNCONFIRMED"],
+  ["ACCOUNT_SWITCH", "STALE"],
+] as const)(
+  "requires confirmation before revoking and reconciles %s to %s",
+  async (mutation, result) => {
     const renderConnections = () => {
       state.cursor = 0;
       state.buttons = [];
       return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
     };
     state.readCommittedSession.mockResolvedValue({ identity: { userId: "synthetic-account" } });
-    state.readSavedConnectionStatus.mockResolvedValue({ accountId: "synthetic-account", providers: { claude: "UNKNOWN", chatgpt: "CONNECTED" }, revocableProviders: ["claude"] });
-    if (result === "REVOKED") {
-      state.revokeConnection.mockResolvedValue({ accountId: "synthetic-account", providers: { claude: "REVOKED", chatgpt: "CONNECTED" }, revocableProviders: ["claude"] });
-    } else {
+    const snapshot = (claude: string) => ({
+      accountId: "synthetic-account", providers: { claude, chatgpt: "CONNECTED" }, revocableProviders: ["claude"],
+    });
+    state.readSavedConnectionStatus.mockResolvedValue(snapshot("UNKNOWN"));
+    if (mutation === "ACCOUNT_SWITCH") {
+      state.revokeConnection.mockImplementation(async () => {
+        advanceAccountGeneration();
+        throw new Error("response lost after switching account");
+      });
+    } else if (mutation === "POST_LOST") {
       state.revokeConnection.mockRejectedValue(new Error("response lost"));
+    } else {
+      state.revokeConnection.mockResolvedValue(snapshot(mutation === "POST_REVOKED" ? "REVOKED" : "UNKNOWN"));
+    }
+    if (result === "UNCONFIRMED" && mutation === "POST_LOST") {
+      state.readConnectionStatus.mockRejectedValue(new Error("read unavailable"));
+    } else {
+      state.readConnectionStatus.mockResolvedValue(snapshot(result === "UNCONFIRMED" ? "UNKNOWN" : result));
     }
     const action = () => provider(t("capture.connections.revokeAction", { provider: "Claude" }));
     state.runEffects = true;
@@ -1101,15 +1124,23 @@ it.each(["REVOKED", "UNCONFIRMED"] as const)(
     expect(state.revokeConnection).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ accountId: "synthetic-account" }), "claude", expect.anything(),
     );
+    if (result === "STALE") {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(renderConnections()).not.toContain(t("capture.connections.revokeUnconfirmed"));
+      expect(state.readConnectionStatus).not.toHaveBeenCalled();
+      return;
+    }
     await vi.waitFor(() => {
       const html = renderConnections();
-      if (result === "REVOKED") {
-        expect(provider("Claude").accessibilityValue.text).toBe(t("capture.connections.status.REVOKED"));
-      } else {
+      if (result === "UNCONFIRMED") {
         expect(html).toContain(t("capture.connections.revokeUnconfirmed"));
+      } else {
+        expect(provider("Claude").accessibilityValue.text).toBe(t(`capture.connections.status.${result}`));
+        expect(html).not.toContain(t("capture.connections.revokeUnconfirmed"));
       }
     });
-    expect(state.readConnectionStatus).not.toHaveBeenCalled();
+    expect(state.revokeConnection).toHaveBeenCalledOnce();
+    expect(state.readConnectionStatus).toHaveBeenCalledTimes(mutation === "POST_REVOKED" ? 0 : 1);
   },
 );
 

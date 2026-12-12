@@ -103,6 +103,9 @@ describe("MCP issuer Supabase identity continuity", () => {
       providers: { chatgpt: "REVOKED", claude: "UNAVAILABLE" },
       revocableProviders: ["chatgpt"],
     });
+    readConnections.mockRejectedValueOnce(Object.assign(Error("readback unavailable"), { status: 401 }));
+    expect((await post({ provider: "chatgpt" }, firstParty))?.status).toBe(503);
+    expect(revoke).toHaveBeenCalledTimes(3);
     const read = (capabilities?: string) => host(new Request(resource + "/connections", {
       headers: {
         Authorization: "Bearer " + firstParty,

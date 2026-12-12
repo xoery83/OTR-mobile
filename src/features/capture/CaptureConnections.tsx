@@ -171,17 +171,27 @@ function AiConnectionOptions() {
               saved: forgetPriorStatus(value.saved),
             } : value);
             const stillCurrent = () => !signal.aborted && generation === getAccountGeneration();
-            void revokeMcpConnection({ accountId, generation }, provider, signal)
-              .then((live) => {
+            const scope = { accountId, generation };
+            const isRevoked = (evidence?: McpConnectionSnapshot) => {
+              const status = evidence?.providers[provider];
+              return status === "REVOKED" || status === "NOT_CONNECTED";
+            };
+            void (async () => {
+              try {
+                let live = await revokeMcpConnection(scope, provider, signal).catch(() => undefined);
                 if (!stillCurrent()) return;
-                setSnapshot((value) => value?.generation === generation ? { ...value, live } : value);
-                setRevocation(live.providers[provider] === "REVOKED" || live.providers[provider] === "NOT_CONNECTED"
-                  ? null : { generation, provider, state: "unconfirmed" });
-              })
-              .catch(() => {
-                if (stillCurrent()) setRevocation({ generation, provider, state: "unconfirmed" });
-              })
-              .finally(() => { lifetime.busy = false; });
+                if (!isRevoked(live)) {
+                  live = await readMcpConnectionStatus(scope, signal).catch(() => live);
+                }
+                if (!stillCurrent()) return;
+                if (live) {
+                  setSnapshot((value) => value?.generation === generation ? { ...value, live } : value);
+                }
+                setRevocation(isRevoked(live) ? null : { generation, provider, state: "unconfirmed" });
+              } finally {
+                lifetime.busy = false;
+              }
+            })();
           },
         },
       ],
@@ -250,7 +260,7 @@ function AiConnectionOptions() {
             ? t("capture.connections.signInRequired")
             : !available && !managing && (!supported || current?.accountId)
               ? t("capture.connections.comingLater")
-              : status === "REVOKING" || status === "REVOKED"
+              : managing && (status === "REVOKING" || status === "REVOKED" || status === "NOT_CONNECTED")
                 ? t(`capture.connections.status.${status}`)
                 : undefined;
           const disabled = !current?.accountId || !available || checking || busy;

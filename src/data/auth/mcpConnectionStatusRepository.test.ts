@@ -161,3 +161,46 @@ it("discards a revocation response after the active Account changes", async () =
   await expect(revokeMcpConnection(scope(), "chatgpt", signal)).rejects.toThrow();
   await expect(readSavedMcpConnectionStatus(scope())).resolves.toBeUndefined();
 });
+
+it.each(["REVOKED", "UNKNOWN"] as const)("fences stale GET evidence across a revoke that ends %s", async (terminal) => {
+  const { signal } = new AbortController();
+  const connected = {
+    accountId: primary,
+    providers: { chatgpt: "CONNECTED", claude: "CONNECTED" },
+    revocableProviders: ["chatgpt", "claude"],
+  };
+  fixture.get.mockResolvedValueOnce(connected);
+  await readMcpConnectionStatus(scope(), signal);
+  let finishRead!: (value: unknown) => void;
+  fixture.get.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
+  const stale = expect(readMcpConnectionStatus(scope(), signal)).rejects.toThrow(
+    "MCP_CONNECTION_READ_SUPERSEDED",
+  );
+  await vi.waitFor(() => expect(fixture.get).toHaveBeenCalledTimes(2));
+
+  let finishRevoke!: (value: unknown) => void;
+  let loseRevokeResponse!: (error: Error) => void;
+  fixture.post.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finishRevoke = resolve;
+    loseRevokeResponse = reject;
+  }));
+  const mutation = revokeMcpConnection(scope(), "chatgpt", signal);
+  const outcome = terminal === "REVOKED"
+    ? expect(mutation).resolves.toMatchObject({ providers: { chatgpt: terminal } })
+    : expect(mutation).rejects.toThrow("response lost");
+  await vi.waitFor(() => expect(fixture.post).toHaveBeenCalledOnce());
+  await expect(readMcpConnectionStatus(scope(), signal)).rejects.toThrow("MCP_CONNECTION_READ_SUPERSEDED");
+  expect(fixture.get).toHaveBeenCalledTimes(2);
+
+  if (terminal === "REVOKED") {
+    finishRevoke({ ...connected, providers: { ...connected.providers, chatgpt: terminal } });
+  } else {
+    loseRevokeResponse(new Error("response lost"));
+  }
+  await outcome;
+  finishRead(connected);
+  await stale;
+  await expect(readSavedMcpConnectionStatus(scope())).resolves.toMatchObject({
+    providers: { chatgpt: terminal, claude: "CONNECTED" },
+  });
+});
