@@ -44,8 +44,9 @@ export function GuestLedgerScreen({ scopedJourneyId }: { scopedJourneyId?: strin
         ...navigationContentFrameOptions,
         headerShown: true,
         title: t("navigation.ledger"),
-        headerLeft: () => <GlobalMenu journeyId={tripId} module="LEDGER" guestLedger />,
+        headerBackVisible: false,
       }} />
+      <GlobalMenu journeyId={tripId} module="LEDGER" guestLedger nativeToolbar />
       <NavigationContentFrame>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           {ledger ? (

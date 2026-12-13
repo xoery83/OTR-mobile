@@ -845,9 +845,10 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
               }
             />
           ),
-          headerLeft: () => <GlobalMenu journeyId={journey?.journeyId} module="LEDGER" />,
+          headerBackVisible: false,
         }}
       />
+      <GlobalMenu journeyId={journey?.journeyId} module="LEDGER" nativeToolbar />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           hidden={Boolean(explicitTrip) && !journey}
