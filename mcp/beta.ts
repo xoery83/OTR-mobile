@@ -836,6 +836,7 @@ export function createBetaMcpHandler(
         (write
           ? options.oauth?.authorizationScopes?.write
           : options.oauth?.authorizationScopes?.read) ?? scopes;
+      const publicRateLookup = isPublicResource && name === "fx_lookup";
       const frozenDescription = descriptions.find((d) => d.toolName === name)!.description;
       const executionDescription = write
         ? frozenDescription.replace(
@@ -853,6 +854,9 @@ export function createBetaMcpHandler(
           description:
             (options.riskBasedWrites ? executionDescription : frozenDescription) +
             (isPublicResource && name === "expense_payment_record" ? " " + paymentInputGuide : "") +
+            (publicRateLookup
+              ? " A cache miss may fetch public reference rates for the requested currencies and date and record the quote or retry status in the Trip.XO rate cache."
+              : "") +
             (liveItemQuery
               ? " Set query.family to the requested family matching the capability ID. Omit unused filters."
               : "") +
@@ -904,12 +908,12 @@ export function createBetaMcpHandler(
               : {}),
           },
           annotations: {
-            readOnlyHint: !write,
+            readOnlyHint: !write && !publicRateLookup,
             destructiveHint: entries.some((c) =>
               /\.(delete|hide|archive)$/.test(c.capabilityId),
             ),
-            idempotentHint: true,
-            openWorldHint: false,
+            idempotentHint: !publicRateLookup,
+            openWorldHint: publicRateLookup,
           },
         },
         async (raw: unknown, ctx) => {
