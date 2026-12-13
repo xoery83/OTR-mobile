@@ -148,7 +148,7 @@ export function createCorePgReader(
   hash: ImportHash,
   authority?: CorePgReadAuthority,
   gateMode?: CoreGateMode,
-  options: { omitBookingConfirmationCodes?: true } = {},
+  options: { publicMcpProjection?: true } = {},
 ) {
   async function withCoreReadState<T>(
     actorAccountId: string,
@@ -273,12 +273,22 @@ export function createCorePgReader(
           };
       if (expenseRelations)
         rights.ledgerExpenseIds = expenseRelations.authorizedExpenseIds;
-      const readGraph = options.omitBookingConfirmationCodes === true
+      const readGraph = options.publicMcpProjection === true
         ? {
             ...graph,
             itinerary_reservations: graph.itinerary_reservations.map((booking) => ({
               ...booking,
               confirmation_code: null,
+              booking_url: null,
+            })),
+            trip_entitlements: graph.trip_entitlements.map((ticket) => ({
+              ...ticket,
+              provider_url: null,
+              reference: null,
+            })),
+            trip_operational_documents: graph.trip_operational_documents.map((document) => ({
+              ...document,
+              storage_object_key: null,
             })),
           }
         : graph;

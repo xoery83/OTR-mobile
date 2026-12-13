@@ -65,10 +65,10 @@ export function createMcpIssuerCandidate({
   const resource = pin.policy.resource;
   const isPublicResource = resource === publicMcpResource;
   const core = resourcePorts?.dependencies?.coreConnection;
-  const publicRead = isPublicResource ? core?.readWithoutBookingConfirmationCodes : undefined;
+  const publicRead = isPublicResource ? core?.publicMcpRead : undefined;
   if (isPublicResource &&
       (typeof publicRead?.collection !== "function" || typeof publicRead?.itemSnapshot !== "function"))
-    throw new TypeError("The public MCP resource requires a Core Reader that omits booking confirmation codes");
+    throw new TypeError("The public MCP resource requires its scoped Core Reader");
   const browserAssets = createMcpIssuerBrandedBrowser(browserUi);
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
   const browserOwners = Object.fromEntries(
@@ -191,7 +191,7 @@ export function createMcpIssuerCandidate({
       {
         ...resourcePorts.dependencies,
         omitExpensePaymentText: isPublicResource,
-        ...(publicRead && { coreConnection: { ...core, read: publicRead } }),
+        ...(publicRead && { coreConnection: { ...core, read: publicRead, publicMcpProjection: true } }),
         tripCreatePort,
         managedWriteAdmissionVersion: 2,
       },

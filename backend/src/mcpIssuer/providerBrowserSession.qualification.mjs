@@ -40,10 +40,10 @@ function candidateInput(resource) {
 }
 assert.throws(
   () => createMcpIssuerCandidate(candidateInput(publicResource)),
-  /Core Reader that omits booking confirmation codes/,
+  /scoped Core Reader/,
 );
 const optedIn = candidateInput(publicResource);
-optedIn.resourcePorts.dependencies.coreConnection.readWithoutBookingConfirmationCodes = {
+optedIn.resourcePorts.dependencies.coreConnection.publicMcpRead = {
   collection: async () => { throw Error("unexpected read during startup"); },
   itemSnapshot: async () => { throw Error("unexpected read during startup"); },
 };

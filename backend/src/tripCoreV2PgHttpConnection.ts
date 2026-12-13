@@ -129,8 +129,8 @@ export function createCorePgHttpConnection(
       : {}),
     publishSourceCandidates: authority.publish,
     read,
-    readWithoutBookingConfirmationCodes: createCorePgReader(connection, hash, readAuthority, gateMode, {
-      omitBookingConfirmationCodes: true,
+    publicMcpRead: createCorePgReader(connection, hash, readAuthority, gateMode, {
+      publicMcpProjection: true,
     }),
     ...(custody ? { documentOriginalReader: custody.original } : {}),
     hash,
