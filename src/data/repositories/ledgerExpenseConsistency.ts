@@ -39,36 +39,97 @@ export async function storeExpenseCanonical(
   database: LedgerExpenseDatabase,
   accountId: string,
   expenseId: string,
-  canonical: LedgerExpenseDto,
+  incoming: LedgerExpenseDto,
+  minimumRevision = 0,
 ) {
   const known = await readExpenseCanonical(database, accountId, expenseId);
-  if (known?.revision === canonical.revision) {
-    const auditEvents = new Map(known.auditEvents.map((event) => [event.id, event]));
-    for (const event of canonical.auditEvents) {
-      const previous = auditEvents.get(event.id);
-      if (!previous || Date.parse(event.createdAt) >= Date.parse(previous.createdAt))
+  const previous = known?.id === incoming.id ? known : null;
+  const stale = Math.max(known?.revision ?? 0, minimumRevision) > incoming.revision;
+  // Audit Account attribution can disappear without an Expense revision change.
+  // Preserve this observation even when a later snapshot omits the event.
+  let previousAudit = previous?.auditEvents ?? [];
+  if (!previous) {
+    const localErased = await database.getAllAsync<{ snapshot: string }>(
+      `SELECT json_object('id', audit.id, 'expenseId', ?, 'actorUserId', NULL,
+        'actorMemberId', audit.actor_member_id, 'eventType', audit.event_type,
+        'reason', audit.reason, 'changedGroups', json(COALESCE(audit.changed_groups_json, '[]')),
+        'revision', audit.expense_revision, 'createdAt', audit.created_at) AS snapshot
+       FROM ledger_expense_audit_events audit JOIN ledger_expenses expense ON expense.id = audit.expense_id
+       WHERE expense.id = ? AND expense.journey_id = ? AND (expense.id = ? OR expense.server_id = ?)
+         AND audit.server_id = audit.id AND audit.actor_user_id IS NULL`,
+      incoming.id,
+      expenseId,
+      incoming.journeyId,
+      incoming.id,
+      incoming.id,
+    );
+    previousAudit = localErased.map(({ snapshot }) => JSON.parse(snapshot));
+  }
+  const anonymousEventIds = new Set(
+    [...previousAudit, ...incoming.auditEvents]
+      .filter((event) => event.actorUserId === null)
+      .map((event) => event.id),
+  );
+  const withoutRestoredActors = (event: LedgerExpenseDto["auditEvents"][number]) =>
+    event.actorUserId !== null && anonymousEventIds.has(event.id)
+      ? { ...event, actorUserId: null }
+      : event;
+  const observed = { ...incoming, auditEvents: incoming.auditEvents.map(withoutRestoredActors) };
+  let canonical: LedgerExpenseDto | null = observed;
+  if (stale) {
+    const previousAudit = new Map(
+      previous?.auditEvents.map((event) => [event.id, withoutRestoredActors(event)]),
+    );
+    for (const event of observed.auditEvents) {
+      if (event.actorUserId === null && !previousAudit.has(event.id))
+        previousAudit.set(event.id, event);
+    }
+    canonical = previous && { ...previous, auditEvents: [...previousAudit.values()] };
+  } else {
+    const sameRevision = previous !== null && previous.revision === observed.revision;
+    const auditEvents = new Map(
+      previousAudit
+        .filter((event) => sameRevision || anonymousEventIds.has(event.id))
+        .map((event) => [event.id, withoutRestoredActors(event)]),
+    );
+    for (const event of observed.auditEvents) {
+      const old = auditEvents.get(event.id);
+      if (!sameRevision || !old || Date.parse(event.createdAt) >= Date.parse(old.createdAt))
         auditEvents.set(event.id, event);
     }
     canonical = {
-      ...known,
+      ...(sameRevision ? previous : observed),
       updatedAt:
-        Date.parse(canonical.updatedAt) > Date.parse(known.updatedAt)
-          ? canonical.updatedAt
-          : known.updatedAt,
+        sameRevision && Date.parse(observed.updatedAt) <= Date.parse(previous.updatedAt)
+          ? previous.updatedAt
+          : observed.updatedAt,
       auditEvents: [...auditEvents.values()],
     };
   }
-  await database.runAsync(
-    `INSERT INTO ledger_expense_canonical_baselines (account_id, expense_id, server_id, revision, canonical_json)
-     VALUES (?, ?, ?, ?, ?) ON CONFLICT (account_id, expense_id) DO UPDATE
-     SET server_id = excluded.server_id, revision = excluded.revision, canonical_json = excluded.canonical_json
-     WHERE excluded.revision >= ledger_expense_canonical_baselines.revision`,
-    accountId,
-    expenseId,
-    canonical.id,
-    canonical.revision,
-    JSON.stringify(canonical),
-  );
+  if (canonical) {
+    await database.runAsync(
+      `INSERT INTO ledger_expense_canonical_baselines (account_id, expense_id, server_id, revision, canonical_json)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT (account_id, expense_id) DO UPDATE
+       SET server_id = excluded.server_id, revision = excluded.revision, canonical_json = excluded.canonical_json
+       WHERE excluded.revision >= ledger_expense_canonical_baselines.revision`,
+      accountId,
+      expenseId,
+      canonical.id,
+      canonical.revision,
+      JSON.stringify(canonical),
+    );
+  }
+  if (anonymousEventIds.size) {
+    // The current projection may be held by pending edits. Erase just the actor.
+    await database.runAsync(
+      `UPDATE ledger_expense_audit_events SET actor_user_id = NULL
+       WHERE expense_id = ? AND server_id = id AND actor_user_id IS NOT NULL
+         AND id IN (SELECT value FROM json_each(?))`,
+      expenseId,
+      JSON.stringify([...anonymousEventIds]),
+    );
+  }
+  return stale || !canonical ? null : { ...observed, auditEvents: canonical.auditEvents };
 }
 
 export async function readExpenseCanonical(

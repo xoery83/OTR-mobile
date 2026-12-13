@@ -41,6 +41,10 @@ on:
       - "backend/src/accountSettingsRuntime*.ts"
       - "backend/src/accountDeletion*.ts"
       - "src/data/api/accountDeletionContracts.ts"
+      - "src/data/repositories/ledgerExpenseConsistency.ts"
+      - "src/data/repositories/ledgerExpenseCausality.test.ts"
+      - "src/data/repositories/ledgerReadRepository.ts"
+      - "src/data/repositories/ledgerReadRepository.test.ts"
       - "src/data/auth/accountDeletionRepository*.ts"
       - "src/features/auth/AccountDeletionScreen.tsx"
       - "backend/src/resendEmailTransport.ts"
@@ -299,6 +303,14 @@ jobs:
             backend/src/serverCapture.settledStartup.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
             src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts src/features/day-feed/hostedTripMembers.test.ts
+      - name: Native Ledger audit cache qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            src/data/repositories/ledgerExpenseConsistency.ts src/data/repositories/ledgerExpenseCausality.test.ts \
+            src/data/repositories/ledgerReadRepository.ts src/data/repositories/ledgerReadRepository.test.ts; then
+            exit 0
+          fi
+          npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \
