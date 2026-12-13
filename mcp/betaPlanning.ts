@@ -1,3 +1,4 @@
+import { publicCoreReceiptSchema } from "./publicCoreReceipt";
 import { publicLifecycleSchema } from "./publicLifecycle";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -37,8 +38,8 @@ const ledgerExportCall = z.object({
 });
 
 function publicPlanResponseSchema(alias: string, call: unknown) {
-  const lifecycle = publicLifecycleSchema(alias);
-  if (lifecycle) return lifecycle;
+  const projection = publicLifecycleSchema(alias) ?? publicCoreReceiptSchema(alias);
+  if (projection) return projection;
   if (alias === "PersonalPaymentList") return publicPersonalPaymentListSchema;
   if (alias === "PersonalPaymentRead") return publicPersonalPaymentReadSchema;
   if (alias === "FinalizedSettlement") return publicFinalizedSettlementSchema;
