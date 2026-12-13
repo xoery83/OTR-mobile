@@ -4,7 +4,7 @@ The request starts in Manage Account. The current Account verifies through
 Email OTP sent only to the existing Auth-confirmed login address. The device
 cannot enter a different address, sign into providers, or open a new account
 from this flow. The user confirms and receives an opaque reference and due
-date. Accounts without a matching verified Email identity or a working inbox
+date. Accounts without a matching verified Auth identity or a working inbox
 are outside this candidate. Phone-capable accounts are also outside scope
 because GoTrue does not distinguish email and SMS in its server OTP AMR claim.
 Keep the feature closed until the published population has a usable deletion

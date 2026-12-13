@@ -155,9 +155,15 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await db.exec("SET ROLE authenticated");
       await expect(rpc(first, fresh, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED" });
       await db.exec("RESET ROLE");
-      await db.query("UPDATE auth.identities SET identity_data = jsonb_set(identity_data, '{email_verified}', 'true'::jsonb) WHERE user_id = $1", [first]);
+      await db.query("INSERT INTO auth.identities VALUES ($1, 'apple', '{\"email\":\"FIRST@example.invalid\",\"email_verified\":true}')", [first]);
       await db.exec("SET ROLE authenticated");
-      // Ignore the successful submit reply. The same Account independently reads its existing receipt.
+      // Never fall back to the provider when the separate Email identity is unverified.
+      await expect(rpc(first, fresh, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED" });
+      await db.exec("RESET ROLE");
+      await db.query("DELETE FROM auth.identities WHERE user_id = $1 AND provider = 'email'", [first]);
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(first, provider, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_FRESH_SIGN_IN_REQUIRED" });
+      // Ignore the successful submit reply. The same provider-only Account independently reads its receipt.
       await rpc(first, fresh, true);
       const original = await rpc(first, stale, false);
       expect(original).toMatchObject({ accountId: first, status: "RECEIVED" });

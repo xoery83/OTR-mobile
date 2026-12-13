@@ -401,7 +401,14 @@ export async function readSupabaseDevDeletionEmail(
   if (!user.email_confirmed_at || user.phone?.trim() || user.phone_confirmed_at ||
       user.identities.some((identity) => identity.provider === "phone"))
     return null;
-  return emailIdentityStatus(user.identities, user.email?.toLowerCase() ?? null).verifiedEmail;
+  const currentEmail = user.email?.toLowerCase() ?? null;
+  const email = emailIdentityStatus(user.identities, currentEmail);
+  if (email.hasEmailIdentity || !currentEmail) return email.verifiedEmail;
+  // This address only receives a fresh OTP for the existing Account.
+  return verifiedProviderEmail(user.identities, "apple") === currentEmail ||
+    verifiedProviderEmail(user.identities, "google") === currentEmail
+    ? currentEmail
+    : null;
 }
 
 export async function requestSupabaseDevEmailConnection(

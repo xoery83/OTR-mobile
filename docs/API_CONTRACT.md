@@ -102,9 +102,11 @@ AutoFill.
 
 `GET /v1/account/deletion-request` returns the caller's active receipt or
 JSON null. `POST` accepts only `{"confirmed":true}`. A first submission
-requires the existing verified email login identity and an active first-party
-OTP session created within five minutes. Native reads the current immutable
-Account and matching login address from Auth, sends a code with registration
+requires a verified identity matching the current Auth email and an active
+first-party OTP session created within five minutes. If an Email login
+identity exists, it must match. Provider-only Accounts can use a verified
+Apple or Google identity matching the same address. Native reads the immutable
+Account and confirmed address from Auth, sends a code with registration
 disabled, and compares the re-authenticated subject. The initial SQL scope
 excludes phone-capable accounts because the provider uses the same `otp`
 authentication method reference for SMS and Email OTP. The caller and session

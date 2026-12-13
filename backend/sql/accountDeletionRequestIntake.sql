@@ -58,9 +58,17 @@ BEGIN
   SELECT s.created_at,
     (nullif(btrim(u.email), '') IS NOT NULL AND u.email_confirmed_at IS NOT NULL
       AND EXISTS (
-        SELECT 1 FROM auth.identities i WHERE i.user_id = actor AND i.provider = 'email'
-          AND lower(i.identity_data->>'email') = lower(u.email)
-          AND i.identity_data->'email_verified' = 'true'::jsonb
+        SELECT 1 FROM auth.identities i WHERE i.user_id = actor
+          AND (i.provider = 'email' OR (
+            i.provider IN ('apple', 'google') AND NOT EXISTS (
+              SELECT 1 FROM auth.identities e WHERE e.user_id = actor AND e.provider = 'email'
+            )
+          ))
+        GROUP BY i.provider
+        HAVING count(*) = 1 AND bool_and(
+          coalesce(lower(i.identity_data->>'email') = lower(u.email)
+            AND i.identity_data->'email_verified' = 'true'::jsonb, false)
+        )
       )),
     (nullif(btrim(u.phone), '') IS NULL AND u.phone_confirmed_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM auth.identities i WHERE i.user_id = actor AND i.provider = 'phone')

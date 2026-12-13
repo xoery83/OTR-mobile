@@ -63,6 +63,25 @@ describe("Explicit Email login connection", () => {
       fixture(Response.json({ ...eligible, id: "different-account" })).options)).rejects.toThrow("ACCOUNT_DELETION_IDENTITY_MISMATCH");
   });
 
+  it.each(["apple", "google"])("uses the confirmed primary address of a %s-only account for deletion OTP", async (provider) => {
+    const link = { provider, identity_data: { email: oldEmail.toUpperCase(), email_verified: true } };
+    const active = { ...user, email_confirmed_at: "2026-12-13T10:00:00Z", identities: [link] };
+    const f = fixture(Response.json(active));
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId, f.options)).resolves.toBe(oldEmail);
+    expect(f.calls.map((request) => request.method)).toEqual(["GET"]);
+    expect(f.persistSession).not.toHaveBeenCalled();
+
+    for (const identities of [
+      [{ ...link, identity_data: { email: oldEmail, email_verified: false } }],
+      [{ ...link, identity_data: { email: newEmail, email_verified: true } }],
+      [link, link],
+      [link, { provider: "email", identity_data: { email: newEmail, email_verified: true } }],
+    ]) {
+      await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+        fixture(Response.json({ ...active, identities })).options)).resolves.toBeNull();
+    }
+  });
+
   it("does not send for the unchanged address or implicitly send again while pending", async () => {
     const same = fixture(Response.json(user));
     await expect(requestSupabaseDevEmailConnection(oldEmail, originalToken, accountId, same.options))

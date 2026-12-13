@@ -26,7 +26,9 @@ authorization flow.
 
 The initial Beta account deletion candidate uses a fresh Email OTP to verify
 the same Account in Manage Account. It is limited to Accounts with an existing
-verified, deliverable login email and no phone login. A private
+verified, deliverable primary address and no phone login. For Accounts without
+a separate Email login, an existing verified Apple or Google identity must
+match that address. A private
 server receipt gives the existing request reference, status and expected
 completion date. The operator fulfils the request and sends confirmation.
 Shared Trip content and financial records use the applicable ownership and
