@@ -534,3 +534,23 @@ it.each([resource, publicMcpResource])("projects the roster contract for %s", as
     outcome: "REJECTED", httpStatus: 403, error_code: "TRIP_READ_FORBIDDEN",
   });
 });
+
+it.each([resource, publicMcpResource])("validates roster plan paths against the schema for %s", async (url) => {
+  const f = fixture(true, url);
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url),
+    "utf8",
+  ));
+  const readback = plan.steps.at(-1);
+  readback.call.capabilityId = "otr.people.list";
+  readback.call.toolName = "list_trip_people";
+  readback.guard[0].capabilityId = "otr.people.list";
+  for (const tool of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+    readback.expected.verifyPaths = ["/people/0/personId", "/memberMappingHash"];
+    expect((await f.tool(tool, { plan })).isError).not.toBe(true);
+    readback.expected.verifyPaths.push("/actorAccountId");
+    const original = await f.tool(tool, { plan });
+    expect(Boolean(original.isError)).toBe(url === publicMcpResource);
+    if (url === publicMcpResource) expect(original.structuredContent.error.code).toBe("INVALID_PLAN");
+  }
+});

@@ -32,7 +32,7 @@ import descriptions from "../docs/mcp/beta-layer2/TOOL_DESCRIPTIONS.json";
 import manifest from "../docs/mcp/beta-layer1/SERVER_API_MANIFEST.json";
 import { callSchemas } from "../docs/mcp/beta-layer2/schema/requests";
 import { createBetaConfirmationCodec } from "./betaConfirmation";
-import { validateBetaPlan, resolveBetaPlanIdentities } from "./betaPlanning";
+import { validateBetaPlan, resolveBetaPlanIdentities, publicRosterSchema } from "./betaPlanning";
 import { betaRequestSchema, betaResponseSchema } from "../backend/src/mcpBetaApiSchemas";
 import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
 import {
@@ -54,9 +54,6 @@ export type BetaBackend = (
   signal: AbortSignal,
 ) => Promise<Response>;
 export const betaCapabilities = registryArtifact.capabilities;
-// The owning schema still verifies roster refinements before projecting the public shape.
-const publicRosterSchema = z.strictObject(rosterSnapshotSchema.shape).omit({ actorAccountId: true });
-
 function projectPublicRoster(raw: unknown) {
   const { actorAccountId: _actor, ...roster } = rosterSnapshotSchema.parse(raw);
   return publicRosterSchema.parse(roster);
@@ -499,7 +496,7 @@ export function createBetaMcpHandler(
             (plan as { schemaVersion?: string })?.schemaVersion ===
               "otr.mcp-beta.risk-plan/1.1.0"
               ? assessRiskPlan(plan)
-              : validateBetaPlan(plan);
+              : validateBetaPlan(plan, undefined, undefined, isPublicResource);
           emit("PLAN_VALIDATED", { input: plan, output });
           return result(output);
         } catch {
@@ -519,7 +516,7 @@ export function createBetaMcpHandler(
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
         try {
           assertPublicPaymentPlan(plan);
-          return result(resolveBetaPlanIdentities(plan, requestContext().auth.accountId));
+          return result(resolveBetaPlanIdentities(plan, requestContext().auth.accountId, isPublicResource));
         } catch {
           return result({ error: { code: "INVALID_PLAN" }, executed: false }, true);
         }
