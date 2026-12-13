@@ -439,6 +439,7 @@ export const en = {
   "oauthConsent.RATE_LIMIT": "Too many requests. Wait before trying again.",
   "oauthConsent.REQUEST_CHANGED":
     "The connection request changed. Start again from the connected app.",
+  "oauthConsent.PASSWORD_FAILED": "Sign-in failed. Check the email and password and try again.",
   "oauthConsent.UNAVAILABLE": "We could not verify the connection. Check your network and try again.",
   "oauthConsent.DECISION_UNKNOWN": "Your access decision could not be confirmed. Check its status before trying again.",
   "oauthConsent.checkDecision": "Check access decision",
@@ -4696,6 +4697,7 @@ export const zhHans: Record<MessageKey, string> = {
   "oauthConsent.OTP_FAILED": "验证码未通过验证。请检查验证码或重新获取。",
   "oauthConsent.RATE_LIMIT": "请求过于频繁，请稍后重试。",
   "oauthConsent.REQUEST_CHANGED": "连接请求已变化，请从连接的应用重新开始。",
+  "oauthConsent.PASSWORD_FAILED": "登录失败。请核对邮箱和密码后重试。",
   "oauthConsent.UNAVAILABLE": "暂时无法验证连接。请检查网络后重试。",
   "oauthConsent.DECISION_UNKNOWN": "暂时无法确认访问授权结果，请先核对状态，不要重复提交。",
   "oauthConsent.checkDecision": "核对授权结果",

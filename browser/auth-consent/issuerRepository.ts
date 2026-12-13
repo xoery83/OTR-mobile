@@ -18,6 +18,7 @@ export const issuerBootstrap = z.strictObject({
   authOrigin: z.url(),
   publishableKey: z.string().startsWith("sb_publishable_"),
   providers: z.array(z.enum(["google", "apple"])),
+  reviewerPasswordEnabled: z.literal(true).optional(),
   view: z.object({
     kind: z.enum(["LOGIN", "CONSENT"]),
     csrf: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -138,7 +139,25 @@ export function createIssuerBrowserRepository(
       : undefined;
   if (view.kind === "CONSENT" && !initialView)
     throw new McpConsentError("REQUEST_CHANGED");
+  async function signInWithPassword(email: string, password: string) {
+    current("LOGIN");
+    const result = await auth.signInWithPassword({
+      email: z.email().parse(email),
+      password,
+    });
+    if (result.error) {
+      if (result.error.status === 429) throw new McpConsentError("RATE_LIMIT");
+      if (result.error.status === 400 || result.error.status === 401 || result.error.status === 403)
+        throw new McpConsentError("PASSWORD_FAILED");
+      throw new McpConsentError("UNAVAILABLE");
+    }
+    if (!result.data.session) throw new McpConsentError("PASSWORD_FAILED");
+    return finishLogin(result.data.session.access_token);
+  }
   return {
+    signInWithPassword: cfg.reviewerPasswordEnabled && view.kind === "LOGIN"
+      ? signInWithPassword
+      : undefined,
     initialView,
     browserProviders: cfg.providers,
     get platform(): McpConsentPlatform | undefined {

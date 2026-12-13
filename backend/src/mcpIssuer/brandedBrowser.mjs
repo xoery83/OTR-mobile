@@ -9,6 +9,7 @@ export function createMcpIssuerBrandedBrowser({
   authOrigin,
   publishableKey,
   providers,
+  reviewerPasswordEnabled = false,
   javascript,
 }) {
   const upstream = new URL(authOrigin);
@@ -18,6 +19,7 @@ export function createMcpIssuerBrandedBrowser({
     !publishableKey.startsWith("sb_publishable_") ||
     !Array.isArray(providers) ||
     providers.some((p) => p !== "google" && p !== "apple") ||
+    typeof reviewerPasswordEnabled !== "boolean" ||
     !(javascript instanceof Uint8Array) ||
     !javascript.byteLength
   ) {
@@ -64,7 +66,11 @@ export function createMcpIssuerBrandedBrowser({
         : null;
     },
     render(view) {
-      return page("tripxo-issuer-bootstrap", { ...publicConfig, view });
+      return page("tripxo-issuer-bootstrap", {
+        ...publicConfig,
+        ...(reviewerPasswordEnabled && view.kind === "LOGIN" ? { reviewerPasswordEnabled } : {}),
+        view,
+      });
     },
     contentSecurityPolicy,
     approvalPage(resourceOrigin) {
