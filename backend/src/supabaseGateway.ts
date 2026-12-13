@@ -3334,21 +3334,29 @@ async function completeLedgerEconomicDate(
   return result.data as LedgerExpenseMutationResponse;
 }
 
+async function readExpenseRoster(
+  service: SupabaseClient,
+  tripId: string,
+  includeNames = false,
+) {
+  const table = service.from("journey_members");
+  const query = includeNames ? table.select("id,status,display_name") : table.select("id");
+  const members = await query.eq("trip_id", tripId);
+  if (members.error) throw new Error("Supabase Dev member validation failed.");
+  return (members.data ?? []) as ExpenseRoster;
+}
+
+type ExpenseRoster = { id: string; status?: string; display_name?: string }[];
+
 async function validateCanonicalExpense(
   service: SupabaseClient,
   tripId: string,
   expense: Parameters<typeof assertValidExpenseAggregate>[0],
+  roster?: ExpenseRoster,
 ) {
-  const members = await service
-    .from("journey_members")
-    .select("id")
-    .eq("trip_id", tripId);
-  if (members.error) throw new Error("Supabase Dev member validation failed.");
+  const members = roster ?? await readExpenseRoster(service, tripId);
   try {
-    assertValidExpenseAggregate(
-      expense,
-      new Set((members.data ?? []).map((member) => String(member.id))),
-    );
+    assertValidExpenseAggregate(expense, new Set(members.map((member) => member.id)));
   } catch (error) {
     if (error instanceof LedgerValidationError)
       throw new BackendError(422, error.code, error.message, {
@@ -3356,6 +3364,31 @@ async function validateCanonicalExpense(
       });
     throw error;
   }
+}
+
+function assertCurrentRemovedParticipantLabels(
+  submitted: LedgerExpenseDto["participants"],
+  previous: LedgerExpenseDto["participants"],
+  roster: ExpenseRoster,
+) {
+  const serverLabels = new Map(
+    previous.map((participant) => [participant.memberId, participant.displayNameSnapshot]),
+  );
+  const removedPeople = new Map(
+    roster.filter((member) => member.status === "removed").map((member) => [member.id, member]),
+  );
+  const staleLabel = submitted.some((participant) => {
+    const person = removedPeople.get(participant.memberId);
+    return person && participant.displayNameSnapshot !==
+      (serverLabels.get(participant.memberId) ?? person.display_name);
+  });
+  if (staleLabel)
+    throw new BackendError(
+      422,
+      "INVALID_PARTICIPANTS",
+      "A participant changed. Refresh the Trip and review the expense.",
+      { error: { issues: [{ code: "STALE_PARTICIPANT_SNAPSHOT", field: "participants" }] } },
+    );
 }
 
 type ClaimedRateDemand = {
@@ -4461,6 +4494,7 @@ export async function executeExpenseCommand(
   }
   const intent = envelope.patchOrIntent;
   let current: LedgerExpenseDto | null = null;
+  let roster: ExpenseRoster | undefined;
   let historical: LedgerExpenseDto | null = null;
   let eligibility = "DIRECT";
   let response: LedgerExpenseMutationResponse;
@@ -4482,6 +4516,16 @@ export async function executeExpenseCommand(
     current = await readOneExpenseAggregate(service, expenseId);
     if (!current || current.journeyId !== tripId)
       throw new BackendError(404, "ENTITY_NOT_FOUND", "Expense missing.");
+    const submittedParticipants =
+      intent.type === "UPDATE" && (!resolution || resolution.choice === "APPLY_PATCH")
+        ? intent.patch.participantSplit?.participants
+        : undefined;
+    if (submittedParticipants) {
+      roster = await readExpenseRoster(service, tripId, true);
+      // Guard the submitted values before the owning Writer can store a
+      // conflict receipt, even when this operation will not change the expense.
+      assertCurrentRemovedParticipantLabels(submittedParticipants, current.participants, roster);
+    }
     const history = await service
       .from("expense_revision_evidence")
       .select("canonical")
@@ -4713,10 +4757,12 @@ export async function executeExpenseCommand(
       };
   }
   if (eligibility !== "CONFLICT" || resolution)
-    await validateCanonicalExpense(service, tripId, {
-      ...response.entity,
-      status: response.entity.businessStatus,
-    });
+    await validateCanonicalExpense(
+      service,
+      tripId,
+      { ...response.entity, status: response.entity.businessStatus },
+      roster,
+    );
   const prepared: PreparedExpenseWrite = {
     actor_user: userId,
     target_journey: tripId,

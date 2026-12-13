@@ -261,6 +261,18 @@ constraint as long as any committed marker is still present. Disabling the
 erasure writer stops new markers. Rolling back an uncommitted erasure rolls
 back its marker and all of its participant redactions.
 
+Typed Ledger participant edits use the Trip roster to recognize removed
+Persons. They require the existing server snapshot for an already recorded
+Person and the authoritative Trip name for a newly included removed Person.
+An obsolete label fails validation before the owning Writer can change the
+expense, financial group, valuation or receipt. The original request is
+unchanged, completed operations use their existing replay path, and an existing
+conflict can still keep the server data. Retained-evidence verification must
+include any conflict resolution audit derived from the old intent. Resolve a
+new validation failure through refreshed data and a user-confirmed edit.
+Keep erasure closed until the owning transaction also covers concurrent
+writes, legacy and settlement mutations, and access to old raw evidence.
+
 QA1082's existing cursor recovery uses ordinary bootstrap. The clean SQLite
 expense view takes the sanitized participant data without changing the amount
 or split. Its canonical baseline still prefers the old same-revision snapshot,
