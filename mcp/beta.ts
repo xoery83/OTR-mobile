@@ -34,6 +34,7 @@ import { callSchemas } from "../docs/mcp/beta-layer2/schema/requests";
 import { createBetaConfirmationCodec } from "./betaConfirmation";
 import { validateBetaPlan, resolveBetaPlanIdentities } from "./betaPlanning";
 import { betaRequestSchema, betaResponseSchema } from "../backend/src/mcpBetaApiSchemas";
+import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
 import {
   createRequestBoundary,
   readBoundedBytes,
@@ -53,6 +54,14 @@ export type BetaBackend = (
   signal: AbortSignal,
 ) => Promise<Response>;
 export const betaCapabilities = registryArtifact.capabilities;
+// The owning schema still verifies roster refinements before projecting the public shape.
+const publicRosterSchema = z.strictObject(rosterSnapshotSchema.shape).omit({ actorAccountId: true });
+
+function projectPublicRoster(raw: unknown) {
+  const { actorAccountId: _actor, ...roster } = rosterSnapshotSchema.parse(raw);
+  return publicRosterSchema.parse(roster);
+}
+
 const frozenGuide = readFileSync(
   new URL("../docs/mcp/beta-layer2/GUIDE.md", import.meta.url),
   "utf8",
@@ -581,9 +590,12 @@ export function createBetaMcpHandler(
           requestSchema: z.toJSONSchema(requestSchemaForResource(capabilityId), {
             io: "input",
           }),
-          responseSchema: z.toJSONSchema(betaResponseSchema(capabilityId), {
-            io: "input",
-          }),
+          responseSchema: z.toJSONSchema(
+            isPublicResource && capabilityId === "otr.people.list"
+              ? publicRosterSchema
+              : betaResponseSchema(capabilityId),
+            { io: "input" },
+          ),
           semanticValidation:
             "Frozen Layer 2 call schema + current owning Zod refinements; formal Backend ACL/CAS/receipts remain authoritative.",
           ...(options.riskBasedWrites && /^otr\.p5\.(create|update)$/.test(capabilityId)
@@ -1247,7 +1259,10 @@ export function createBetaMcpHandler(
               c.capabilityId === "otr.ledger.export" ||
               c.capabilityId === "otr.ledger.history"
             );
-            const body = projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
+            const projectRoster = isPublicResource && response.ok && c.capabilityId === "otr.people.list";
+            const body = projectRoster
+              ? projectPublicRoster(rawBody)
+              : projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
             emit(
               "SERVER_RESPONSE",
               {
@@ -1309,7 +1324,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = betaResponseSchema(c.capabilityId);
-            responseSchema.parse(rawBody);
+            if (!projectRoster) responseSchema.parse(rawBody);
             if (projectPayment) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
