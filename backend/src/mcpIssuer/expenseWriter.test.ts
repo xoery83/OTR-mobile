@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { BackendError } from "../app";
-import { assertMcpIssuerExpenseWriterReady, bindMcpIssuerExpenseWriter, bindMcpIssuerPaymentRecordWriter, type PreparedExpenseWrite, type PreparedPaymentRecordWrite } from "./expenseWriter";
+import { assertMcpIssuerExpenseWriterReady, bindMcpIssuerExpenseWriter, bindMcpIssuerJourneyCurrencyWriter, bindMcpIssuerPaymentRecordWriter, type PreparedExpenseWrite, type PreparedPaymentRecordWrite } from "./expenseWriter";
 
 const args = {
   actor_user: "subject",
@@ -158,7 +158,7 @@ it.each([true, false])("probes the isolated writer catalog before use (ready %s)
       expect.stringContaining("mcp_issuer_resolve_typed_expense("),
       expect.stringContaining("mcp_issuer_lock_write_binding("),
       expect.stringContaining("mcp_issuer_lock_write_consent("),
-    ]]],
+    ], false]],
     ...(ready ? [[expect.stringContaining("pg_try_advisory_xact_lock"), [expect.any(Number), expect.any(Number)]]] : []),
     [ready ? "COMMIT" : "ROLLBACK"],
   ]);
@@ -198,4 +198,31 @@ it("retires the writer lease when the failed startup probe cannot roll back", as
   )).rejects.toThrow("MCP_CANDIDATE_EXPENSE_WRITER_NOT_READY");
   expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
   expect(retire).toHaveBeenCalledOnce();
+});
+
+
+it("uses the signed Consent session and validates the receipt before committing currency", async () => {
+  const body = { proposedCurrency: "EUR", baseSettingsRevision: 3, previewDigest: "b".repeat(64) };
+  const returned = {
+    changeId: "7f97eb3f-3530-59a8-8454-d9c64fef75b2",
+    settlementCurrency: "EUR", settlementScale: 2, settingsRevision: 4,
+    affectedExpenses: 1, unresolvedExpenses: 0, idempotentReplay: false,
+  };
+  const query = vi.fn(async (sql: string, _params?: readonly unknown[]) => ({
+    rows: sql.includes("mcp_issuer_commit_approved_journey_currency") ? [{ result: returned }] : [],
+  }));
+  const lease = { query, retire: vi.fn() };
+  const admit = vi.fn(async () => true);
+  const writer = bindMcpIssuerJourneyCurrencyWriter({ withLease: (work) => work(lease) }, { sessionId: "session", clientId: "client" }, {
+    admit, wireBody: body, signal,
+  });
+  expect(await writer("account", "trip", "operation", body)).toEqual({ data: returned, error: null });
+  expect(admit).toHaveBeenCalledExactlyOnceWith("account", { tripId: "trip", operationId: "operation" }, body, lease);
+  expect(query.mock.calls).toEqual([
+    ["BEGIN"],
+    [expect.stringContaining("mcp_issuer_commit_approved_journey_currency"), [
+      "session", "account", "client", "trip", "operation", JSON.stringify(body),
+    ]],
+    ["COMMIT"],
+  ]);
 });

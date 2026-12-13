@@ -29,6 +29,7 @@ export function createMcpIssuerResourceHost(options: {
     revoke(accountId: string, clientId: string, signal: AbortSignal): Promise<void>;
   };
   operationApproval: NonNullable<BetaOptions["operationApproval"]>;
+  currencyOperationApproval?: BetaOptions["currencyOperationApproval"];
   riskAdmission: NonNullable<BetaOptions["riskAdmission"]>;
   approvalHttp?: (request: Request) => Promise<Response | null>;
   approvalPage?: (request: Request) => Response | null;
@@ -54,6 +55,7 @@ export function createMcpIssuerResourceHost(options: {
     requireFirstPartyL3: true,
     operationApprovalCapability: "otr.trip.delete",
     operationApproval: options.operationApproval,
+    currencyOperationApproval: options.currencyOperationApproval,
     riskAdmission: options.riskAdmission,
     preserveCompletedWriteReceipt: true,
   });

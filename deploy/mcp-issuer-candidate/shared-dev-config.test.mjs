@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assembleMountedCandidate } from "./config.mjs";
 import { assembleSharedDevCandidate, validateSharedDevTarget } from "./shared-dev-config.mjs";
 import { checkCandidateIngress, checkSharedDevIngress } from "./check-ingress.mjs";
 
@@ -54,6 +55,7 @@ test("Shared DEV pins the canonical environment, exact URI and scoped runtime", 
 
 test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport", async () => {
   const input = fixture();
+  input.supabaseGateway.config.recoverMcpJourneyCurrencyFollowup = true;
   const events = [];
   let consentReady = true;
   const opened = [];
@@ -87,6 +89,7 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
     createIsolatedAccountProfileBootstrapPort() { assert.fail("isolated Auth used"); },
     createSupabaseMcpSharedDevGateway(config) {
       assert.equal(config.url, origin);
+      assert.equal(config.recoverMcpJourneyCurrencyFollowup, false);
       return { tripReadReady: async () => true };
     },
     createSharedDevMcpAccountProfileBootstrapPort() { return { ensure() {} }; },
@@ -166,4 +169,58 @@ test("only the exact Shared DEV probe can use the staged ordinary App route", as
   assert.equal(visited.length, 0);
   await checkSharedDevIngress(config, "disabled", send);
   assert.ok(visited.includes(config.appApi + "/mcp/connections"));
+});
+
+test("Currency recovery runs once with the scoped Native and MCP Gateways and rejects Shared DEV", async () => {
+  const input = fixture();
+  const events = [];
+  delete input.managedConsent;
+  input.options.consentStore = { fixture: true };
+  input.options.resourcePorts.journeyCurrency = true;
+  input.supabaseGateway.pin = { approvedIsolatedAuthIssuer: authIssuer, protectedSupabaseOrigins: [] };
+  input.nativeCompanion = {
+    endpoint: { url: "https://native.example.invalid" },
+    approvedAppApiOrigin: "https://native.example.invalid",
+    corePg: input.databases.state,
+    approvedCoreDatabase: input.databases.state,
+  };
+  const gateway = {
+    tripReadReady: async () => true,
+    acquirePendingRateQuotes: async () => { events.push("scan"); return {}; },
+  };
+  let sharedConfig;
+  let startScan;
+  const api = {
+    protectedSupabaseHosts: () => [],
+    createSupabaseMcpCandidateGateway(config) {
+      assert.equal(config.recoverMcpJourneyCurrencyFollowup, true);
+      sharedConfig = config;
+      return gateway;
+    },
+    createRateDemandScanner(scan) {
+      startScan = scan;
+      return {
+        start() { events.push("start"); },
+        wake() { events.push("wake"); },
+        stop() { events.push("stop"); },
+      };
+    },
+    createIsolatedAccountProfileBootstrapPort: () => ({}),
+    createMcpIssuerDeploymentPorts: () => ({ readiness: async () => true, close: async () => {} }),
+    assertMcpIssuerExpenseWriterReady: async (_writer, _database, _witness, enabled) => {
+      assert.equal(enabled, true);
+    },
+    createMcpIssuerNativeBackend: async ({ supabase }) => {
+      assert.equal(supabase, sharedConfig);
+      return { close: async () => {} };
+    },
+  };
+  await assert.rejects(assembleMountedCandidate(api, input, { authIssuer }), /isolated Native and MCP/);
+  const mounted = await assembleMountedCandidate(api, input);
+  assert.deepEqual(events, []);
+  mounted.startDependencies();
+  sharedConfig.onRateDemand();
+  await startScan();
+  await mounted.closeDependencies();
+  assert.deepEqual(events, ["start", "wake", "scan", "stop"]);
 });

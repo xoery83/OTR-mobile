@@ -389,6 +389,11 @@ export const en = {
   "operationApproval.trip": "Trip: {name}",
   "operationApproval.before": "Current name: {name}",
   "operationApproval.after": "New name: {name}",
+  "operationApproval.currencyChange": "Change Journey settlement currency from {current} to {proposed}",
+  "operationApproval.currencyRevision": "Ledger settings revision {revision}",
+  "operationApproval.currencyAffected": "Affected Expenses ({count})",
+  "operationApproval.currencyUnresolved": "Expenses expected to still need valuation ({count})",
+  "operationApproval.approveCurrency": "Confirm this settlement currency change",
   "operationApproval.expires": "This confirmation expires at {time}",
   "operationApproval.approve": "Confirm this exact change",
   "operationApproval.approved":
@@ -4654,6 +4659,11 @@ export const zhHans: Record<MessageKey, string> = {
   "operationApproval.trip": "旅行：{name}",
   "operationApproval.before": "当前名称：{name}",
   "operationApproval.after": "新名称：{name}",
+  "operationApproval.currencyChange": "将行程结算币种从 {current} 改为 {proposed}",
+  "operationApproval.currencyRevision": "账本设置版本 {revision}",
+  "operationApproval.currencyAffected": "受影响的支出（{count}）",
+  "operationApproval.currencyUnresolved": "变更后预计仍待估值的支出（{count}）",
+  "operationApproval.approveCurrency": "确认此次结算币种变更",
   "operationApproval.expires": "此次确认将在 {time} 失效",
   "operationApproval.approve": "确认这次具体修改",
   "operationApproval.approved":

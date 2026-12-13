@@ -25,6 +25,7 @@ try {
       javascript: await readFile(new URL("./browser.mjs", import.meta.url)),
     },
   });
+  if (!await candidate.journeyCurrencyReady()) throw Error("MCP_CURRENCY_APPROVAL_NOT_READY");
   const listeners = await api.startMcpIssuerCandidateListeners({
     candidate,
     issuerEndpoint,
@@ -34,6 +35,7 @@ try {
       console.info(JSON.stringify({ event: "mcp_issuer_revocation_response", status }));
     },
   });
+  mounted.startDependencies?.();
   let closed = false;
   async function close() {
     if (closed) return;

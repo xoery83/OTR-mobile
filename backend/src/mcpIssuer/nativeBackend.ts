@@ -9,7 +9,7 @@ import { createCorePgHttpConnection } from "../tripCoreV2PgHttpConnection";
 import { probeCorePgGraphShape } from "../tripCoreV2PgStorage";
 
 export async function createMcpIssuerNativeBackend(options: {
-  supabase: Pick<SupabaseDevConfig, "url" | "publishableKey" | "secretKey">;
+  supabase: Pick<SupabaseDevConfig, "url" | "publishableKey" | "secretKey" | "recoverMcpJourneyCurrencyFollowup" | "onRateDemand">;
   pin: IsolatedSupabasePin & { approvedCoreDatabase: Pick<CorePgConfig, "host" | "port" | "database"> };
   corePg: CorePgConfig;
   owningPorts?: Pick<BackendDependencies, "tripCreatePort" | "tripMetadataV2Port" | "log">;

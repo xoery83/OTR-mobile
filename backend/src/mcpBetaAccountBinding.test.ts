@@ -548,3 +548,51 @@ it("keeps the original v2 decision on the candidate chain resolution port", asyn
   expect((await ports.betaBackend({ ...request, body: { ...body, contractVersion: 1 } }, signal)).status).toBe(403);
   expect(original).not.toHaveBeenCalled();
 });
+
+it("routes currency through the formal owner ACL and rechecks the same Consent session on the Writer", async () => {
+  const f = fixture();
+  const signal = new AbortController().signal;
+  const operationId = randomUUID();
+  const grant = {
+    ...f.grant,
+    managedConsent: { sessionId: f.grant.sessionId, evidenceId: randomUUID(), policyHash: "a".repeat(64) },
+  };
+  const body = { proposedCurrency: "EUR", baseSettingsRevision: 3, previewDigest: "b".repeat(64) };
+  const receipt = {
+    changeId: randomUUID(), settlementCurrency: "EUR", settlementScale: 2,
+    settingsRevision: 4, affectedExpenses: 1, unresolvedExpenses: 0, idempotentReplay: false,
+  };
+  const candidate = vi.fn(async () => receipt);
+  const original = vi.fn();
+  const owner = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const delegate = vi.fn();
+  const writer = vi.fn<NonNullable<Parameters<typeof createMcpBetaAccountBinding>[10]>>(() => delegate);
+  const bind = createMcpBetaAccountBinding({
+    ...f.dependencies, managedWriteAdmissionVersion: 2,
+    gateway: {
+      ...f.dependencies.gateway,
+      canFinalizeSettlement: owner,
+      commitJourneyCurrency: original,
+      executeCandidateJourneyCurrency: candidate,
+    },
+  }, f.verify, undefined, undefined, undefined, undefined, true, undefined, vi.fn(), vi.fn(), writer);
+  const ports = await bind(grant, signal, { accessToken: "bound-token" });
+  const request = {
+    method: "POST" as const, path: `/v2/trips/${f.trip}/ledger/journey-currency/commit`,
+    body, headers: { "Idempotency-Key": operationId },
+  };
+  expect((await ports.betaBackend(request, signal)).status).toBe(403);
+  expect(writer).not.toHaveBeenCalled();
+  const applied = await ports.betaBackend(request, signal);
+  expect(applied.status).toBe(200);
+  expect(await applied.json()).toEqual(receipt);
+  expect(candidate).toHaveBeenCalledExactlyOnceWith(grant.accountId, f.trip, operationId, body, delegate);
+  expect(writer).toHaveBeenCalledExactlyOnceWith({
+    admit: expect.any(Function), wireBody: body, signal: expect.any(AbortSignal), consent: { sessionId: grant.sessionId, clientId: grant.clientId },
+  });
+  const { admit } = writer.mock.calls[0][0];
+  expect(await admit(grant.accountId, { tripId: f.trip, operationId }, { ...body, proposedCurrency: "GBP" })).toBe(false);
+  f.verify.mockResolvedValueOnce(null);
+  expect(await admit(grant.accountId, { tripId: f.trip, operationId }, body)).toBe(false);
+  expect(original).not.toHaveBeenCalled();
+});

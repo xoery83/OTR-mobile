@@ -5,7 +5,9 @@ import {
   createMcpOperationApprovalStore,
 } from "../mcpOperationApproval.ts";
 import { createMcpBetaAccountBinding } from "../mcpBetaAccountBinding.ts";
-import { bindMcpIssuerExpenseWriter, bindMcpIssuerPaymentRecordWriter } from "./expenseWriter.ts";
+import {
+  bindMcpIssuerExpenseWriter, bindMcpIssuerJourneyCurrencyWriter, bindMcpIssuerPaymentRecordWriter,
+} from "./expenseWriter.ts";
 import { createTripPgStorage } from "../tripCreatePgStorage.ts";
 import { createMcpL3LifecyclePort } from "../mcpL3LifecycleAdmission.ts";
 import { createMcpRiskAdmission } from "../mcpRiskAdmission.ts";
@@ -64,6 +66,12 @@ export function createMcpIssuerCandidate({
     throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
   const resource = pin.policy.resource;
   const isPublicResource = resource === publicMcpResource;
+  const journeyCurrency = resourcePorts?.journeyCurrency === true;
+  if (journeyCurrency && (
+    !isPublicResource || issuer !== "https://mcp-auth.xoery.art" ||
+    typeof resourcePorts.dependencies?.gateway?.executeCandidateJourneyCurrency !== "function"
+  )) throw new TypeError("Journey Currency requires its public issuer and owning recovery Gateway");
+
   const core = resourcePorts?.dependencies?.coreConnection;
   const publicRead = isPublicResource ? core?.publicMcpRead : undefined;
   if (isPublicResource &&
@@ -128,11 +136,18 @@ export function createMcpIssuerCandidate({
     createMcpOperationApprovalStore(approval.connection, "MANAGED_L3_TRIP_DELETE", verifyApproval, selectIssuer),
     approval.csrfSecret,
   );
+  const currencyApprovalService = journeyCurrency
+    ? createMcpOperationApprovalService(
+      { kind: "TRIP_CURRENCY_STANDING", accountId: null, resource, policyHash: pin.policyHash },
+      createMcpOperationApprovalStore(approval.connection, "MANAGED_L3_TRIP_CURRENCY", verifyApproval, selectIssuer),
+      approval.csrfSecret,
+    ) : undefined;
   const resourceOrigin = new URL(resource).origin;
   const approvalHttp = createMcpOperationApprovalHandler({
     origin: resourceOrigin,
     clientName: (clientId) => browserOwners[clientId]?.name ?? "Trip.XO",
     service: approvalService,
+    currencyService: currencyApprovalService,
     async authenticate(token, signal) {
       const user = await identity.bindLogin(token, signal);
       return user && {
@@ -207,6 +222,9 @@ export function createMcpIssuerCandidate({
       undefined,
       (context) => bindMcpIssuerExpenseWriter(resourcePorts.expenseConnection, context),
       (context) => bindMcpIssuerPaymentRecordWriter(resourcePorts.expenseConnection, context),
+      journeyCurrency
+        ? (context) => bindMcpIssuerJourneyCurrencyWriter(resourcePorts.expenseConnection, context.consent, context)
+        : undefined,
     ),
     observe: readback.observe,
   });
@@ -219,13 +237,33 @@ export function createMcpIssuerCandidate({
     verifyBrowserIdentity: browser.verifyIdentity,
     lockInteraction: store.lockInteraction,
   });
+  async function journeyCurrencyReady() {
+    if (!journeyCurrency) return true;
+    return approval.connection.withLease(async (lease) => {
+      const { rows } = await lease.query(
+        `SELECT session_user = 'otr_mcp_operation_approval_gateway'
+          AND current_user = session_user
+          AND current_setting('otr.mcp_beta.risk_enabled', true) = 'on'
+          AND current_setting('otr.mcp_beta.resource', true) = $1
+          AND COALESCE(has_function_privilege(p.oid, 'EXECUTE'), false)
+          AND p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AS ready
+          FROM pg_proc p WHERE p.oid = to_regprocedure(
+            'public.mcp_managed_l3_trip_currency_approval(text,uuid,uuid,jsonb,boolean,uuid)'
+          )`,
+        [resource],
+      );
+      return rows[0]?.ready === true;
+    }, { signal: AbortSignal.timeout(2500) });
+  }
   return {
     issuer,
+    journeyCurrencyReady,
     issuerHttp: createMcpIssuerHttp({
       provider,
       enabled,
       async readiness() {
         await store.checkIssuanceSchema();
+        if (!await journeyCurrencyReady()) return false;
         return readiness();
       },
       browserAssets,
@@ -237,6 +275,7 @@ export function createMcpIssuerCandidate({
       resource,
       authorizer: authorize,
       operationApproval: approvalService.port,
+      currencyOperationApproval: currencyApprovalService?.port,
       riskAdmission: createMcpRiskAdmission(approval.connection, true, selectIssuer),
       approvalHttp,
       approvalPage: browserAssets.approvalPage(resourceOrigin),
