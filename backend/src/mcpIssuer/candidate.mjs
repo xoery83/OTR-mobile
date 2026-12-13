@@ -191,7 +191,7 @@ export function createMcpIssuerCandidate({
       {
         ...resourcePorts.dependencies,
         omitExpensePaymentText: isPublicResource,
-        ...(publicRead && { coreConnection: { ...core, read: publicRead } }),
+        ...(publicRead && { coreConnection: { ...core, read: publicRead, publicMcpProjection: true } }),
         tripCreatePort,
         managedWriteAdmissionVersion: 2,
       },

@@ -32,6 +32,7 @@ import {
 } from "../../src/data/api/requestBoundary";
 import type { ImportHash } from "../../src/domain/trip/flightImportReview";
 import {
+  coreReceiptStatus,
   executeCoreCommandV2,
   type CoreCommandStorage,
   type CoreReceiptProjection,
@@ -120,6 +121,7 @@ export type CoreHttpConnection = {
       >
     >;
   publicMcpRead?: CoreHttpConnection["read"];
+  publicMcpProjection?: true;
   commands: CoreCommandStorage;
   source?: CoreSourcePlanStorageV2;
   hash: ImportHash;
@@ -175,6 +177,7 @@ async function receipt(
   trip: string,
   operation: string,
   hash: ImportHash,
+  publicMcpProjection = false,
 ) {
   if (result.projection === "STATUS_ONLY") {
     const parsed = statusReceipt.parse(result);
@@ -185,6 +188,12 @@ async function receipt(
   const r = await validateCoreReceipt(result.receipt, hash);
   if (r.actorAccountId !== actor || r.tripId !== trip || r.operationId !== operation)
     throw new Error("CORE_RECEIPT_SCOPE_MISMATCH");
+  if (publicMcpProjection && [...r.audit.before, ...r.audit.after].some(({ kind, facts }) => {
+    const row = facts as Record<string, unknown>; // validateCoreReceipt already checks each row by kind.
+    return (kind === "BOOKING" && (row.confirmation_code != null || row.booking_url != null)) ||
+      (kind === "ENTITLEMENT" && (row.reference != null || row.provider_url != null)) ||
+      (kind === "DOCUMENT" && row.storage_object_key != null);
+  })) return coreReceiptStatus(result.domainReceiptId, r);
   return {
     projection: "FULL",
     domainReceiptId: result.domainReceiptId,
@@ -250,7 +259,7 @@ export async function coreHttpBoundary(
       }
       const r = await connection.readOperation(actor, trip, operation[1]);
       return r
-        ? reply(200, await receipt(r, actor, trip, operation[1], connection.hash))
+        ? reply(200, await receipt(r, actor, trip, operation[1], connection.hash, connection.publicMcpProjection))
         : failure(404, "NOT_VISIBLE");
     }
     if (path === "access-loss" && request.method === "GET") {
@@ -331,7 +340,7 @@ export async function coreHttpBoundary(
       );
       return reply(
         200,
-        await receipt(result, actor, trip, q.operationId, connection.hash),
+        await receipt(result, actor, trip, q.operationId, connection.hash, connection.publicMcpProjection),
       );
     }
     if (path === "source-candidates/publish" && request.method === "POST") {

@@ -6,7 +6,9 @@ import { describe, it, expect, vi } from "vitest";
 import { createDevBackendHandler, type DevBackendGateway } from "./app";
 import { coreHttpBoundary, type CoreHttpConnection } from "./tripCoreV2Http";
 import { coreClosedCapabilities } from "../../src/domain/trip/tripCoreV2Commands";
-import { coreDefaults } from "../../src/domain/trip/tripCoreV2";
+import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
+import { coreReceiptSchema } from "../../src/domain/trip/tripCoreV2Receipt";
+import { coreDefaults, itinerary_reservationsSchema } from "../../src/domain/trip/tripCoreV2";
 const actor = randomUUID(),
   trip = randomUUID(),
   operation = randomUUID();
@@ -658,4 +660,77 @@ it("does not admit a denied Trip to the collection reader", async () => {
   } as unknown as CoreHttpConnection);
   expect(response?.status).toBe(404);
   expect(collection).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("uses public status projection only for a Core receipt with private access fields=%s", async (hasBookingCode) => {
+  const booking = itinerary_reservationsSchema.parse({
+    ...Object.fromEntries(Object.keys(itinerary_reservationsSchema.shape).map((key) => [key, null])),
+    id: randomUUID(),
+    trip_id: trip,
+    owner_account_id: actor,
+    revision: 1,
+    visibility: "PRIVATE",
+    created_at: "2026-12-13T00:00:00Z",
+    updated_at: "2026-12-13T00:00:00Z",
+    field_state: {},
+    business_contract_version: 2,
+    title: "Synthetic booking",
+    commercial_status: "ACTIVE",
+    confirmation_code: hasBookingCode ? "SYNTH-BOOKING-CODE" : null,
+  });
+  const value = {
+    receiptVersion: 2,
+    commandVersion: 2,
+    intentVersion: 2,
+    actorAccountId: actor,
+    tripId: trip,
+    operationId: operation,
+    command: "CREATE_BOOKING",
+    intentSha256: "a".repeat(64),
+    targetVector: [{ kind: "BOOKING", id: booking.id, baseRevision: null, committedRevision: 1 }],
+    outcome: "APPLIED",
+    result: {
+      created: [{ kind: "BOOKING", id: booking.id }],
+      changed: [],
+      retiredEdges: [],
+      replacement: null,
+      custodyGrantId: null,
+    },
+    errorCode: null,
+    committedAt: booking.created_at,
+    audit: {
+      before: [],
+      after: [{ kind: "BOOKING", id: booking.id, revision: 1, facts: booking }],
+      evidenceRefs: [],
+      authorizationRefs: [],
+    },
+  };
+  const receiptSha256 = await coreHashValue("otr-trip-core-receipt-v2", value, hash);
+  const stored = coreReceiptSchema.parse({ ...value, receiptSha256 });
+  const native = { projection: "FULL", domainReceiptId: randomUUID(), receipt: stored } as const;
+  const db: CoreHttpConnection = {
+    hash,
+    commands: { withLockedCommand: async () => { throw Error("Unexpected writer"); } },
+    readOperation: async () => native,
+  };
+  const read = async (publicMcpProjection?: true) => {
+    const response = await coreHttpBoundary(
+      request(`operations/${operation}`),
+      actor,
+      async () => true,
+      { ...db, publicMcpProjection },
+    );
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  expect(await read()).toEqual(native);
+  expect(await read(true)).toEqual(hasBookingCode ? {
+    projection: "STATUS_ONLY",
+    domainReceiptId: native.domainReceiptId,
+    receiptSha256,
+    operationId: operation,
+    outcome: "APPLIED",
+    targetRevision: null,
+  } : native);
+  expect(stored.audit.after[0].facts).toEqual(booking);
 });
