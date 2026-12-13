@@ -280,6 +280,8 @@ export function createCorePgReader(
               ...booking,
               confirmation_code: null,
               booking_url: null,
+              contact: null,
+              supplier_observation: null,
             })),
             trip_entitlements: graph.trip_entitlements.map((ticket) => ({
               ...ticket,

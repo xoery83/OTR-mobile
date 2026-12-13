@@ -1044,6 +1044,8 @@ it("omits booking and ticket access references from the public reader before has
     title: "Synthetic booking",
     commercial_status: "ACTIVE",
     confirmation_code: code,
+    contact: "SYNTH-BOOKING-CONTACT",
+    supplier_observation: "SYNTH-SUPPLIER-OBSERVATION",
     booking_url: bookingUrl,
   });
   f.graph.itinerary_reservations = [booking];
@@ -1145,6 +1147,17 @@ it("omits booking and ticket access references from the public reader before has
     title: document.title, storage_object_key: null,
   });
   expect(minimizedBooking?.body).toMatchObject({ confirmation_code: null, booking_url: null });
+  expect(minimizedBooking?.body).toMatchObject({
+    title: booking.title,
+    contact: null,
+    supplier_observation: null,
+  });
+  expect(originalBooking?.body).toMatchObject({
+    contact: "SYNTH-BOOKING-CONTACT",
+    supplier_observation: "SYNTH-SUPPLIER-OBSERVATION",
+  });
+  expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain("SYNTH-BOOKING-CONTACT");
+  expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain("SYNTH-SUPPLIER-OBSERVATION");
   expect(supplementalItem?.bookingSummaries?.[0]?.id).toBe(booking.id);
   for (const value of [code, bookingUrl, providerUrl, reference])
     expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain(value);

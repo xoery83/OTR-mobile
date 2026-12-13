@@ -190,7 +190,8 @@ async function receipt(
     throw new Error("CORE_RECEIPT_SCOPE_MISMATCH");
   if (publicMcpProjection && [...r.audit.before, ...r.audit.after].some(({ kind, facts }) => {
     const row = facts as Record<string, unknown>; // validateCoreReceipt already checks each row by kind.
-    return (kind === "BOOKING" && (row.confirmation_code != null || row.booking_url != null)) ||
+    return (kind === "BOOKING" && (row.confirmation_code != null || row.booking_url != null ||
+        row.contact != null || row.supplier_observation != null)) ||
       (kind === "ENTITLEMENT" && (row.reference != null || row.provider_url != null)) ||
       (kind === "DOCUMENT" && row.storage_object_key != null);
   })) return coreReceiptStatus(result.domainReceiptId, r);
