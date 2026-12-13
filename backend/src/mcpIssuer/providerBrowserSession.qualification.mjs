@@ -14,8 +14,12 @@ const {
 } = await import(candidatePath);
 const authOrigin = "https://auth.example.invalid";
 const publicResource = "https://mcp.xoery.art/mcp";
-function candidateInput(resource) {
+const publicIssuer = "https://mcp-auth.xoery.art";
+const isolatedResource = "https://resource.example.invalid/mcp";
+const isolatedIssuer = "https://issuer.example.invalid";
+function candidateInput(resource, issuer = resource === publicResource ? publicIssuer : isolatedIssuer) {
   return {
+    issuer,
     enabled: () => false,
     readiness: async () => false,
     authIssuer: authOrigin + "/auth/v1",
@@ -38,6 +42,21 @@ function candidateInput(resource) {
     resourcePorts: { dependencies: { coreConnection: { read: {} } } },
   };
 }
+for (const input of [
+  candidateInput(publicResource, isolatedIssuer),
+  candidateInput(publicResource, publicIssuer + "/"),
+  candidateInput(isolatedResource, publicIssuer),
+  candidateInput(isolatedResource, publicIssuer + "/"),
+  candidateInput(isolatedResource, "https://mcp-auth.xoery.art."),
+  candidateInput("https://mcp.xoery.art./mcp", isolatedIssuer),
+  candidateInput(isolatedResource, "https://mcp.xoery.art"),
+  candidateInput("https://mcp-auth.xoery.art/mcp", isolatedIssuer),
+]) {
+  assert.throws(
+    () => createMcpIssuerCandidate(input),
+    /public MCP resource and issuer must be configured together/,
+  );
+}
 assert.throws(
   () => createMcpIssuerCandidate(candidateInput(publicResource)),
   /scoped Core Reader/,
@@ -50,7 +69,7 @@ optedIn.resourcePorts.dependencies.coreConnection.publicMcpRead = {
 // The supplied fixture has no browser assets, so assembly must still stop at its next gate.
 assert.throws(() => createMcpIssuerCandidate(optedIn), /Invalid branded OAuth browser configuration/);
 assert.throws(
-  () => createMcpIssuerCandidate(candidateInput("https://resource.example.invalid/mcp")),
+  () => createMcpIssuerCandidate(candidateInput(isolatedResource)),
   /Invalid branded OAuth browser configuration/,
 );
 const { default: MemoryAdapter } = await import(
