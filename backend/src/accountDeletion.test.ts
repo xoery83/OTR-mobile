@@ -258,6 +258,44 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await db.exec("RESET ROLE");
       const { rows } = await db.query("SELECT request_id FROM public.otr_account_deletion_requests");
       expect(rows).toEqual([{ request_id: (original as typeof receipt).requestId }]);
+
+      const release = await readFile(new URL("../sql/accountDeletionBetaIntake.sql", import.meta.url), "utf8");
+      const rollback = await readFile(new URL("../sql/accountDeletionBetaIntakeRollback.sql", import.meta.url), "utf8");
+      await db.exec(release);
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(second, other, false)).resolves.toBeNull();
+      await expect(rpc(second, other, true)).rejects.toMatchObject({
+        code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED",
+      });
+      await expect(rpc(second, other, true, oauth)).rejects.toMatchObject({ code: "PT403" });
+      await expect(rpc(first, other, false)).rejects.toMatchObject({ code: "PT403" });
+      await expect(db.query("SELECT * FROM public.otr_account_deletion_requests"))
+        .rejects.toMatchObject({ code: "42501" });
+      await db.exec("RESET ROLE");
+      await db.query(`UPDATE auth.identities SET provider='google',
+        identity_data='{"email":"second@example.invalid","email_verified":true}'
+        WHERE user_id=$1`, [second]);
+      await db.exec("SET ROLE authenticated");
+      const betaReceipt = await rpc(second, other, true);
+      expect(betaReceipt).toMatchObject({ accountId: second, status: "RECEIVED" });
+      await expect(rpc(second, other, true)).resolves.toEqual(betaReceipt);
+      await db.exec("RESET ROLE");
+      const beforePause = await db.query("SELECT * FROM public.otr_account_deletion_requests ORDER BY request_id");
+      expect(beforePause.rows.length).toBe(2);
+      expect(await db.query("SELECT * FROM public.otr_account_deletion_rehearsal"))
+        .toMatchObject({ rows: [] });
+      await db.exec(rollback);
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(second, other, false)).rejects.toMatchObject({ code: "42501" });
+      await db.exec("RESET ROLE");
+      expect(await db.query("SELECT * FROM public.otr_account_deletion_requests ORDER BY request_id"))
+        .toMatchObject({ rows: beforePause.rows });
+      await db.exec(release);
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(second, other, false)).resolves.toEqual(betaReceipt);
+      await expect(rpc(second, other, true)).resolves.toEqual(betaReceipt);
+      await db.exec("RESET ROLE");
+      await db.exec(rollback);
     } finally {
       await db.close();
     }
