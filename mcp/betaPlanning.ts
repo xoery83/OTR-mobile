@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
+import { publicPersonalPaymentListSchema, publicPersonalPaymentReadSchema } from "../src/data/api/ledgerSettlementContracts";
 import { validatePlan } from "../docs/mcp/beta-layer2/schema/validate";
 import { responseSchemas } from "../docs/mcp/beta-layer2/schema/responses";
 import {
   ledgerHistoryPageSchema,
   publicLedgerHistoryPageSchema,
+  publicLedgerExportSchema,
+  publicPersonalPaymentExportSchema,
   publicPersonalPaymentAuditPageSchema,
 } from "../backend/src/ledgerBetaRead";
 import { ledgerOperationStatusSchema } from "../backend/src/ledgerOperationRead";
@@ -18,7 +21,19 @@ const personalPaymentHistoryCall = z.object({
   query: z.object({ targetKind: z.literal("PERSONAL_PAYMENT") }),
 });
 
+const personalPaymentExportCall = z.object({
+  capabilityId: z.literal("otr.ledger.export"),
+  query: z.object({ scope: z.literal("PERSONAL_PAYMENTS") }),
+});
+
 function publicPlanResponseSchema(alias: string, call: unknown) {
+  if (alias === "PersonalPaymentList") return publicPersonalPaymentListSchema;
+  if (alias === "PersonalPaymentRead") return publicPersonalPaymentReadSchema;
+  if (alias === "LedgerDataExport") {
+    return personalPaymentExportCall.safeParse(call).success
+      ? publicPersonalPaymentExportSchema
+      : publicLedgerExportSchema;
+  }
   if (alias === "LedgerHistoryPage" && personalPaymentHistoryCall.safeParse(call).success)
     return publicPersonalPaymentAuditPageSchema;
   return undefined;

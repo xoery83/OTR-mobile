@@ -1,4 +1,8 @@
 import type { LedgerExpenseDto } from "../../src/data/api/ledgerReadContracts";
+import type {
+  PersonalSettlementPaymentDto,
+  PersonalSettlementPaymentFxProjectionDto,
+} from "../../src/data/api/ledgerSettlementContracts";
 import {
   publicPersonalPaymentSnapshotKeys,
   type PersonalPaymentAuditEvent,
@@ -68,4 +72,22 @@ export function projectPublicMcpPersonalPaymentAudit(event: PersonalPaymentAudit
       .map((key) => [key, snapshot[key]]),
   );
   return { ...facts, reason: null, recordSnapshotJson: JSON.stringify(visibleSnapshot) };
+}
+
+export function projectPublicMcpPersonalPaymentRecord(record: PersonalSettlementPaymentDto) {
+  const {
+    ownerUserId: _account,
+    note: _note,
+    referenceSource: _referenceSource,
+    referenceProvenance: _provenance,
+    ...visible
+  } = record;
+  return visible;
+}
+
+export function projectPublicMcpPersonalPaymentFx(
+  projection: PersonalSettlementPaymentFxProjectionDto,
+) {
+  const { providerReference: _providerReference, sourceReference: _sourceReference, ...visible } = projection;
+  return visible;
 }
