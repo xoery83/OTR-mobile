@@ -562,7 +562,7 @@ const personalPaymentReferenceSchema = z.object({
   referenceProvenance: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
-const personalPaymentValueSchema = z
+const personalPaymentValueFields = z
   .object({
     counterpartyMemberId: uuid,
     direction: z.enum(["PAID", "RECEIVED"]),
@@ -584,36 +584,42 @@ const personalPaymentValueSchema = z
       .optional(),
     ...personalPaymentReferenceSchema.shape,
   })
-  .strict()
-  .superRefine((value, context) => {
-    const equivalent = [
-      value.recordedEquivalentMinor,
-      value.recordedEquivalentCurrency,
-      value.recordedEquivalentScale,
-    ];
-    if (
-      equivalent.some((item) => item != null) &&
-      equivalent.some((item) => item == null)
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "Recorded equivalent fields must be supplied together.",
-      });
-    }
-    if (
-      value.recordedEquivalentCurrency &&
-      value.recordedEquivalentScale != null &&
-      !isIso4217Money(value.recordedEquivalentCurrency, value.recordedEquivalentScale)
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "Recorded equivalent currency is invalid.",
-      });
-    }
-    if (!isIso4217Money(value.currency, value.scale)) {
-      context.addIssue({ code: "custom", message: "Currency scale is invalid." });
-    }
-  });
+  .strict();
+
+function validatePersonalPaymentMoney(
+  value: Pick<z.infer<typeof personalPaymentValueFields>,
+    "currency" | "scale" | "recordedEquivalentMinor" | "recordedEquivalentCurrency" | "recordedEquivalentScale">,
+  context: z.RefinementCtx,
+) {
+  const equivalent = [
+    value.recordedEquivalentMinor,
+    value.recordedEquivalentCurrency,
+    value.recordedEquivalentScale,
+  ];
+  if (
+    equivalent.some((item) => item != null) &&
+    equivalent.some((item) => item == null)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Recorded equivalent fields must be supplied together.",
+    });
+  }
+  if (
+    value.recordedEquivalentCurrency &&
+    value.recordedEquivalentScale != null &&
+    !isIso4217Money(value.recordedEquivalentCurrency, value.recordedEquivalentScale)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Recorded equivalent currency is invalid.",
+    });
+  }
+  if (!isIso4217Money(value.currency, value.scale)) {
+    context.addIssue({ code: "custom", message: "Currency scale is invalid." });
+  }
+}
+const personalPaymentValueSchema = personalPaymentValueFields.superRefine(validatePersonalPaymentMoney);
 
 export const createPersonalSettlementPaymentRequestSchema =
   personalPaymentValueSchema.safeExtend({
@@ -672,6 +678,22 @@ export const personalSettlementPaymentSchema = personalPaymentValueSchema.safeEx
   createdAt: z.string(),
   updatedAt: z.string(),
   deletedAt: z.string().nullable(),
+});
+
+export const publicPersonalSettlementPaymentSchema = z.strictObject(personalSettlementPaymentSchema.shape)
+  .omit({ ownerUserId: true, note: true, referenceSource: true, referenceProvenance: true })
+  .superRefine(validatePersonalPaymentMoney);
+export const publicPersonalPaymentFxProjectionSchema = z.strictObject(personalSettlementPaymentFxProjectionSchema.shape)
+  .omit({ providerReference: true, sourceReference: true });
+
+export const publicPersonalPaymentListSchema = z.strictObject({
+  payments: z.array(publicPersonalSettlementPaymentSchema),
+  projections: z.array(publicPersonalPaymentFxProjectionSchema).optional(),
+  serverTime: z.string(),
+});
+export const publicPersonalPaymentReadSchema = z.strictObject({
+  record: publicPersonalSettlementPaymentSchema,
+  projections: z.array(publicPersonalPaymentFxProjectionSchema),
 });
 
 export const personalSettlementPaymentMutationResponseSchema = z.object({

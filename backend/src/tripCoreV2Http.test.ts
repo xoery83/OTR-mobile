@@ -662,7 +662,7 @@ it("does not admit a denied Trip to the collection reader", async () => {
   expect(collection).not.toHaveBeenCalled();
 });
 
-it.each([false, true])("uses public status projection only for a Core receipt with private access fields=%s", async (hasBookingCode) => {
+it.each([null, "confirmation_code", "contact", "supplier_observation"] as const)("uses public status projection for a Core receipt with a nonpublic booking field %s", async (nonpublicField) => {
   const booking = itinerary_reservationsSchema.parse({
     ...Object.fromEntries(Object.keys(itinerary_reservationsSchema.shape).map((key) => [key, null])),
     id: randomUUID(),
@@ -676,7 +676,7 @@ it.each([false, true])("uses public status projection only for a Core receipt wi
     business_contract_version: 2,
     title: "Synthetic booking",
     commercial_status: "ACTIVE",
-    confirmation_code: hasBookingCode ? "SYNTH-BOOKING-CODE" : null,
+    ...(nonpublicField ? { [nonpublicField]: "SYNTH-BOOKING-VALUE" } : {}),
   });
   const value = {
     receiptVersion: 2,
@@ -724,7 +724,7 @@ it.each([false, true])("uses public status projection only for a Core receipt wi
     return response.json();
   };
   expect(await read()).toEqual(native);
-  expect(await read(true)).toEqual(hasBookingCode ? {
+  expect(await read(true)).toEqual(nonpublicField ? {
     projection: "STATUS_ONLY",
     domainReceiptId: native.domainReceiptId,
     receiptSha256,

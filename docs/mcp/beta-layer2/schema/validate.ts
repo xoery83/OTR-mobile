@@ -177,6 +177,7 @@ export function validatePlan(
   raw: any,
   results: Record<string, unknown> = {},
   identities: Record<string, string> = {},
+  responseSchemaOverride?: (name: string, call: unknown) => z.ZodType | undefined,
 ) {
   if (Buffer.byteLength(JSON.stringify(raw)) > 1048576) fail("Plan exceeds 1MiB");
   const p = planEnvelopeSchema.parse(raw);
@@ -184,7 +185,9 @@ export function validatePlan(
     const step = p.steps.find((s) => s.id === id);
     const c = registry.find((c) => c.capabilityId === step?.call?.capabilityId);
     if (!c) fail("Result without declared response");
-    validateSnapshot(c!.responseSchema, value);
+    const selected = responseSchemaOverride?.(c!.responseSchema, step!.call);
+    if (selected) selected.parse(value);
+    else validateSnapshot(c!.responseSchema, value);
   }
   if (!structural(raw)) fail("Invalid Schema: " + JSON.stringify(structural.errors));
   const steps = new Map(p.steps.map((s) => [s.id, s]));
@@ -222,7 +225,10 @@ export function validatePlan(
           (c) => c.capabilityId === source!.call!.capabilityId,
         )!;
         const sourceNodes = nodesAt(
-          z.toJSONSchema(responseSchemas[response.responseSchema], { io: "input" }),
+          z.toJSONSchema(
+            responseSchemaOverride?.(response.responseSchema, source!.call) ?? responseSchemas[response.responseSchema],
+            { io: "input" },
+          ),
           ref.pointer
             .split("/")
             .slice(1)
@@ -354,9 +360,10 @@ export function validatePlan(
       fail("VERIFY must use independent read");
     if (s.call && ["READ", "VERIFY"].includes(s.stage)) {
       const response = cap(s)!;
-      const responseJson = z.toJSONSchema(responseSchemas[response.responseSchema], {
-        io: "input",
-      });
+      const responseJson = z.toJSONSchema(
+        responseSchemaOverride?.(response.responseSchema, s.call) ?? responseSchemas[response.responseSchema],
+        { io: "input" },
+      );
       for (const path of s.expected.verifyPaths) {
         if (
           !/^(?:\/(?:[^~\/]|~[01])*)*$/.test(path) ||

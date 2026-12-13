@@ -845,6 +845,40 @@ describe("OTR Dev Backend", () => {
     );
   });
 
+  it.each([false, true])("preserves Personal Review while scoping reviewer identity for public=%s", async (publicMcpLedgerProjection) => {
+    const { gateway } = createGateway();
+    const review = await gateway.readPersonalSettlementReview(userId, tripId);
+    const checkpoint = {
+      id: "80000000-0000-4000-8000-000000000003",
+      journeyId: tripId,
+      reviewerUserId: userId,
+      reviewerMemberId: memberA,
+      statementFingerprint: review.statementFingerprint,
+      reviewedStatement: review.statement,
+      revision: 1,
+      reviewedAt: "2026-12-13T00:00:00Z",
+      reviewState: "LOOKS_GOOD" as const,
+    };
+    const readReview = vi.fn(async () => ({ ...review, checkpoint }));
+    const handle = createDevBackendHandler({
+      gateway: { ...gateway, readPersonalSettlementReview: readReview },
+      publicMcpLedgerProjection,
+    });
+    const response = await handle(new Request(`http://localhost/v2/trips/${tripId}/settlement-review`, {
+      headers: { Authorization: "Bearer valid-token" },
+    }));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.statement).toEqual(review.statement);
+    expect(result.checkpoint).toMatchObject({
+      reviewerMemberId: memberA, revision: 1, reviewState: "LOOKS_GOOD",
+      statementFingerprint: review.statementFingerprint,
+    });
+    expect(Object.hasOwn(result.checkpoint, "reviewerUserId")).toBe(!publicMcpLedgerProjection);
+    expect(readReview).toHaveBeenCalledWith(userId, tripId);
+    expect(gateway.createPersonalSettlementCheckpoint).not.toHaveBeenCalled();
+  });
+
   it("journals only a request-correlated Settlement GET failure stage and safe DB code", async () => {
     const { gateway } = createGateway();
     vi.mocked(gateway.readPersonalSettlementReview).mockRejectedValue(
@@ -2305,13 +2339,17 @@ describe("OTR Dev Backend", () => {
     expect(gateway.resolveSettlementFx).not.toHaveBeenCalled();
   });
 
-  it("does not pre-reject historical Personal Payment reads on current membership", async () => {
+  it.each([false, true])("reads historical Personal Payment with public projection=%s", async (publicMcpLedgerProjection) => {
     const { gateway, personalPayments } = createGateway({ authorized: false });
     const paymentId = "74000000-0000-4000-8000-000000000002";
     personalPayments.set(paymentId, {
       id: paymentId,
       journeyId: tripId,
       ownerUserId: userId,
+      note: "Synthetic private record note",
+      referenceSource: "Synthetic private rate source",
+      referenceProvenance: { origin: "Synthetic private provenance" },
+      referenceRateDecimal: "0.575000000000000001",
       ownerMemberId: memberA,
       counterpartyMemberId: memberB,
       direction: "RECEIVED",
@@ -2324,13 +2362,63 @@ describe("OTR Dev Backend", () => {
       updatedAt: "2026-09-22T00:00:00Z",
       deletedAt: null,
     });
-    const response = await createDevBackendHandler({ gateway })(
+    const projection = {
+      id: "74000000-0000-4000-8000-000000000012",
+      paymentId,
+      journeyId: tripId,
+      targetCurrency: "AUD",
+      targetScale: 2,
+      policyVersion: "ECB_DAILY_V1" as const,
+      sourcePaymentRevision: 1,
+      inputDigest: "1".repeat(32),
+      economicDate: "2026-09-22",
+      originalAmountMinor: 29_500,
+      originalCurrency: "NZD",
+      originalScale: 2,
+      state: "CONFIRMED" as const,
+      equivalentMinor: 16_963,
+      decimalRate: "0.575000000000000001",
+      rateQuoteId: null,
+      referenceDate: null,
+      provider: "ECB",
+      providerReference: "https://example.invalid/private-rate-marker",
+      sourceReference: "Synthetic private source reference",
+      failureCategory: null,
+      revision: 1,
+      createdAt: "2026-09-22T00:00:00Z",
+      updatedAt: "2026-09-22T00:00:00Z",
+    };
+    const handle = createDevBackendHandler({
+      gateway: { ...gateway, readPersonalPaymentFxProjections: async () => [projection] },
+      publicMcpLedgerProjection,
+    });
+    const response = await handle(
       new Request(
         `http://localhost/v2/trips/${tripId}/ledger/personal-payments/${paymentId}`,
         { headers: { Authorization: "Bearer valid-token" } },
       ),
     );
     expect(response.status).toBe(200);
+    const detail = await response.json();
+    const list = await handle(new Request(
+      `http://localhost/v2/trips/${tripId}/ledger/personal-payments?counterpartyMemberId=${memberB}`,
+      { headers: { Authorization: "Bearer valid-token" } },
+    ));
+    expect(list.status).toBe(200);
+    const listing = await list.json();
+    expect(listing.payments).toEqual([detail.record]);
+    expect(listing.projections).toEqual(detail.projections);
+    expect(detail.record).toMatchObject({
+      id: paymentId, ownerMemberId: memberA, counterpartyMemberId: memberB,
+      amountMinor: 29_500, referenceRateDecimal: projection.decimalRate, revision: 1,
+    });
+    expect(detail.projections[0]).toMatchObject({
+      paymentId, equivalentMinor: 16_963, decimalRate: projection.decimalRate, provider: "ECB",
+    });
+    for (const field of ["ownerUserId", "note", "referenceSource", "referenceProvenance"])
+      expect(Object.hasOwn(detail.record, field)).toBe(!publicMcpLedgerProjection);
+    for (const field of ["providerReference", "sourceReference"])
+      expect(Object.hasOwn(detail.projections[0], field)).toBe(!publicMcpLedgerProjection);
     expect(gateway.canReadTrip).not.toHaveBeenCalled();
     expect(gateway.readPersonalSettlementPayments).toHaveBeenCalledWith(userId, tripId);
   });

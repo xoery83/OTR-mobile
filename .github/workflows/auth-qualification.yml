@@ -62,6 +62,7 @@ on:
       - "src/domain/trip/tripCoreV2Mutation.ts"
       - "src/domain/trip/tripCoreV2Views.ts"
       - "backend/src/tripCoreV2Collection.ts"
+      - "backend/src/tripCoreV2PgRead*.ts"
       - "backend/src/tripCoreV2Http.ts"
       - "package.json"
       - "package-lock.json"

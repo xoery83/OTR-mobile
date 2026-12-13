@@ -1,4 +1,20 @@
-import { projectPublicMcpPaymentResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
+import { projectPublicTripResult, publicTripResultSchema } from "./publicTripResult";
+import { projectPublicCoreReceipt, publicCoreReceiptSchema } from "./publicCoreReceipt";
+import { projectPublicLifecycle, publicLifecycleSchema } from "./publicLifecycle";
+import { projectPublicCoreCollection, type PublicCoreAccountReference } from "./publicCoreCollection";
+import {
+  publicLedgerExportSchema,
+  publicLedgerHistoryPageSchema,
+  publicSettlementHistoryPageSchema,
+  publicSettlementPageSchema,
+  publicSettlementPaymentPageSchema,
+} from "../backend/src/ledgerBetaRead";
+import {
+  publicFinalizedSettlementSchema,
+  publicPersonalSettlementReviewSchema,
+} from "../backend/src/mcpPublicSettlementProjection";
+import { publicPersonalPaymentListSchema, publicPersonalPaymentReadSchema } from "../src/data/api/ledgerSettlementContracts";
+import { projectPublicMcpLedgerResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import { createLedgerPaymentRecordRequestSchema } from "../src/data/api/ledgerMutationContracts";
 import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
 import type { RiskAdmission } from "../backend/src/mcpRiskAdmission";
@@ -57,6 +73,50 @@ export const betaCapabilities = registryArtifact.capabilities;
 function projectPublicRoster(raw: unknown) {
   const { actorAccountId: _actor, ...roster } = rosterSnapshotSchema.parse(raw);
   return publicRosterSchema.parse(roster);
+}
+
+const publicSettlementReadSchemas = new Map<string, z.ZodType>([
+  ["otr.settlement.list", publicSettlementPageSchema],
+  ["otr.settlement.get", publicFinalizedSettlementSchema],
+  ["otr.settlement.history", publicSettlementHistoryPageSchema],
+  ["otr.settlement.payments.read", publicSettlementPaymentPageSchema],
+  ["otr.personal_review.read", publicPersonalSettlementReviewSchema],
+]);
+
+function readPublicSettlementResult(capabilityId: string, tripId: unknown, settlementId: unknown, raw: unknown) {
+  switch (capabilityId) {
+    case "otr.settlement.list": {
+      const page = publicSettlementPageSchema.parse(raw);
+      if (page.tripId !== tripId || page.items.some(({ journeyId }) => journeyId !== tripId))
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return page;
+    }
+    case "otr.settlement.get": {
+      const settlement = publicFinalizedSettlementSchema.parse(raw);
+      if (settlement.id !== settlementId || settlement.journeyId !== tripId)
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return settlement;
+    }
+    case "otr.settlement.history": {
+      const page = publicSettlementHistoryPageSchema.parse(raw);
+      if (page.requestedSettlementId !== settlementId ||
+        page.items.some((item) => item.journeyId !== tripId || (item.rootSettlementId ?? item.id) !== page.rootSettlementId))
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return page;
+    }
+    case "otr.settlement.payments.read": {
+      const page = publicSettlementPaymentPageSchema.parse(raw);
+      if (page.settlementId !== settlementId) throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return page;
+    }
+    case "otr.personal_review.read": {
+      const review = publicPersonalSettlementReviewSchema.parse(raw);
+      if (review.statement.journeyId !== tripId || (review.checkpoint &&
+        (review.checkpoint.journeyId !== tripId || review.checkpoint.reviewedStatement.journeyId !== tripId)))
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return review;
+    }
+  }
 }
 
 const frozenGuide = readFileSync(
@@ -313,6 +373,7 @@ export function createBetaMcpHandler(
     observeSuccessfulRead?: (authorization: McpAuthorization, signal: AbortSignal) => Promise<void>;
     acceptanceCaptureReady?: (event: BetaEvidence) => boolean;
     preserveCompletedWriteReceipt?: boolean;
+    publicCoreAccountReference?: PublicCoreAccountReference;
     legacyTripRead?: boolean;
     discoveryIdentity?: (request: Request) => DiscoveryIdentity | undefined;
     unapproved?: (request: Request, signal: AbortSignal) => Promise<Response | null>;
@@ -348,6 +409,19 @@ export function createBetaMcpHandler(
     isPublicResource && capabilityId === "otr.expense.payment_record"
       ? publicPaymentInput
       : betaRequestSchema(capabilityId);
+  const responseSchemaForResource = (capabilityId: string) => {
+    if (isPublicResource && capabilityId === "otr.people.list") return publicRosterSchema;
+    if (isPublicResource) {
+      const alias = manifest.capabilities.find((row) => row.capabilityId === capabilityId)?.responseSchema;
+      const projected = alias && (publicLifecycleSchema(alias) ?? publicCoreReceiptSchema(alias) ?? publicTripResultSchema(alias));
+      if (projected) return projected;
+      if (capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
+      if (capabilityId === "otr.ledger.export") return publicLedgerExportSchema;
+      if (capabilityId === "otr.personal_payment.list") return publicPersonalPaymentListSchema;
+      if (capabilityId === "otr.personal_payment.get") return publicPersonalPaymentReadSchema;
+    }
+    return (isPublicResource ? publicSettlementReadSchemas.get(capabilityId) : undefined) ?? betaResponseSchema(capabilityId);
+  };
   const paymentCallShape = z.object({
     capabilityId: z.literal("otr.expense.payment_record"),
     request: z.object({ instrumentLabel: z.unknown(), notes: z.unknown() }).partial(),
@@ -597,9 +671,7 @@ export function createBetaMcpHandler(
             io: "input",
           }),
           responseSchema: z.toJSONSchema(
-            isPublicResource && capabilityId === "otr.people.list"
-              ? publicRosterSchema
-              : betaResponseSchema(capabilityId),
+            responseSchemaForResource(capabilityId),
             { io: "input" },
           ),
           semanticValidation:
@@ -797,8 +869,18 @@ export function createBetaMcpHandler(
             (options.riskBasedWrites && (name === "expense_create" || name === "expense_update")
               ? expenseParticipantSnapshotHint + expenseCategoryHint
               : "") +
+            (isPublicResource && entries.some((entry) => publicCoreReceiptSchema(
+              manifest.capabilities.find((row) => row.capabilityId === entry.capabilityId)!.responseSchema,
+            ))
+              ? " Core receipt SUMMARY contains the original operation and receipt digest, business IDs and revisions. The digest identifies the original receipt. STATUS_ONLY means details are unavailable. After UNKNOWN, query the original operation ID."
+              : "") +
+            (isPublicResource && name === "read_core_snapshot"
+              ? " Account fields are opaque references scoped to the Trip and MCP reader. Use Person and business record IDs where requested."
+              : "") +
             (name === "ledger_history"
-              ? " Current History is discriminated by targetKind; Personal Payment events preserve original PostgreSQL snapshot JSON text, never an expenseId."
+              ? isPublicResource
+                ? " History is discriminated by targetKind. Public Personal Payment history uses a snapshot projection with exact numeric text and no internal account ID."
+                : " History is discriminated by targetKind. Personal Payment history preserves original PostgreSQL snapshot JSON text, never an expenseId."
               : name === "get_ledger_operation"
                 ? " Completed unresolved typed 409 returns REJECTED with original responseStatus/responseBody; it is not success or UNKNOWN."
                 : "") +
@@ -1258,16 +1340,106 @@ export function createBetaMcpHandler(
             const readBody = readBoundedJson(response, 8388608, requestContext().boundary);
             // Proxy and ingress failures can have empty or non-JSON bodies.
             const rawBody = response.ok ? await readBody : await readBody.catch(() => undefined);
-            const projectPayment = isPublicResource && (
+            const projectLedger = isPublicResource && (
               c.capabilityId.startsWith("otr.expense.") ||
               c.capabilityId === "otr.ledger.operation.get" ||
               c.capabilityId === "otr.ledger.export" ||
               c.capabilityId === "otr.ledger.history"
             );
             const projectRoster = isPublicResource && response.ok && c.capabilityId === "otr.people.list";
-            const body = projectRoster
+            const publicHistory = isPublicResource && response.ok && c.capabilityId === "otr.ledger.history";
+            if (publicHistory) {
+              const history = publicLedgerHistoryPageSchema.parse(rawBody);
+              // parseBetaCall has already validated this capability's concrete query.
+              const query = call.query as Pick<typeof history, "targetKind" | "targetId">;
+              if (history.targetKind !== query.targetKind || history.targetId !== query.targetId)
+                throw Error("MCP_LEDGER_HISTORY_SCOPE_MISMATCH");
+            }
+            const publicPaymentRead = isPublicResource && response.ok &&
+              (c.capabilityId === "otr.personal_payment.list" || c.capabilityId === "otr.personal_payment.get");
+            if (publicPaymentRead) {
+              const records = c.capabilityId === "otr.personal_payment.get"
+                ? publicPersonalPaymentReadSchema.parse(rawBody)
+                : publicPersonalPaymentListSchema.parse(rawBody);
+              const payments = "record" in records ? [records.record] : records.payments;
+              const tripId = call.pathParams.tripId;
+              const ids = new Set(payments.map(({ id }) => id));
+              if (
+                ("record" in records && records.record.id !== call.pathParams.paymentId) ||
+                payments.some(({ journeyId }) => journeyId !== tripId) ||
+                records.projections?.some(({ journeyId, paymentId }) => journeyId !== tripId || !ids.has(paymentId))
+              ) throw Error("MCP_PERSONAL_PAYMENT_SCOPE_MISMATCH");
+            }
+            const publicExport = isPublicResource && response.ok && c.capabilityId === "otr.ledger.export";
+            if (publicExport) {
+              const data = publicLedgerExportSchema.parse(rawBody);
+              const query = call.query as { scope: typeof data.scope; targetId?: string };
+              if (data.tripId !== call.pathParams.tripId || data.scope !== query.scope ||
+                data.rows.some(({ id }) => query.targetId !== undefined && id !== query.targetId))
+                throw Error("MCP_LEDGER_EXPORT_SCOPE_MISMATCH");
+              if (
+                (data.scope === "PERSONAL_PAYMENTS" || data.scope === "SETTLEMENT") &&
+                data.rows.some(({ journeyId }) => journeyId !== data.tripId)
+              ) throw Error("MCP_LEDGER_EXPORT_SCOPE_MISMATCH");
+            }
+            const publicSettlement = isPublicResource && response.ok
+              ? readPublicSettlementResult(c.capabilityId, call.pathParams.tripId, call.pathParams.settlementId, rawBody)
+              : undefined;
+            const publicCoreRead = isPublicResource && c.capabilityId === "otr.core.collection.read";
+            let publicCore: unknown;
+            if (publicCoreRead) {
+              if (response.ok) {
+                if (!options.publicCoreAccountReference) throw Error("MCP_PUBLIC_CORE_REFERENCE_UNAVAILABLE");
+                publicCore = await projectPublicCoreCollection(
+                  rawBody,
+                  requestContext().auth.accountId,
+                  z.uuid().parse(call.pathParams.tripId),
+                  options.publicCoreAccountReference,
+                );
+              } else {
+                publicCore = { error: { code: responseFailure(response.status, rawBody).code } };
+              }
+            }
+            const responseAlias = manifest.capabilities.find((row) => row.capabilityId === c.capabilityId)!.responseSchema;
+            const publicTripResult = isPublicResource && publicTripResultSchema(responseAlias);
+            const tripResultBody = publicTripResult
+              ? response.ok
+                ? projectPublicTripResult(responseAlias, rawBody, {
+                  accountId: requestContext().auth.accountId,
+                  tripId: call.pathParams.tripId,
+                  operationId: operation ?? call.pathParams.operationId,
+                  submitted: downstream.body,
+                })
+                : { error: { code: responseFailure(response.status, rawBody).code } }
+              : undefined;
+            const publicCoreReceipt = isPublicResource && publicCoreReceiptSchema(responseAlias);
+            const coreReceiptBody = publicCoreReceipt
+              ? response.ok
+                ? await projectPublicCoreReceipt(responseAlias, rawBody, {
+                  accountId: requestContext().auth.accountId,
+                  tripId: call.pathParams.tripId,
+                  operationId: operation ?? call.pathParams.operationId,
+                  submitted: downstream.body,
+                })
+                : { error: { code: responseFailure(response.status, rawBody).code } }
+              : undefined;
+            const publicLifecycle = isPublicResource && publicLifecycleSchema(responseAlias);
+            const lifecycle = publicLifecycle && (response.ok || (write && [409, 422].includes(response.status)))
+              ? projectPublicLifecycle(responseAlias, rawBody, response.status, {
+                accountId: requestContext().auth.accountId,
+                tripId: call.pathParams.tripId,
+                itemId: call.pathParams.itemId,
+                family: (call.query as { family?: string }).family,
+                operationId: operation ?? call.pathParams.operationId,
+                submitted: downstream.body,
+              })
+              : undefined;
+            const lifecycleBody = publicLifecycle
+              ? lifecycle ?? { error: { code: responseFailure(response.status, rawBody).code } }
+              : undefined;
+            const body = publicCore ?? coreReceiptBody ?? tripResultBody ?? lifecycleBody ?? publicSettlement ?? (projectRoster
               ? projectPublicRoster(rawBody)
-              : projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
+              : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody);
             emit(
               "SERVER_RESPONSE",
               {
@@ -1291,7 +1463,7 @@ export function createBetaMcpHandler(
             const owningDecision =
               write &&
               options.preserveCompletedWriteReceipt &&
-              (response.ok || metadataLeaseBusy ||
+              (response.ok || metadataLeaseBusy || lifecycle !== undefined ||
                 (response.status === 401 &&
                   z
                     .object({
@@ -1320,17 +1492,18 @@ export function createBetaMcpHandler(
                           ? "UNAVAILABLE"
                           : "REJECTED",
                   httpStatus: response.status,
-                  error: failure.body,
-                  error_code: failure.code,
+                  error: lifecycle ?? failure.body,
+                  error_code: lifecycle && response.status === 422 ? "REQUEST_REJECTED" : failure.code,
                   ...(write ? { recovery } : {}),
                 },
                 true,
               );
             }
             // Preserve validation of the owning response and validate the public projection.
-            const responseSchema = betaResponseSchema(c.capabilityId);
-            if (!projectRoster) responseSchema.parse(rawBody);
-            if (projectPayment) responseSchema.parse(body);
+            const responseSchema = responseSchemaForResource(c.capabilityId);
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead && !publicCoreReceipt && !publicLifecycle && !publicTripResult)
+              responseSchema.parse(rawBody);
+            if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
               outcome: "SERVER_RESPONSE",

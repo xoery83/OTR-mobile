@@ -126,14 +126,14 @@ it("honors includeDeleted and binds Expense pagination to actor/filter/current a
     ),
   ).toBe(true);
 });
-it("reuses formal Settlement audit events in a targetKind union without an Expense identity", async () => {
+it("projects public Settlement and keeps native audit and cursor behavior", async () => {
   const settlement = randomUUID(),
     event = {
       id: randomUUID(),
       eventType: "FINALIZED" as const,
       actorUserId: actor,
       actorMemberId: member,
-      reason: null,
+      reason: "Synthetic Settlement audit note",
       transferId: null,
       paymentId: null,
       dischargeId: null,
@@ -141,11 +141,33 @@ it("reuses formal Settlement audit events in a targetKind union without an Expen
       revision: 1,
       createdAt: "2026-11-01T00:00:00Z",
     };
+  const peerAccountId = randomUUID();
+  const confirmerAccountId = randomUUID();
+  const transferId = randomUUID();
+  const evidenceAssetId = randomUUID();
+  const money = { minor: 1200, currency: "NZD", scale: 2 };
+  const zero = { ...money, minor: 0 };
+  const payment = {
+    id: randomUUID(), transferId, status: "CONFIRMED" as const,
+    payment: money, assertedDischarge: money, repaymentValuation: {
+      id: randomUUID(), decimalRate: "1.000000000000000001", source: "MANUAL_AGREED" as const,
+      sourceLabel: "Synthetic private rate label", effectiveAt: event.createdAt, reason: "Synthetic rate reason",
+    }, feeTreatment: null,
+    reportedByUserId: peerAccountId, reportedByMemberId: member,
+    reportingAuthority: "PAYER" as const, reportingReason: "Synthetic reporting reason",
+    paidAt: event.createdAt, evidenceAssetId, notes: "Synthetic payment note",
+    supersedesPaymentId: null, revision: 1, createdAt: event.createdAt,
+    syncStatus: "SYNCED" as const, discharge: {
+      id: randomUUID(), amount: money, confirmationAuthority: "RECIPIENT" as const,
+      confirmedByUserId: confirmerAccountId, confirmedByMemberId: member,
+      reason: "Synthetic confirmation reason", confirmedAt: event.createdAt,
+    },
+  };
   const f = fixture([
     {
       id: settlement,
       journeyId: trip,
-      status: "FINALIZED",
+      status: "SETTLED",
       throughTimestamp: event.createdAt,
       settlementCurrency: "NZD",
       settlementScale: 2,
@@ -157,10 +179,75 @@ it("reuses formal Settlement audit events in a targetKind union without an Expen
       finalizedAt: event.createdAt,
       inputs: [],
       balances: [],
-      transfers: [],
+      transfers: [{
+        id: transferId, fromMemberId: member, toMemberId: randomUUID(), amount: money,
+        confirmedDischarge: money, confirmedRemaining: zero, awaitingAmount: zero,
+        availableToReport: zero, status: "SETTLED", revision: 1,
+        payments: [payment, { ...payment, id: randomUUID(), supersedesPaymentId: payment.id, revision: 2 }],
+      }],
       auditEvents: [event],
     },
   ]);
+  for (const route of [
+    "settlements", `settlements/${settlement}`, `settlements/${settlement}/history`,
+    `settlements/${settlement}/payments`, `ledger/export?scope=SETTLEMENT&targetId=${settlement}&format=JSON`,
+  ]) {
+    const response = await ledgerBetaReadBoundary(request(route), actor, f.gateway, true);
+    expect(response.status).toBe(200);
+    const body = JSON.stringify(await response.json());
+    expect(body).not.toContain("Synthetic payment note");
+    expect(body).not.toContain(peerAccountId);
+    expect(body).not.toContain(evidenceAssetId);
+    expect(body).toContain(payment.id);
+    expect(body).toContain("1200");
+    expect(body).toContain("1.000000000000000001");
+    expect(body).not.toContain(confirmerAccountId);
+    expect(body).not.toContain("Synthetic confirmation reason");
+    expect(body).not.toContain("Synthetic rate reason");
+    expect(body).not.toContain("Synthetic private rate label");
+  }
+  const audit = await ledgerBetaReadBoundary(
+    request(`ledger/history?targetKind=SETTLEMENT&targetId=${settlement}`), actor, f.gateway, true);
+  expect(audit.status).toBe(200);
+  const publicAudit = (await audit.json()).events[0];
+  expect(publicAudit).toMatchObject({ actorMemberId: member, eventType: event.eventType });
+  expect(publicAudit).not.toHaveProperty("actorUserId");
+  expect(publicAudit).not.toHaveProperty("reason");
+  const childId = randomUUID();
+  f.data.settlements.push({
+    ...f.data.settlements[0],
+    id: childId,
+    kind: "ADJUSTMENT",
+    rootSettlementId: settlement,
+    finalizedAt: "2026-11-02T00:00:00Z",
+  });
+  const lineage = `settlements/${childId}/history?limit=1`;
+  const rootPage = await ledgerBetaReadBoundary(request(lineage), actor, f.gateway, true);
+  expect(rootPage.status).toBe(200);
+  const rootBody = await rootPage.json();
+  expect(rootBody).toMatchObject({
+    requestedSettlementId: childId, rootSettlementId: settlement, items: [{ id: settlement }],
+  });
+  const childPage = await ledgerBetaReadBoundary(
+    request(lineage + "&cursor=" + rootBody.nextCursor), actor, f.gateway, true,
+  );
+  expect(childPage.status).toBe(200);
+  expect(await childPage.json()).toMatchObject({
+    requestedSettlementId: childId, rootSettlementId: settlement, items: [{ id: childId }],
+  });
+  const privateDetail = await ledgerBetaReadBoundary(request(`settlements/${settlement}`), actor, f.gateway);
+  expect((await privateDetail.json()).transfers[0].payments[0]).toEqual(payment);
+  const paymentPage = `settlements/${settlement}/payments?limit=1`;
+  const first = await ledgerBetaReadBoundary(request(paymentPage), actor, f.gateway, true);
+  const firstPage = await first.json();
+  expect(first.status).toBe(200);
+  expect(firstPage.nextCursor).toBeTruthy();
+  payment.notes = "Updated hidden note only";
+  const next = await ledgerBetaReadBoundary(request(paymentPage + "&cursor=" + firstPage.nextCursor), actor, f.gateway, true);
+  expect(next.status).toBe(200);
+  const nextPage = await next.json();
+  expect(nextPage.snapshot).toBe(firstPage.snapshot);
+  expect(nextPage.items[0].id).not.toBe(firstPage.items[0].id);
   const r = await ledgerBetaReadBoundary(
       request(`ledger/history?targetKind=SETTLEMENT&targetId=${settlement}`),
       actor,
@@ -269,6 +356,8 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
     id: randomUUID(),
     journeyId: trip,
     ownerUserId: actor,
+    note: "Synthetic private record note",
+    referenceProvenance: { source: "Synthetic record provenance" },
     ownerMemberId: member,
     counterpartyMemberId: randomUUID(),
     direction: "PAID" as const,
@@ -282,6 +371,27 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
     deletedAt: null,
   };
   (f.data as unknown as LedgerBootstrapResponse).personalPayments = [payment];
+  const data = f.data as unknown as LedgerBootstrapResponse;
+  const exportPath = "ledger/export?scope=PERSONAL_PAYMENTS&format=JSON&limit=1";
+  const otherPayment = { ...payment, id: randomUUID() };
+  data.personalPayments = [payment, otherPayment];
+  const exportPage = async (path: string, publicProjection: boolean) => {
+    const response = await ledgerBetaReadBoundary(request(path), actor, f.gateway, publicProjection);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const native = await exportPage(exportPath + "&targetId=" + payment.id, false);
+  expect(native.rows[0]).toMatchObject({ ownerUserId: actor, note: payment.note });
+  const firstExport = await exportPage(exportPath, true);
+  expect(firstExport.nextCursor).toBeTruthy();
+  expect(firstExport.rows[0]).toMatchObject({ amountMinor: 100, ownerMemberId: member });
+  expect(firstExport.rows[0]).not.toHaveProperty("ownerUserId");
+  expect(firstExport.rows[0]).not.toHaveProperty("note");
+  expect(firstExport.rows[0]).not.toHaveProperty("referenceProvenance");
+  data.personalPayments = [{ ...payment, note: "Changed hidden record note" }, otherPayment];
+  const secondExport = await exportPage(exportPath + "&cursor=" + firstExport.nextCursor, true);
+  expect(secondExport.snapshot).toBe(firstExport.snapshot);
+  expect(secondExport.rows[0].id).not.toBe(firstExport.rows[0].id);
   const op = randomUUID();
   const snapshot =
     JSON.stringify({
@@ -289,7 +399,10 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
       journey_id: trip,
       revision: 1,
       last_operation_id: op,
-    }).slice(0, -1) + ',"reference_rate_decimal":1.123456789012345678}';
+      owner_user_id: actor,
+      note: "Synthetic private evidence",
+      reference_provenance: { trace: "Synthetic internal provenance" },
+    }).slice(0, -1) + ',"amount_minor":9007199254740993,"reference_rate_decimal":1.123456789012345678}';
   const event = {
     id: randomUUID(),
     recordId: payment.id,
@@ -300,7 +413,7 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
     actorUserId: actor,
     actorMemberId: member,
     operationId: op,
-    reason: null,
+    reason: "Synthetic audit reason",
     changedFields: ["amount"],
     recordSnapshotJson: snapshot,
     createdAt: "2026-11-16T00:00:00Z",
@@ -314,6 +427,50 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
   expect(body.events).toEqual([event]);
   expect(body.events[0].recordSnapshotJson).toContain("1.123456789012345678");
   expect(body.events[0]).not.toHaveProperty("expenseId");
+  const publicRead = async (query: string) => {
+    const response = await ledgerBetaReadBoundary(request(query), actor, gateway, true);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const nextOperation = randomUUID();
+  const secondEvent = {
+    ...event,
+    id: randomUUID(),
+    priorRevision: 1,
+    revision: 2,
+    eventType: "UPDATED",
+    operationId: nextOperation,
+    recordSnapshotJson: snapshot
+      .replace('"revision":1', '"revision":2')
+      .replace(op, nextOperation),
+    createdAt: "2026-11-17T00:00:00Z",
+  };
+  reader.mockResolvedValue([event, secondEvent]);
+  const first = await publicRead(path + "&limit=1");
+  expect(first.nextCursor).toBeTruthy();
+  expect(first.events[0]).toMatchObject({
+    actorMemberId: member,
+    operationId: op,
+    revision: 1,
+    reason: null,
+  });
+  expect(first.events[0]).not.toHaveProperty("actorUserId");
+  expect(first.events[0].recordSnapshotJson).toContain("9007199254740993");
+  expect(first.events[0].recordSnapshotJson).toContain("1.123456789012345678");
+  expect(JSON.parse(first.events[0].recordSnapshotJson)).toMatchObject({
+    id: payment.id, journey_id: trip, revision: 1, last_operation_id: op,
+  });
+  expect(first.events[0].recordSnapshotJson).not.toContain("Synthetic");
+  expect(first.events[0].recordSnapshotJson).not.toContain(actor);
+  reader.mockResolvedValue([{
+    ...event,
+    actorUserId: randomUUID(),
+    reason: "Changed hidden reason",
+    recordSnapshotJson: snapshot.replace("Synthetic private evidence", "Changed hidden note"),
+  }, secondEvent]);
+  const second = await publicRead(path + "&limit=1&cursor=" + first.nextCursor);
+  expect(second.snapshot).toBe(first.snapshot);
+  expect(second.events[0].operationId).toBe(nextOperation);
   expect(reader).toHaveBeenCalledWith(actor, trip, payment.id);
   reader.mockResolvedValue([{ ...event, journeyId: randomUUID() }]);
   expect((await ledgerBetaReadBoundary(request(path), actor, gateway)).status).toBe(503);
@@ -333,7 +490,7 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
   expect(reader).not.toHaveBeenCalled();
 });
 
-it("scopes payment text to the internal view and paginates the public view", async () => {
+it("scopes payment text and internal audit actor IDs to the internal ledger view", async () => {
   const f = fixture();
   const event = {
     id: randomUUID(),
@@ -366,7 +523,7 @@ it("scopes payment text to the internal view and paginates the public view", asy
     return response.json();
   };
   const detail = await publicRead(`expenses/${id}`);
-  const projectedEvent = { ...event, reason: null };
+  const projectedEvent = { ...event, actorUserId: null, reason: null };
   expect(detail.paymentRecords).toEqual([
     { ...payment, instrumentLabel: null, notes: null, auditEvent: projectedEvent },
   ]);
@@ -375,9 +532,12 @@ it("scopes payment text to the internal view and paginates the public view", asy
   const path = "ledger/export?scope=EXPENSES&format=JSON&limit=1";
   const first = await publicRead(path);
   expect(first.nextCursor).toBeTruthy();
+  const exactExport = await publicRead(path + "&targetId=" + id);
+  expect(exactExport.rows[0].auditEvents).toEqual([projectedEvent]);
   const internal = await ledgerBetaReadBoundary(request(`expenses/${id}`), actor, f.gateway);
   expect((await internal.json()).paymentRecords).toEqual([payment]);
   payment.notes = "Changed private note after page one";
+  event.actorUserId = randomUUID();
   event.reason = payment.notes;
   const second = await publicRead(path + "&cursor=" + first.nextCursor);
   expect(second.snapshot).toEqual(first.snapshot);

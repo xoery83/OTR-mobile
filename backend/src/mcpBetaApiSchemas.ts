@@ -254,9 +254,17 @@ export const betaRequestSchemas = Object.fromEntries(
   registry.capabilities.map((c) => [c.capabilityId, betaRequestSchema(c.capabilityId)]),
 );
 
-const unknownOperation = z.strictObject({
+export const betaUnknownOperationSchema = z.strictObject({
   outcome: z.literal("UNKNOWN"),
   operationId: coreUuid,
+});
+export const betaCoreStatusOnlySchema = z.strictObject({
+  projection: z.literal("STATUS_ONLY"),
+  domainReceiptId: coreUuid,
+  receiptSha256: coreHash,
+  operationId: coreUuid,
+  outcome: z.enum(["APPLIED", "NO_CHANGE", "CONFLICT", "REJECTED"]),
+  targetRevision: z.null(),
 });
 export const betaCoreReceiptProjectionSchema = z.discriminatedUnion("projection", [
   z.strictObject({
@@ -264,14 +272,7 @@ export const betaCoreReceiptProjectionSchema = z.discriminatedUnion("projection"
     domainReceiptId: coreUuid,
     receipt: coreReceiptSchema,
   }),
-  z.strictObject({
-    projection: z.literal("STATUS_ONLY"),
-    domainReceiptId: coreUuid,
-    receiptSha256: coreHash,
-    operationId: coreUuid,
-    outcome: z.enum(["APPLIED", "NO_CHANGE", "CONFLICT", "REJECTED"]),
-    targetRevision: z.null(),
-  }),
+  betaCoreStatusOnlySchema,
 ]);
 export function betaResponseSchema(id: string): z.ZodType {
   const capability = registry.capabilities.find((c) => c.capabilityId === id);
@@ -352,15 +353,15 @@ export function betaResponseSchema(id: string): z.ZodType {
     case "otr.ledger.export":
       return ledgerExportSchema;
     case "otr.core.operation.get":
-      return z.union([betaCoreReceiptProjectionSchema, unknownOperation]);
+      return z.union([betaCoreReceiptProjectionSchema, betaUnknownOperationSchema]);
     case "otr.trip.operation.get":
-      return z.union([tripCreateWireResultSchema, unknownOperation]);
+      return z.union([tripCreateWireResultSchema, betaUnknownOperationSchema]);
     case "otr.metadata.operation.get":
-      return z.union([structuredTripMetadataReceiptSchema, unknownOperation]);
+      return z.union([structuredTripMetadataReceiptSchema, betaUnknownOperationSchema]);
     case "otr.ledger.operation.get":
       return ledgerOperationStatusSchema;
     case "otr.trip.lifecycle.operation.get":
-      return z.union([tripLifecycleReceiptSchema, unknownOperation]);
+      return z.union([tripLifecycleReceiptSchema, betaUnknownOperationSchema]);
     case "otr.permissions.read":
       return tripBetaCapabilitySnapshotSchema;
     case "otr.core.collection.read":

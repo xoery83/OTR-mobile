@@ -1,13 +1,65 @@
+import { publicTripResultSchema } from "./publicTripResult";
+import { publicCoreReceiptSchema } from "./publicCoreReceipt";
+import { publicLifecycleSchema } from "./publicLifecycle";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
+import { publicPersonalPaymentListSchema, publicPersonalPaymentReadSchema } from "../src/data/api/ledgerSettlementContracts";
 import { validatePlan } from "../docs/mcp/beta-layer2/schema/validate";
 import { responseSchemas } from "../docs/mcp/beta-layer2/schema/responses";
-import { ledgerHistoryPageSchema } from "../backend/src/ledgerBetaRead";
+import {
+  ledgerHistoryPageSchema,
+  publicLedgerHistoryPageSchema,
+  publicLedgerExportSchema,
+  publicPersonalPaymentExportSchema,
+  publicPersonalPaymentAuditPageSchema,
+  publicSettlementAuditPageSchema,
+  publicSettlementExportSchema,
+  publicSettlementHistoryPageSchema,
+  publicSettlementPageSchema,
+  publicSettlementPaymentPageSchema,
+} from "../backend/src/ledgerBetaRead";
 import { ledgerOperationStatusSchema } from "../backend/src/ledgerOperationRead";
+import {
+  publicFinalizedSettlementSchema,
+  publicPersonalSettlementReviewSchema,
+} from "../backend/src/mcpPublicSettlementProjection";
 
 // Actual reads still validate the owning roster refinements before projecting the public shape.
 export const publicRosterSchema = z.strictObject(rosterSnapshotSchema.shape).omit({ actorAccountId: true });
+
+const ledgerHistoryCall = z.object({
+  capabilityId: z.literal("otr.ledger.history"),
+  query: z.object({ targetKind: z.enum(["PERSONAL_PAYMENT", "SETTLEMENT"]) }),
+});
+
+const ledgerExportCall = z.object({
+  capabilityId: z.literal("otr.ledger.export"),
+  query: z.object({ scope: z.enum(["PERSONAL_PAYMENTS", "SETTLEMENT"]) }),
+});
+
+function publicPlanResponseSchema(alias: string, call: unknown) {
+  const projection = publicLifecycleSchema(alias) ?? publicCoreReceiptSchema(alias) ?? publicTripResultSchema(alias);
+  if (projection) return projection;
+  if (alias === "PersonalPaymentList") return publicPersonalPaymentListSchema;
+  if (alias === "PersonalPaymentRead") return publicPersonalPaymentReadSchema;
+  if (alias === "FinalizedSettlement") return publicFinalizedSettlementSchema;
+  if (alias === "SettlementPage") return publicSettlementPageSchema;
+  if (alias === "SettlementHistoryPage") return publicSettlementHistoryPageSchema;
+  if (alias === "SettlementPaymentPage") return publicSettlementPaymentPageSchema;
+  if (alias === "PersonalReviewResponse") return publicPersonalSettlementReviewSchema;
+  if (alias === "LedgerDataExport") {
+    const parsed = ledgerExportCall.safeParse(call);
+    if (!parsed.success) return publicLedgerExportSchema;
+    return parsed.data.query.scope === "SETTLEMENT" ? publicSettlementExportSchema : publicPersonalPaymentExportSchema;
+  }
+  if (alias === "LedgerHistoryPage") {
+    const parsed = ledgerHistoryCall.safeParse(call);
+    if (parsed.success)
+      return parsed.data.query.targetKind === "SETTLEMENT" ? publicSettlementAuditPageSchema : publicPersonalPaymentAuditPageSchema;
+  }
+  return undefined;
+}
 
 export function validateBetaPlan(
   plan: unknown,
@@ -22,10 +74,10 @@ export function validateBetaPlan(
   };
   // The frozen validator is synchronous; restore its aliases before returning.
   try {
-    responseSchemas.LedgerHistoryPage = ledgerHistoryPageSchema;
+    responseSchemas.LedgerHistoryPage = publicResource ? publicLedgerHistoryPageSchema : ledgerHistoryPageSchema;
     responseSchemas.LedgerOperationStatus = ledgerOperationStatusSchema;
     if (publicResource) responseSchemas.RosterSnapshot = publicRosterSchema;
-    const result = validatePlan(plan, results, identities);
+    const result = validatePlan(plan, results, identities, publicResource ? publicPlanResponseSchema : undefined);
     const steps = (
       plan as {
         steps: {

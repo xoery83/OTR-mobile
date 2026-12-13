@@ -1,3 +1,5 @@
+import { projectPublicMcpPersonalSettlementReview } from "./mcpPublicSettlementProjection";
+import { projectPublicMcpPersonalPaymentRecord, projectPublicMcpPersonalPaymentFx } from "./mcpPublicPaymentProjection";
 import { isTargetedMemberLinkRoute, targetedMemberLinkBoundary } from "./tripTargetedMemberLinkHttp";
 import type { TargetedMemberLinkAuthority } from "../../src/data/api/targetedMemberLinkContracts";
 import { accountDeletionBoundary, type createAccountDeletionPort } from "./accountDeletion";
@@ -174,6 +176,8 @@ import {
   createPersonalSettlementPaymentRequestSchema,
   correctSettlementPaymentRequestSchema,
   deletePersonalSettlementPaymentRequestSchema,
+  publicPersonalPaymentListSchema,
+  publicPersonalPaymentReadSchema,
   recordSettlementPaymentRequestSchema,
   settlementAdjustmentFinalizeRequestSchema,
   settlementAdjustmentPreviewRequestSchema,
@@ -726,7 +730,7 @@ export type SafeLogEvent = {
 };
 
 export type BackendDependencies = {
-  omitExpensePaymentText?: boolean;
+  publicMcpLedgerProjection?: boolean;
   managedWriteAdmissionVersion?: 1 | 2;
   /** Optional Auth-owned adapter passed only to the Managed MCP mount. */
   managedNativeConsent?: unknown;
@@ -1115,15 +1119,21 @@ async function mutateLedgerReview(request: Request, gateway: DevBackendGateway) 
   });
 }
 
-async function personalSettlementReview(request: Request, gateway: DevBackendGateway) {
+async function personalSettlementReview(
+  request: Request,
+  gateway: DevBackendGateway,
+  publicMcpLedgerProjection = false,
+) {
   const match = new URL(request.url).pathname.match(
     /^\/v2\/trips\/([^/]+)\/settlement-review$/,
   );
   if (!match) throw new HttpError(404, "NOT_FOUND", "The endpoint does not exist.");
   const tripId = match[1];
   const user = await authorizeRead(request, gateway, tripId);
-  if (request.method === "GET")
-    return json(200, await gateway.readPersonalSettlementReview(user.id, tripId));
+  if (request.method === "GET") {
+    const review = await gateway.readPersonalSettlementReview(user.id, tripId);
+    return json(200, publicMcpLedgerProjection ? projectPublicMcpPersonalSettlementReview(review) : review);
+  }
   const parsed = createPersonalSettlementCheckpointRequestSchema.safeParse(
     await parseBody(request),
   );
@@ -2141,6 +2151,7 @@ async function mutateSettlementPayment(request: Request, gateway: DevBackendGate
 async function readPersonalSettlementPayment(
   request: Request,
   gateway: DevBackendGateway,
+  publicMcpLedgerProjection: boolean,
 ) {
   const url = new URL(request.url);
   const attachmentMatch = url.pathname.match(
@@ -2199,10 +2210,13 @@ async function readPersonalSettlementPayment(
     if (!record) {
       throw new HttpError(404, "ENTITY_NOT_FOUND", "The Personal Payment was not found.");
     }
-    return json(200, {
-      record,
-      projections: projections.filter((projection) => projection.paymentId === resource),
-    });
+    const recordProjections = projections.filter((projection) => projection.paymentId === resource);
+    return json(200, publicMcpLedgerProjection
+      ? publicPersonalPaymentReadSchema.parse({
+          record: projectPublicMcpPersonalPaymentRecord(record),
+          projections: recordProjections.map(projectPublicMcpPersonalPaymentFx),
+        })
+      : { record, projections: recordProjections });
   }
 
   const counterpartyMemberId = url.searchParams.get("counterpartyMemberId");
@@ -2219,13 +2233,18 @@ async function readPersonalSettlementPayment(
       (deleted === "true" || payment.deletedAt === null),
   );
   const filteredPaymentIds = new Set(filteredPayments.map((payment) => payment.id));
-  return json(200, {
+  const response = {
     payments: filteredPayments,
-    projections: projections.filter((projection) =>
-      filteredPaymentIds.has(projection.paymentId),
-    ),
+    projections: projections.filter((projection) => filteredPaymentIds.has(projection.paymentId)),
     serverTime: new Date().toISOString(),
-  });
+  };
+  return json(200, publicMcpLedgerProjection
+    ? publicPersonalPaymentListSchema.parse({
+        ...response,
+        payments: filteredPayments.map(projectPublicMcpPersonalPaymentRecord),
+        projections: response.projections.map(projectPublicMcpPersonalPaymentFx),
+      })
+    : response);
 }
 
 async function linkPersonalPaymentAttachment(
@@ -2433,6 +2452,7 @@ async function readEntity(
   request: Request,
   gateway: DevBackendGateway,
   readMyLedger: DevBackendGateway["readMyLedger"] = gateway.readMyLedger,
+  publicMcpLedgerProjection = false,
 ) {
   const url = new URL(request.url);
   if (url.pathname === "/v2/ledger/reference-rate-snapshots") {
@@ -2447,7 +2467,7 @@ async function readEntity(
       url.pathname,
     )
   ) {
-    return readPersonalSettlementPayment(request, gateway);
+    return readPersonalSettlementPayment(request, gateway, publicMcpLedgerProjection);
   }
   if (url.pathname === "/v2/me/ledger") {
     const user = await authenticate(request, gateway);
@@ -2676,7 +2696,7 @@ function reportingFilters(url: URL): ReportingFilters {
 }
 
 export function createDevBackendHandler({
-  omitExpensePaymentText,
+  publicMcpLedgerProjection,
   managedNativeConsent,
   managedWriteAdmission,
   sourcePngPreparationForRequest,
@@ -3319,7 +3339,7 @@ export function createDevBackendHandler({
         /^\/v2\/trips\/[^/]+\/settlement-review$/.test(url.pathname)
       ) {
         route = "/v2/trips/:tripId/settlement-review";
-        response = await personalSettlementReview(request, gateway);
+        response = await personalSettlementReview(request, gateway, publicMcpLedgerProjection);
       } else if (
         ["GET", "POST"].includes(request.method) &&
         /^\/v2\/trips\/[^/]+\/expenses\/[^/]+\/economic-date$/.test(url.pathname)
@@ -3339,11 +3359,13 @@ export function createDevBackendHandler({
       } else if (request.method === "GET" && isLedgerBetaReadPath(url.pathname, url.searchParams)) {
         route = redactLogRoute(url.pathname);
         const actor = await authenticateNormalAccount(request, gateway);
-        response = await ledgerBetaReadBoundary(request, actor.id, gateway, omitExpensePaymentText);
+        response = await ledgerBetaReadBoundary(request, actor.id, gateway, publicMcpLedgerProjection);
       } else if (request.method === "GET" && url.pathname.startsWith("/v2/")) {
         route = redactLogRoute(url.pathname);
-        response = await readEntity(request, gateway, (userId, period, from, to) =>
-          readMyLedgerSingleFlight(
+        response = await readEntity(
+          request,
+          gateway,
+          (userId, period, from, to) => readMyLedgerSingleFlight(
             userId,
             period,
             from,
@@ -3353,6 +3375,7 @@ export function createDevBackendHandler({
               myLedgerFlightLog = { leader, flight, keyCount };
             },
           ),
+          publicMcpLedgerProjection,
         );
       } else if (
         request.method === "POST" &&

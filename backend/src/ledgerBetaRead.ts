@@ -11,11 +11,25 @@ import {
 import {
   finalizedSettlementSchema,
   personalSettlementPaymentSchema,
+  publicPersonalSettlementPaymentSchema,
   settlementPaymentSchema,
 } from "../../src/data/api/ledgerSettlementContracts";
-import { personalPaymentAuditEventSchema } from "../../src/data/api/personalPaymentAuditContracts";
+import {
+  personalPaymentAuditEventSchema,
+  publicPersonalPaymentAuditEventSchema,
+} from "../../src/data/api/personalPaymentAuditContracts";
 import type { DevBackendGateway } from "./app";
-import { projectPublicMcpLedgerExpense } from "./mcpPublicPaymentProjection";
+import {
+  projectPublicMcpSettlement,
+  publicFinalizedSettlementSchema,
+  publicSettlementAuditEventSchema,
+  publicSettlementPaymentSchema,
+} from "./mcpPublicSettlementProjection";
+import {
+  projectPublicMcpLedgerExpense,
+  projectPublicMcpPersonalPaymentAudit,
+  projectPublicMcpPersonalPaymentRecord,
+} from "./mcpPublicPaymentProjection";
 
 const limit = z
   .string()
@@ -74,45 +88,83 @@ export const settlementPaymentPageSchema = pageSchema.extend({
   settlementId: coreUuid,
   items: z.array(settlementPaymentSchema),
 });
+export const publicSettlementPageSchema = settlementPageSchema.extend({
+  items: z.array(publicFinalizedSettlementSchema),
+});
+export const publicSettlementHistoryPageSchema = settlementHistoryPageSchema.extend({
+  requestedSettlementId: coreUuid,
+  items: z.array(publicFinalizedSettlementSchema),
+});
+export const publicSettlementPaymentPageSchema = settlementPaymentPageSchema.extend({
+  items: z.array(publicSettlementPaymentSchema),
+});
+const expenseHistoryPageSchema = pageSchema.extend({
+  targetKind: z.literal("EXPENSE"),
+  targetId: coreUuid,
+  events: z.array(ledgerAuditEventSchema).max(100),
+});
+const settlementAuditPageSchema = pageSchema.extend({
+  targetKind: z.literal("SETTLEMENT"),
+  targetId: coreUuid,
+  events: finalizedSettlementSchema.shape.auditEvents.max(100),
+});
+const personalPaymentAuditPageSchema = pageSchema.extend({
+  targetKind: z.literal("PERSONAL_PAYMENT"),
+  targetId: coreUuid,
+  events: z.array(personalPaymentAuditEventSchema).max(100),
+});
 export const ledgerHistoryPageSchema = z.discriminatedUnion("targetKind", [
-  pageSchema.extend({
-    targetKind: z.literal("EXPENSE"),
-    targetId: coreUuid,
-    events: z.array(ledgerAuditEventSchema).max(100),
-  }),
-  pageSchema.extend({
-    targetKind: z.literal("SETTLEMENT"),
-    targetId: coreUuid,
-    events: finalizedSettlementSchema.shape.auditEvents.max(100),
-  }),
-  pageSchema.extend({
-    targetKind: z.literal("PERSONAL_PAYMENT"),
-    targetId: coreUuid,
-    events: z.array(personalPaymentAuditEventSchema).max(100),
-  }),
+  expenseHistoryPageSchema,
+  settlementAuditPageSchema,
+  personalPaymentAuditPageSchema,
 ]);
+export const publicPersonalPaymentAuditPageSchema = personalPaymentAuditPageSchema.extend({
+  events: z.array(publicPersonalPaymentAuditEventSchema).max(100),
+});
+export const publicSettlementAuditPageSchema = settlementAuditPageSchema.extend({
+  events: z.array(publicSettlementAuditEventSchema).max(100),
+});
+export const publicLedgerHistoryPageSchema = z.discriminatedUnion("targetKind", [
+  expenseHistoryPageSchema,
+  publicSettlementAuditPageSchema,
+  publicPersonalPaymentAuditPageSchema,
+]);
+const expenseExportSchema = pageSchema.extend({
+  format: z.literal("JSON"),
+  schemaVersion: z.literal("otr.ledger.export/1"),
+  tripId: coreUuid,
+  scope: z.literal("EXPENSES"),
+  rows: z.array(ledgerExpenseSchema),
+});
+const settlementExportSchema = pageSchema.extend({
+  format: z.literal("JSON"),
+  schemaVersion: z.literal("otr.ledger.export/1"),
+  tripId: coreUuid,
+  scope: z.literal("SETTLEMENT"),
+  rows: z.array(finalizedSettlementSchema),
+});
+const personalPaymentExportSchema = pageSchema.extend({
+  format: z.literal("JSON"),
+  schemaVersion: z.literal("otr.ledger.export/1"),
+  tripId: coreUuid,
+  scope: z.literal("PERSONAL_PAYMENTS"),
+  rows: z.array(personalSettlementPaymentSchema),
+});
 export const ledgerExportSchema = z.discriminatedUnion("scope", [
-  pageSchema.extend({
-    format: z.literal("JSON"),
-    schemaVersion: z.literal("otr.ledger.export/1"),
-    tripId: coreUuid,
-    scope: z.literal("EXPENSES"),
-    rows: z.array(ledgerExpenseSchema),
-  }),
-  pageSchema.extend({
-    format: z.literal("JSON"),
-    schemaVersion: z.literal("otr.ledger.export/1"),
-    tripId: coreUuid,
-    scope: z.literal("SETTLEMENT"),
-    rows: z.array(finalizedSettlementSchema),
-  }),
-  pageSchema.extend({
-    format: z.literal("JSON"),
-    schemaVersion: z.literal("otr.ledger.export/1"),
-    tripId: coreUuid,
-    scope: z.literal("PERSONAL_PAYMENTS"),
-    rows: z.array(personalSettlementPaymentSchema),
-  }),
+  expenseExportSchema,
+  settlementExportSchema,
+  personalPaymentExportSchema,
+]);
+export const publicPersonalPaymentExportSchema = personalPaymentExportSchema.extend({
+  rows: z.array(publicPersonalSettlementPaymentSchema),
+});
+export const publicSettlementExportSchema = settlementExportSchema.extend({
+  rows: z.array(publicFinalizedSettlementSchema),
+});
+export const publicLedgerExportSchema = z.discriminatedUnion("scope", [
+  expenseExportSchema,
+  publicSettlementExportSchema,
+  publicPersonalPaymentExportSchema,
 ]);
 export function isLedgerBetaReadPath(path: string, query?: URLSearchParams) {
   // Existing Native reporting filters remain on their owning reporting reader.
@@ -186,7 +238,7 @@ export async function ledgerBetaReadBoundary(
     DevBackendGateway,
     "canReadTrip" | "bootstrapLedger" | "readPersonalPaymentAudit"
   >,
-  omitExpensePaymentText = false,
+  publicMcpLedgerProjection = false,
 ) {
   const reply = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), {
@@ -240,7 +292,7 @@ export async function ledgerBetaReadBoundary(
     if (data.journey.id !== trip || data.actor.userId !== actor)
       throw new Error("RESULT_MISMATCH");
     if (!data.actor.capabilities.canRead) return fail(403, "FORBIDDEN");
-    const expenses = omitExpensePaymentText
+    const expenses = publicMcpLedgerProjection
       ? data.expenses.map(projectPublicMcpLedgerExpense)
       : data.expenses;
     if (resource === "expenses") {
@@ -271,14 +323,19 @@ export async function ledgerBetaReadBoundary(
         ? reply(200, ledgerExpenseSchema.parse(expense))
         : fail(404, "NOT_VISIBLE");
     }
+    const visibleSettlements = () => {
+      const settlements = data.settlements ?? [];
+      return publicMcpLedgerProjection ? settlements.map(projectPublicMcpSettlement) : [...settlements];
+    };
     if (parts[0] === "settlements") {
-      let rows = [...(data.settlements ?? [])].sort(
+      let rows = visibleSettlements().sort(
         (a, b) => a.finalizedAt.localeCompare(b.finalizedAt) || a.id.localeCompare(b.id),
       );
       if (parts[1]) {
         const target = rows.find((s) => s.id === parts[1]);
         if (!target) return fail(404, "NOT_VISIBLE");
-        if (!parts[2]) return reply(200, finalizedSettlementSchema.parse(target));
+        if (!parts[2])
+          return reply(200, (publicMcpLedgerProjection ? publicFinalizedSettlementSchema : finalizedSettlementSchema).parse(target));
         if (parts[2] === "payments") {
           const values = target.transfers
               .flatMap((t) => t.payments)
@@ -286,7 +343,7 @@ export async function ledgerBetaReadBoundary(
             page = paginate(values, actor, trip, resource, history.parse(raw));
           return reply(
             200,
-            settlementPaymentPageSchema.parse({
+            (publicMcpLedgerProjection ? publicSettlementPaymentPageSchema : settlementPaymentPageSchema).parse({
               settlementId: target.id,
               items: page.rows,
               snapshot: page.snapshot,
@@ -299,8 +356,9 @@ export async function ledgerBetaReadBoundary(
         const page = paginate(rows, actor, trip, resource, history.parse(raw));
         return reply(
           200,
-          settlementHistoryPageSchema.parse({
+          (publicMcpLedgerProjection ? publicSettlementHistoryPageSchema : settlementHistoryPageSchema).parse({
             rootSettlementId: root,
+            ...(publicMcpLedgerProjection ? { requestedSettlementId: target.id } : {}),
             items: page.rows,
             snapshot: page.snapshot,
             nextCursor: page.nextCursor,
@@ -315,7 +373,7 @@ export async function ledgerBetaReadBoundary(
       const page = paginate(rows, actor, trip, resource, q);
       return reply(
         200,
-        settlementPageSchema.parse({
+        (publicMcpLedgerProjection ? publicSettlementPageSchema : settlementPageSchema).parse({
           tripId: trip,
           items: page.rows,
           snapshot: page.snapshot,
@@ -326,7 +384,7 @@ export async function ledgerBetaReadBoundary(
     if (resource === "ledger/history") {
       const q = historyQuery.parse(raw);
       if (q.targetKind === "SETTLEMENT") {
-        const target = data.settlements?.find((s) => s.id === q.targetId);
+        const target = visibleSettlements().find((s) => s.id === q.targetId);
         if (!target) return fail(404, "NOT_VISIBLE");
         const page = paginate(
           [...target.auditEvents].sort(
@@ -339,7 +397,7 @@ export async function ledgerBetaReadBoundary(
         );
         return reply(
           200,
-          ledgerHistoryPageSchema.parse({
+          (publicMcpLedgerProjection ? publicSettlementAuditPageSchema : settlementAuditPageSchema).parse({
             targetKind: q.targetKind,
             targetId: q.targetId,
             events: page.rows,
@@ -358,8 +416,10 @@ export async function ledgerBetaReadBoundary(
           .parse(await gateway.readPersonalPaymentAudit(actor, trip, q.targetId));
         if (events.some((e) => e.recordId !== q.targetId || e.journeyId !== trip))
           throw new Error("RESULT_MISMATCH");
+        const visibleEvents: Array<(typeof events)[number] | ReturnType<typeof projectPublicMcpPersonalPaymentAudit>> =
+          publicMcpLedgerProjection ? events.map(projectPublicMcpPersonalPaymentAudit) : events;
         const page = paginate(
-          events.sort(
+          visibleEvents.sort(
             (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
           ),
           actor,
@@ -369,7 +429,7 @@ export async function ledgerBetaReadBoundary(
         );
         return reply(
           200,
-          ledgerHistoryPageSchema.parse({
+          (publicMcpLedgerProjection ? publicLedgerHistoryPageSchema : ledgerHistoryPageSchema).parse({
             targetKind: q.targetKind,
             targetId: q.targetId,
             events: page.rows,
@@ -405,8 +465,10 @@ export async function ledgerBetaReadBoundary(
       q.scope === "EXPENSES"
         ? expenses
         : q.scope === "SETTLEMENT"
-          ? (data.settlements ?? [])
-          : (data.personalPayments ?? []);
+          ? visibleSettlements()
+          : publicMcpLedgerProjection
+            ? (data.personalPayments ?? []).map(projectPublicMcpPersonalPaymentRecord)
+            : (data.personalPayments ?? []);
     const rows = values
       .filter((row) => !q.targetId || row.id === q.targetId)
       .sort((a, b) => a.id.localeCompare(b.id));
@@ -414,7 +476,7 @@ export async function ledgerBetaReadBoundary(
     const page = paginate(rows, actor, trip, resource, q);
     return reply(
       200,
-      ledgerExportSchema.parse({
+      (publicMcpLedgerProjection ? publicLedgerExportSchema : ledgerExportSchema).parse({
         format: "JSON",
         schemaVersion: "otr.ledger.export/1",
         tripId: trip,

@@ -280,6 +280,8 @@ export function createCorePgReader(
               ...booking,
               confirmation_code: null,
               booking_url: null,
+              contact: null,
+              supplier_observation: null,
             })),
             trip_entitlements: graph.trip_entitlements.map((ticket) => ({
               ...ticket,
@@ -302,7 +304,11 @@ export function createCorePgReader(
             accessRevision: state.access_revision,
             generatedAt: new Date().toISOString(),
           },
-          bindings,
+          options.publicMcpProjection === true
+            ? bindings.map((binding) => binding.account_id === actorAccountId
+              ? binding
+              : { ...binding, account_id: null })
+            : bindings,
           hash,
           rights.originalDocumentIds,
           rights.ledgerExpenseIds,
