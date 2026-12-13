@@ -8,7 +8,7 @@ import {
   type PersonalPaymentAuditEvent,
 } from "../../src/data/api/personalPaymentAuditContracts";
 
-export const publicMcpResource = "https://mcp.xoery.art/mcp";
+export { publicMcpResource } from "./mcpIssuer/publicBinding.mjs";
 
 const isPaymentEvent = (type: unknown) =>
   type === "PAYMENT_RECORD_ADDED" || type === "PAYMENT_RECORD_SUPERSEDED";

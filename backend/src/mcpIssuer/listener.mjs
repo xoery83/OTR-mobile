@@ -1,3 +1,4 @@
+import { assertPublicMcpListenerBinding } from "./publicBinding.mjs";
 import { createServer } from "node:https";
 import { once } from "node:events";
 import { Readable } from "node:stream";
@@ -11,6 +12,7 @@ export async function startMcpIssuerCandidateListeners({
   observeRevocationResponse,
   drainTimeoutMs = 5000,
 }) {
+  assertPublicMcpListenerBinding(candidate, issuerEndpoint, resourceEndpoint);
   const resource = new URL(resourceEndpoint.url);
   const native = nativeEndpoint && new URL(nativeEndpoint.url);
   if (native && (

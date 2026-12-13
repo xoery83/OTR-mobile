@@ -197,6 +197,40 @@ function readThroughClose(socket) {
   return once(socket, "close").then(() => response);
 }
 
+test("checks the public candidate against both mounted URLs before opening a listener", async (t) => {
+  const endpoints = await listenerEndpoints(t);
+  const issuer = "https://mcp-auth.xoery.art";
+  const resource = "https://mcp.xoery.art/mcp";
+  const candidate = {
+    issuer, resource,
+    issuerHttp(_request, response) { response.writeHead(204).end(); },
+    resourceHttp() { return new Response(null, { status: 204 }); },
+  };
+  const issuerEndpoint = { ...endpoints.issuerEndpoint, url: issuer };
+  const resourceEndpoint = { ...endpoints.resourceEndpoint, url: resource };
+
+  for (const invalid of [
+    { issuerEndpoint: { ...issuerEndpoint, url: "https://other-issuer.example.invalid" } },
+    { issuerEndpoint: endpoints.issuerEndpoint },
+    { issuerEndpoint: { ...issuerEndpoint, url: issuer + "/" } },
+    { resourceEndpoint: endpoints.resourceEndpoint },
+    { resourceEndpoint: { ...resourceEndpoint, url: resource + "?qa=true" } },
+    { candidate: { ...candidate, issuer: "https://isolated-issuer.example.invalid",
+      resource: "https://isolated-mcp.example.invalid/mcp" } },
+  ]) {
+    const probe = { candidate, issuerEndpoint, resourceEndpoint, ...invalid };
+    // A mismatch must fail before Node constructs a TLS server.
+    await assert.rejects(startMcpIssuerCandidateListeners({
+      ...probe, issuerEndpoint: { ...probe.issuerEndpoint, tls: { key: "invalid test key" } },
+    }), /public MCP listeners must match/);
+  }
+  const listeners = await startMcpIssuerCandidateListeners({ candidate, issuerEndpoint, resourceEndpoint });
+  t.after(() => listeners.close());
+  assert.equal(listeners.issuerAddress.address, "127.0.0.1");
+  assert.equal(listeners.resourceAddress.address, "127.0.0.1");
+  await listeners.close();
+});
+
 test("planned listener shutdown preserves accepted HTTPS traffic and refuses new work", { timeout: 4500 }, async (t) => {
   const endpoints = await listenerEndpoints(t);
   const acceptedIssuer = Promise.withResolvers();
