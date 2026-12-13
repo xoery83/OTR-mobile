@@ -404,7 +404,7 @@ export function createBetaMcpHandler(
         description: options.riskBasedWrites
           ? "Read the current Trip.XO operating guide for authorized business reads and risk-based writes. ALL includes source facts, fields and capability rules."
           : "Read the authoritative Layer 2 Guide; ALL includes source facts, fields and capability rules.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async (input) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
@@ -447,7 +447,7 @@ export function createBetaMcpHandler(
         inputSchema: z.strictObject({ plan: z.unknown() }),
         description:
           "Run the original Layer 2 planning validator. A static PASS or CONFIRM step grants no execution authority.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ plan }) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
@@ -471,7 +471,7 @@ export function createBetaMcpHandler(
         inputSchema: z.strictObject({ plan: z.unknown() }),
         description:
           "Resolve validated Plan $identity references to stable Account/intent/step UUIDs. Reuse them across Preview/Apply/recovery and process restarts. This creates no business object or approval; future $result references still need real owning responses.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ plan }) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
@@ -488,7 +488,7 @@ export function createBetaMcpHandler(
         inputSchema: z.strictObject({}),
         description:
           "Read the verified current Account/client/resource context; no token or permission elevation.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async () => {
         if (active())
@@ -523,7 +523,7 @@ export function createBetaMcpHandler(
         }),
         description:
           "Read current owning request/response schemas for one frozen capability, including the two explicit Layer 3 evidence deltas. Original Zod semantic validation remains mandatory.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ capabilityId }) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
