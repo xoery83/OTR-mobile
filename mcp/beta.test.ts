@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import manifest from "../docs/mcp/beta-layer1/SERVER_API_MANIFEST.json";
 import { tripDiscoveryBoundary } from "../backend/src/tripDiscovery";
+import { projectTripRoster } from "../backend/src/tripPeopleRead";
+import { publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import {
   betaCapabilities,
   betaRequest,
@@ -492,4 +494,117 @@ it("publishes a null-only payment text contract and preserves structured payment
   expect(rejected.result?.structuredContent?.outcome).not.toBe("PREVIEW");
   expect(JSON.stringify(rejected)).not.toContain("Synthetic private text");
   expect(f.backend).not.toHaveBeenCalled();
+});
+
+it.each([resource, publicMcpResource])("projects the roster contract for %s", async (url) => {
+  const f = fixture(true, url);
+  const tripId = randomUUID();
+  const personId = randomUUID();
+  const snapshot = await projectTripRoster([{
+    personId,
+    tripId,
+    ledgerMemberId: personId,
+    ledgerTripId: tripId,
+    authority: "JOURNEY_MEMBERS_A1",
+    displayName: "Tūī Reviewer",
+    role: "member",
+    participationActive: true,
+    participationRevision: 1,
+  }], f.auth.accountId, tripId, async (bytes) => createHash("sha256").update(bytes).digest("hex"));
+  const { actorAccountId, ...publicSnapshot } = snapshot;
+  const capabilityId = "otr.people.list";
+  const toolName = "list_trip_people";
+  const args = { call: { capabilityId, toolName, pathParams: { tripId }, query: {}, request: {} } };
+
+  f.backend.mockResolvedValueOnce(Response.json(snapshot));
+  const reply = await f.tool(toolName, args);
+  expect(reply.structuredContent.result).toEqual(url === publicMcpResource ? publicSnapshot : snapshot);
+  expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+  expect(reply.content[0].text.includes(actorAccountId)).toBe(url !== publicMcpResource);
+  expect(reply.structuredContent.result.people[0]).toMatchObject({
+    personId, ledgerMemberId: personId, displayName: "Tūī Reviewer",
+  });
+  const schemaResult = await f.tool("get_otr_capability_schema", { capabilityId });
+  expect("actorAccountId" in schemaResult.structuredContent.responseSchema.properties)
+    .toBe(url !== publicMcpResource);
+
+  f.backend.mockResolvedValueOnce(Response.json({ error: { code: "TRIP_READ_FORBIDDEN" } }, { status: 403 }));
+  const denied = await f.tool(toolName, args);
+  expect(denied.structuredContent).toMatchObject({
+    outcome: "REJECTED", httpStatus: 403, error_code: "TRIP_READ_FORBIDDEN",
+  });
+});
+
+it.each([resource, publicMcpResource])("validates roster plan paths against the schema for %s", async (url) => {
+  const f = fixture(true, url);
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url),
+    "utf8",
+  ));
+  const readback = plan.steps.at(-1);
+  readback.call.capabilityId = "otr.people.list";
+  readback.call.toolName = "list_trip_people";
+  readback.guard[0].capabilityId = "otr.people.list";
+  for (const tool of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+    readback.expected.verifyPaths = ["/people/0/personId", "/memberMappingHash"];
+    expect((await f.tool(tool, { plan })).isError).not.toBe(true);
+    readback.expected.verifyPaths.push("/actorAccountId");
+    const original = await f.tool(tool, { plan });
+    expect(Boolean(original.isError)).toBe(url === publicMcpResource);
+    if (url === publicMcpResource) expect(original.structuredContent.error.code).toBe("INVALID_PLAN");
+  }
+});
+
+it.each([resource, publicMcpResource])("scopes the verified connection context for %s", async (url) => {
+  const f = fixture(true, url);
+  const reply = await f.tool("get_otr_account_context", {});
+  expect(reply.structuredContent).toEqual({
+    ...(url !== publicMcpResource && { accountId: f.auth.accountId, clientId: f.auth.clientId }),
+    resource: url,
+    scopes: f.auth.scopes,
+  });
+  expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+  expect(f.backend).not.toHaveBeenCalled();
+});
+
+it("keeps the same derived operation and target IDs without exposing the public Account ID", async () => {
+  const publicConnection = fixture(true, publicMcpResource);
+  const privateConnection = fixture(true);
+  const accountId = "10000000-0000-4000-8000-000000000005";
+  publicConnection.auth.accountId = accountId;
+  privateConnection.auth.accountId = accountId;
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url),
+    "utf8",
+  ));
+  const resolve = (connection: ReturnType<typeof fixture>) =>
+    connection.tool("resolve_otr_plan_identities", { plan });
+  const privateResult = (await resolve(privateConnection)).structuredContent;
+  expect(privateResult).toMatchObject({
+    namespace: "otr.mcp-beta.identity/1",
+    accountId,
+    intentId: "pos-trip-create",
+    executed: false,
+    identities: {
+      "pos-trip-create:s8:OPERATION": "fa6e6144-4632-57d3-a6ac-8e3d4f7b8cea",
+      "pos-trip-create:s3:TARGET": "28afb17a-fdb4-5654-a6da-e71202df88ca",
+    },
+  });
+  const { accountId: _accountId, ...expected } = privateResult;
+  const publicReply = await resolve(publicConnection);
+  expect(publicReply.structuredContent).toEqual(expected);
+  expect(JSON.parse(publicReply.content[0].text)).toEqual(expected);
+  expect((await resolve(publicConnection)).structuredContent).toEqual(expected);
+
+  publicConnection.auth.accountId = randomUUID();
+  const peer = (await resolve(publicConnection)).structuredContent;
+  expect(peer).not.toHaveProperty("accountId");
+  expect(peer.identities).not.toEqual(expected.identities);
+
+  for (const connection of [privateConnection, publicConnection]) {
+    const invalid = await connection.tool("resolve_otr_plan_identities", { plan: {} });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.structuredContent).toEqual({ error: { code: "INVALID_PLAN" }, executed: false });
+    expect(connection.backend).not.toHaveBeenCalled();
+  }
 });

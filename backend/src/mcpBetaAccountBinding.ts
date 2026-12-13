@@ -11,7 +11,7 @@ import registry from "../../docs/mcp/beta-contract-v1/CAPABILITY_REGISTRY_V1.jso
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import type { ManagedConsentQuery, ManagedWriteAdmission } from "./managedWriteAdmission";
-import type { PreparedExpenseExecutor, PreparedPaymentRecordExecutor } from "./mcpIssuer/expenseWriter";
+import type { PreparedExpenseExecutor, PreparedJourneyCurrencyExecutor, PreparedPaymentRecordExecutor } from "./mcpIssuer/expenseWriter";
 
 export type BetaPrincipalVerifier = (
   grant: OAuthGrant,
@@ -52,6 +52,12 @@ export function createMcpBetaAccountBinding(
     wireBody: unknown;
     signal: AbortSignal;
   }) => PreparedPaymentRecordExecutor,
+  candidateJourneyCurrencyWriter?: (context: {
+    admit: ManagedWriteAdmission;
+    wireBody: unknown;
+    signal: AbortSignal;
+    consent: Readonly<{ sessionId: string; clientId: string }>;
+  }) => PreparedJourneyCurrencyExecutor,
 ) {
   return async (
     input: OAuthGrant,
@@ -114,14 +120,16 @@ export function createMcpBetaAccountBinding(
         const candidateResolution = route.capabilityId === "otr.expense.resolve" &&
           typeof input.body === "object" && input.body !== null &&
           "contractVersion" in input.body && input.body.contractVersion === 2 && candidateExpenseWriter;
-        const mcpCurrencyCommitUnavailable = Boolean(candidateExpenseWriter || candidatePaymentRecordWriter);
-        const ledgerRoute = write && mcpCurrencyCommitUnavailable
+        const candidateCurrency = route.capabilityId === "otr.trip.currency.update" && candidateJourneyCurrencyWriter;
+        const requiresCandidateLedgerWriter = Boolean(candidateExpenseWriter || candidatePaymentRecordWriter || candidateJourneyCurrencyWriter);
+        const mcpCurrencyCommitUnavailable = requiresCandidateLedgerWriter && !candidateJourneyCurrencyWriter;
+        const ledgerRoute = write && requiresCandidateLedgerWriter
           ? /^\/v2\/trips\/[^/]+\/(expenses(?:\/.*)?|ledger\/journey-currency\/commit)$/.exec(url.pathname)?.[1]
           : undefined;
         if (ledgerRoute) {
           const typedRoute = /^expenses(?:\/[^/]+(?:\/(?:restore|valuations))?)?$/.test(ledgerRoute);
           // These remaining writers do not share the candidate Grant and Consent transaction.
-          if (!candidatePayment && !candidateResolution && (!candidateExpenseWriter || !typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
+          if (!candidateCurrency && !candidatePayment && !candidateResolution && (!candidateExpenseWriter || !typedRoute || !input.body || typeof input.body !== "object" || !("envelope" in input.body)))
             return fail(403, "MCP_WRITE_ADMISSION_CLOSED");
         }
         if (
@@ -235,6 +243,17 @@ export function createMcpBetaAccountBinding(
               }));
             }
           : undefined;
+        const commitJourneyCurrency = candidateCurrency
+          ? (...args: Parameters<BackendDependencies["gateway"]["commitJourneyCurrency"]>) => {
+              const execute = dependencies.gateway.executeCandidateJourneyCurrency;
+              const consentSession = grant.managedConsent?.sessionId;
+              if (!execute || !managedWriteAdmission || !consentSession)
+                throw new BackendError(503, "MCP_CURRENCY_WRITER_UNAVAILABLE", "The candidate Journey Currency writer is unavailable.");
+              return execute.call(dependencies.gateway, ...args, candidateCurrency({
+                admit: managedWriteAdmission, wireBody: input.body, signal: combined, consent: { sessionId: consentSession, clientId: grant.clientId },
+              }));
+            }
+          : undefined;
         // Reuse every formal HTTP route, domain validator, ACL, CAS and immutable receipt.
         const handle = buildBackend({
           ...backendDependencies,
@@ -247,6 +266,7 @@ export function createMcpBetaAccountBinding(
           ...(managedWriteAdmission ? { managedWriteAdmission } : {}),
           gateway: {
             ...dependencies.gateway,
+            ...(commitJourneyCurrency ? { commitJourneyCurrency } : {}),
             ...(executeExpenseCommand ? { executeExpenseCommand } : {}),
             ...(addLedgerPaymentRecord ? { addLedgerPaymentRecord } : {}),
             ...(resolveExpenseConflictChain ? { resolveExpenseConflictChain } : {}),

@@ -8,6 +8,8 @@ import { createHmac } from "node:crypto";
 import { betaRequest, parseBetaCall, type FirstPartyApprovalPort } from "../../mcp/beta";
 import { contentDigest, type ApprovalRequest } from "../../mcp/mutation";
 import { createBetaConfirmationCodec } from "../../mcp/betaConfirmation";
+import { journeyCurrencyCommitRequestSchema, journeyCurrencyPreviewSchema } from "../../src/data/api/ledgerCurrencyContracts";
+import { publicMcpResource } from "./mcpPublicPaymentProjection";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
 import {
   createRequestBoundary,
@@ -32,7 +34,7 @@ const scopedApprovalSchema = z.discriminatedUnion("kind", [
       operationIds: z.array(z.uuid()).max(3).optional(),
     }),
   z.strictObject({
-    kind: z.literal("TRIP_DELETE_STANDING"),
+    kind: z.enum(["TRIP_DELETE_STANDING", "TRIP_CURRENCY_STANDING"]),
     policyHash: z.string().regex(/^[a-f0-9]{64}$/),
     accountId: z.uuid().nullable(),
     clientId: z.uuid().optional(),
@@ -42,9 +44,14 @@ const scopedApprovalSchema = z.discriminatedUnion("kind", [
 const managedConsent = z.strictObject({
   evidenceId: z.uuid(), sessionId: z.uuid(), policyHash: z.string().regex(/^[a-f0-9]{64}$/),
 });
+const currencyChangeSchema = journeyCurrencyPreviewSchema.pick({
+  currentCurrency: true, proposedCurrency: true, settingsRevision: true,
+  affectedExpenses: true, expectedUnresolvedCount: true,
+});
 const recordSchema = z.object({
   managedConsent: managedConsent.nullish(),
-  kind: z.literal("TRIP_DELETE").optional(),
+  kind: z.enum(["TRIP_DELETE", "TRIP_CURRENCY"]).optional(),
+  currencyChange: currencyChangeSchema.optional(),
   targetName: z.string().optional(),
   id: z.uuid().nullable(),
   state: z.enum(["MISSING", "PENDING", "APPROVED", "DECLINED", "EXPIRED"]),
@@ -84,13 +91,14 @@ export type McpOperationApprovalAuthority = (
 
 export function createMcpOperationApprovalStore(
   connection: CorePgConnection,
-  authority: "METADATA" | "L3_TRIP_DELETE" | "MANAGED_L3_TRIP_DELETE" = "METADATA",
+  authority: "METADATA" | "L3_TRIP_DELETE" | "MANAGED_L3_TRIP_DELETE" | "MANAGED_L3_TRIP_CURRENCY" = "METADATA",
   verifyCurrent?: McpOperationApprovalAuthority,
   selectIssuer?: (lease: import("./managedWriteAdmission").ManagedConsentQuery) => Promise<void>,
 ) {
   const functionName = {
     L3_TRIP_DELETE: "mcp_l3_trip_delete_approval",
     MANAGED_L3_TRIP_DELETE: "mcp_managed_l3_trip_delete_approval",
+    MANAGED_L3_TRIP_CURRENCY: "mcp_managed_l3_trip_currency_approval",
     METADATA: "mcp_operation_approval",
   }[authority];
   return async (
@@ -128,7 +136,11 @@ export function createMcpOperationApprovalStore(
             throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND");
           if (verifyCurrent && action === "DECIDE" && verification?.row) {
             const previous = verification.row;
-            if (checked.clientId !== previous.clientId || checked.accountId !== previous.accountId ||
+            if (checked.kind !== previous.kind ||
+                (previous.kind === "TRIP_CURRENCY" &&
+                  (checked.targetName !== previous.targetName ||
+                    contentDigest(checked.currencyChange) !== contentDigest(previous.currencyChange))) ||
+                checked.clientId !== previous.clientId || checked.accountId !== previous.accountId ||
                 checked.resource !== previous.resource || checked.digest !== previous.digest ||
                 checked.operationId !== previous.operationId ||
                 checked.managedConsent?.sessionId !== previous.managedConsent?.sessionId ||
@@ -155,6 +167,15 @@ export function createMcpOperationApprovalStore(
       const code = pg?.code;
       const stale = pg?.message === "OPERATION_APPROVAL_STALE_REVISION" &&
         (code === "40001" || code === "PT409");
+      if (authority === "MANAGED_L3_TRIP_CURRENCY") {
+        const status = stale ? 409 : code === "P0002" ? 404 : code === "55000" ? 410
+          : code === "23505" ? 409 : code === "42501" ? 403 : 503;
+        throw new OperationApprovalError(status, stale ? "OPERATION_APPROVAL_STALE_REVISION"
+          : status === 409 ? "OPERATION_APPROVAL_CONTEXT_CHANGED"
+          : status === 403 ? "OPERATION_APPROVAL_FORBIDDEN"
+          : status === 410 ? "OPERATION_APPROVAL_EXPIRED_OR_COMPLETED"
+          : "OPERATION_APPROVAL_UNAVAILABLE", { cause: e });
+      }
       throw new OperationApprovalError(
         code === "P0002"
           ? 404
@@ -187,11 +208,15 @@ export function createMcpOperationApprovalService(
     csrfSecret.length < 32
   )
     throw Error("OPERATION_APPROVAL_CONFIG_REQUIRED");
-  const operations = scope.kind === "TRIP_DELETE_STANDING" ? undefined : new Set([
+  const currencyScope = scope.kind === "TRIP_CURRENCY_STANDING";
+  const standing = "policyHash" in scope;
+  if (currencyScope && scope.resource !== publicMcpResource) throw Error("OPERATION_APPROVAL_CONFIG_REQUIRED");
+  const operations = !standing ? new Set([
     scope.operationId,
     ...(scope.kind === "TRIP_DELETE" ? (scope.operationIds ?? []) : []),
-  ]);
-  const deleteScope = scope.kind !== "TRIP_NAME";
+  ]) : undefined;
+  const deleteScope = scope.kind === "TRIP_DELETE" || scope.kind === "TRIP_DELETE_STANDING";
+  const capabilityId = currencyScope ? "otr.trip.currency.update" : deleteScope ? "otr.trip.delete" : "otr.trip.update";
   const origin = new URL(scope.resource).origin;
   const csrfCodec = createBetaConfirmationCodec(
     createHmac("sha256", csrfSecret).update("otr-operation-page-csrf/1").digest(),
@@ -207,13 +232,15 @@ export function createMcpOperationApprovalService(
       before?: { name?: string };
       after?: { name?: string };
     };
-    const operationId = request.operationId ?? "";
+    const operationId = currencyScope ? approval.operationIds[0] : request.operationId;
     const { name: _before, ...before } = request.before ?? {},
       { name: _after, ...after } = request.after ?? {};
     if (
-      capability.capabilityId !==
-        (deleteScope ? "otr.trip.delete" : "otr.trip.update") ||
-      (scope.kind === "TRIP_DELETE_STANDING" && approval.managedConsent?.policyHash !== scope.policyHash) ||
+      capability.capabilityId !== capabilityId ||
+      !operationId ||
+      (currencyScope && !z.uuid().safeParse(operationId).success) ||
+      (standing && approval.managedConsent?.policyHash !== scope.policyHash) ||
+      (currencyScope && !managedConsent.safeParse(approval.managedConsent).success) ||
       !allowsAccount(approval.accountId) ||
       (scope.clientId !== undefined && approval.clientId !== scope.clientId) ||
       approval.resource !== scope.resource ||
@@ -250,6 +277,7 @@ export function createMcpOperationApprovalService(
     const row = recordSchema.parse(raw);
     if (
       (deleteScope && (row.kind !== "TRIP_DELETE" || !row.targetName)) ||
+      (currencyScope && (row.kind !== "TRIP_CURRENCY" || !row.targetName || !row.currencyChange)) ||
       row.accountId !== accountId ||
       (clientId !== undefined && row.clientId !== clientId) ||
       row.resource !== scope.resource ||
@@ -257,7 +285,15 @@ export function createMcpOperationApprovalService(
       (operations && !operations.has(row.operationId))
     )
       throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND");
-    binding({ ...row, managedConsent: row.managedConsent ?? undefined, operationIds: [row.operationId], summary: "" }, row.call);
+    const bound = binding({ ...row, managedConsent: row.managedConsent ?? undefined, operationIds: [row.operationId], summary: "" }, row.call);
+    if (currencyScope) {
+      const request = journeyCurrencyCommitRequestSchema.parse(bound.call.request);
+      if (row.tripId !== bound.call.pathParams.tripId ||
+          row.currencyChange?.proposedCurrency !== request.proposedCurrency ||
+          row.currencyChange?.settingsRevision !== request.baseSettingsRevision ||
+          row.currencyChange?.currentCurrency === request.proposedCurrency)
+        throw new OperationApprovalError(409, "OPERATION_APPROVAL_CONTEXT_CHANGED");
+    }
     return row;
   }
   function link(row: OperationApprovalRecord) {
@@ -270,38 +306,51 @@ export function createMcpOperationApprovalService(
       decisionAt: row.decisionAt,
     };
   }
+  function assertSameCurrencyRequest(
+    row: OperationApprovalRecord,
+    expected: ReturnType<typeof binding>,
+  ) {
+    if (currencyScope && (row.operationId !== expected.operationIds[0] ||
+        row.digest !== expected.digest || row.tripId !== expected.call.pathParams.tripId ||
+        !row.managedConsent || contentDigest(row.managedConsent) !== contentDigest(expected.managedConsent)))
+      throw new OperationApprovalError(409, "OPERATION_APPROVAL_CONTEXT_CHANGED");
+  }
   const port: FirstPartyApprovalPort = {
     async prepare(approval, call, signal) {
       current(signal);
+      const expected = binding(approval, call);
       const row = checkRecord(
         await store(
           "PREPARE",
           approval.accountId,
           null,
-          binding(approval, call),
+          expected,
           null,
           null,
         ),
         approval.accountId,
         approval.clientId,
       );
+      assertSameCurrencyRequest(row, expected);
       current(signal);
       return link(row);
     },
     async check(approval, call, signal) {
       current(signal);
+      const expected = binding(approval, call);
       const row = checkRecord(
         await store(
           "CHECK",
           approval.accountId,
           null,
-          binding(approval, call),
+          expected,
           null,
           null,
         ),
         approval.accountId,
         approval.clientId,
       );
+      assertSameCurrencyRequest(row, expected);
       current(signal);
       return {
         ...link(row),
@@ -327,7 +376,12 @@ export function createMcpOperationApprovalService(
       resource: row.resource,
       operationIds: [row.operationId],
       summary: "",
-      digest: contentDigest({ purpose: "operation-page-csrf/1", id: row.id, session }),
+      digest: contentDigest({
+        purpose: "operation-page-csrf/1",
+        id: row.id,
+        session,
+        ...(row.kind === "TRIP_CURRENCY" && { targetName: row.targetName, currencyChange: row.currencyChange }),
+      }),
     };
   }
   async function read(
@@ -418,6 +472,7 @@ export function createMcpOperationApprovalHandler(options: {
   origin: string;
   clientName?: (clientId: string) => string;
   service: ReturnType<typeof createMcpOperationApprovalService>;
+  currencyService?: ReturnType<typeof createMcpOperationApprovalService>;
   authenticate(
     token: string,
     signal: AbortSignal,
@@ -455,10 +510,21 @@ export function createMcpOperationApprovalHandler(options: {
         options.authenticate(token, boundary.signal),
       );
       if (!principal) throw new OperationApprovalError(401, "NORMAL_AUTH_REQUIRED");
+      const service = options.currencyService
+        ? await boundary.run(async () => {
+            try {
+              await options.service.view(match[1], principal, boundary.signal);
+              return options.service;
+            } catch (error) {
+              if (error instanceof OperationApprovalError && error.status === 404) return options.currencyService!;
+              throw error;
+            }
+          })
+        : options.service;
       if (request.method === "GET") {
         if (request.body !== null)
           throw new OperationApprovalError(400, "OPERATION_APPROVAL_REQUEST_INVALID");
-        const view = await options.service.view(match[1], principal, boundary.signal);
+        const view = await service.view(match[1], principal, boundary.signal);
         return reply(200, options.clientName
           ? { ...view, clientName: options.clientName(view.clientId) }
           : view);
@@ -466,7 +532,7 @@ export function createMcpOperationApprovalHandler(options: {
       const body = z
         .strictObject({ decision: z.enum(["APPROVE", "DECLINE"]) })
         .parse(await readBoundedJson(new Response(request.body), 4096, boundary));
-      const row = await options.service.decide(
+      const row = await service.decide(
         match[1],
         principal,
         request.headers.get("X-OTR-Operation-Context") ?? "",

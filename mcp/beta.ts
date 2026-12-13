@@ -32,8 +32,9 @@ import descriptions from "../docs/mcp/beta-layer2/TOOL_DESCRIPTIONS.json";
 import manifest from "../docs/mcp/beta-layer1/SERVER_API_MANIFEST.json";
 import { callSchemas } from "../docs/mcp/beta-layer2/schema/requests";
 import { createBetaConfirmationCodec } from "./betaConfirmation";
-import { validateBetaPlan, resolveBetaPlanIdentities } from "./betaPlanning";
+import { validateBetaPlan, resolveBetaPlanIdentities, publicRosterSchema } from "./betaPlanning";
 import { betaRequestSchema, betaResponseSchema } from "../backend/src/mcpBetaApiSchemas";
+import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
 import {
   createRequestBoundary,
   readBoundedBytes,
@@ -53,6 +54,11 @@ export type BetaBackend = (
   signal: AbortSignal,
 ) => Promise<Response>;
 export const betaCapabilities = registryArtifact.capabilities;
+function projectPublicRoster(raw: unknown) {
+  const { actorAccountId: _actor, ...roster } = rosterSnapshotSchema.parse(raw);
+  return publicRosterSchema.parse(roster);
+}
+
 const frozenGuide = readFileSync(
   new URL("../docs/mcp/beta-layer2/GUIDE.md", import.meta.url),
   "utf8",
@@ -171,8 +177,22 @@ function responseFailure(status: number, body: unknown) {
   return { body: { error: { code } }, code };
 }
 
-function callFailure(error: unknown, sent: boolean) {
+function callFailure(error: unknown, sent: boolean, currencyApproval = false) {
   const message = error instanceof Error ? error.message : undefined;
+  if (!sent && currencyApproval && error instanceof Error && "status" in error && "code" in error) {
+    if (error.status === 409 && error.code === "OPERATION_APPROVAL_STALE_REVISION")
+      return { code: "OPERATION_APPROVAL_STALE_REVISION", guidance: "Request a fresh owning Ledger preview." };
+    if (error.status === 409 && error.code === "OPERATION_APPROVAL_CONTEXT_CHANGED")
+      return { code: "OPERATION_APPROVAL_CONTEXT_CHANGED", guidance: "Use the original approved request and operation ID." };
+    if ((error.status === 403 || error.status === 404) &&
+        ["OPERATION_APPROVAL_UNAVAILABLE", "OPERATION_APPROVAL_FORBIDDEN", "OPERATION_APPROVAL_NOT_FOUND", "OPERATION_APPROVAL_BINDING_MISMATCH"].includes(String(error.code)))
+      return { code: "FIRST_PARTY_APPROVAL_REQUIRED" };
+    if (error.status === 410 && error.code === "OPERATION_APPROVAL_EXPIRED_OR_COMPLETED")
+      return { code: "OPERATION_APPROVAL_EXPIRED_OR_COMPLETED", guidance: "Check the original operation before requesting another approval." };
+    if (error.status === 503 && error.code === "OPERATION_APPROVAL_UNAVAILABLE")
+      return { code: "FIRST_PARTY_APPROVAL_UNAVAILABLE" };
+  }
+
   if (!sent && message === "OPERATION_IDENTITY_MISMATCH")
     return { code: message, guidance: operationIdentityHint };
   if (!sent && message === "EXPENSE_CATEGORY_ID_REQUIRED")
@@ -300,7 +320,8 @@ export function createBetaMcpHandler(
     requireFirstPartyL3?: boolean;
     riskAdmission?: RiskAdmission;
     operationApproval?: FirstPartyApprovalPort;
-    operationApprovalCapability?: "otr.trip.update" | "otr.trip.delete";
+    currencyOperationApproval?: FirstPartyApprovalPort;
+    operationApprovalCapability?: "otr.trip.update" | "otr.trip.delete" | "otr.trip.currency.update";
     inChatProbe?: ReturnType<typeof createInChatConfirmationProbe>;
   },
 ) {
@@ -490,7 +511,7 @@ export function createBetaMcpHandler(
             (plan as { schemaVersion?: string })?.schemaVersion ===
               "otr.mcp-beta.risk-plan/1.1.0"
               ? assessRiskPlan(plan)
-              : validateBetaPlan(plan);
+              : validateBetaPlan(plan, undefined, undefined, isPublicResource);
           emit("PLAN_VALIDATED", { input: plan, output });
           return result(output);
         } catch {
@@ -510,7 +531,7 @@ export function createBetaMcpHandler(
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
         try {
           assertPublicPaymentPlan(plan);
-          return result(resolveBetaPlanIdentities(plan, requestContext().auth.accountId));
+          return result(resolveBetaPlanIdentities(plan, requestContext().auth.accountId, isPublicResource));
         } catch {
           return result({ error: { code: "INVALID_PLAN" }, executed: false }, true);
         }
@@ -520,28 +541,22 @@ export function createBetaMcpHandler(
       "get_otr_account_context",
       {
         inputSchema: z.strictObject({}),
-        description:
-          "Read the verified current Account/client/resource context; no token or permission elevation.",
+        description: isPublicResource
+          ? "Read the verified Resource and scopes for the current connection."
+          : "Read the verified current Account/client/resource context; no token or permission elevation.",
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async () => {
-        if (active())
-          emit("ACCOUNT_READ", {
-            input: {},
-            output: {
-              accountId: requestContext().auth.accountId,
-              clientId: requestContext().auth.clientId,
-              resource: requestContext().auth.resource,
-              scopes: [...requestContext().auth.scopes],
-            },
-          });
+        if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
+        const { accountId, clientId, resource, scopes } = requestContext().auth;
+        const output = {
+          ...(!isPublicResource && { accountId, clientId }),
+          resource,
+          scopes: [...scopes],
+        };
+        emit("ACCOUNT_READ", { input: {}, output });
         const response = active()
-          ? result({
-              accountId: requestContext().auth.accountId,
-              clientId: requestContext().auth.clientId,
-              resource: requestContext().auth.resource,
-              scopes: [...requestContext().auth.scopes],
-            })
+          ? result(output)
           : result({ error: { code: "AUTH_REQUIRED" } }, true);
         if (options.observeSuccessfulRead && !response.isError) await observeSuccessfulRead();
         return response;
@@ -581,9 +596,12 @@ export function createBetaMcpHandler(
           requestSchema: z.toJSONSchema(requestSchemaForResource(capabilityId), {
             io: "input",
           }),
-          responseSchema: z.toJSONSchema(betaResponseSchema(capabilityId), {
-            io: "input",
-          }),
+          responseSchema: z.toJSONSchema(
+            isPublicResource && capabilityId === "otr.people.list"
+              ? publicRosterSchema
+              : betaResponseSchema(capabilityId),
+            { io: "input" },
+          ),
           semanticValidation:
             "Frozen Layer 2 call schema + current owning Zod refinements; formal Backend ACL/CAS/receipts remain authoritative.",
           ...(options.riskBasedWrites && /^otr\.p5\.(create|update)$/.test(capabilityId)
@@ -986,12 +1004,11 @@ export function createBetaMcpHandler(
                   }
                 }
               }
-              const firstParty =
-                !directWrite &&
-                c.capabilityId ===
-                  (options.operationApprovalCapability ?? "otr.trip.update")
-                  ? options.operationApproval
-                  : undefined;
+              const approvalPort = c.capabilityId === "otr.trip.currency.update"
+                ? options.currencyOperationApproval : undefined;
+              const firstParty = directWrite ? undefined : approvalPort ??
+                (c.capabilityId === (options.operationApprovalCapability ?? "otr.trip.update")
+                  ? options.operationApproval : undefined);
               if (options.requireFirstPartyL3 && risk?.risk === "L3_HIGH_IMPACT_WRITE" &&
                   !firstParty && input.mode === "APPLY")
                 return result({
@@ -1247,7 +1264,10 @@ export function createBetaMcpHandler(
               c.capabilityId === "otr.ledger.export" ||
               c.capabilityId === "otr.ledger.history"
             );
-            const body = projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
+            const projectRoster = isPublicResource && response.ok && c.capabilityId === "otr.people.list";
+            const body = projectRoster
+              ? projectPublicRoster(rawBody)
+              : projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
             emit(
               "SERVER_RESPONSE",
               {
@@ -1309,7 +1329,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = betaResponseSchema(c.capabilityId);
-            responseSchema.parse(rawBody);
+            if (!projectRoster) responseSchema.parse(rawBody);
             if (projectPayment) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
@@ -1321,7 +1341,7 @@ export function createBetaMcpHandler(
           } catch (error) {
             const failure = reading
               ? { code: backendStatus === undefined ? "MCP_REQUEST_UNAVAILABLE" : "MCP_INVALID_BACKEND_RESPONSE" }
-              : callFailure(error, sent);
+              : callFailure(error, sent, name === "update_trip_currency");
             return result(
               {
                 outcome: sent ? "UNKNOWN" : reading ? "UNAVAILABLE" : "REJECTED",

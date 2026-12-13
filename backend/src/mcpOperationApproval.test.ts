@@ -6,6 +6,7 @@ import { parseBetaCall, betaRequest } from "../../mcp/beta";
 import { contentDigest } from "../../mcp/mutation";
 import {
   type OperationApprovalRecord,
+  OperationApprovalError,
   createMcpOperationApprovalStore,
   createMcpOperationApprovalService,
   createMcpOperationApprovalHandler,
@@ -411,4 +412,99 @@ it("selects candidate Consent inside the risk, plan and approval transaction onl
   }
   await createMcpRiskAdmission(connection, true)("ASSESS", approval, call, signal);
   expect(events).toEqual(["BEGIN", expect.stringContaining("mcp_managed_risk_"), "COMMIT"]);
+});
+
+it("binds currency approval and first-party display to the original operation and account", async () => {
+  const resource = "https://mcp.xoery.art/mcp";
+  const operationId = randomUUID();
+  const managedConsent = { evidenceId: randomUUID(), sessionId: randomUUID(), policyHash: "a".repeat(64) };
+  const change = { currentCurrency: "NZD", proposedCurrency: "EUR", settingsRevision: 4, affectedExpenses: 2, expectedUnresolvedCount: 1 };
+  const currencyCall = parseBetaCall({
+    capabilityId: "otr.trip.currency.update", toolName: "update_trip_currency",
+    pathParams: { tripId: intent.tripId }, query: {},
+    request: { proposedCurrency: "EUR", baseSettingsRevision: 4, previewDigest: "b".repeat(64) },
+  }).call;
+  const digest = contentDigest({
+    accountId: intent.accountId, clientId: intent.clientId, resource, call: currencyCall,
+    request: betaRequest(currencyCall, operationId),
+  });
+  const bound = {
+    accountId: intent.accountId, clientId: intent.clientId, resource, operationIds: [operationId],
+    digest, managedConsent, summary: "",
+  };
+  const { row } = fixture();
+  let current: OperationApprovalRecord = {
+    ...row(), operationId, digest, resource, managedConsent, call: currencyCall,
+    kind: "TRIP_CURRENCY", targetName: "Synthetic trip", currencyChange: change,
+  };
+  const store = vi.fn(async (action: string) => {
+    if (action === "DECIDE") current = {
+      ...current, state: "APPROVED", normalSessionId: approver.sessionId, decisionAt: new Date().toISOString(),
+    };
+    return current;
+  });
+  const scope = { kind: "TRIP_CURRENCY_STANDING", accountId: null, resource, policyHash: managedConsent.policyHash };
+  const service = createMcpOperationApprovalService(scope, store, "s".repeat(48));
+  const approver = { accountId: intent.accountId, sessionId: randomUUID(), clientIds: [intent.clientId] };
+  const signal = new AbortController().signal;
+  const prepared = await service.port.prepare(bound, currencyCall, signal);
+  expect(prepared.state).toBe("PENDING");
+  expect(store).toHaveBeenCalledWith(
+    "PREPARE", intent.accountId, null,
+    expect.objectContaining({ digest, operationIds: [operationId], call: currencyCall, managedConsent }),
+    null, null,
+  );
+  await expect(service.port.check({ ...bound, operationIds: [randomUUID()] }, currencyCall, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_BINDING_MISMATCH");
+  await expect(service.port.check({ ...bound, managedConsent: undefined }, currencyCall, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_BINDING_MISMATCH");
+  await expect(service.port.check(bound, {
+    ...currencyCall,
+    request: { proposedCurrency: "EUR", baseSettingsRevision: 4, previewDigest: "c".repeat(64) },
+  }, signal)).rejects.toThrow("OPERATION_APPROVAL_BINDING_MISMATCH");
+
+  const view = await service.view(prepared.id!, approver, signal);
+  expect(view).toMatchObject({ kind: "TRIP_CURRENCY", currencyChange: change, csrfContext: expect.any(String) });
+  await expect(service.view(prepared.id!, { ...approver, clientIds: [randomUUID()] }, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_NOT_FOUND");
+  await expect(service.decide(prepared.id!, { ...approver, sessionId: randomUUID() }, view.csrfContext!, true, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_CONTEXT_CHANGED");
+  current = { ...current, currencyChange: { ...change, affectedExpenses: 3 } };
+  await expect(service.decide(prepared.id!, approver, view.csrfContext!, true, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_CONTEXT_CHANGED");
+  current = { ...current, currencyChange: { ...change, proposedCurrency: "GBP" } };
+  await expect(service.view(prepared.id!, approver, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_CONTEXT_CHANGED");
+  current = { ...current, currencyChange: change };
+  const earlierService = {
+    ...service,
+    view: vi.fn(async () => { throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND"); }),
+    decide: vi.fn(),
+  };
+  const origin = new URL(resource).origin;
+  const http = createMcpOperationApprovalHandler({
+    origin,
+    service: earlierService,
+    currencyService: service,
+    authenticate: async () => approver,
+  });
+  const approvalUrl = origin + "/mcp/operation-approvals/" + prepared.id;
+  const opened = await http(new Request(approvalUrl, { headers: { Authorization: "Bearer verified" } }));
+  expect(opened?.status).toBe(200);
+  const offered = await opened?.json();
+  expect(offered).toMatchObject({ kind: "TRIP_CURRENCY", currencyChange: change });
+  const decision = await http(new Request(approvalUrl, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer verified", Origin: origin,
+      "Content-Type": "application/json", "X-OTR-Operation-Context": offered.csrfContext,
+    },
+    body: JSON.stringify({ decision: "APPROVE" }),
+  }));
+  expect(decision?.status).toBe(200);
+  expect(await decision?.json()).toMatchObject({ state: "APPROVED" });
+  expect(earlierService.decide).not.toHaveBeenCalled();
+  await expect(service.port.check(bound, currencyCall, signal)).resolves.toMatchObject({
+    approved: true, binding: { digest, operationIds: [operationId] },
+  });
 });

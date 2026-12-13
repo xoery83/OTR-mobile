@@ -59,7 +59,7 @@ import { createFlightEnrichmentBoundary } from "./flight-enrichment/hostBoundary
 import type { createFlightEnrichmentService } from "./flight-enrichment/service";
 import { tripMetadataV2Boundary, type TripMetadataV2Port } from "./tripMetadataV2";
 import type { ManagedWriteAdmission } from "./managedWriteAdmission";
-import type { PreparedExpenseExecutor, PreparedPaymentRecordExecutor } from "./mcpIssuer/expenseWriter";
+import type { PreparedExpenseExecutor, PreparedJourneyCurrencyExecutor, PreparedPaymentRecordExecutor } from "./mcpIssuer/expenseWriter";
 import { universalBoundary, type UniversalPort } from "./universalImport";
 import { captureCustodyBoundary } from "./captureCustodyHttp";
 import type { CaptureMaterialCustody } from "../../src/domain/capture/captureCustody";
@@ -346,6 +346,9 @@ export type DevBackendGateway = {
       baseSettingsRevision: number;
       previewDigest: string;
     },
+  ): Promise<JourneyCurrencyCommit>;
+  executeCandidateJourneyCurrency?(
+    ...args: [...Parameters<PreparedJourneyCurrencyExecutor>, PreparedJourneyCurrencyExecutor]
   ): Promise<JourneyCurrencyCommit>;
   acquirePendingRateQuotes?(): Promise<RateDemandScanResult>;
   resolveSettlementFx?(
