@@ -131,12 +131,19 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await db.exec("RESET ROLE");
       await db.exec("GRANT EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean) TO authenticated");
       await db.exec("SET ROLE authenticated");
+      await expect(rpc(first, fresh, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_REHEARSAL_CLOSED" });
+      await expect(db.query("SELECT * FROM public.otr_account_deletion_rehearsal")).rejects.toMatchObject({ code: "42501" });
+      await db.exec("RESET ROLE");
+      await db.query("INSERT INTO public.otr_account_deletion_rehearsal (account_id) VALUES ($1)", [first]);
+      await expect(db.query("INSERT INTO public.otr_account_deletion_rehearsal (account_id) VALUES ($1)", [second]))
+        .rejects.toMatchObject({ code: "23505" });
+      await db.exec("SET ROLE authenticated");
       await expect(rpc(first, stale, true)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(first, oauth, true)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(first, expired, true)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(first, fresh, true, oauth)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(second, fresh, false)).rejects.toMatchObject({ code: "PT403" });
-      await expect(rpc(second, other, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED" });
+      await expect(rpc(second, other, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_REHEARSAL_CLOSED" });
       await expect(rpc(first, provider, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_FRESH_SIGN_IN_REQUIRED" });
       await db.exec("RESET ROLE");
       await db.query("UPDATE auth.users SET phone = '+0000000', phone_confirmed_at = now() WHERE id = $1", [first]);
@@ -144,13 +151,18 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await expect(rpc(first, fresh, true)).rejects.toMatchObject({ code: "PT403" });
       await db.exec("RESET ROLE");
       await db.query("UPDATE auth.users SET phone = NULL, phone_confirmed_at = NULL WHERE id = $1", [first]);
+      await db.query("UPDATE auth.identities SET identity_data = jsonb_set(identity_data, '{email_verified}', 'false'::jsonb) WHERE user_id = $1", [first]);
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(first, fresh, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED" });
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE auth.identities SET identity_data = jsonb_set(identity_data, '{email_verified}', 'true'::jsonb) WHERE user_id = $1", [first]);
       await db.exec("SET ROLE authenticated");
       // Ignore the successful submit reply. The same Account independently reads its existing receipt.
       await rpc(first, fresh, true);
       const original = await rpc(first, stale, false);
       expect(original).toMatchObject({ accountId: first, status: "RECEIVED" });
       await expect(rpc(first, stale, true)).resolves.toEqual(original);
-      await expect(rpc(second, other, false)).resolves.toBeNull();
+      await expect(rpc(second, other, false)).rejects.toMatchObject({ code: "PT403" });
       await expect(db.query("SELECT * FROM public.otr_account_deletion_requests"))
         .rejects.toMatchObject({ code: "42501" });
       await db.exec("RESET ROLE");
@@ -163,18 +175,27 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       // Simulate the operator's exact Auth removal in this isolated database only.
       await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [first]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [first]);
-      const completed = await db.query(`UPDATE public.otr_account_deletion_requests
+      const finish = () => db.query(`UPDATE public.otr_account_deletion_requests
         SET account_id = NULL, completed_at = statement_timestamp()
         WHERE account_id = $1 AND processing_at IS NOT NULL
           AND NOT EXISTS (SELECT FROM auth.users WHERE id = $1)
         RETURNING request_id, account_id, completed_at`, [first]);
+      // Neither deleting Auth nor sending a notice alone can close the case.
+      await expect(finish()).rejects.toMatchObject({ code: "23514" });
+      await expect(db.query("UPDATE public.otr_account_deletion_requests SET notice_sent_at = now() WHERE account_id = $1", [first]))
+        .rejects.toMatchObject({ code: "23514" });
+      await db.query("UPDATE public.otr_account_deletion_requests SET erasure_verified_at = statement_timestamp() WHERE account_id = $1", [first]);
+      await expect(finish()).rejects.toMatchObject({ code: "23514" });
+      await db.query("UPDATE public.otr_account_deletion_requests SET notice_sent_at = statement_timestamp() WHERE account_id = $1", [first]);
+      const completed = await finish();
       expect(completed.rows).toEqual([
         { request_id: (original as typeof receipt).requestId, account_id: null, completed_at: expect.anything() },
       ]);
       await db.exec("SET ROLE authenticated");
       await expect(rpc(first, stale, false)).rejects.toMatchObject({ code: "PT403" });
-      await expect(rpc(second, other, false)).resolves.toBeNull();
+      await expect(rpc(second, other, false)).rejects.toMatchObject({ code: "PT403" });
       await db.exec("RESET ROLE");
+      await db.query("DELETE FROM public.otr_account_deletion_rehearsal WHERE account_id = $1", [first]);
       await db.exec("REVOKE EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean) FROM PUBLIC, authenticated, anon, service_role");
       await db.exec("SET ROLE authenticated");
       await expect(rpc(second, other, false)).rejects.toMatchObject({ code: "42501" });

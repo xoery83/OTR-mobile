@@ -7,16 +7,27 @@ CREATE TABLE public.otr_account_deletion_requests (
   received_at timestamptz NOT NULL,
   due_at timestamptz NOT NULL CHECK (due_at > received_at),
   processing_at timestamptz CHECK (processing_at >= received_at),
+  erasure_verified_at timestamptz CHECK (erasure_verified_at IS NULL OR (processing_at IS NOT NULL AND erasure_verified_at >= processing_at)),
+  notice_sent_at timestamptz CHECK (notice_sent_at IS NULL OR (erasure_verified_at IS NOT NULL AND notice_sent_at >= erasure_verified_at)),
   completed_at timestamptz,
   CHECK (
     (completed_at IS NULL AND account_id IS NOT NULL)
-    OR (completed_at IS NOT NULL AND account_id IS NULL AND completed_at >= received_at)
+    OR (completed_at IS NOT NULL AND account_id IS NULL AND notice_sent_at IS NOT NULL AND completed_at >= notice_sent_at)
   )
 );
 ALTER TABLE public.otr_account_deletion_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.otr_account_deletion_requests FROM PUBLIC, anon, authenticated, service_role;
 CREATE UNIQUE INDEX otr_account_deletion_one_open
   ON public.otr_account_deletion_requests (account_id) WHERE completed_at IS NULL;
+
+-- The Shared DEV rehearsal admits one disposable Account. Keep the gate
+-- inside the function because the same authenticated role can reach PostgREST.
+CREATE TABLE public.otr_account_deletion_rehearsal (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  account_id uuid NOT NULL
+);
+ALTER TABLE public.otr_account_deletion_rehearsal ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.otr_account_deletion_rehearsal FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION public.otr_account_deletion_request(p_submit boolean)
 RETURNS jsonb
@@ -36,6 +47,12 @@ BEGIN
     OR auth.jwt()->>'client_id' IS NOT NULL
     OR NOT COALESCE(pg_input_is_valid(session_claim, 'uuid'), false) THEN
     RAISE EXCEPTION USING ERRCODE = 'PT403', MESSAGE = 'ACCOUNT_DELETION_NORMAL_SESSION_REQUIRED';
+  END IF;
+
+  -- Lock admission so a rollback that clears the row waits for active receipts.
+  PERFORM 1 FROM public.otr_account_deletion_rehearsal WHERE account_id = actor FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'PT403', MESSAGE = 'ACCOUNT_DELETION_REHEARSAL_CLOSED';
   END IF;
 
   SELECT s.created_at,

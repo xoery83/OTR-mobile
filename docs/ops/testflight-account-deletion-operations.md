@@ -47,12 +47,19 @@ client table grant, service-role RPC grant or operator API.
 5. Independently verify the same account is absent in the owning systems,
    old sessions and credentials fail, device replay cannot republish the
    deleted state, and other travelers still see their allowed Trip data.
-   Then mark the receipt complete and clear its actor key. Send the
-   completion notice from the existing authorized email channel without any
-   provider token, raw account identifier or unrelated trip detail.
-   Retain only the restricted receipt and review evidence required by the
-   retention policy. Delete the temporary delivery address when no retry is
-   needed.
+   Record the erasure verification on the exact case. Keep the request open
+   through notification, even when hosted sign-in can no longer read it.
+6. Send the completion notice to the independently verified address using
+   the existing authorized email channel. Record the stable per-case idempotency
+   key, first-attempt time and exact recipient and payload with the restricted
+   case. After a lost response, retry the identical request with the same key
+   within Resend's 24-hour deduplication window to recover the original Email ID.
+   Outside that window, reconcile the original send with the operator or provider
+   before any new send. Verify delivery separately from HTTP acceptance. Record only the confirmation in the restricted case, then record
+   the notice checkpoint and close the receipt, clearing
+   its actor key. Neither the address nor the provider payload belongs in the
+   receipt. Delete the temporary delivery address after verified delivery and
+   retain only the restricted evidence required by policy.
 
 ## Exact queue updates
 
@@ -60,7 +67,8 @@ Use bound UUID parameters for the confirmed reference and Account ID in the
 existing restricted connection. Obtain a single row or stop to reconcile it.
 
 ```sql
-SELECT request_id, account_id, received_at, due_at, processing_at
+SELECT request_id, account_id, received_at, due_at, processing_at,
+       erasure_verified_at, notice_sent_at
 FROM public.otr_account_deletion_requests
 WHERE request_id = $1::uuid AND completed_at IS NULL;
 
@@ -69,34 +77,81 @@ SET processing_at = coalesce(processing_at, statement_timestamp())
 WHERE request_id = $1::uuid AND account_id = $2::uuid AND completed_at IS NULL
 RETURNING request_id, received_at, due_at, processing_at;
 
--- Execute only after independent data and authorization readback.
+-- Only after independent business, credential and Hosted Auth readback.
+UPDATE public.otr_account_deletion_requests
+SET erasure_verified_at = coalesce(erasure_verified_at, statement_timestamp())
+WHERE request_id = $1::uuid AND account_id = $2::uuid AND completed_at IS NULL
+  AND processing_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM auth.users WHERE id = $2::uuid)
+RETURNING request_id, erasure_verified_at;
+
+-- Only after a separately verified result from the existing delivery channel.
+UPDATE public.otr_account_deletion_requests
+SET notice_sent_at = coalesce(notice_sent_at, statement_timestamp())
+WHERE request_id = $1::uuid AND account_id = $2::uuid AND completed_at IS NULL
+  AND erasure_verified_at IS NOT NULL
+RETURNING request_id, notice_sent_at;
+
 UPDATE public.otr_account_deletion_requests
 SET completed_at = statement_timestamp(), account_id = NULL
 WHERE request_id = $1::uuid AND account_id = $2::uuid AND completed_at IS NULL
-  AND processing_at IS NOT NULL
+  AND erasure_verified_at IS NOT NULL AND notice_sent_at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM auth.users WHERE id = $2::uuid)
 RETURNING request_id, received_at, due_at, completed_at;
 ```
 
-Enabling EXECUTE for `authenticated` exposes the same actor-scoped RPC on
-PostgREST directly. The SQL checks its own trusted first-party session, email
-identity and newly issued OTP evidence. The Backend flag alone is insufficient
-to contain this path. For an authorized rollback, revoke EXECUTE first in the
-existing restricted migration transaction, then close `accountDeletion` in
-the Backend and verify denial through each entry point.
+### Rehearsal admission and rollback
+
+The install grants no client table privileges and the rehearsal has no
+admission row. The one-row gate allows the exact disposable Auth UUID even
+when the caller reaches authenticated PostgREST directly. The operator checks
+the pinned UUID and approved synthetic alias before the following transaction.
+Use a private Backend candidate with no public route change until the exact
+rehearsal is qualified. Record both effective grants and readbacks.
 
 ```sql
 BEGIN;
-REVOKE EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean)
-  FROM PUBLIC, anon, authenticated, service_role;
-SELECT has_function_privilege('authenticated', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS app_rpc_enabled;
-COMMIT;
+SET LOCAL lock_timeout = '3s';
+INSERT INTO public.otr_account_deletion_rehearsal (account_id) VALUES ($1::uuid);
+GRANT EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean) TO authenticated;
+SELECT (SELECT count(*) FROM public.otr_account_deletion_rehearsal WHERE account_id = $1::uuid) = 1 AS exact_admission,
+  has_function_privilege('authenticated', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS app_rpc_enabled,
+  has_function_privilege('anon', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS anon_rpc_enabled,
+  has_function_privilege('service_role', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS service_rpc_enabled;
 ```
 
-Confirm the effective grant is false and verify the accepted request count and
-original receipts independently. Preserve accepted requests for fulfilment.
-The device uses a read to recover an uncertain result. No SQLite migration,
-background sync command or QA1082 contract changes are needed.
+Commit only if the checks read true, true, false and false, and none of those
+client roles has any table privilege on the receipt or admission table. Roll
+back on any mismatch. Verify direct RPC and Backend denial using a second ordinary account before
+qualifying the original. The rollback removes admission and revokes EXECUTE in
+one transaction. Deleting the admission row waits for any in-flight caller
+that holds the row lock. The grant revocation and admission removal take
+effect together on commit. Roll back the transaction and stop if locking fails.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+REVOKE EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+DELETE FROM public.otr_account_deletion_rehearsal WHERE account_id = $1::uuid RETURNING account_id;
+SELECT (SELECT count(*) FROM public.otr_account_deletion_rehearsal) = 0 AS admission_empty,
+  has_function_privilege('authenticated', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS app_rpc_enabled,
+  has_function_privilege('anon', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS anon_rpc_enabled,
+  has_function_privilege('service_role', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS service_rpc_enabled;
+```
+
+Commit only after DELETE returns the one expected UUID, the gate is empty and
+all three EXECUTE checks read false. Roll back on any mismatch. After commit independently verify the effective grant is false, there is no
+admission row, and the existing receipt is unchanged. Then stop or disable the
+private candidate and verify denial through both interfaces. Preserve accepted
+requests for fulfilment. Neither procedure undoes an irreversible deletion.
+An uncertain submit is recovered by reading its existing receipt. No SQLite
+migration, background sync command or QA1082 contract changes are required for
+the request receipt.
+
+The restricted rehearsal gate is not the distribution feature. Broader
+activation requires the supported first-party methods and the shared-data
+fulfilment cases to pass with the corresponding admission logic.
 
 ## Synthetic-only Shared DEV read-only preflight
 
