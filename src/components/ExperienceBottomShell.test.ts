@@ -219,8 +219,10 @@ it("lets the destination grow for accessibility-large text", () => {
   );
 });
 
-it("My Trips keeps only the real Start Trip action without redundant left navigation", () => {
-  const buttons = pressables(ExperienceBottomShell({ visible: true, pathname: "/trip" }));
+it("My Trips shows only Start Trip while global params still refer to the outgoing Trip", () => {
+  state.params = { tripId: "outgoing", view: "home" };
+  state.workingTrip = { tripId: "outgoing", generation: 1 };
+  const buttons = pressables(ExperienceBottomShell({ visible: true, pathname: "/trip", routeParams: {} }));
   expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual([
     "actionIsland.startTrip",
   ]);

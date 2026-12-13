@@ -13,19 +13,34 @@ export default function TabsLayout() {
   useUiLocale();
   const colors = useUiTheme();
   const pathname = usePathname();
+  const visible = bottomBarVisible(pathname);
   return (
     <Tabs
       initialRouteName="trip"
-      tabBar={() => (
-        <ExperienceBottomShell visible={bottomBarVisible(pathname)} pathname={pathname} />
-      )}
+      tabBar={({ state }) => {
+        const tab = state.routes[state.index];
+        if (tab?.name === "trip") {
+          // The Trip tab can be revealed while the root stack still reports the outgoing screen.
+          const stack = tab.state;
+          const params = stack?.routes[stack.index ?? stack.routes.length - 1]?.params as
+            { tripId?: string; view?: string } | undefined;
+          return (
+            <ExperienceBottomShell
+              visible={visible}
+              pathname="/trip"
+              routeParams={params ?? {}}
+            />
+          );
+        }
+        return <ExperienceBottomShell visible={visible} pathname={pathname} />;
+      }}
       screenOptions={{
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textSecondary,
         headerStyle: { backgroundColor: colors.surface },
         headerTitleAlign: "center",
         headerTitleStyle: { color: colors.textPrimary },
-        tabBarStyle: bottomBarVisible(pathname)
+        tabBarStyle: visible
           ? {
               backgroundColor: colors.transparent,
               borderTopWidth: 0,
