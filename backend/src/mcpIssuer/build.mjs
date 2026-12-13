@@ -47,6 +47,7 @@ await build({
         'export { createIsolatedAccountProfileBootstrapPort } from "../accountProfileBootstrap.ts"',
         'export { protectedSupabaseHosts } from "../isolatedSupabase.ts"',
         'export { assertMcpIssuerExpenseWriterReady } from "./expenseWriter.ts"',
+        'export { createRateDemandScanner } from "../rateDemandScanner.ts"',
         'export { betaCapabilities } from "../../../mcp/beta.ts"',
       )
       .concat(sharedDev ? [

@@ -20,6 +20,8 @@ export default async function createMountedCandidate(api) {
 export async function assembleMountedCandidate(api, input, sharedDev) {
   const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway, nativeCompanion, managedConsent } =
     input;
+  const journeyCurrency = options.resourcePorts?.journeyCurrency === true;
+  let scanner;
   let ports;
   let gateway;
   let native;
@@ -27,6 +29,8 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
   let consentStore = options.consentStore;
   let profileBootstrap;
   try {
+    if (journeyCurrency && (sharedDev || !nativeCompanion))
+      throw new TypeError("Journey Currency requires the isolated Native and MCP assembly");
     if (typeof options.readiness !== "function")
       throw new TypeError("Candidate owning readiness check is required");
     if (!supabaseGateway || (sharedDev
@@ -119,9 +123,21 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
         grantTtlSeconds: policy.grant_ttl_seconds,
       }), { issuer: options.issuer });
     }
+    const gatewayConfig = journeyCurrency ? {
+      ...supabaseGateway.config,
+      recoverMcpJourneyCurrencyFollowup: true,
+      onRateDemand: () => scanner?.wake(),
+    } : supabaseGateway.config;
     gateway = sharedDev
-      ? api.createSupabaseMcpSharedDevGateway(supabaseGateway.config)
-      : api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
+      ? api.createSupabaseMcpSharedDevGateway(gatewayConfig)
+      : api.createSupabaseMcpCandidateGateway(gatewayConfig, supabaseGateway.pin);
+    if (journeyCurrency) {
+      if (!await gateway.tripReadReady()) throw new Error("MCP_CURRENCY_FOLLOWUP_NOT_READY");
+      scanner = api.createRateDemandScanner(
+        () => gateway.acquirePendingRateQuotes(),
+        (event) => console.info(JSON.stringify({ level: event.failureClass ? "error" : "info", ...event })),
+      );
+    }
     const { url, publishableKey } = supabaseGateway.config;
     profileBootstrap = sharedDev
       ? api.createSharedDevMcpAccountProfileBootstrapPort({ url, publishableKey })
@@ -137,10 +153,11 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
       options.resourcePorts?.expenseConnection,
       databases.state.database,
       ports.observesExpenseWriterPlacement,
+      journeyCurrency,
     );
     if (nativeCompanion) {
       native = await api.createMcpIssuerNativeBackend({
-        supabase: supabaseGateway.config,
+        supabase: gatewayConfig,
         pin: { ...supabaseGateway.pin, approvedCoreDatabase: nativeCompanion.approvedCoreDatabase },
         corePg: nativeCompanion.corePg,
         owningPorts: nativeCompanion.owningPorts,
@@ -181,7 +198,9 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
         return (await ports.readiness()) && (await gateway.tripReadReady()) && (await options.readiness());
       },
     },
+    startDependencies: () => scanner?.start(),
     async closeDependencies() {
+      scanner?.stop();
       await Promise.all([ports.close(), native?.close(), consent?.close(), closeBusiness?.()]);
     },
   };

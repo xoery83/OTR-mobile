@@ -6,6 +6,7 @@ import { parseBetaCall, betaRequest } from "../../mcp/beta";
 import { contentDigest } from "../../mcp/mutation";
 import {
   type OperationApprovalRecord,
+  OperationApprovalError,
   createMcpOperationApprovalStore,
   createMcpOperationApprovalService,
   createMcpOperationApprovalHandler,
@@ -475,8 +476,34 @@ it("binds currency approval and first-party display to the original operation an
   await expect(service.view(prepared.id!, approver, signal))
     .rejects.toThrow("OPERATION_APPROVAL_CONTEXT_CHANGED");
   current = { ...current, currencyChange: change };
-  await expect(service.decide(prepared.id!, approver, view.csrfContext!, true, signal))
-    .resolves.toMatchObject({ state: "APPROVED" });
+  const earlierService = {
+    ...service,
+    view: vi.fn(async () => { throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND"); }),
+    decide: vi.fn(),
+  };
+  const origin = new URL(resource).origin;
+  const http = createMcpOperationApprovalHandler({
+    origin,
+    service: earlierService,
+    currencyService: service,
+    authenticate: async () => approver,
+  });
+  const approvalUrl = origin + "/mcp/operation-approvals/" + prepared.id;
+  const opened = await http(new Request(approvalUrl, { headers: { Authorization: "Bearer verified" } }));
+  expect(opened?.status).toBe(200);
+  const offered = await opened?.json();
+  expect(offered).toMatchObject({ kind: "TRIP_CURRENCY", currencyChange: change });
+  const decision = await http(new Request(approvalUrl, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer verified", Origin: origin,
+      "Content-Type": "application/json", "X-OTR-Operation-Context": offered.csrfContext,
+    },
+    body: JSON.stringify({ decision: "APPROVE" }),
+  }));
+  expect(decision?.status).toBe(200);
+  expect(await decision?.json()).toMatchObject({ state: "APPROVED" });
+  expect(earlierService.decide).not.toHaveBeenCalled();
   await expect(service.port.check(bound, currencyCall, signal)).resolves.toMatchObject({
     approved: true, binding: { digest, operationIds: [operationId] },
   });

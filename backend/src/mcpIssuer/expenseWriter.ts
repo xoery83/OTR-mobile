@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { BackendError } from "../app";
+import { journeyCurrencyCommitSchema, journeyCurrencyCommitRequestSchema } from "../../../src/data/api/ledgerCurrencyContracts";
 import type { ManagedWriteAdmission } from "../managedWriteAdmission";
 import type { CorePgConnection, CorePgLease } from "../tripCoreV2PgStorage";
 import type {
@@ -43,6 +44,11 @@ export type PreparedPaymentRecordWrite = {
 export type PreparedPaymentRecordExecutor = (
   args: PreparedPaymentRecordWrite,
 ) => Promise<PreparedResult>;
+type JourneyCurrencyRequest = z.infer<typeof journeyCurrencyCommitRequestSchema>;
+export type PreparedJourneyCurrencyExecutor = (
+  actor: string, tripId: string, operationId: string, input: JourneyCurrencyRequest,
+) => Promise<PreparedResult>;
+
 type WriterContext = {
   admit: ManagedWriteAdmission;
   wireBody: unknown;
@@ -64,6 +70,7 @@ export async function assertMcpIssuerExpenseWriterReady(
   connection: CorePgConnection,
   database: string,
   observesPlacement: (probe: ExpenseWriterPlacement, signal: AbortSignal) => Promise<boolean>,
+  journeyCurrency = false,
 ): Promise<void> {
   const signal = AbortSignal.timeout(5000);
   try {
@@ -78,6 +85,16 @@ export async function assertMcpIssuerExpenseWriterReady(
             AND current_setting('default_transaction_read_only') = 'off'
             AND NOT (r.rolsuper OR r.rolbypassrls)
             AND has_schema_privilege('mcp_oauth_state', 'USAGE')
+            AND (NOT $3::boolean OR (
+              current_setting('otr.mcp_beta.risk_enabled', true) = 'on'
+              AND current_setting('otr.mcp_beta.resource', true) = 'https://mcp.xoery.art/mcp'
+              AND COALESCE(has_function_privilege('service_role', to_regprocedure(
+                'public.ledger_acknowledge_mcp_currency_followup(uuid,uuid)'
+              ), 'EXECUTE'), false)
+              AND COALESCE(has_function_privilege('service_role', to_regprocedure(
+                'public.reconcile_ledger_deterministic_review(uuid,jsonb,jsonb,jsonb)'
+              ), 'EXECUTE'), false)
+            ))
             AND NOT EXISTS (
               SELECT 1 FROM unnest($2::text[]) AS expected(signature)
               LEFT JOIN pg_proc p ON p.oid = to_regprocedure(expected.signature)
@@ -86,7 +103,9 @@ export async function assertMcpIssuerExpenseWriterReady(
                 OR NOT has_function_privilege(p.oid, 'EXECUTE')
             ) AS ready
           FROM pg_roles r WHERE r.rolname = current_user`,
-          [database, expenseWriterProcedures],
+          [database, journeyCurrency ? [...expenseWriterProcedures,
+            "mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(uuid,uuid,uuid,uuid,uuid,jsonb)",
+          ] : expenseWriterProcedures, journeyCurrency],
         );
         if (rows.length !== 1 || rows[0].ready !== true)
           throw Error("Expected isolated Expense writer authority is missing.");
@@ -249,4 +268,22 @@ export function bindMcpIssuerPaymentRecordWriter(
         return { data: result.rows[0]?.result };
       },
     );
+}
+
+
+export function bindMcpIssuerJourneyCurrencyWriter(
+  connection: CorePgConnection,
+  consent: Readonly<{ sessionId: string; clientId: string }>,
+  context: WriterContext,
+): PreparedJourneyCurrencyExecutor {
+  return (actor, tripId, operationId, input) =>
+    runLockedWriter(connection, context, actor, tripId, operationId, async (lease) => {
+      const result = await lease.query(
+        `SELECT mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(
+          $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::jsonb
+        ) AS result`,
+        [consent.sessionId, actor, consent.clientId, tripId, operationId, JSON.stringify(input)],
+      );
+      return { data: journeyCurrencyCommitSchema.parse(result.rows[0]?.result) };
+    });
 }

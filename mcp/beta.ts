@@ -177,8 +177,22 @@ function responseFailure(status: number, body: unknown) {
   return { body: { error: { code } }, code };
 }
 
-function callFailure(error: unknown, sent: boolean) {
+function callFailure(error: unknown, sent: boolean, currencyApproval = false) {
   const message = error instanceof Error ? error.message : undefined;
+  if (!sent && currencyApproval && error instanceof Error && "status" in error && "code" in error) {
+    if (error.status === 409 && error.code === "OPERATION_APPROVAL_STALE_REVISION")
+      return { code: "OPERATION_APPROVAL_STALE_REVISION", guidance: "Request a fresh owning Ledger preview." };
+    if (error.status === 409 && error.code === "OPERATION_APPROVAL_CONTEXT_CHANGED")
+      return { code: "OPERATION_APPROVAL_CONTEXT_CHANGED", guidance: "Use the original approved request and operation ID." };
+    if ((error.status === 403 || error.status === 404) &&
+        ["OPERATION_APPROVAL_UNAVAILABLE", "OPERATION_APPROVAL_FORBIDDEN", "OPERATION_APPROVAL_NOT_FOUND", "OPERATION_APPROVAL_BINDING_MISMATCH"].includes(String(error.code)))
+      return { code: "FIRST_PARTY_APPROVAL_REQUIRED" };
+    if (error.status === 410 && error.code === "OPERATION_APPROVAL_EXPIRED_OR_COMPLETED")
+      return { code: "OPERATION_APPROVAL_EXPIRED_OR_COMPLETED", guidance: "Check the original operation before requesting another approval." };
+    if (error.status === 503 && error.code === "OPERATION_APPROVAL_UNAVAILABLE")
+      return { code: "FIRST_PARTY_APPROVAL_UNAVAILABLE" };
+  }
+
   if (!sent && message === "OPERATION_IDENTITY_MISMATCH")
     return { code: message, guidance: operationIdentityHint };
   if (!sent && message === "EXPENSE_CATEGORY_ID_REQUIRED")
@@ -306,6 +320,7 @@ export function createBetaMcpHandler(
     requireFirstPartyL3?: boolean;
     riskAdmission?: RiskAdmission;
     operationApproval?: FirstPartyApprovalPort;
+    currencyOperationApproval?: FirstPartyApprovalPort;
     operationApprovalCapability?: "otr.trip.update" | "otr.trip.delete" | "otr.trip.currency.update";
     inChatProbe?: ReturnType<typeof createInChatConfirmationProbe>;
   },
@@ -989,12 +1004,11 @@ export function createBetaMcpHandler(
                   }
                 }
               }
-              const firstParty =
-                !directWrite &&
-                c.capabilityId ===
-                  (options.operationApprovalCapability ?? "otr.trip.update")
-                  ? options.operationApproval
-                  : undefined;
+              const approvalPort = c.capabilityId === "otr.trip.currency.update"
+                ? options.currencyOperationApproval : undefined;
+              const firstParty = directWrite ? undefined : approvalPort ??
+                (c.capabilityId === (options.operationApprovalCapability ?? "otr.trip.update")
+                  ? options.operationApproval : undefined);
               if (options.requireFirstPartyL3 && risk?.risk === "L3_HIGH_IMPACT_WRITE" &&
                   !firstParty && input.mode === "APPLY")
                 return result({
@@ -1327,7 +1341,7 @@ export function createBetaMcpHandler(
           } catch (error) {
             const failure = reading
               ? { code: backendStatus === undefined ? "MCP_REQUEST_UNAVAILABLE" : "MCP_INVALID_BACKEND_RESPONSE" }
-              : callFailure(error, sent);
+              : callFailure(error, sent, name === "update_trip_currency");
             return result(
               {
                 outcome: sent ? "UNKNOWN" : reading ? "UNAVAILABLE" : "REJECTED",

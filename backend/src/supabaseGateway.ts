@@ -650,7 +650,11 @@ function createSupabaseMcpGateway(config: SupabaseDevConfig, fetchImplementation
       try {
         const { data, error } = await service.from("trips").select("id").limit(0)
           .retry(false).abortSignal(signal);
-        return !signal.aborted && !error && Array.isArray(data) && data.length === 0;
+        if (signal.aborted || error || !Array.isArray(data) || data.length !== 0) return false;
+        if (!config.recoverMcpJourneyCurrencyFollowup) return true;
+        const followup = await service.from("ledger_journey_currency_changes")
+          .select("id,mcp_followup_pending").limit(0).retry(false).abortSignal(signal);
+        return !signal.aborted && !followup.error && Array.isArray(followup.data) && followup.data.length === 0;
       } catch {
         return false;
       }
@@ -1477,6 +1481,23 @@ function createSupabaseGateway(
       }
       return committed;
     },
+
+    ...(config.recoverMcpJourneyCurrencyFollowup && {
+      async executeCandidateJourneyCurrency(actor, tripId, operationId, input, execute) {
+        const result = await execute(actor, tripId, operationId, input);
+        if (result.error) {
+          if (result.error.code === "42501")
+            throw new BackendError(403, "MCP_CURRENCY_APPROVAL_REQUIRED", "The Journey Currency approval is unavailable.");
+          if (result.error.message === "MCP_CURRENCY_FOLLOWUP_NOT_READY" ||
+              ["40001", "40P01", "40003"].includes(result.error.code ?? ""))
+            throw new BackendError(503, "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL", "Query the original operation.");
+          throw journeyCurrencyError(result.error.message);
+        }
+        const receipt = journeyCurrencyCommitSchema.parse(result.data);
+        if (!receipt.idempotentReplay) config.onRateDemand?.();
+        return receipt;
+      },
+    }),
 
     async lookupLedgerRate(_userId, tripId, input) {
       return lookupLedgerRate(service, rateQuoteProvider, tripId, input);

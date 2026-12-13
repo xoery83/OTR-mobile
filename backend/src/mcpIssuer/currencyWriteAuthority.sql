@@ -32,7 +32,7 @@ REVOKE ALL ON FUNCTION public.ledger_acknowledge_mcp_currency_followup(uuid,uuid
 GRANT EXECUTE ON FUNCTION public.ledger_acknowledge_mcp_currency_followup(uuid,uuid) TO service_role;
 
 CREATE FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(
-  p_grant_key text, p_actor uuid, p_client uuid, p_trip uuid, p_operation uuid, p_request jsonb
+  p_session uuid, p_actor uuid, p_client uuid, p_trip uuid, p_operation uuid, p_request jsonb
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $currency_writer$
 DECLARE
@@ -50,12 +50,22 @@ BEGIN
   THEN
     RAISE EXCEPTION 'OPERATION_APPROVAL_CLOSED' USING ERRCODE = '42501';
   END IF;
+  IF NOT COALESCE(has_function_privilege('service_role', to_regprocedure(
+        'public.ledger_acknowledge_mcp_currency_followup(uuid,uuid)'), 'EXECUTE'), false)
+     OR NOT COALESCE(has_function_privilege('service_role', to_regprocedure(
+        'public.reconcile_ledger_deterministic_review(uuid,jsonb,jsonb,jsonb)'), 'EXECUTE'), false)
+     OR NOT has_column_privilege('service_role', 'public.ledger_journey_currency_changes',
+        'mcp_followup_pending', 'SELECT')
+  THEN
+    RAISE EXCEPTION 'MCP_CURRENCY_FOLLOWUP_NOT_READY' USING ERRCODE = '55000';
+  END IF;
+
 
   SELECT b.* INTO binding FROM mcp_oauth_state.grant_bindings b
-    WHERE b.issuer = expected_issuer AND b.grant_key = p_grant_key AND b.account_id = p_actor
+    WHERE b.issuer = expected_issuer AND b.session_id = p_session AND b.account_id = p_actor
       AND b.client_id = p_client::text AND b.resource = expected_resource;
   IF NOT FOUND OR NOT mcp_oauth_state.mcp_issuer_lock_write_binding(
-    expected_issuer, p_grant_key, p_actor, p_client::text, expected_resource,
+    expected_issuer, binding.grant_key, p_actor, p_client::text, expected_resource,
     binding.session_id, binding.auth_issuer, binding.auth_session_id, binding.consent_evidence_id,
     binding.policy_hash, binding.scope, binding.authenticated_at_ms, binding.login_expires_at_ms,
     binding.identity_expires_at_ms, binding.expires_at_ms
@@ -120,9 +130,9 @@ BEGIN
   RETURN receipt;
 END;
 $currency_writer$;
-REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(text,uuid,uuid,uuid,uuid,jsonb)
+REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(uuid,uuid,uuid,uuid,uuid,jsonb)
   FROM PUBLIC,anon,authenticated,service_role,otr_mcp_operation_approval_gateway;
-GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(text,uuid,uuid,uuid,uuid,jsonb)
+GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(uuid,uuid,uuid,uuid,uuid,jsonb)
   TO otr_mcp_expense_writer_gateway;
 
 COMMIT;

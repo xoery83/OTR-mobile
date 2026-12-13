@@ -167,6 +167,15 @@ export function createMcpOperationApprovalStore(
       const code = pg?.code;
       const stale = pg?.message === "OPERATION_APPROVAL_STALE_REVISION" &&
         (code === "40001" || code === "PT409");
+      if (authority === "MANAGED_L3_TRIP_CURRENCY") {
+        const status = stale ? 409 : code === "P0002" ? 404 : code === "55000" ? 410
+          : code === "23505" ? 409 : code === "42501" ? 403 : 503;
+        throw new OperationApprovalError(status, stale ? "OPERATION_APPROVAL_STALE_REVISION"
+          : status === 409 ? "OPERATION_APPROVAL_CONTEXT_CHANGED"
+          : status === 403 ? "OPERATION_APPROVAL_FORBIDDEN"
+          : status === 410 ? "OPERATION_APPROVAL_EXPIRED_OR_COMPLETED"
+          : "OPERATION_APPROVAL_UNAVAILABLE", { cause: e });
+      }
       throw new OperationApprovalError(
         code === "P0002"
           ? 404
@@ -463,6 +472,7 @@ export function createMcpOperationApprovalHandler(options: {
   origin: string;
   clientName?: (clientId: string) => string;
   service: ReturnType<typeof createMcpOperationApprovalService>;
+  currencyService?: ReturnType<typeof createMcpOperationApprovalService>;
   authenticate(
     token: string,
     signal: AbortSignal,
@@ -500,10 +510,21 @@ export function createMcpOperationApprovalHandler(options: {
         options.authenticate(token, boundary.signal),
       );
       if (!principal) throw new OperationApprovalError(401, "NORMAL_AUTH_REQUIRED");
+      const service = options.currencyService
+        ? await boundary.run(async () => {
+            try {
+              await options.service.view(match[1], principal, boundary.signal);
+              return options.service;
+            } catch (error) {
+              if (error instanceof OperationApprovalError && error.status === 404) return options.currencyService!;
+              throw error;
+            }
+          })
+        : options.service;
       if (request.method === "GET") {
         if (request.body !== null)
           throw new OperationApprovalError(400, "OPERATION_APPROVAL_REQUEST_INVALID");
-        const view = await options.service.view(match[1], principal, boundary.signal);
+        const view = await service.view(match[1], principal, boundary.signal);
         return reply(200, options.clientName
           ? { ...view, clientName: options.clientName(view.clientId) }
           : view);
@@ -511,7 +532,7 @@ export function createMcpOperationApprovalHandler(options: {
       const body = z
         .strictObject({ decision: z.enum(["APPROVE", "DECLINE"]) })
         .parse(await readBoundedJson(new Response(request.body), 4096, boundary));
-      const row = await options.service.decide(
+      const row = await service.decide(
         match[1],
         principal,
         request.headers.get("X-OTR-Operation-Context") ?? "",
