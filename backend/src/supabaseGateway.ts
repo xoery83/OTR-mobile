@@ -209,6 +209,7 @@ export type SupabaseDevConfig = {
   rateQuoteProvider?: RateQuoteProvider;
   rateSnapshotProvider?: RateSnapshotProvider;
   onRateDemand?: () => void;
+  recoverMcpJourneyCurrencyFollowup?: boolean;
   onMyLedgerRead?: (event: MyLedgerReadEvent | MyLedgerSummaryEvent) => void;
   useLegacyMyLedgerRead?: boolean;
 };
@@ -683,6 +684,7 @@ function createSupabaseGateway(
   const receiptOcrProvider = config.receiptOcrProvider ?? createReceiptOcrProvider();
   const defaultRateProvider = createFrankfurterRateProvider();
   const rateQuoteProvider = config.rateQuoteProvider ?? defaultRateProvider;
+  let currencyFollowupCursor: string | undefined;
   const rateSnapshotProvider = config.rateSnapshotProvider ?? defaultRateProvider;
   const readCurrencyPreview = async (
     userId: string,
@@ -1454,28 +1456,7 @@ function createSupabaseGateway(
       });
       if (result.error) throw journeyCurrencyError(result.error.message);
       const committed = journeyCurrencyCommitSchema.parse(result.data);
-      const payments = await readPersonalSettlementPayments(service, userId, tripId);
-      let pendingRateDemand = false;
-      for (const payment of payments.filter((item) => item.deletedAt === null)) {
-        const ensured = await service.rpc(
-          "ledger_ensure_personal_payment_fx_projection_1c",
-          {
-            target_payment: payment.id,
-            requested_target_currency: input.proposedCurrency,
-          },
-        );
-        if (ensured.error)
-          throw new Error("Supabase Dev Personal Payment FX retarget failed.");
-        pendingRateDemand ||= (ensured.data ?? []).some(
-          (projection: {
-            state: string;
-            original_currency: string;
-            target_currency: string;
-          }) =>
-            projection.state === "PENDING" &&
-            projection.original_currency !== projection.target_currency,
-        );
-      }
+      const pendingRateDemand = await ensureJourneyPersonalPaymentFx(service, userId, tripId, input.proposedCurrency);
       if (pendingRateDemand) config.onRateDemand?.();
       try {
         await this.refreshLedgerReview(userId, tripId);
@@ -1508,9 +1489,46 @@ function createSupabaseGateway(
           autoReferenceDemands = count;
         },
       );
+      let journeyCurrencyFollowupWork = 0;
+      if (config.recoverMcpJourneyCurrencyFollowup) {
+        const limit = 5;
+        const query = service.from("ledger_journey_currency_changes").select("id,journey_id")
+          .eq("mcp_followup_pending", true).order("id").limit(limit);
+        if (currencyFollowupCursor) query.gt("id", currencyFollowupCursor);
+        const pending = await query;
+        if (pending.error) throw new Error("Journey Currency follow-up read failed.");
+        // Advance past failures within this sweep. Wrap when the end is reached.
+        currencyFollowupCursor = pending.data.length === limit ? pending.data.at(-1)?.id : undefined;
+        let failure: unknown;
+        for (const change of pending.data) {
+          try {
+            const owner = await service.from("journey_members").select("user_id")
+              .eq("trip_id", change.journey_id).eq("status", "linked").eq("role", "owner")
+              .not("user_id", "is", null).order("id").limit(1).maybeSingle();
+            if (owner.error || !owner.data?.user_id)
+              throw new Error("Journey Currency follow-up owner unavailable.");
+            // Let the existing payment RPC read the current target during recovery.
+            // A delayed audit row must never apply the historical currency again.
+            const actor = owner.data.user_id;
+            await ensureJourneyPersonalPaymentFx(service, actor, change.journey_id, null);
+            await this.refreshLedgerReview(actor, change.journey_id);
+            const result = await service.rpc("ledger_acknowledge_mcp_currency_followup", {
+              p_change: change.id,
+              p_current_owner: actor,
+            });
+            if (result.error || (result.data !== "ACKNOWLEDGED" && result.data !== "ALREADY_ACKNOWLEDGED"))
+              throw new Error("Journey Currency follow-up acknowledgement failed.");
+            if (result.data === "ACKNOWLEDGED") journeyCurrencyFollowupWork += 1;
+          } catch (error) {
+            failure ??= error;
+          }
+        }
+        if (failure) throw failure;
+      }
       return {
         claimedRateDemands,
         personalPaymentFxWork,
+        ...(config.recoverMcpJourneyCurrencyFollowup && { journeyCurrencyFollowupWork }),
         autoReferenceDemands,
         autoReferenceWork,
       } satisfies RateDemandScanResult;
@@ -5964,6 +5982,28 @@ async function readPersonalSettlementPayments(
   });
   if (result.error) throw new Error("Supabase Dev Personal Payment read failed.");
   return ((result.data ?? []) as Record<string, unknown>[]).map(personalPaymentRowToDto);
+}
+
+async function ensureJourneyPersonalPaymentFx(
+  service: SupabaseClient,
+  userId: string,
+  tripId: string,
+  targetCurrency: string | null,
+): Promise<boolean> {
+  const payments = await readPersonalSettlementPayments(service, userId, tripId);
+  let pendingRateDemand = false;
+  for (const payment of payments.filter((item) => item.deletedAt === null)) {
+    const ensured = await service.rpc("ledger_ensure_personal_payment_fx_projection_1c", {
+      target_payment: payment.id,
+      requested_target_currency: targetCurrency,
+    });
+    if (ensured.error) throw new Error("Supabase Dev Personal Payment FX retarget failed.");
+    pendingRateDemand ||= (ensured.data ?? []).some(
+      (projection: { state: string; original_currency: string; target_currency: string }) =>
+        projection.state === "PENDING" && projection.original_currency !== projection.target_currency,
+    );
+  }
+  return pendingRateDemand;
 }
 
 async function readPersonalPaymentFxProjections(

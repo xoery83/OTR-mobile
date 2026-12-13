@@ -1,6 +1,36 @@
 -- Candidate only. Install after the private approval journal and issuer write locks.
 BEGIN;
 
+-- The existing audit row is the recovery point if the candidate stops after commit.
+ALTER TABLE public.ledger_journey_currency_changes
+  ADD COLUMN mcp_followup_pending boolean NOT NULL DEFAULT false;
+CREATE INDEX ledger_journey_currency_changes_mcp_followup
+  ON public.ledger_journey_currency_changes (id) WHERE mcp_followup_pending;
+CREATE FUNCTION public.ledger_acknowledge_mcp_currency_followup(p_change uuid, p_current_owner uuid)
+RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $currency_followup$
+BEGIN
+  -- The worker uses the currently linked owner for the existing FX and Review ACLs.
+  PERFORM 1 FROM public.ledger_journey_currency_changes c
+    JOIN public.journey_members m ON m.trip_id = c.journey_id
+    WHERE c.id = p_change AND m.user_id = p_current_owner
+      AND m.status = 'linked' AND m.role = 'owner' FOR SHARE OF m;
+  IF NOT FOUND THEN RETURN 'OWNER_CHANGED'; END IF;
+
+  UPDATE public.ledger_journey_currency_changes SET mcp_followup_pending = false
+    WHERE id = p_change AND mcp_followup_pending;
+  IF FOUND THEN RETURN 'ACKNOWLEDGED'; END IF;
+  IF EXISTS (SELECT 1 FROM public.ledger_journey_currency_changes
+    WHERE id = p_change AND NOT mcp_followup_pending) THEN
+    RETURN 'ALREADY_ACKNOWLEDGED';
+  END IF;
+  RETURN 'MISSING';
+END;
+$currency_followup$;
+REVOKE ALL ON FUNCTION public.ledger_acknowledge_mcp_currency_followup(uuid,uuid)
+  FROM PUBLIC,anon,authenticated,otr_mcp_expense_writer_gateway,otr_mcp_operation_approval_gateway;
+GRANT EXECUTE ON FUNCTION public.ledger_acknowledge_mcp_currency_followup(uuid,uuid) TO service_role;
+
 CREATE FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(
   p_grant_key text, p_actor uuid, p_client uuid, p_trip uuid, p_operation uuid, p_request jsonb
 ) RETURNS jsonb
@@ -11,6 +41,7 @@ DECLARE
   binding mcp_oauth_state.grant_bindings%rowtype;
   policy jsonb;
   approval public.mcp_operation_approval_contexts%rowtype;
+  receipt jsonb;
 BEGIN
   IF session_user <> 'otr_mcp_expense_writer_gateway'
      OR current_setting('otr.mcp_beta.risk_enabled', true) IS DISTINCT FROM 'on'
@@ -74,10 +105,19 @@ BEGIN
     RAISE EXCEPTION 'OPERATION_APPROVAL_NOT_APPROVED' USING ERRCODE = '42501';
   END IF;
 
-  RETURN public.ledger_commit_journey_currency(
+  receipt := public.ledger_commit_journey_currency(
     p_actor, p_trip, p_request->>'proposedCurrency', (p_request->>'baseSettingsRevision')::bigint,
     p_request->>'previewDigest', p_operation::text
   );
+  IF (receipt->>'idempotentReplay')::boolean IS DISTINCT FROM true THEN
+    UPDATE public.ledger_journey_currency_changes
+      SET mcp_followup_pending = true
+      WHERE id = (receipt->>'changeId')::uuid AND journey_id = p_trip;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'MCP_CURRENCY_FOLLOWUP_AUDIT_MISSING';
+    END IF;
+  END IF;
+  RETURN receipt;
 END;
 $currency_writer$;
 REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(text,uuid,uuid,uuid,uuid,jsonb)

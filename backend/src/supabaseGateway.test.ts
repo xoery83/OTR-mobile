@@ -515,3 +515,103 @@ describe("Settlement 2.0 Personal Payment gateway projection", () => {
     });
   });
 });
+
+it("recovers a committed MCP currency change after Review fails without resubmitting it", async () => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  const events: string[] = [];
+  let pending = true;
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    const endpoint = url.pathname.split("/").at(-1);
+    if (endpoint === "ledger_journey_currency_changes") {
+      return Response.json(pending ? [{ id, journey_id: id }] : []);
+    }
+    if (endpoint === "journey_members")
+      return Response.json({ user_id: id });
+    if (endpoint === "ledger_acknowledge_mcp_currency_followup") {
+      events.push("acknowledge");
+      expect(JSON.parse(String(init?.body))).toEqual({ p_change: id, p_current_owner: id });
+      pending = false;
+      return Response.json("ACKNOWLEDGED");
+    }
+    if (endpoint === "ledger_list_personal_settlement_payments_1a")
+      return Response.json([{ id, deleted_at: null }]);
+    if (endpoint === "ledger_ensure_personal_payment_fx_projection_1c") {
+      events.push("retarget");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        target_payment: id,
+        requested_target_currency: null,
+      });
+      return Response.json([]);
+    }
+    if (endpoint === "ledger_commit_journey_currency")
+      throw new Error("Recovery attempted to resubmit the currency change");
+    if (endpoint === "ledger_resolve_personal_payment_fx_projections_1c")
+      return Response.json(0);
+    return Response.json([]);
+  });
+  const config = {
+    url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+    secretKey: "dev-test-secret",
+    publishableKey: "dev-test-public",
+    recoverMcpJourneyCurrencyFollowup: true,
+  };
+  try {
+    const firstWorker = createSupabaseDevGateway(config);
+    vi.spyOn(firstWorker, "refreshLedgerReview").mockRejectedValue(new Error("Review unavailable"));
+    await expect(firstWorker.acquirePendingRateQuotes!()).rejects.toThrow("Review unavailable");
+    expect(events).toEqual(["retarget"]);
+    expect(pending).toBe(true);
+
+    const restartedWorker = createSupabaseDevGateway(config);
+    vi.spyOn(restartedWorker, "refreshLedgerReview").mockImplementation(async () => {
+      events.push("review");
+      return { findings: [], actions: [] };
+    });
+    await expect(restartedWorker.acquirePendingRateQuotes!()).resolves.toMatchObject({
+      journeyCurrencyFollowupWork: 1,
+    });
+    expect(events).toEqual(["retarget", "retarget", "review", "acknowledge"]);
+    await expect(restartedWorker.acquirePendingRateQuotes!()).resolves.toMatchObject({
+      journeyCurrencyFollowupWork: 0,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("continues past a full batch of blocked currency follow-ups on the next scan", async () => {
+  const ids = Array.from({ length: 6 }, (_, i) => `10000000-0000-4000-8000-00000000000${i + 1}`);
+  const ready = ids[5];
+  const acknowledged: string[] = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    const endpoint = url.pathname.split("/").at(-1);
+    if (endpoint === "ledger_journey_currency_changes") {
+      const cursor = url.searchParams.get("id")?.replace("gt.", "") ?? "";
+      return Response.json(ids.filter((id) => id > cursor).slice(0, 5)
+        .map((id) => ({ id, journey_id: id })));
+    }
+    if (endpoint === "journey_members")
+      return Response.json(url.searchParams.get("trip_id") === "eq." + ready ? { user_id: ready } : null);
+    if (endpoint === "ledger_acknowledge_mcp_currency_followup") {
+      acknowledged.push(JSON.parse(String(init?.body)).p_change);
+      return Response.json("ACKNOWLEDGED");
+    }
+    return Response.json([]);
+  });
+  try {
+    const gateway = createSupabaseDevGateway({
+      url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+      secretKey: "dev-test-secret",
+      publishableKey: "dev-test-public",
+      recoverMcpJourneyCurrencyFollowup: true,
+    });
+    vi.spyOn(gateway, "refreshLedgerReview").mockResolvedValue({ findings: [], actions: [] });
+    await expect(gateway.acquirePendingRateQuotes!()).rejects.toThrow("follow-up owner unavailable");
+    await expect(gateway.acquirePendingRateQuotes!()).resolves.toMatchObject({ journeyCurrencyFollowupWork: 1 });
+    expect(acknowledged).toEqual([ready]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
