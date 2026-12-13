@@ -10,32 +10,49 @@ import {
   publicLedgerExportSchema,
   publicPersonalPaymentExportSchema,
   publicPersonalPaymentAuditPageSchema,
+  publicSettlementAuditPageSchema,
+  publicSettlementExportSchema,
+  publicSettlementHistoryPageSchema,
+  publicSettlementPageSchema,
+  publicSettlementPaymentPageSchema,
 } from "../backend/src/ledgerBetaRead";
 import { ledgerOperationStatusSchema } from "../backend/src/ledgerOperationRead";
+import {
+  publicFinalizedSettlementSchema,
+  publicPersonalSettlementReviewSchema,
+} from "../backend/src/mcpPublicSettlementProjection";
 
 // Actual reads still validate the owning roster refinements before projecting the public shape.
 export const publicRosterSchema = z.strictObject(rosterSnapshotSchema.shape).omit({ actorAccountId: true });
 
-const personalPaymentHistoryCall = z.object({
+const ledgerHistoryCall = z.object({
   capabilityId: z.literal("otr.ledger.history"),
-  query: z.object({ targetKind: z.literal("PERSONAL_PAYMENT") }),
+  query: z.object({ targetKind: z.enum(["PERSONAL_PAYMENT", "SETTLEMENT"]) }),
 });
 
-const personalPaymentExportCall = z.object({
+const ledgerExportCall = z.object({
   capabilityId: z.literal("otr.ledger.export"),
-  query: z.object({ scope: z.literal("PERSONAL_PAYMENTS") }),
+  query: z.object({ scope: z.enum(["PERSONAL_PAYMENTS", "SETTLEMENT"]) }),
 });
 
 function publicPlanResponseSchema(alias: string, call: unknown) {
   if (alias === "PersonalPaymentList") return publicPersonalPaymentListSchema;
   if (alias === "PersonalPaymentRead") return publicPersonalPaymentReadSchema;
+  if (alias === "FinalizedSettlement") return publicFinalizedSettlementSchema;
+  if (alias === "SettlementPage") return publicSettlementPageSchema;
+  if (alias === "SettlementHistoryPage") return publicSettlementHistoryPageSchema;
+  if (alias === "SettlementPaymentPage") return publicSettlementPaymentPageSchema;
+  if (alias === "PersonalReviewResponse") return publicPersonalSettlementReviewSchema;
   if (alias === "LedgerDataExport") {
-    return personalPaymentExportCall.safeParse(call).success
-      ? publicPersonalPaymentExportSchema
-      : publicLedgerExportSchema;
+    const parsed = ledgerExportCall.safeParse(call);
+    if (!parsed.success) return publicLedgerExportSchema;
+    return parsed.data.query.scope === "SETTLEMENT" ? publicSettlementExportSchema : publicPersonalPaymentExportSchema;
   }
-  if (alias === "LedgerHistoryPage" && personalPaymentHistoryCall.safeParse(call).success)
-    return publicPersonalPaymentAuditPageSchema;
+  if (alias === "LedgerHistoryPage") {
+    const parsed = ledgerHistoryCall.safeParse(call);
+    if (parsed.success)
+      return parsed.data.query.targetKind === "SETTLEMENT" ? publicSettlementAuditPageSchema : publicPersonalPaymentAuditPageSchema;
+  }
   return undefined;
 }
 

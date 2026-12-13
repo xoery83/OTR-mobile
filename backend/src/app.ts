@@ -1,3 +1,4 @@
+import { projectPublicMcpPersonalSettlementReview } from "./mcpPublicSettlementProjection";
 import { projectPublicMcpPersonalPaymentRecord, projectPublicMcpPersonalPaymentFx } from "./mcpPublicPaymentProjection";
 import { isTargetedMemberLinkRoute, targetedMemberLinkBoundary } from "./tripTargetedMemberLinkHttp";
 import type { TargetedMemberLinkAuthority } from "../../src/data/api/targetedMemberLinkContracts";
@@ -1115,15 +1116,21 @@ async function mutateLedgerReview(request: Request, gateway: DevBackendGateway) 
   });
 }
 
-async function personalSettlementReview(request: Request, gateway: DevBackendGateway) {
+async function personalSettlementReview(
+  request: Request,
+  gateway: DevBackendGateway,
+  publicMcpLedgerProjection = false,
+) {
   const match = new URL(request.url).pathname.match(
     /^\/v2\/trips\/([^/]+)\/settlement-review$/,
   );
   if (!match) throw new HttpError(404, "NOT_FOUND", "The endpoint does not exist.");
   const tripId = match[1];
   const user = await authorizeRead(request, gateway, tripId);
-  if (request.method === "GET")
-    return json(200, await gateway.readPersonalSettlementReview(user.id, tripId));
+  if (request.method === "GET") {
+    const review = await gateway.readPersonalSettlementReview(user.id, tripId);
+    return json(200, publicMcpLedgerProjection ? projectPublicMcpPersonalSettlementReview(review) : review);
+  }
   const parsed = createPersonalSettlementCheckpointRequestSchema.safeParse(
     await parseBody(request),
   );
@@ -3324,7 +3331,7 @@ export function createDevBackendHandler({
         /^\/v2\/trips\/[^/]+\/settlement-review$/.test(url.pathname)
       ) {
         route = "/v2/trips/:tripId/settlement-review";
-        response = await personalSettlementReview(request, gateway);
+        response = await personalSettlementReview(request, gateway, publicMcpLedgerProjection);
       } else if (
         ["GET", "POST"].includes(request.method) &&
         /^\/v2\/trips\/[^/]+\/expenses\/[^/]+\/economic-date$/.test(url.pathname)

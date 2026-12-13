@@ -712,6 +712,128 @@ it.each([resource, publicMcpResource])("uses the matching Personal Payment recor
   }
 });
 
+it.each([resource, publicMcpResource])("uses the matching Settlement and Personal Review schemas for %s", async (url) => {
+  const f = fixture(true, url);
+  const forPublic = url === publicMcpResource;
+  const tripId = randomUUID(), settlementId = randomUUID(), rootSettlementId = randomUUID();
+  const memberId = randomUUID();
+  const timestamp = "2026-12-13T01:00:00Z";
+  const internalAccount = f.auth.accountId;
+  const page = { snapshot: "b".repeat(64), nextCursor: null };
+  const settlement = {
+    id: settlementId, journeyId: tripId, rootSettlementId, status: "SETTLED",
+    throughTimestamp: timestamp, settlementCurrency: "NZD", settlementScale: 2,
+    settingsRevision: 1, algorithmVersion: "ledger-settlement-greedy-v1",
+    inputDigest: "a".repeat(64), revision: 1, finalizedAt: timestamp,
+    inputs: [], balances: [], transfers: [], auditEvents: [],
+  };
+  const originalSettlement = { ...settlement, finalizedBy: internalAccount };
+  const statement = {
+    journeyId: tripId, memberId, currency: "NZD", scale: 2, settingsRevision: 1,
+    algorithmVersion: "ledger-settlement-greedy-v1", settlementId, settlementRevision: 1,
+    settlementInputDigest: settlement.inputDigest, paidMinor: 1200, shareMinor: 600,
+    balanceMinor: 600, contributions: [],
+  };
+  const review = { statement, statementFingerprint: "c".repeat(64), delta: null, coverage: [] };
+  const checkpoint = {
+    id: randomUUID(), journeyId: tripId, reviewerMemberId: memberId, reviewedStatement: statement,
+    statementFingerprint: review.statementFingerprint, revision: 1, reviewedAt: timestamp, reviewState: "LOOKS_GOOD",
+  };
+  const history = { ...page, rootSettlementId };
+  const event = {
+    id: randomUUID(), actorMemberId: memberId, eventType: "FINALIZED", createdAt: timestamp, revision: 1,
+    transferId: null, paymentId: null, dischargeId: null, authority: null,
+  };
+  const exportPage = { ...page, format: "JSON", schemaVersion: "otr.ledger.export/1", tripId, scope: "SETTLEMENT" };
+  const cases = [
+    {
+      capabilityId: "otr.settlement.list", toolName: "settlement_list", pathParams: { tripId }, query: {},
+      full: { ...page, tripId, items: [originalSettlement] },
+      projected: { ...page, tripId, items: [settlement] },
+      wrongScope: { ...page, tripId, items: [{ ...settlement, journeyId: randomUUID() }] },
+      allowed: "/items/0/inputDigest", private: "/items/0/finalizedBy",
+    },
+    {
+      capabilityId: "otr.settlement.get", toolName: "settlement_get", pathParams: { tripId, settlementId }, query: {},
+      full: originalSettlement, projected: settlement, wrongScope: { ...settlement, id: randomUUID() },
+      allowed: "/inputDigest", private: "/finalizedBy",
+    },
+    {
+      capabilityId: "otr.settlement.history", toolName: "settlement_history", pathParams: { tripId, settlementId }, query: {},
+      full: { ...history, items: [originalSettlement] },
+      projected: { ...history, requestedSettlementId: settlementId, items: [settlement] },
+      wrongScope: { ...history, requestedSettlementId: randomUUID(), items: [settlement] },
+      allowed: "/items/0/inputDigest", private: "/items/0/finalizedBy",
+    },
+    {
+      capabilityId: "otr.ledger.history", toolName: "ledger_history", pathParams: { tripId },
+      query: { targetId: settlementId, targetKind: "SETTLEMENT" },
+      full: { ...page, targetId: settlementId, targetKind: "SETTLEMENT", events: [{ ...event, actorUserId: internalAccount, reason: "Synthetic reason" }] },
+      projected: { ...page, targetId: settlementId, targetKind: "SETTLEMENT", events: [event] },
+      wrongScope: { ...page, targetId: settlementId, targetKind: "EXPENSE", events: [] },
+      allowed: "/events/0/actorMemberId", private: "/events/0/actorUserId",
+    },
+    {
+      capabilityId: "otr.ledger.export", toolName: "ledger_export", pathParams: { tripId },
+      query: { scope: "SETTLEMENT", format: "JSON", targetId: settlementId },
+      full: { ...exportPage, rows: [originalSettlement] }, projected: { ...exportPage, rows: [settlement] },
+      wrongScope: { ...exportPage, rows: [{ ...settlement, journeyId: randomUUID() }] },
+      allowed: "/rows/0/inputDigest", private: "/rows/0/finalizedBy",
+    },
+    {
+      capabilityId: "otr.personal_review.read", toolName: "personal_review_read", pathParams: { tripId }, query: {},
+      full: { ...review, checkpoint: { ...checkpoint, reviewerUserId: internalAccount } },
+      projected: { ...review, checkpoint },
+      wrongScope: { ...review, checkpoint: { ...checkpoint, reviewedStatement: { ...statement, journeyId: randomUUID() } } },
+      allowed: "/checkpoint/reviewerMemberId", private: "/checkpoint/reviewerUserId",
+    },
+  ];
+  for (const scenario of cases) {
+    const { capabilityId, toolName, pathParams, query } = scenario;
+    const call = { capabilityId, toolName, pathParams, query, request: {} };
+    const body = forPublic ? scenario.projected : scenario.full;
+    f.backend.mockResolvedValueOnce(Response.json(body));
+    const accepted = await f.tool(toolName, { call });
+    expect(accepted.structuredContent.result).toEqual(body);
+    expect(JSON.parse(accepted.content[0].text)).toEqual(accepted.structuredContent);
+    if (forPublic) {
+      for (const rejectedBody of [scenario.full, scenario.wrongScope]) {
+        f.backend.mockResolvedValueOnce(Response.json(rejectedBody));
+        const rejected = await f.tool(toolName, { call });
+        expect(rejected.structuredContent).toMatchObject({
+          outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE",
+        });
+        expect(JSON.stringify(rejected)).not.toContain(internalAccount);
+      }
+    }
+    const plan = JSON.parse(readFileSync(
+      new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url), "utf8",
+    ));
+    const readback = plan.steps.at(-1);
+    const plannedPath = { ...readback.call.pathParams, ...(pathParams.settlementId && { settlementId }) };
+    Object.assign(readback.call, { capabilityId, toolName, pathParams: plannedPath, query });
+    readback.guard[0].capabilityId = capabilityId;
+    for (const tool of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+      readback.expected.verifyPaths = [scenario.allowed];
+      expect((await f.tool(tool, { plan })).isError).not.toBe(true);
+      readback.expected.verifyPaths.push(scenario.private);
+      expect(Boolean((await f.tool(tool, { plan })).isError)).toBe(forPublic);
+    }
+  }
+  const payments = {
+    capabilityId: "otr.settlement.payments.read", toolName: "settlement_payments_read",
+    pathParams: { tripId, settlementId }, query: {}, request: {},
+  };
+  f.backend.mockResolvedValueOnce(Response.json({ ...page, settlementId, items: [] }));
+  expect((await f.tool(payments.toolName, { call: payments })).structuredContent.httpStatus).toBe(200);
+  if (forPublic) {
+    f.backend.mockResolvedValueOnce(Response.json({ ...page, settlementId: randomUUID(), items: [] }));
+    expect((await f.tool(payments.toolName, { call: payments })).structuredContent).toMatchObject({
+      outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE",
+    });
+  }
+});
+
 it.each([resource, publicMcpResource])("scopes the verified connection context for %s", async (url) => {
   const f = fixture(true, url);
   const reply = await f.tool("get_otr_account_context", {});
