@@ -156,7 +156,15 @@ it("discovers exactly 59 production tools and 103 frozen capabilities with concr
       method: capability.method, path: capability.path, toolName: capability.toolName,
     });
   }
-  for (const t of tools) expect(t.inputSchema.type).toBe("object");
+  for (const t of tools) {
+    expect(t.inputSchema.type).toBe("object");
+    expect(t.annotations).toMatchObject({
+      readOnlyHint: expect.any(Boolean),
+      destructiveHint: expect.any(Boolean),
+      openWorldHint: expect.any(Boolean),
+    });
+    if (t.annotations.readOnlyHint) expect(t.annotations.destructiveHint).toBe(false);
+  }
   const legacyFixture = fixture();
   const legacy = (await legacyFixture.rpc("tools/list")).result.tools;
   const legacyList = legacy.find(({ name }: { name: string }) => name === "list_trip_items");
