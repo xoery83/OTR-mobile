@@ -1,3 +1,4 @@
+import { projectPublicLifecycle, publicLifecycleSchema } from "./publicLifecycle";
 import { projectPublicCoreCollection, type PublicCoreAccountReference } from "./publicCoreCollection";
 import {
   publicLedgerExportSchema,
@@ -409,6 +410,9 @@ export function createBetaMcpHandler(
   const responseSchemaForResource = (capabilityId: string) => {
     if (isPublicResource && capabilityId === "otr.people.list") return publicRosterSchema;
     if (isPublicResource) {
+      const alias = manifest.capabilities.find((row) => row.capabilityId === capabilityId)?.responseSchema;
+      const lifecycle = alias && publicLifecycleSchema(alias);
+      if (lifecycle) return lifecycle;
       if (capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
       if (capabilityId === "otr.ledger.export") return publicLedgerExportSchema;
       if (capabilityId === "otr.personal_payment.list") return publicPersonalPaymentListSchema;
@@ -1389,7 +1393,22 @@ export function createBetaMcpHandler(
                 publicCore = { error: { code: responseFailure(response.status, rawBody).code } };
               }
             }
-            const body = publicCore ?? publicSettlement ?? (projectRoster
+            const responseAlias = manifest.capabilities.find((row) => row.capabilityId === c.capabilityId)!.responseSchema;
+            const publicLifecycle = isPublicResource && publicLifecycleSchema(responseAlias);
+            const lifecycle = publicLifecycle && (response.ok || (write && [409, 422].includes(response.status)))
+              ? projectPublicLifecycle(responseAlias, rawBody, response.status, {
+                accountId: requestContext().auth.accountId,
+                tripId: call.pathParams.tripId,
+                itemId: call.pathParams.itemId,
+                family: (call.query as { family?: string }).family,
+                operationId: operation ?? call.pathParams.operationId,
+                submitted: downstream.body,
+              })
+              : undefined;
+            const lifecycleBody = publicLifecycle
+              ? lifecycle ?? { error: { code: responseFailure(response.status, rawBody).code } }
+              : undefined;
+            const body = publicCore ?? lifecycleBody ?? publicSettlement ?? (projectRoster
               ? projectPublicRoster(rawBody)
               : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody);
             emit(
@@ -1415,7 +1434,7 @@ export function createBetaMcpHandler(
             const owningDecision =
               write &&
               options.preserveCompletedWriteReceipt &&
-              (response.ok || metadataLeaseBusy ||
+              (response.ok || metadataLeaseBusy || lifecycle !== undefined ||
                 (response.status === 401 &&
                   z
                     .object({
@@ -1444,8 +1463,8 @@ export function createBetaMcpHandler(
                           ? "UNAVAILABLE"
                           : "REJECTED",
                   httpStatus: response.status,
-                  error: failure.body,
-                  error_code: failure.code,
+                  error: lifecycle ?? failure.body,
+                  error_code: lifecycle && response.status === 422 ? "REQUEST_REJECTED" : failure.code,
                   ...(write ? { recovery } : {}),
                 },
                 true,
@@ -1453,7 +1472,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = responseSchemaForResource(c.capabilityId);
-            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead)
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead && !publicLifecycle)
               responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
