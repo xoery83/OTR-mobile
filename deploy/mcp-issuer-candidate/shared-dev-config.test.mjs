@@ -55,6 +55,7 @@ test("Shared DEV pins the canonical environment, exact URI and scoped runtime", 
 
 test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport", async () => {
   const input = fixture();
+  input.supabaseGateway.config.recoverMcpJourneyCurrencyFollowup = true;
   const events = [];
   let consentReady = true;
   const opened = [];
@@ -88,6 +89,7 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
     createIsolatedAccountProfileBootstrapPort() { assert.fail("isolated Auth used"); },
     createSupabaseMcpSharedDevGateway(config) {
       assert.equal(config.url, origin);
+      assert.equal(config.recoverMcpJourneyCurrencyFollowup, false);
       return { tripReadReady: async () => true };
     },
     createSharedDevMcpAccountProfileBootstrapPort() { return { ensure() {} }; },

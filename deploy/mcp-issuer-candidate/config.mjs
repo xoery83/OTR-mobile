@@ -123,11 +123,11 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
         grantTtlSeconds: policy.grant_ttl_seconds,
       }), { issuer: options.issuer });
     }
-    const gatewayConfig = journeyCurrency ? {
+    const gatewayConfig = {
       ...supabaseGateway.config,
-      recoverMcpJourneyCurrencyFollowup: true,
-      onRateDemand: () => scanner?.wake(),
-    } : supabaseGateway.config;
+      recoverMcpJourneyCurrencyFollowup: journeyCurrency,
+      ...(journeyCurrency && { onRateDemand: () => scanner?.wake() }),
+    };
     gateway = sharedDev
       ? api.createSupabaseMcpSharedDevGateway(gatewayConfig)
       : api.createSupabaseMcpCandidateGateway(gatewayConfig, supabaseGateway.pin);
