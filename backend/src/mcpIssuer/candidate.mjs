@@ -1,3 +1,4 @@
+import { publicMcpResource } from "../mcpPublicPaymentProjection.ts";
 import {
   createMcpOperationApprovalHandler,
   createMcpOperationApprovalService,
@@ -62,7 +63,7 @@ export function createMcpIssuerCandidate({
       betaCapabilities.some(({ capabilityId }) => !permissions.has(capabilityId)))
     throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
   const resource = pin.policy.resource;
-  const isPublicResource = resource === "https://mcp.xoery.art/mcp";
+  const isPublicResource = resource === publicMcpResource;
   const core = resourcePorts?.dependencies?.coreConnection;
   const publicRead = isPublicResource ? core?.readWithoutBookingConfirmationCodes : undefined;
   if (isPublicResource &&
@@ -189,6 +190,7 @@ export function createMcpIssuerCandidate({
     binding: (verify) => createMcpBetaAccountBinding(
       {
         ...resourcePorts.dependencies,
+        omitExpensePaymentText: isPublicResource,
         ...(publicRead && { coreConnection: { ...core, read: publicRead } }),
         tripCreatePort,
         managedWriteAdmissionVersion: 2,

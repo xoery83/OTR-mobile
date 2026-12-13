@@ -332,3 +332,56 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
   expect((await ledgerBetaReadBoundary(request(path), actor, gateway)).status).toBe(403);
   expect(reader).not.toHaveBeenCalled();
 });
+
+it("scopes payment text to the internal view and paginates the public view", async () => {
+  const f = fixture();
+  const event = {
+    id: randomUUID(),
+    expenseId: id,
+    actorUserId: actor,
+    actorMemberId: member,
+    eventType: "PAYMENT_RECORD_ADDED",
+    reason: "Synthetic payment note",
+    changedGroups: ["EVIDENCE"],
+    revision: 1,
+    createdAt: expense.occurredAt,
+  };
+  const payment = {
+    id: randomUUID(),
+    auditEvent: event,
+    instrumentLabel: "Synthetic instrument label",
+    authorization: null,
+    posted: expense.original,
+    postedAt: expense.occurredAt,
+    fee: null,
+    notes: "Synthetic payment note",
+    supersedesPaymentRecordId: null,
+  };
+  f.data.expenses[0] = { ...expense };
+  Object.assign(f.data.expenses[0], { paymentRecords: [payment], auditEvents: [event] });
+
+  const publicRead = async (path: string) => {
+    const response = await ledgerBetaReadBoundary(request(path), actor, f.gateway, true);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const detail = await publicRead(`expenses/${id}`);
+  const projectedEvent = { ...event, reason: null };
+  expect(detail.paymentRecords).toEqual([
+    { ...payment, instrumentLabel: null, notes: null, auditEvent: projectedEvent },
+  ]);
+  const history = await publicRead(`ledger/history?targetKind=EXPENSE&targetId=${id}`);
+  expect(history.events).toEqual([projectedEvent]);
+  const path = "ledger/export?scope=EXPENSES&format=JSON&limit=1";
+  const first = await publicRead(path);
+  expect(first.nextCursor).toBeTruthy();
+  const internal = await ledgerBetaReadBoundary(request(`expenses/${id}`), actor, f.gateway);
+  expect((await internal.json()).paymentRecords).toEqual([payment]);
+  payment.notes = "Changed private note after page one";
+  event.reason = payment.notes;
+  const second = await publicRead(path + "&cursor=" + first.nextCursor);
+  expect(second.snapshot).toEqual(first.snapshot);
+  expect(second.rows).toHaveLength(1);
+  expect(second.rows[0].id).not.toBe(first.rows[0].id);
+  expect(detail.original).toEqual(expense.original);
+});
