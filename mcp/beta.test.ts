@@ -7,6 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import manifest from "../docs/mcp/beta-layer1/SERVER_API_MANIFEST.json";
 import { tripDiscoveryBoundary } from "../backend/src/tripDiscovery";
+import { tripLifecycleBoundary } from "../backend/src/tripLifecycle";
+import type { TripLifecycleReceipt } from "../src/domain/trip/tripLifecycleContract";
 import { projectTripRoster } from "../backend/src/tripPeopleRead";
 import { publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import {
@@ -991,5 +993,127 @@ it("keeps the same derived operation and target IDs without exposing the public 
     expect(invalid.isError).toBe(true);
     expect(invalid.structuredContent).toEqual({ error: { code: "INVALID_PLAN" }, executed: false });
     expect(connection.backend).not.toHaveBeenCalled();
+  }
+});
+
+const lifecycleObservedAt = "2026-12-14T00:00:00Z";
+const lifecycleGraph = "a".repeat(64);
+
+it.each([resource, publicMcpResource])("scopes lifecycle bases and original operations for %s", async (url) => {
+  const evidence = vi.fn();
+  const f = fixture(true, url, { evidence });
+  const forPublic = url === publicMcpResource;
+  const tripId = randomUUID(), itemId = randomUUID(), operationId = randomUUID();
+  const base = {
+    version: "otr.lifecycle.read/1", actorAccountId: f.auth.accountId, tripId,
+    graphHash: lifecycleGraph, observedAt: lifecycleObservedAt,
+    impact: { affectedItems: [{ itemId, revision: 3 }], hasFinancialReferences: false, changesOriginalFiles: false, warnings: [] },
+  };
+  const request = { tripId, operationId, expectedMetadataRevision: 2, graphHash: lifecycleGraph, reason: "Fixture archive", action: "ARCHIVE" };
+  const scenarios = [
+    {
+      capabilityId: "otr.trip.lifecycle.base", toolName: "get_trip_lifecycle_base",
+      pathParams: { tripId }, query: {},
+      body: { ...base, metadataRevision: 2, state: "ACTIVE", availableActions: ["ARCHIVE"] },
+      wrong: { tripId: randomUUID() },
+    },
+    {
+      capabilityId: "otr.item.lifecycle.base", toolName: "get_item_lifecycle_base",
+      pathParams: { tripId, itemId }, query: { family: "P3" },
+      body: { ...base, itemId, itemRevision: 3, family: "P3", availableActions: ["HIDE"] },
+      wrong: { family: "P4" },
+    },
+    {
+      capabilityId: "otr.trip.lifecycle.operation.get", toolName: "get_trip_lifecycle_operation",
+      pathParams: { tripId, operationId }, query: {},
+      body: {
+        actorAccountId: f.auth.accountId, tripId, operationId, request, outcome: "APPLIED",
+        resultMetadataRevision: 3, state: "ARCHIVED", committedAt: lifecycleObservedAt,
+      },
+      wrong: { actorAccountId: randomUUID() },
+    },
+  ];
+  for (const { capabilityId, toolName, pathParams, query, body, wrong } of scenarios) {
+    const args = { call: { capabilityId, toolName, pathParams, query, request: {} } };
+    f.backend.mockResolvedValueOnce(Response.json(body));
+    const { actorAccountId, ...projected } = body;
+    const response = await f.tool(toolName, args);
+    expect(response.structuredContent).toMatchObject({ outcome: "SERVER_RESPONSE", httpStatus: 200 });
+    expect(response.structuredContent.result).toEqual(forPublic ? projected : body);
+    expect(response.content[0].text.includes(actorAccountId)).toBe(!forPublic);
+    const schema = await f.tool("get_otr_capability_schema", { capabilityId });
+    expect(JSON.stringify(schema.structuredContent.responseSchema).includes("actorAccountId")).toBe(!forPublic);
+    if (forPublic) {
+      evidence.mockClear();
+      f.backend.mockResolvedValueOnce(Response.json({ ...body, ...wrong }));
+      expect((await f.tool(toolName, args)).structuredContent).toMatchObject({
+        outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE",
+      });
+      expect(evidence.mock.calls.some(([event]) => event.event === "SERVER_RESPONSE")).toBe(false);
+      f.backend.mockResolvedValueOnce(Response.json({ error: { code: "FORBIDDEN", message: actorAccountId }, diagnostic: body }, { status: 403 }));
+      expect((await f.tool(toolName, args)).structuredContent).toMatchObject({
+        outcome: "REJECTED", httpStatus: 403, error_code: "FORBIDDEN", error: { error: { code: "FORBIDDEN" } },
+      });
+    }
+  }
+  const { toolName, capabilityId } = scenarios[2];
+  const args = { call: { capabilityId, toolName, pathParams: { tripId, operationId }, query: {}, request: {} } };
+  f.backend.mockResolvedValueOnce(Response.json({ outcome: "UNKNOWN", operationId }));
+  expect((await f.tool(toolName, args)).structuredContent.result).toEqual({ outcome: "UNKNOWN", operationId });
+  if (forPublic) {
+    f.backend.mockResolvedValueOnce(Response.json({ outcome: "UNKNOWN", operationId: randomUUID() }));
+    expect((await f.tool(toolName, args)).structuredContent.error_code).toBe("MCP_INVALID_BACKEND_RESPONSE");
+  }
+});
+
+it.each([
+  [200, "APPLIED"], [409, "CONFLICT"], [422, "REJECTED"],
+] as const)("retains the certified public lifecycle write result for HTTP %s", async (status, outcome) => {
+  const evidence = vi.fn();
+  const f = fixture(false, publicMcpResource, { evidence });
+  const tripId = randomUUID(), operationId = randomUUID();
+  const request = { tripId, operationId, expectedMetadataRevision: 2, graphHash: lifecycleGraph, reason: "Fixture archive", action: "ARCHIVE" };
+  const args = { call: {
+    capabilityId: "otr.trip.archive", toolName: "archive_trip", pathParams: { tripId }, query: {}, request,
+  }, idempotencyKey: operationId };
+  const preview = await f.tool("archive_trip", args);
+  expect(preview.structuredContent.outcome).toBe("PREVIEW");
+  const ordinary = {
+    tripId, operationId, request: { ...request, action: "ARCHIVE" as const }, outcome,
+    resultMetadataRevision: 3, state: "ARCHIVED" as const, committedAt: lifecycleObservedAt,
+  };
+  const stored: TripLifecycleReceipt = { ...ordinary, actorAccountId: f.auth.accountId };
+  f.backend.mockImplementationOnce(({ method, path, body, headers }) =>
+    tripLifecycleBoundary(new Request(new URL(path, "https://backend.example.invalid"), {
+      method, headers, body: JSON.stringify(body),
+    }), f.auth.accountId, {
+      base: async () => { throw Error("Unexpected lifecycle base read"); },
+      apply: async () => stored,
+      receipt: async () => stored,
+    }),
+  );
+  const publicResult = await f.tool("archive_trip", { ...args, mode: "APPLY", previewDigest: preview.structuredContent.previewDigest });
+  expect(publicResult.structuredContent).toMatchObject({
+    httpStatus: status, outcome: status === 200 ? "SERVER_RESPONSE" : outcome,
+  });
+  if (status === 422) expect(publicResult.structuredContent.error_code).toBe("REQUEST_REJECTED");
+  expect(publicResult.structuredContent[status === 200 ? "result" : "error"]).toEqual(ordinary);
+  expect(publicResult.content[0].text).not.toContain(f.auth.accountId);
+  expect(evidence.mock.calls.find(([event]) => event.event === "SERVER_RESPONSE")?.[0].data.originalBody).toEqual(ordinary);
+});
+
+it.each([resource, publicMcpResource])("uses the lifecycle result schema in Plans for %s", async (url) => {
+  const f = fixture(true, url);
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url), "utf8",
+  ));
+  const readback = plan.steps.at(-1);
+  readback.call.capabilityId = readback.guard[0].capabilityId = "otr.trip.lifecycle.base";
+  readback.call.toolName = "get_trip_lifecycle_base";
+  for (const toolName of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+    readback.expected.verifyPaths = ["/graphHash", "/metadataRevision"];
+    expect((await f.tool(toolName, { plan })).isError).not.toBe(true);
+    readback.expected.verifyPaths.push("/actorAccountId");
+    expect(Boolean((await f.tool(toolName, { plan })).isError)).toBe(url === publicMcpResource);
   }
 });

@@ -1,3 +1,4 @@
+import { publicLifecycleSchema } from "./publicLifecycle";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
@@ -36,6 +37,8 @@ const ledgerExportCall = z.object({
 });
 
 function publicPlanResponseSchema(alias: string, call: unknown) {
+  const lifecycle = publicLifecycleSchema(alias);
+  if (lifecycle) return lifecycle;
   if (alias === "PersonalPaymentList") return publicPersonalPaymentListSchema;
   if (alias === "PersonalPaymentRead") return publicPersonalPaymentReadSchema;
   if (alias === "FinalizedSettlement") return publicFinalizedSettlementSchema;
