@@ -1,3 +1,4 @@
+import { projectPublicCoreReceipt, publicCoreReceiptSchema } from "./publicCoreReceipt";
 import { projectPublicLifecycle, publicLifecycleSchema } from "./publicLifecycle";
 import { projectPublicCoreCollection, type PublicCoreAccountReference } from "./publicCoreCollection";
 import {
@@ -411,8 +412,8 @@ export function createBetaMcpHandler(
     if (isPublicResource && capabilityId === "otr.people.list") return publicRosterSchema;
     if (isPublicResource) {
       const alias = manifest.capabilities.find((row) => row.capabilityId === capabilityId)?.responseSchema;
-      const lifecycle = alias && publicLifecycleSchema(alias);
-      if (lifecycle) return lifecycle;
+      const projected = alias && (publicLifecycleSchema(alias) ?? publicCoreReceiptSchema(alias));
+      if (projected) return projected;
       if (capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
       if (capabilityId === "otr.ledger.export") return publicLedgerExportSchema;
       if (capabilityId === "otr.personal_payment.list") return publicPersonalPaymentListSchema;
@@ -866,6 +867,11 @@ export function createBetaMcpHandler(
               : "") +
             (options.riskBasedWrites && (name === "expense_create" || name === "expense_update")
               ? expenseParticipantSnapshotHint + expenseCategoryHint
+              : "") +
+            (isPublicResource && entries.some((entry) => publicCoreReceiptSchema(
+              manifest.capabilities.find((row) => row.capabilityId === entry.capabilityId)!.responseSchema,
+            ))
+              ? " Core receipt SUMMARY contains the original operation and receipt digest, business IDs and revisions. The digest identifies the original receipt. STATUS_ONLY means details are unavailable. After UNKNOWN, query the original operation ID."
               : "") +
             (isPublicResource && name === "read_core_snapshot"
               ? " Account fields are opaque references scoped to the Trip and MCP reader. Use Person and business record IDs where requested."
@@ -1394,6 +1400,17 @@ export function createBetaMcpHandler(
               }
             }
             const responseAlias = manifest.capabilities.find((row) => row.capabilityId === c.capabilityId)!.responseSchema;
+            const publicCoreReceipt = isPublicResource && publicCoreReceiptSchema(responseAlias);
+            const coreReceiptBody = publicCoreReceipt
+              ? response.ok
+                ? await projectPublicCoreReceipt(responseAlias, rawBody, {
+                  accountId: requestContext().auth.accountId,
+                  tripId: call.pathParams.tripId,
+                  operationId: operation ?? call.pathParams.operationId,
+                  submitted: downstream.body,
+                })
+                : { error: { code: responseFailure(response.status, rawBody).code } }
+              : undefined;
             const publicLifecycle = isPublicResource && publicLifecycleSchema(responseAlias);
             const lifecycle = publicLifecycle && (response.ok || (write && [409, 422].includes(response.status)))
               ? projectPublicLifecycle(responseAlias, rawBody, response.status, {
@@ -1408,7 +1425,7 @@ export function createBetaMcpHandler(
             const lifecycleBody = publicLifecycle
               ? lifecycle ?? { error: { code: responseFailure(response.status, rawBody).code } }
               : undefined;
-            const body = publicCore ?? lifecycleBody ?? publicSettlement ?? (projectRoster
+            const body = publicCore ?? coreReceiptBody ?? lifecycleBody ?? publicSettlement ?? (projectRoster
               ? projectPublicRoster(rawBody)
               : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody);
             emit(
@@ -1472,7 +1489,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = responseSchemaForResource(c.capabilityId);
-            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead && !publicLifecycle)
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead && !publicCoreReceipt && !publicLifecycle)
               responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
