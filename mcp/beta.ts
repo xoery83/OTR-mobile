@@ -1,4 +1,4 @@
-import { projectPublicMcpPaymentResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
+import { projectPublicMcpLedgerResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import { createLedgerPaymentRecordRequestSchema } from "../src/data/api/ledgerMutationContracts";
 import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
 import type { RiskAdmission } from "../backend/src/mcpRiskAdmission";
@@ -1258,7 +1258,7 @@ export function createBetaMcpHandler(
             const readBody = readBoundedJson(response, 8388608, requestContext().boundary);
             // Proxy and ingress failures can have empty or non-JSON bodies.
             const rawBody = response.ok ? await readBody : await readBody.catch(() => undefined);
-            const projectPayment = isPublicResource && (
+            const projectLedger = isPublicResource && (
               c.capabilityId.startsWith("otr.expense.") ||
               c.capabilityId === "otr.ledger.operation.get" ||
               c.capabilityId === "otr.ledger.export" ||
@@ -1267,7 +1267,7 @@ export function createBetaMcpHandler(
             const projectRoster = isPublicResource && response.ok && c.capabilityId === "otr.people.list";
             const body = projectRoster
               ? projectPublicRoster(rawBody)
-              : projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
+              : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody;
             emit(
               "SERVER_RESPONSE",
               {
@@ -1330,7 +1330,7 @@ export function createBetaMcpHandler(
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = betaResponseSchema(c.capabilityId);
             if (!projectRoster) responseSchema.parse(rawBody);
-            if (projectPayment) responseSchema.parse(body);
+            if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
               outcome: "SERVER_RESPONSE",

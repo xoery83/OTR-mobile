@@ -385,14 +385,14 @@ it("treats invalid success bodies and thrown transport errors as unavailable rea
   expect(JSON.stringify(brokenTransport)).not.toContain("private diagnostic");
 });
 
-it("keeps original payment receipt identity while excluding text only on the public Resource", async () => {
+it("keeps payment receipt identity while projecting private fields on the public Resource", async () => {
   const tripId = randomUUID();
   const operationId = randomUUID();
   const event = {
     id: randomUUID(),
     expenseId: randomUUID(),
-    actorUserId: null,
-    actorMemberId: null,
+    actorUserId: randomUUID(),
+    actorMemberId: randomUUID(),
     eventType: "PAYMENT_RECORD_SUPERSEDED",
     reason: "Private synthetic payment note",
     changedGroups: ["EVIDENCE"],
@@ -446,7 +446,7 @@ it("keeps original payment receipt identity while excluding text only on the pub
           ...entity,
           instrumentLabel: null,
           notes: null,
-          auditEvent: { ...event, reason: null },
+          auditEvent: { ...event, actorUserId: null, reason: null },
         },
       },
     } : original);
