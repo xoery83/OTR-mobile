@@ -679,6 +679,27 @@ it.skipIf(!engine).each(["CREATE_EXPENSE", "EXPENSE_COMMAND_V2"])(
       );
       await db.exec("ROLLBACK");
 
+      // The target also enforces the separately deployed self-nickname guard.
+      const nickname = sql("backend/sql/tripPersonSelfNickname.sql");
+      await db.exec("ALTER TABLE public.journey_members ADD COLUMN nickname_revision bigint NOT NULL DEFAULT 0");
+      await db.exec(table(nickname, "trip_person_nickname_receipts"));
+      await db.exec(nickname.slice(
+        nickname.indexOf("CREATE FUNCTION public.trip_person_nickname_transition_guard()"),
+        nickname.indexOf("CREATE FUNCTION public.trip_person_nickname_write_scope("),
+      ));
+      await assert.rejects(retireWithHold(), {
+        code: "42501",
+        message: "SELF_NICKNAME_OWNING_RECEIPT_REQUIRED",
+      });
+      await db.exec(sql("backend/sql/accountDeletionNicknameGuard.sql"));
+      await assert.rejects(
+        db.query("UPDATE public.journey_members SET display_name='Unapproved nickname' WHERE id=$1", [personLinked]),
+        { code: "42501", message: "SELF_NICKNAME_OWNING_RECEIPT_REQUIRED" },
+      );
+      await assert.rejects(
+        db.query("UPDATE public.journey_members SET nickname_revision=1 WHERE id=$1", [personLinked]),
+        { message: "SELF_NICKNAME_REVISION_WRITE_FORBIDDEN" },
+      );
       await db.exec("BEGIN");
       assert.deepEqual((await retireWithHold()).rows, [{ applied: true }]);
       assert.deepEqual(
@@ -705,6 +726,10 @@ it.skipIf(!engine).each(["CREATE_EXPENSE", "EXPENSE_COMMAND_V2"])(
       );
       assert.deepEqual((await retireWithHold()).rows, [{ applied: true }]);
       assert.deepEqual((await retireWithHold()).rows, [{ applied: false }]);
+      assert.deepEqual(
+        await one("SELECT nickname_revision::int AS revision FROM public.journey_members WHERE id=$1", [personLinked]),
+        { revision: 0 },
+      );
       await assert.rejects(perform(), {
         code: "42501",
         message: "ACCOUNT_DELETION_LEDGER_HOLD_SCOPE",
