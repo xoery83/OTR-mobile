@@ -839,6 +839,30 @@ it("preserves KEEP_SERVER for an existing conflict without restoring the old par
   });
 });
 
+it.each(["ledger_replay_expense_v2", "ledger_execute_expense_v2"])(
+  "preserves a restricted receipt as a conflict from %s",
+  async (blockedFunction) => {
+    const mocked = service();
+    const ordinaryRpc = mocked.rpc.getMockImplementation()!;
+    mocked.rpc.mockImplementation(async (name, args) => {
+      if (name === blockedFunction)
+        return { data: null, error: { code: "PT409", message: "LEDGER_RECEIPT_RESTRICTED" } };
+      return ordinaryRpc(name, args);
+    });
+
+    await expect(execute(mocked.client, command())).rejects.toMatchObject({
+      status: 409,
+      code: "LEDGER_RECEIPT_RESTRICTED",
+      message: "This historical Ledger receipt is restricted.",
+    });
+    expect(mocked.rpc.mock.calls.filter(([name]) => name === blockedFunction)).toHaveLength(1);
+    if (blockedFunction === "ledger_replay_expense_v2") {
+      expect(mocked.rpc.mock.calls).toHaveLength(1);
+      expect(mocked.from).not.toHaveBeenCalled();
+    }
+  },
+);
+
 it("recovers an established original typed receipt before checking a new roster", async () => {
   const replay = { entity: { ...base, revision: 2 }, serverId: expenseId, revision: 2 };
   const mocked = service({ replay, storedParticipantName: "Deleted member", removedPersonName: "Deleted member" });

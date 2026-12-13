@@ -4313,6 +4313,8 @@ function typedExpenseError(
 ) {
   const message = error?.message;
   if (!message) return;
+  if (error?.code === "PT409" && message === "LEDGER_RECEIPT_RESTRICTED")
+    throw new BackendError(409, message, "This historical Ledger receipt is restricted.");
   for (const code of [
     "REVISION_CONFLICT",
     "CONFLICT_CHAIN_DRIFT",

@@ -325,9 +325,13 @@ identity before removing held evidence. Qualify that purge before applying
 the minimum necessary retention period.
 
 Install the hold-aware reader and registry before allowing a retirement.
-Qualify the same denial on mutation replay, conflict reads and other
-accounting history or export routes before enabling Hosted retirement.
-Drain pre-change readers and writers before activating this path.
+The dormant typed-replay SQL checks the two exact server function preimages
+and inserts the receipt hold check after the existing idempotency comparison.
+Keep the original definitions for a definition-only rollback before any hold
+exists. With held receipts, block stale readers and writers before rollback.
+Qualify legacy mutation replay, conflict reads and other accounting history
+or export routes before enabling Hosted retirement. Drain pre-change readers
+and writers before activating this path.
 
 ## Qualification and remaining external gates
 

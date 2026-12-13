@@ -278,6 +278,7 @@ jobs:
             backend/src/accountDeletion.ts backend/src/accountDeletion.test.ts backend/sql/accountDeletionRequestIntake.sql \
             backend/src/accountDeletionSharedPerson.sql.test.ts backend/sql/accountDeletionSharedPersonRetirement.sql backend/sql/accountDeletionLedgerBarrier.sql backend/sql/accountDeletionLedgerReceiptHolds.sql \
             backend/src/ledgerOperationRead.ts backend/src/ledgerOperationRead.test.ts \
+            backend/sql/accountDeletionLedgerTypedReplay.sql backend/src/accountDeletionLedgerTypedReplay.sql.test.ts \
             src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
             src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
@@ -291,6 +292,7 @@ jobs:
           npm test -- backend/src/tripPersonSelfNicknameBeta.sql.test.ts \
             backend/src/accountDeletion.test.ts src/data/auth/accountDeletionRepository.test.ts \
             backend/src/accountDeletionSharedPerson.sql.test.ts backend/src/ledgerOperationRead.test.ts \
+            backend/src/accountDeletionLedgerTypedReplay.sql.test.ts \
             backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
