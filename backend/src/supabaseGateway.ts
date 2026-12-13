@@ -1158,6 +1158,33 @@ function createSupabaseGateway(
           layer: "DETERMINISTIC" as const,
         })),
       );
+      const findings = observations.map((item) => ({
+        id: stableReviewId(
+          `${tripId}:${item.layer}:${item.expenseId}:${item.entityRevision}:${item.rulesetVersion}:${item.findingType}:${item.evidenceCodes.join(",")}`,
+        ),
+        journey_id: tripId,
+        expense_id: item.expenseId,
+        layer: item.layer,
+        finding_type: item.findingType,
+        severity: item.severity,
+        confidence: item.confidence,
+        evidence_codes: item.evidenceCodes,
+        status: "OPEN",
+        ruleset_version: item.rulesetVersion,
+        entity_revision: item.entityRevision,
+      }));
+      if (config.recoverMcpJourneyCurrencyFollowup) {
+        const reconciled = await service.rpc("reconcile_ledger_deterministic_review", {
+          p_journey_id: tripId,
+          p_expense_revisions: Object.fromEntries((expenseRows.data ?? [])
+            .map((row) => [String(row.id), Number(row.revision)])),
+          p_members: Object.fromEntries([...memberIds].map((id) => [id, true])),
+          p_findings: findings.map(({ id, expense_id, entity_revision, finding_type, evidence_codes }) =>
+            ({ id, expense_id, entity_revision, finding_type, evidence_codes })),
+        });
+        if (reconciled.error) throw new Error("Supabase Dev Review reconciliation failed.");
+        return readLedgerReviewData(service, tripId, userId);
+      }
       const current = await service
         .from("ledger_review_findings")
         .select(
@@ -1188,24 +1215,9 @@ function createSupabaseGateway(
           .in("id", staleIds);
         if (stale.error) throw new Error("Supabase Dev Review stale update failed.");
       }
-      if (observations.length) {
+      if (findings.length) {
         const inserted = await service.from("ledger_review_findings").upsert(
-          observations.map((item) => ({
-            id: stableReviewId(
-              `${tripId}:${item.layer}:${item.expenseId}:${item.entityRevision}:${item.rulesetVersion}:${item.findingType}:${item.evidenceCodes.join(",")}`,
-            ),
-            journey_id: tripId,
-            expense_id: item.expenseId,
-            layer: item.layer,
-            finding_type: item.findingType,
-            severity: item.severity,
-            confidence: item.confidence,
-            evidence_codes: item.evidenceCodes,
-            status: "OPEN",
-            ruleset_version: item.rulesetVersion,
-            entity_revision: item.entityRevision,
-          })),
-          { onConflict: "id", ignoreDuplicates: true },
+          findings, { onConflict: "id", ignoreDuplicates: true },
         );
         if (inserted.error) throw new Error("Supabase Dev Review generation failed.");
       }

@@ -615,3 +615,38 @@ it("continues past a full batch of blocked currency follow-ups on the next scan"
     vi.unstubAllGlobals();
   }
 });
+
+it("uses the guarded Review write for the recovery candidate and preserves the default path", async () => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  const reconciliations: unknown[] = [];
+  let legacyReads = 0;
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const endpoint = new URL(input).pathname.split("/").at(-1);
+    if (endpoint === "journey_members") return Response.json([{ id }]);
+    if (endpoint === "ledger_review_findings") legacyReads++;
+    if (endpoint === "reconcile_ledger_deterministic_review")
+      reconciliations.push(JSON.parse(String(init?.body)));
+    if (endpoint === "read_ledger_review_projection_v2") return Response.json({ findings: [], actions: [] });
+    return Response.json([]);
+  });
+  const config = {
+    url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+    secretKey: "dev-test-secret",
+    publishableKey: "dev-test-public",
+  };
+  try {
+    await createSupabaseDevGateway(config).refreshLedgerReview(id, id);
+    expect(legacyReads).toBe(1);
+    expect(reconciliations).toEqual([]);
+    await createSupabaseDevGateway({ ...config, recoverMcpJourneyCurrencyFollowup: true }).refreshLedgerReview(id, id);
+    expect(legacyReads).toBe(1);
+    expect(reconciliations).toEqual([{
+      p_journey_id: id,
+      p_expense_revisions: {},
+      p_members: { [id]: true },
+      p_findings: [],
+    }]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
