@@ -274,6 +274,10 @@ export function createMcpIssuerCandidate({
       issuer,
       resource,
       authorizer: authorize,
+      ...(isPublicResource && {
+        publicCoreAccountReference: (tripId, readerAccountId, accountId) =>
+          store.publicCoreAccountReference(resource, tripId, readerAccountId, accountId),
+      }),
       operationApproval: approvalService.port,
       currencyOperationApproval: currencyApprovalService?.port,
       riskAdmission: createMcpRiskAdmission(approval.connection, true, selectIssuer),

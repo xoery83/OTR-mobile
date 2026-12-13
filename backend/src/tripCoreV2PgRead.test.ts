@@ -1,3 +1,4 @@
+import { projectPublicCoreCollection } from "../../mcp/publicCoreCollection";
 import { normalBetaItemCommands, normalP1Commands, normalP2SparseCommands } from "./tripNormalP1Policy";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
@@ -1050,7 +1051,12 @@ it("omits booking and ticket access references from the public reader before has
     supplier_observation: "SYNTH-SUPPLIER-OBSERVATION",
     booking_url: bookingUrl,
   });
-  f.graph.itinerary_reservations = [booking];
+  const peerBooking = coreTableSchemas.itinerary_reservations.parse({
+    ...booking, id: randomUUID(), visibility: "GROUP", title: "Synthetic shared booking",
+    owner_account_id: otherAccountId, confirmation_code: null, booking_url: null,
+    contact: null, supplier_observation: null,
+  });
+  f.graph.itinerary_reservations = [booking, peerBooking];
   f.graph.trip_booking_item_links = [coreTableSchemas.trip_booking_item_links.parse({
     booking_id: booking.id,
     item_id: itemId,
@@ -1059,6 +1065,9 @@ it("omits booking and ticket access references from the public reader before has
     linked_by: accountId,
     linked_at: "2026-11-21T00:00:00Z",
   })];
+  f.graph.trip_booking_item_links.push(coreTableSchemas.trip_booking_item_links.parse({
+    ...f.graph.trip_booking_item_links[0], booking_id: peerBooking.id, linked_by: otherAccountId,
+  }));
   const rowOwner = {
     trip_id: tripId,
     revision: 1,
@@ -1129,14 +1138,14 @@ it("omits booking and ticket access references from the public reader before has
     publicRead.itemSnapshot!(accountId, tripId, itemId),
     publicRead.item(accountId, tripId, itemId),
   ]);
-  expect(originalItem.item.bookingSummaries?.[0]?.confirmationCode).toBe(code);
-  expect(minimizedItem.item.bookingSummaries?.[0]).toMatchObject({
+  expect(originalItem.item.bookingSummaries?.find((row) => row.id === booking.id)?.confirmationCode).toBe(code);
+  expect(minimizedItem.item.bookingSummaries?.find((row) => row.id === booking.id)).toMatchObject({
     id: booking.id,
     title: booking.title,
   });
-  expect(minimizedItem.item.bookingSummaries?.[0]).not.toHaveProperty("confirmationCode");
-  const originalBooking = original.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING");
-  const minimizedBooking = minimized.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING");
+  expect(minimizedItem.item.bookingSummaries?.find((row) => row.id === booking.id)).not.toHaveProperty("confirmationCode");
+  const originalBooking = original.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING" && r.id === booking.id);
+  const minimizedBooking = minimized.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING" && r.id === booking.id);
   expect(originalBooking?.body).toMatchObject({ confirmation_code: code, booking_url: bookingUrl });
   const ticket = (collection: typeof original) =>
     collection.pages.flatMap((p) => p.records).find((r) => r.kind === "ENTITLEMENT");
@@ -1166,7 +1175,7 @@ it("omits booking and ticket access references from the public reader before has
   });
   expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain("SYNTH-BOOKING-CONTACT");
   expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain("SYNTH-SUPPLIER-OBSERVATION");
-  expect(supplementalItem?.bookingSummaries?.[0]?.id).toBe(booking.id);
+  expect(supplementalItem?.bookingSummaries?.some((row) => row.id === booking.id)).toBe(true);
   for (const value of [code, bookingUrl, providerUrl, reference])
     expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain(value);
   const bindingsOf = (collection: typeof original) =>
@@ -1179,6 +1188,35 @@ it("omits booking and ticket access references from the public reader before has
     .toMatchObject({ account_id: accountId });
   expect(minimized.manifest.actorPersonBindingHash).toBe(original.manifest.actorPersonBindingHash);
   expect(minimized.manifest.participatingRosterHash).toBe(original.manifest.participatingRosterHash);
+  const publicRecords = minimized.pages.flatMap((page) => page.records);
+  expect(publicRecords.find(({ kind, id }) => kind === "BOOKING" && id === peerBooking.id)?.body)
+    .toMatchObject({ owner_account_id: otherAccountId, title: peerBooking.title });
+  expect(publicRecords).toContainEqual(expect.objectContaining({
+    kind: "RELATION",
+    body: expect.objectContaining({
+      row: expect.objectContaining({ booking_id: peerBooking.id, linked_by: otherAccountId }),
+    }),
+  }));
+  expect(minimized.manifest.actorAccountId).toBe(accountId);
+  expect(minimized.pages[0].actorAccountId).toBe(accountId);
+  const references = new Map([[accountId, randomUUID()], [otherAccountId, randomUUID()]]);
+  const projected = await projectPublicCoreCollection(minimized, accountId, tripId, (trip, reader, raw) => {
+    expect(trip).toBe(tripId);
+    expect(reader).toBe(accountId);
+    return references.get(raw)!;
+  });
+  const readerReference = references.get(accountId)!;
+  const peerReference = references.get(otherAccountId)!;
+  const rebuilt = await validateCoreReadCollection(projected.manifest, projected.pages, readerReference, tripId, hash);
+  expect(rebuilt.graph.itinerary_reservations.find(({ id }) => id === peerBooking.id))
+    .toMatchObject({ owner_account_id: peerReference, title: peerBooking.title });
+  expect(rebuilt.graph.trip_booking_item_links.find(({ booking_id }) => booking_id === peerBooking.id))
+    .toMatchObject({ linked_by: peerReference, item_id: itemId });
+  expect(projected.manifest.participatingRosterHash).toBe(minimized.manifest.participatingRosterHash);
+  expect(JSON.stringify(projected)).not.toContain(otherAccountId);
+  expect(JSON.stringify(projected)).not.toContain(accountId);
+  await expect(validateCoreReadCollection(projected.manifest, projected.pages, accountId, tripId, hash))
+    .rejects.toThrow("CORE_READ_SCOPE_MISMATCH");
   await expect(validateCoreReadCollection(minimized.manifest, minimized.pages, accountId, tripId, hash))
     .resolves.toMatchObject({ manifest: minimized.manifest });
   expect(f.graph.itinerary_reservations[0].confirmation_code).toBe(code);
