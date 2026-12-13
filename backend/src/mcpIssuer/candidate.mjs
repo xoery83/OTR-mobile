@@ -1,4 +1,4 @@
-import { publicMcpResource } from "../mcpPublicPaymentProjection.ts";
+import { assertPublicMcpBinding, publicMcpResource } from "./publicBinding.mjs";
 import {
   createMcpOperationApprovalHandler,
   createMcpOperationApprovalService,
@@ -66,9 +66,10 @@ export function createMcpIssuerCandidate({
     throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
   const resource = pin.policy.resource;
   const isPublicResource = resource === publicMcpResource;
+  assertPublicMcpBinding(issuer, resource);
   const journeyCurrency = resourcePorts?.journeyCurrency === true;
   if (journeyCurrency && (
-    !isPublicResource || issuer !== "https://mcp-auth.xoery.art" ||
+    !isPublicResource ||
     typeof resourcePorts.dependencies?.gateway?.executeCandidateJourneyCurrency !== "function"
   )) throw new TypeError("Journey Currency requires its public issuer and owning recovery Gateway");
 
@@ -257,6 +258,7 @@ export function createMcpIssuerCandidate({
   }
   return {
     issuer,
+    resource,
     journeyCurrencyReady,
     issuerHttp: createMcpIssuerHttp({
       provider,

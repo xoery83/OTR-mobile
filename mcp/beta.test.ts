@@ -123,6 +123,31 @@ it.each([
   });
 });
 
+it.each([resource, publicMcpResource])("advertises and retains the bounded FX dispatch for %s", async (url) => {
+  const forPublic = url === publicMcpResource;
+  const f = fixture(true, url);
+  f.auth.scopes = ["otr.trips.read"];
+  const tripId = randomUUID();
+  const tools = (await f.rpc("tools/list")).result.tools;
+  const lookup = tools.find(({ name }: { name: string }) => name === "fx_lookup");
+  expect(lookup.annotations).toMatchObject({
+    readOnlyHint: !forPublic, destructiveHint: false, idempotentHint: !forPublic, openWorldHint: forPublic,
+  });
+  expect(lookup.description.includes("Trip.XO rate cache")).toBe(forPublic);
+  expect(tools.find(({ name }: { name: string }) => name === "fx_snapshots").annotations)
+    .toMatchObject({ readOnlyHint: true, openWorldHint: false });
+  const request = { baseCurrency: "AUD", quoteCurrency: "NZD", requestedDate: "2026-10-31" };
+  f.backend.mockResolvedValueOnce(Response.json({ error: { code: "TRIP_READ_FORBIDDEN" } }, { status: 403 }));
+  const result = await f.tool("fx_lookup", {
+    call: { capabilityId: "otr.fx.lookup", toolName: "fx_lookup", pathParams: { tripId }, query: {}, request },
+  });
+  expect(result.structuredContent).toMatchObject({ outcome: "REJECTED", httpStatus: 403 });
+  expect(f.backend).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    method: "POST", path: "/v2/trips/" + tripId + "/ledger/rate-lookup", body: request,
+  }), expect.any(AbortSignal));
+  expect(f.confirm).not.toHaveBeenCalled();
+});
+
 it("passes the default Trip List through the authenticated discovery contract", async () => {
   const f = fixture();
   const trip = {
