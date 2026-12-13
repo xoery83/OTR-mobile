@@ -304,7 +304,11 @@ export function createCorePgReader(
             accessRevision: state.access_revision,
             generatedAt: new Date().toISOString(),
           },
-          bindings,
+          options.publicMcpProjection === true
+            ? bindings.map((binding) => binding.account_id === actorAccountId
+              ? binding
+              : { ...binding, account_id: null })
+            : bindings,
           hash,
           rights.originalDocumentIds,
           rights.ledgerExpenseIds,
