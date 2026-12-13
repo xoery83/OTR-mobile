@@ -46,7 +46,10 @@ describe("Explicit Email login connection", () => {
   }
 
   it("reads the Apple subject only from one verified account identity response", async () => {
-    const apple = { provider: "apple", provider_id: "apple-subject", identity_data: { sub: "apple-subject" } };
+    const apple = {
+      provider: "apple", id: "apple-subject", user_id: accountId, identity_id: "identity-row",
+      identity_data: { sub: "apple-subject" },
+    };
     const f = fixture(Response.json({ ...user, identities: [user.identities[0], apple] }));
     await expect(readSupabaseDevAppleSubject(originalToken, accountId, f.options)).resolves.toBe("apple-subject");
     expect(f.calls.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
@@ -54,7 +57,9 @@ describe("Explicit Email login connection", () => {
     ]);
     expect(f.calls[0]?.headers.get("authorization")).toBe("Bearer original-session");
     for (const identities of [
-      [{ ...apple, provider_id: "other-subject" }],
+      [{ ...apple, id: "other-subject" }],
+      [{ ...apple, user_id: "different-account" }],
+      [{ ...apple, id: undefined, identity_id: "apple-subject" }],
       [{ ...apple, identity_data: {} }],
       [apple, apple],
       [user.identities[0]],

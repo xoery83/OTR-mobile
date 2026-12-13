@@ -344,7 +344,8 @@ const identityUserSchema = z.object({
   identities: z.array(z.object({
     provider: z.string(),
     identity_data: z.unknown().optional(),
-    provider_id: z.unknown().optional(),
+    id: z.unknown().optional(),
+    user_id: z.unknown().optional(),
   })),
 });
 const emailConnectionUserSchema = identityUserSchema.extend({
@@ -499,8 +500,8 @@ export async function readSupabaseDevAppleSubject(
   if (matches.length !== 1) return null;
   const identity = matches[0]!;
   const claims = z.object({ sub: z.string().min(1).max(255) }).safeParse(identity.identity_data);
-  if (!claims.success || (identity.provider_id !== undefined && identity.provider_id !== claims.data.sub))
-    return null;
+  // GoTrue exposes the provider subject as id and the identity row UUID as identity_id.
+  if (!claims.success || identity.id !== claims.data.sub || identity.user_id !== accountId) return null;
   return claims.data.sub;
 }
 
