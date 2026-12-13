@@ -306,6 +306,29 @@ This action cannot delete Auth, complete the case or handle an organizer's
 ownership. Its receipt uses the same case reference to recover an uncertain
 commit. Other cases or members must not use that receipt.
 
+## Consumed directed Claim erasure
+
+Run the terminal Claim procedure in a dedicated Read Committed transaction
+after the Person retirement has committed. Keep parallel schema and deployment
+changes paused from the catalog check through transaction completion. Use the admitted case, Trip, Person,
+Claim request and original LINKED operation IDs. The candidate checks that
+the grant is terminal, the single-use invitation is inactive and any targeted
+link is already claimed without a delivery token. Unexpected related receipts,
+origin bindings, grants and cascading foreign keys stop the case.
+
+The subject's Claim request and LINKED receipt are removed along with the
+matching directed target and consumed targeted link. The inaccessible invite
+anchor remains spent, its token is replaced and its recipient email is
+cleared. The organizer's existing issue receipt remains on the same anchor.
+Keep the private key reservation while that anchor exists. The insert fence
+preserves the Claim request and operation namespaces after raw deletion.
+The operator retries with the same full tuple to verify a committed result.
+
+Auth, Profile and Ledger identity detachment have their own verification and
+execution steps. Keep this candidate dormant until target dependencies,
+account detachment and rollback are verified. Recovery after a committed
+erasure preserves the reservation and obtains the original terminal result.
+
 ## Restricted Ledger evidence reads
 
 The operator passes the explicit approved inventory of completed historical

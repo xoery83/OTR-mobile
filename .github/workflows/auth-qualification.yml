@@ -278,7 +278,7 @@ jobs:
             backend/src/accountDeletion.ts backend/src/accountDeletion.test.ts backend/sql/accountDeletionRequestIntake.sql \
             backend/src/accountDeletionSharedPerson.sql.test.ts backend/sql/accountDeletionSharedPersonRetirement.sql backend/sql/accountDeletionLedgerBarrier.sql backend/sql/accountDeletionLedgerReceiptHolds.sql \
             backend/src/ledgerOperationRead.ts backend/src/ledgerOperationRead.test.ts \
-            backend/sql/accountDeletionLedgerReplay.sql backend/src/accountDeletionLedgerReplay.sql.test.ts \
+            backend/sql/accountDeletionLedgerReplay.sql backend/src/accountDeletionLedgerReplay.sql.test.ts backend/sql/accountDeletionTerminalClaim.sql \
             src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
             src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
