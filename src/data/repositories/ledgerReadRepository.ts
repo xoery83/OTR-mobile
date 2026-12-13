@@ -27,6 +27,7 @@ import {
   type ParticipationResult,
 } from "@/domain/trip/personParticipationCommand";
 import {
+  readExpenseCanonical,
   storeExpenseCanonical,
   storeExpenseConflictMetadata,
 } from "./ledgerExpenseConsistency";
@@ -349,7 +350,7 @@ export function createLedgerReadRepository(
               change.aggregate &&
               "instrumentLabel" in change.aggregate
             ) {
-              await applyPaymentChange(database, journeyId, change.aggregate);
+              await applyPaymentChange(database, journeyId, change.aggregate, userId);
             } else if (
               change.entityType === "RECEIPT" &&
               change.aggregate &&
@@ -698,6 +699,7 @@ async function applyPaymentChange(
   database: LedgerReadDatabase,
   journeyId: string,
   payment: ServerPaymentRecord,
+  userId: string,
 ) {
   if (!payment.expenseId) return;
   const expense = await database.getFirstAsync<{ id: string }>(
@@ -707,7 +709,7 @@ async function applyPaymentChange(
     payment.expenseId,
   );
   if (!expense) return;
-  await applyPayment(database, expense.id, payment, new Date().toISOString());
+  await applyPayment(database, expense.id, payment, new Date().toISOString(), userId);
 }
 
 async function applyJourney(
@@ -924,7 +926,7 @@ async function applyExpenseChange(
     return;
   }
   if (aggregate) {
-    await applyExpense(database, aggregate);
+    await applyExpense(database, aggregate, userId);
     return;
   }
   // A feed event alone is not a canonical aggregate revision, including deletes.
@@ -1048,10 +1050,14 @@ async function applyBootstrapExpense(
     });
     return;
   }
-  await applyExpense(database, expense);
+  await applyExpense(database, expense, userId);
 }
 
-async function applyExpense(database: LedgerReadDatabase, expense: ServerExpense) {
+async function applyExpense(
+  database: LedgerReadDatabase,
+  expense: ServerExpense,
+  userId: string,
+) {
   const existing = await database.getFirstAsync<{ id: string }>(
     `SELECT id FROM ledger_expenses
      WHERE journey_id = ? AND (id = ? OR server_id = ?)
@@ -1231,7 +1237,7 @@ async function applyExpense(database: LedgerReadDatabase, expense: ServerExpense
     );
   }
   for (const payment of expense.paymentRecords) {
-    await applyPayment(database, localId, payment, expense.updatedAt);
+    await applyPayment(database, localId, payment, expense.updatedAt, userId);
   }
   for (const event of expense.auditEvents) {
     await database.runAsync(
@@ -1259,6 +1265,7 @@ async function applyPayment(
   expenseId: string,
   payment: ServerPaymentRecord,
   createdAt: string,
+  userId: string,
 ) {
   const existing = await database.getFirstAsync<{ id: string }>(
     "SELECT id FROM ledger_payment_records WHERE id = ? OR server_id = ?",
@@ -1299,6 +1306,17 @@ async function applyPayment(
   );
   if (payment.auditEvent) {
     const event = payment.auditEvent;
+    const canonical = await readExpenseCanonical(database, userId, expenseId);
+    const matchingExpense = canonical?.id === event.expenseId ? canonical : null;
+    const actorErased = matchingExpense?.auditEvents.some(
+      (audit) => audit.id === event.id && audit.actorUserId === null,
+    );
+    if (matchingExpense && event.actorUserId === null && !actorErased) {
+      await storeExpenseCanonical(database, userId, expenseId, {
+        ...matchingExpense,
+        auditEvents: [event],
+      });
+    }
     await database.runAsync(
       `INSERT OR REPLACE INTO ledger_expense_audit_events (
         id, server_id, expense_id, expense_revision, event_type, reason,
@@ -1317,7 +1335,7 @@ async function applyPayment(
       JSON.stringify({ paymentRecordId: payment.id }),
       event.id,
       expenseId,
-      event.actorUserId,
+      actorErased ? null : event.actorUserId,
       event.actorMemberId,
       JSON.stringify(event.changedGroups),
       event.createdAt,

@@ -1785,7 +1785,12 @@ it("converges same-revision closure audit and later server time without stale fe
   sqlite.close();
 });
 
-it.each([false, true])("refreshes erased audit attribution with pending edit=%s", async (pending) => {
+it.each([
+  { pending: false, eraseThroughPayment: false, withoutBaseline: false },
+  { pending: true, eraseThroughPayment: false, withoutBaseline: false },
+  { pending: false, eraseThroughPayment: true, withoutBaseline: false },
+  { pending: false, eraseThroughPayment: true, withoutBaseline: true },
+])("refreshes erased audit attribution (pending=$pending, payment=$eraseThroughPayment, missing baseline=$withoutBaseline)", async ({ pending, eraseThroughPayment, withoutBaseline }) => {
   const { sqlite, api } = database();
   try {
     const repository = createLedgerExpenseRepository(api, async () => userId);
@@ -1851,13 +1856,8 @@ it.each([false, true])("refreshes erased audit attribution with pending edit=%s"
     const operations = operationIds(sqlite, original.id);
     if (pending) expect(operations).toHaveLength(1);
 
-    await bootstrap({ ...before, auditEvents: [{ ...event, actorUserId: null }] }, "cursor-after-erasure");
-    expect(audit.get(event.id)).toMatchObject({ actor_user_id: null });
-    await bootstrap(before, "cursor-stale-snapshot");
-    await bootstrap({ ...before, revision: 4, auditEvents: [] }, "cursor-partial-audit-snapshot");
-    await bootstrap({ ...before, revision: 5 }, "cursor-newer-expense-with-stale-audit");
     const paymentId = "60000000-0000-4000-8000-000000000004";
-    await reads.applyChanges(journeyId, {
+    const applyPayment = (actorUserId: string | null) => reads.applyChanges(journeyId, {
       cursor: "cursor-payment-with-stale-audit",
       serverTime: original.updatedAt,
       changes: [{
@@ -1875,10 +1875,24 @@ it.each([false, true])("refreshes erased audit attribution with pending edit=%s"
           postedAt: null,
           fee: null,
           supersedesPaymentRecordId: null,
-          auditEvent: event,
+          auditEvent: { ...event, actorUserId },
         },
       }],
     });
+    if (withoutBaseline) {
+      sqlite.prepare("DELETE FROM ledger_expense_canonical_baselines WHERE expense_id=?").run(original.id);
+    }
+    if (eraseThroughPayment) {
+      await applyPayment(null);
+    } else {
+      await bootstrap({ ...before, auditEvents: [{ ...event, actorUserId: null }] }, "cursor-after-erasure");
+    }
+    expect(audit.get(event.id)).toMatchObject({ actor_user_id: null });
+    if (!withoutBaseline) await bootstrap(before, "cursor-stale-snapshot");
+    await bootstrap({ ...before, revision: 4, auditEvents: [] }, "cursor-partial-audit-snapshot");
+    await bootstrap({ ...before, revision: 5 }, "cursor-newer-expense-with-stale-audit");
+    sqlite.prepare("DELETE FROM ledger_expense_audit_events WHERE id=?").run(event.id);
+    await applyPayment(actor);
     expect(sqlite.prepare("SELECT id FROM ledger_payment_records WHERE id=?").get(paymentId))
       .toEqual({ id: paymentId });
     expect(audit.get(event.id)).toEqual({

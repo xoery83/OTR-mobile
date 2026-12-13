@@ -47,8 +47,26 @@ export async function storeExpenseCanonical(
   const stale = Math.max(known?.revision ?? 0, minimumRevision) > incoming.revision;
   // Audit Account attribution can disappear without an Expense revision change.
   // Preserve this observation even when a later snapshot omits the event.
+  let previousAudit = previous?.auditEvents ?? [];
+  if (!previous) {
+    const localErased = await database.getAllAsync<{ snapshot: string }>(
+      `SELECT json_object('id', audit.id, 'expenseId', ?, 'actorUserId', NULL,
+        'actorMemberId', audit.actor_member_id, 'eventType', audit.event_type,
+        'reason', audit.reason, 'changedGroups', json(COALESCE(audit.changed_groups_json, '[]')),
+        'revision', audit.expense_revision, 'createdAt', audit.created_at) AS snapshot
+       FROM ledger_expense_audit_events audit JOIN ledger_expenses expense ON expense.id = audit.expense_id
+       WHERE expense.id = ? AND expense.journey_id = ? AND (expense.id = ? OR expense.server_id = ?)
+         AND audit.server_id = audit.id AND audit.actor_user_id IS NULL`,
+      incoming.id,
+      expenseId,
+      incoming.journeyId,
+      incoming.id,
+      incoming.id,
+    );
+    previousAudit = localErased.map(({ snapshot }) => JSON.parse(snapshot));
+  }
   const anonymousEventIds = new Set(
-    [...(previous?.auditEvents ?? []), ...incoming.auditEvents]
+    [...previousAudit, ...incoming.auditEvents]
       .filter((event) => event.actorUserId === null)
       .map((event) => event.id),
   );
@@ -67,10 +85,10 @@ export async function storeExpenseCanonical(
         previousAudit.set(event.id, event);
     }
     canonical = previous && { ...previous, auditEvents: [...previousAudit.values()] };
-  } else if (previous) {
-    const sameRevision = previous.revision === observed.revision;
+  } else {
+    const sameRevision = previous !== null && previous.revision === observed.revision;
     const auditEvents = new Map(
-      previous.auditEvents
+      previousAudit
         .filter((event) => sameRevision || anonymousEventIds.has(event.id))
         .map((event) => [event.id, withoutRestoredActors(event)]),
     );
