@@ -70,7 +70,7 @@ export function resolveBetaPlanIdentities(plan: unknown, accountId: string, publ
   visit(plan);
   return {
     namespace: "otr.mcp-beta.identity/1",
-    accountId,
+    ...(!publicResource && { accountId }),
     intentId: parsed.intentId,
     identities,
     executed: false,

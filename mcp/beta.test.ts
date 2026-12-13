@@ -554,3 +554,57 @@ it.each([resource, publicMcpResource])("validates roster plan paths against the 
     if (url === publicMcpResource) expect(original.structuredContent.error.code).toBe("INVALID_PLAN");
   }
 });
+
+it.each([resource, publicMcpResource])("scopes the verified connection context for %s", async (url) => {
+  const f = fixture(true, url);
+  const reply = await f.tool("get_otr_account_context", {});
+  expect(reply.structuredContent).toEqual({
+    ...(url !== publicMcpResource && { accountId: f.auth.accountId, clientId: f.auth.clientId }),
+    resource: url,
+    scopes: f.auth.scopes,
+  });
+  expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+  expect(f.backend).not.toHaveBeenCalled();
+});
+
+it("keeps the same derived operation and target IDs without exposing the public Account ID", async () => {
+  const publicConnection = fixture(true, publicMcpResource);
+  const privateConnection = fixture(true);
+  const accountId = "10000000-0000-4000-8000-000000000005";
+  publicConnection.auth.accountId = accountId;
+  privateConnection.auth.accountId = accountId;
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url),
+    "utf8",
+  ));
+  const resolve = (connection: ReturnType<typeof fixture>) =>
+    connection.tool("resolve_otr_plan_identities", { plan });
+  const privateResult = (await resolve(privateConnection)).structuredContent;
+  expect(privateResult).toMatchObject({
+    namespace: "otr.mcp-beta.identity/1",
+    accountId,
+    intentId: "pos-trip-create",
+    executed: false,
+    identities: {
+      "pos-trip-create:s8:OPERATION": "fa6e6144-4632-57d3-a6ac-8e3d4f7b8cea",
+      "pos-trip-create:s3:TARGET": "28afb17a-fdb4-5654-a6da-e71202df88ca",
+    },
+  });
+  const { accountId: _accountId, ...expected } = privateResult;
+  const publicReply = await resolve(publicConnection);
+  expect(publicReply.structuredContent).toEqual(expected);
+  expect(JSON.parse(publicReply.content[0].text)).toEqual(expected);
+  expect((await resolve(publicConnection)).structuredContent).toEqual(expected);
+
+  publicConnection.auth.accountId = randomUUID();
+  const peer = (await resolve(publicConnection)).structuredContent;
+  expect(peer).not.toHaveProperty("accountId");
+  expect(peer.identities).not.toEqual(expected.identities);
+
+  for (const connection of [privateConnection, publicConnection]) {
+    const invalid = await connection.tool("resolve_otr_plan_identities", { plan: {} });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.structuredContent).toEqual({ error: { code: "INVALID_PLAN" }, executed: false });
+    expect(connection.backend).not.toHaveBeenCalled();
+  }
+});
