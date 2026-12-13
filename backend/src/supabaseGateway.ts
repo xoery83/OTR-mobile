@@ -2827,7 +2827,7 @@ async function createLedgerExpenseAggregate(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
-  assertLedgerReplayAccessible(result.error);
+  assertLedgerPersistenceOutcome(result.error);
 
   if (result.error?.message.includes("IDEMPOTENCY_CONFLICT")) {
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3064,7 +3064,7 @@ async function mutateLedgerExpenseAggregate(
     idempotency_key_value: idempotencyKey,
     response_body_value: response,
   });
-  assertLedgerReplayAccessible(result.error);
+  assertLedgerPersistenceOutcome(result.error);
 
   if (result.error?.message.includes("IDEMPOTENCY_CONFLICT")) {
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3105,7 +3105,7 @@ async function mutateLedgerExpenseAggregate(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
-    assertLedgerReplayAccessible(recorded.error);
+    assertLedgerPersistenceOutcome(recorded.error);
     if (recorded.error) throw new Error("Supabase Dev conflict persistence failed.");
     throw new BackendError(
       409,
@@ -3314,7 +3314,7 @@ async function completeLedgerEconomicDate(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
-  assertLedgerReplayAccessible(result.error);
+  assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
   if (message.includes("IDEMPOTENCY_CONFLICT"))
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3389,13 +3389,16 @@ function assertCurrentRemovedParticipantLabels(
     return person && participant.displayNameSnapshot !==
       (serverLabels.get(participant.memberId) ?? person.display_name);
   });
-  if (staleLabel)
-    throw new BackendError(
-      422,
-      "INVALID_PARTICIPANTS",
-      "A participant changed. Refresh the Trip and review the expense.",
-      { error: { issues: [{ code: "STALE_PARTICIPANT_SNAPSHOT", field: "participants" }] } },
-    );
+  if (staleLabel) throw staleExpenseParticipantSnapshot();
+}
+
+function staleExpenseParticipantSnapshot() {
+  return new BackendError(
+    422,
+    "INVALID_PARTICIPANTS",
+    "A participant changed. Refresh the Trip and review the expense.",
+    { error: { issues: [{ code: "STALE_PARTICIPANT_SNAPSHOT", field: "participants" }] } },
+  );
 }
 
 type ClaimedRateDemand = {
@@ -4116,7 +4119,7 @@ async function applyLedgerValuation(
     response_body_value: response,
     automatic_reference: automaticReference,
   });
-  assertLedgerReplayAccessible(result.error);
+  assertLedgerPersistenceOutcome(result.error);
   if (result.error?.message.includes("REVISION_CONFLICT")) {
     if (automaticReference)
       throw new BackendError(
@@ -4151,7 +4154,7 @@ async function applyLedgerValuation(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
-    assertLedgerReplayAccessible(recorded.error);
+    assertLedgerPersistenceOutcome(recorded.error);
     if (recorded.error)
       throw new Error("Supabase Dev valuation conflict persistence failed.");
     throw new BackendError(
@@ -4324,9 +4327,17 @@ function ledgerReceiptRestricted() {
   );
 }
 
-function assertLedgerReplayAccessible(error: { message: string; code?: string } | null | undefined) {
+function assertLedgerPersistenceOutcome(error: { message: string; code?: string } | null | undefined) {
   if (error?.code === "PT409" && error.message === "LEDGER_RECEIPT_RESTRICTED")
     throw ledgerReceiptRestricted();
+  if (error?.code === "22023" && error.message === "STALE_PARTICIPANT_SNAPSHOT")
+    throw staleExpenseParticipantSnapshot();
+  if (error?.code === "PT503" && error.message === "ACCOUNT_DELETION_LEDGER_BUSY")
+    throw new BackendError(
+      503,
+      "EXPENSE_PREPARATION_CHANGED",
+      "Ledger data changed during preparation.",
+    );
 }
 
 function typedExpenseError(
@@ -4335,7 +4346,7 @@ function typedExpenseError(
 ) {
   const message = error?.message;
   if (!message) return;
-  assertLedgerReplayAccessible(error);
+  assertLedgerPersistenceOutcome(error);
   for (const code of [
     "REVISION_CONFLICT",
     "CONFLICT_CHAIN_DRIFT",
@@ -4895,7 +4906,7 @@ async function resolveLedgerExpenseConflict(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
-  assertLedgerReplayAccessible(result.error);
+  assertLedgerPersistenceOutcome(result.error);
   if (result.error?.message.includes("REVISION_CONFLICT")) {
     const canonical = await readOneExpenseAggregate(service, expenseId);
     if (!canonical) throw new BackendError(404, "ENTITY_NOT_FOUND", "Expense missing.");
@@ -4926,7 +4937,7 @@ async function resolveLedgerExpenseConflict(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
-    assertLedgerReplayAccessible(recorded.error);
+    assertLedgerPersistenceOutcome(recorded.error);
     if (recorded.error) throw new Error("Supabase Dev conflict persistence failed.");
     throw new BackendError(
       409,
@@ -5031,6 +5042,7 @@ async function createLedgerCorrection(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerPersistenceOutcome(result.error);
   mapCollaborationError(result.error?.message);
   return result.data as LedgerCorrectionMutationResponse;
 }
@@ -5075,7 +5087,8 @@ async function actOnLedgerCorrection(
       payload_hash_value: payloadHash,
       response_body_value: response,
     });
-    mapCollaborationError(result.error?.message);
+    assertLedgerPersistenceOutcome(result.error);
+  mapCollaborationError(result.error?.message);
     return result.data as LedgerCorrectionMutationResponse;
   }
 
@@ -5100,6 +5113,7 @@ async function actOnLedgerCorrection(
     correction_response_body_value: response,
     expense_response_body_value: expenseResponse,
   });
+  assertLedgerPersistenceOutcome(result.error);
   mapCollaborationError(result.error?.message);
   return result.data as LedgerCorrectionMutationResponse;
 }
@@ -5623,6 +5637,7 @@ async function finalizeLedgerSettlement(
     idempotency_key_value: idempotencyKey,
     payload_hash_value: hashPayload(input),
   });
+  assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
   if (message.includes("SETTLEMENT_INPUT_STALE"))
     throw new BackendError(
@@ -5869,6 +5884,7 @@ async function finalizeSettlementAdjustment(
     idempotency_key_value: idempotencyKey,
     payload_hash_value: hashPayload(input),
   });
+  assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
   if (message.includes("SETTLEMENT_INPUT_STALE"))
     throw new BackendError(
@@ -6051,6 +6067,7 @@ async function finalizeSettlementCorrection(
     idempotency_key_value: idempotencyKey,
     payload_hash_value: payloadHash,
   });
+  assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
   if (
     message.includes("SETTLEMENT_INPUT_STALE") ||

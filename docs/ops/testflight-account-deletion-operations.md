@@ -365,6 +365,28 @@ Qualify other accounting history, exports and mutation routes before enabling
 Hosted retirement. Drain pre-change readers and writers before activating
 this path.
 
+## Preventing stale Ledger history from being copied
+
+Install the compatible Backend error mapping before the Ledger history guard.
+The guard applies to new Participant and Settlement label rows and the existing
+Ledger journal, correction, audit and evidence payloads. It checks the private
+retirement registry for the same Trip and Person. Regular removal does not
+enter the registry. Retried operations keep their original identity and
+existing receipt visibility.
+
+Writers holding business locks use a nonblocking shared Trip lock. A busy
+lock rejects the transaction before it can commit. The retirement acquires
+the exclusive Trip lock before taking business locks and validates the supplied
+receipt inventory again inside that transaction. A previously unlisted receipt,
+or a matching copy outside the receipt hold mechanism, stops the operation.
+Inventory must cover copies from other actors on the same Trip.
+
+The typed Writer still verifies original historical evidence and request hashes.
+It projects the anonymous label in new derived audit and observed-base copies.
+Original journal payloads and historical evidence remain immutable. Qualify a
+post-retirement typed edit and conflict resolution, along with the existing
+Native and MCP write paths, before admitting a Hosted subject.
+
 ## Shared identity detachment
 
 After the terminal Claim phase commits, run the detachment for the same
