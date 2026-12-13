@@ -333,7 +333,7 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
   expect(reader).not.toHaveBeenCalled();
 });
 
-it("scopes payment text to the internal view and paginates the public view", async () => {
+it("scopes payment text and internal audit actor IDs to the internal ledger view", async () => {
   const f = fixture();
   const event = {
     id: randomUUID(),
@@ -366,7 +366,7 @@ it("scopes payment text to the internal view and paginates the public view", asy
     return response.json();
   };
   const detail = await publicRead(`expenses/${id}`);
-  const projectedEvent = { ...event, reason: null };
+  const projectedEvent = { ...event, actorUserId: null, reason: null };
   expect(detail.paymentRecords).toEqual([
     { ...payment, instrumentLabel: null, notes: null, auditEvent: projectedEvent },
   ]);
@@ -375,9 +375,12 @@ it("scopes payment text to the internal view and paginates the public view", asy
   const path = "ledger/export?scope=EXPENSES&format=JSON&limit=1";
   const first = await publicRead(path);
   expect(first.nextCursor).toBeTruthy();
+  const exactExport = await publicRead(path + "&targetId=" + id);
+  expect(exactExport.rows[0].auditEvents).toEqual([projectedEvent]);
   const internal = await ledgerBetaReadBoundary(request(`expenses/${id}`), actor, f.gateway);
   expect((await internal.json()).paymentRecords).toEqual([payment]);
   payment.notes = "Changed private note after page one";
+  event.actorUserId = randomUUID();
   event.reason = payment.notes;
   const second = await publicRead(path + "&cursor=" + first.nextCursor);
   expect(second.snapshot).toEqual(first.snapshot);
