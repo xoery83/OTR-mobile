@@ -1,0 +1,88 @@
+-- Candidate only. Install after the private approval journal and issuer write locks.
+BEGIN;
+
+CREATE FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(
+  p_grant_key text, p_actor uuid, p_client uuid, p_trip uuid, p_operation uuid, p_request jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $currency_writer$
+DECLARE
+  expected_issuer CONSTANT text := 'https://mcp-auth.xoery.art';
+  expected_resource CONSTANT text := 'https://mcp.xoery.art/mcp';
+  binding mcp_oauth_state.grant_bindings%rowtype;
+  policy jsonb;
+  approval public.mcp_operation_approval_contexts%rowtype;
+BEGIN
+  IF session_user <> 'otr_mcp_expense_writer_gateway'
+     OR current_setting('otr.mcp_beta.risk_enabled', true) IS DISTINCT FROM 'on'
+     OR current_setting('otr.mcp_beta.resource', true) IS DISTINCT FROM expected_resource
+     OR p_operation IS NULL OR jsonb_typeof(p_request) IS DISTINCT FROM 'object'
+  THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_CLOSED' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT b.* INTO binding FROM mcp_oauth_state.grant_bindings b
+    WHERE b.issuer = expected_issuer AND b.grant_key = p_grant_key AND b.account_id = p_actor
+      AND b.client_id = p_client::text AND b.resource = expected_resource;
+  IF NOT FOUND OR NOT mcp_oauth_state.mcp_issuer_lock_write_binding(
+    expected_issuer, p_grant_key, p_actor, p_client::text, expected_resource,
+    binding.session_id, binding.auth_issuer, binding.auth_session_id, binding.consent_evidence_id,
+    binding.policy_hash, binding.scope, binding.authenticated_at_ms, binding.login_expires_at_ms,
+    binding.identity_expires_at_ms, binding.expires_at_ms
+  ) THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_GRANT_CLOSED' USING ERRCODE = '42501';
+  END IF;
+  SELECT c.policy INTO policy FROM public.otr_mcp_managed_consents c WHERE c.id = binding.consent_evidence_id;
+  IF NOT FOUND OR NOT mcp_oauth_state.mcp_issuer_lock_write_consent(
+    expected_issuer, p_actor, p_client::text, binding.session_id, binding.consent_evidence_id,
+    policy->>'policyId', policy->>'policyVersion', binding.policy_hash
+  ) THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_CONSENT_CLOSED' USING ERRCODE = '42501';
+  END IF;
+
+  -- Coordinate with PREPARE and DECIDE before the owning Ledger commit.
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_operation::text, 19));
+  SELECT a.* INTO approval FROM public.mcp_operation_approval_contexts a
+    WHERE a.operation_id = p_operation AND a.actor_id = p_actor AND a.resource = expected_resource
+      AND a.context#>>'{call,capabilityId}' = 'otr.trip.currency.update'
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1 FOR SHARE;
+  IF NOT FOUND OR approval.actor_id IS DISTINCT FROM p_actor
+     OR approval.client_id IS DISTINCT FROM p_client
+     OR approval.resource IS DISTINCT FROM expected_resource
+     OR approval.trip_id IS DISTINCT FROM p_trip
+     OR approval.context#>'{call,request}' IS DISTINCT FROM p_request
+     OR approval.context->'managedConsent' IS DISTINCT FROM jsonb_build_object(
+       'evidenceId', binding.consent_evidence_id, 'sessionId', binding.session_id, 'policyHash', binding.policy_hash
+     )
+  THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_BINDING_CHANGED' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM public.trips t WHERE t.id = p_trip AND t.lifecycle_state = 'ACTIVE' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_FORBIDDEN' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM public.journey_members m
+    WHERE m.trip_id = p_trip AND m.user_id = p_actor AND m.status = 'linked' AND m.role = 'owner' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_FORBIDDEN' USING ERRCODE = '42501';
+  END IF;
+  -- Do not admit an expired decision after waiting on an unrelated Ledger writer.
+  PERFORM 1 FROM public.ledger_settings s WHERE s.journey_id = p_trip FOR UPDATE;
+  PERFORM 1 FROM public.mcp_operation_approval_decisions d
+    WHERE d.approval_id = approval.id AND d.actor_id = p_actor
+      AND d.decision AND d.expires_at > clock_timestamp();
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'OPERATION_APPROVAL_NOT_APPROVED' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN public.ledger_commit_journey_currency(
+    p_actor, p_trip, p_request->>'proposedCurrency', (p_request->>'baseSettingsRevision')::bigint,
+    p_request->>'previewDigest', p_operation::text
+  );
+END;
+$currency_writer$;
+REVOKE ALL ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(text,uuid,uuid,uuid,uuid,jsonb)
+  FROM PUBLIC,anon,authenticated,service_role,otr_mcp_operation_approval_gateway;
+GRANT EXECUTE ON FUNCTION mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(text,uuid,uuid,uuid,uuid,jsonb)
+  TO otr_mcp_expense_writer_gateway;
+
+COMMIT;

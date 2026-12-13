@@ -306,7 +306,7 @@ export function createBetaMcpHandler(
     requireFirstPartyL3?: boolean;
     riskAdmission?: RiskAdmission;
     operationApproval?: FirstPartyApprovalPort;
-    operationApprovalCapability?: "otr.trip.update" | "otr.trip.delete";
+    operationApprovalCapability?: "otr.trip.update" | "otr.trip.delete" | "otr.trip.currency.update";
     inChatProbe?: ReturnType<typeof createInChatConfirmationProbe>;
   },
 ) {

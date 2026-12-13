@@ -5,7 +5,7 @@ import { UiTextInput } from "@/ui/textInput";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
-import { t } from "@/ui/locale";
+import { formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import type { createMcpOperationApprovalRepository } from "@/data/auth/mcpOperationApprovalRepository";
 import type { OperationApprovalView } from "@/data/api/mcpOperationApprovalContracts";
@@ -59,6 +59,7 @@ export function McpOperationApproval({
     }
   }
   const deletion = view?.kind === "TRIP_DELETE";
+  const currencyChange = view?.kind === "TRIP_CURRENCY" ? view.currencyChange : undefined;
   const beforeName =
     view && "before" in view.call.request
       ? view.call.request.before.name
@@ -161,6 +162,30 @@ export function McpOperationApproval({
                     })}
                   </Text>
                 </>
+              ) : currencyChange ? (
+                <>
+                  <Text style={styles.body}>
+                    {t("operationApproval.currencyChange", {
+                      current: currencyChange.currentCurrency,
+                      proposed: currencyChange.proposedCurrency,
+                    })}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {t("operationApproval.currencyRevision", {
+                      revision: formatUiNumber(currencyChange.settingsRevision),
+                    })}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {t("operationApproval.currencyAffected", {
+                      count: formatUiNumber(currencyChange.affectedExpenses),
+                    })}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {t("operationApproval.currencyUnresolved", {
+                      count: formatUiNumber(currencyChange.expectedUnresolvedCount),
+                    })}
+                  </Text>
+                </>
               ) : (
                 <>
                   <Text style={styles.body}>
@@ -184,10 +209,12 @@ export function McpOperationApproval({
                     label={t(
                       deletion
                         ? "operationApproval.approveDelete"
-                        : "operationApproval.approve",
+                        : currencyChange
+                          ? "operationApproval.approveCurrency"
+                          : "operationApproval.approve",
                     )}
                     variant={deletion ? "destructive" : "primary"}
-                    disabled={busy}
+                    disabled={busy || (!!currencyChange && error)}
                     onPress={() =>
                       void run(async () => {
                         const result = await repository!.decide(true);
@@ -200,7 +227,7 @@ export function McpOperationApproval({
                   <UiButton
                     label={t("oauthConsent.decline")}
                     variant="secondary"
-                    disabled={busy}
+                    disabled={busy || (!!currencyChange && error)}
                     onPress={() =>
                       void run(async () => {
                         const result = await repository!.decide(false);
