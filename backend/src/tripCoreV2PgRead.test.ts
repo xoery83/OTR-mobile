@@ -1025,6 +1025,8 @@ it("omits booking and ticket access references from the public reader before has
   const f = journeyReadFixture(mode);
   const { accountId, tripId } = f.actor;
   const itemId = f.journey.member_item_ids[0];
+  const otherAccountId = randomUUID();
+  const otherPersonId = randomUUID();
   const code = "SYNTH-BOOKING-CODE";
   const bookingUrl = "https://example.invalid/booking?code=synthetic-booking";
   const providerUrl = "https://example.invalid/ticket?ticket=synthetic-ticket";
@@ -1103,6 +1105,12 @@ it("omits booking and ticket access references from the public reader before has
   f.graph.trip_operational_documents = [document];
   const base = f.lease.query.getMockImplementation()!;
   const query: CorePgLease["query"] = async (sql, params) => {
+    if (sql.includes("trip_core_read_person_bindings")) {
+      return { rows: [{ bindings: [
+        { person_id: f.actor.personId, account_id: accountId, active: true, participating: true, revision: 1 },
+        { person_id: otherPersonId, account_id: otherAccountId, active: true, participating: true, revision: 1 },
+      ] }] };
+    }
     if (sql.includes("trip_core_read_expense_relations"))
       return { rows: [{ result: { links: [], authorizedExpenseIds: [] } }] };
     if (sql.includes("trip_core_item_lifecycle_states"))
@@ -1161,6 +1169,16 @@ it("omits booking and ticket access references from the public reader before has
   expect(supplementalItem?.bookingSummaries?.[0]?.id).toBe(booking.id);
   for (const value of [code, bookingUrl, providerUrl, reference])
     expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain(value);
+  const bindingsOf = (collection: typeof original) =>
+    collection.pages.flatMap((page) => page.records).filter((record) => record.kind === "PERSON_BINDING");
+  expect(bindingsOf(original).find((record) => record.id === otherPersonId)?.body)
+    .toMatchObject({ account_id: otherAccountId });
+  expect(bindingsOf(minimized).find((record) => record.id === otherPersonId)?.body)
+    .toMatchObject({ account_id: null, person_id: otherPersonId, active: true, participating: true });
+  expect(bindingsOf(minimized).find((record) => record.id === f.actor.personId)?.body)
+    .toMatchObject({ account_id: accountId });
+  expect(minimized.manifest.actorPersonBindingHash).toBe(original.manifest.actorPersonBindingHash);
+  expect(minimized.manifest.participatingRosterHash).toBe(original.manifest.participatingRosterHash);
   await expect(validateCoreReadCollection(minimized.manifest, minimized.pages, accountId, tripId, hash))
     .resolves.toMatchObject({ manifest: minimized.manifest });
   expect(f.graph.itinerary_reservations[0].confirmation_code).toBe(code);
