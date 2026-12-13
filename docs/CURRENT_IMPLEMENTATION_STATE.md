@@ -1425,3 +1425,14 @@ Owner Beta priority update recorded in BETA_PRODUCT_ACCEPTANCE.md (9d711ea6). P0
 FormsQA only Build28 V3-enable candidate source9d711ea6/product31e20eef started in place,93 scoped checks/Xcode/signature PASS, originalSession/history retained. Phone remains27. Opened new emptyImport draft only; MagicInput notAXeditable and coordinate tool noWindowsAvailable despite Raise. ZeroBatchSubmit/Analyze/Provider. See BETA28_IMPORT_V3_READINESS.json; notHostedImportPASS.
 
 BETA09 realSubmit15:46:36 created originalbatch ef88ec6e-81f9-4c85-a126-0059f3abc388 underB1f3/Tripa0bc; retainedIntent verified(confirmBeforeSavetrue/confirmedfalse). Root2 originalIDreadback zeroIntake/Task/Wake/Provider. Rootcause: ordinary emptyexecution GET returnsNEEDS_ACTION but retainedSubmit autoeffect only admittedWAITING_INPUT. Minimal client patch addsNEEDS_ACTION and removesV3manualAnalyze perOwner; preservesReview/Confirm/Save and onlyGETrecovery forunknown/unavailable.78focusedtests/UIguard/lint PASS, independentNO_BLOCKER; device originalbatch retry still pending, no replacementIDs.
+
+
+## TestFlight Beta account deletion candidate
+
+Manage Account opens the request and status screen. The existing sign-in flow
+verifies the same Account without replacing its active session. Backend and the
+dormant actor-scoped SQL expose one durable receipt. Isolated HTTP/SQL tests
+cover the private scope, freshness, recovery and synthetic manual completion.
+The live port, shared-data rehearsal, Apple token revoke path and verified
+completion delivery remain open. See the
+[operator packet](ops/testflight-account-deletion-operations.md).

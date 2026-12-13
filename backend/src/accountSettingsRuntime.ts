@@ -1,3 +1,4 @@
+import { createAccountDeletionPort } from "./accountDeletion";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { z } from "zod";
@@ -17,6 +18,7 @@ const configSchema = z.strictObject({
   contactEmailAccess: z.literal("beta").optional(),
   accountIds: z.array(z.uuid()).min(1).max(64).optional(),
   privateProfile: z.boolean().default(false),
+  accountDeletion: z.boolean().default(false),
   contactEmail: z.strictObject({
     password: z.string().min(1).max(4096),
     ca: z.string().min(1).max(16384),
@@ -24,7 +26,7 @@ const configSchema = z.strictObject({
     from: z.string().trim().min(1).max(254),
     verifierKeyHex: z.string().regex(/^[a-fA-F0-9]{64}$/),
   }).optional(),
-}).refine((config) => (config.privateProfile || !!config.contactEmail) &&
+}).refine((config) => (config.privateProfile || config.accountDeletion || !!config.contactEmail) &&
   (config.contactEmailAccess !== "beta" || !!config.contactEmail));
 
 export async function loadDevAccountSettingsRuntime(env: Record<string, string | undefined>) {
@@ -65,6 +67,9 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
         publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "",
       })
     : undefined;
+  const deletion = config.accountDeletion
+    ? createAccountDeletionPort({ url: devUrl, publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "" })
+    : undefined;
   const contactConfig = config.contactEmail;
   const connection = contactConfig && createAccountContactEmailPgConnection({
     host: "db.tuqigdxrvrerfewsxqgm.supabase.co",
@@ -102,6 +107,12 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
           checkOpen();
           return profile.receipt(...args);
         },
+      },
+    }),
+    ...(deletion && {
+      accountDeletionPort: (...args: Parameters<typeof deletion>) => {
+        checkOpen();
+        return deletion(...args);
       },
     }),
     ...(contact && {

@@ -22,6 +22,16 @@ revoke action asks for confirmation and affects only the current Trip.XO
 Account and selected provider. The user can connect again through the normal
 authorization flow.
 
+## Beta account deletion
+
+Registered users can request account and personal-data deletion in Manage
+Account after confirming the same Account with a fresh sign-in. A private
+server receipt gives the existing request reference, status and expected
+completion date. The operator fulfils the request and sends confirmation.
+Shared Trip content and financial records use the applicable ownership and
+retention rules. External TestFlight review requires an independently verified
+deletion, including Sign in with Apple.
+
 ## Phase A Manual Create
 
 P2 Flight, P3 Stay, P4 Rental and P5 Transport support multiple same-type items in

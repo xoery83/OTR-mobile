@@ -537,6 +537,10 @@ export default function RootLayout() {
               options={{ headerShown: true, headerTitle: t("settings.manageAccount") }}
             />
             <Stack.Screen
+              name="account-deletion"
+              options={{ headerShown: true, headerTitle: t("account.deletionTitle") }}
+            />
+            <Stack.Screen
               name="settings"
               options={{ headerShown: true, headerTitle: t("navigation.settings") }}
             />

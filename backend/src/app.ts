@@ -1,5 +1,7 @@
 import { isTargetedMemberLinkRoute, targetedMemberLinkBoundary } from "./tripTargetedMemberLinkHttp";
 import type { TargetedMemberLinkAuthority } from "../../src/data/api/targetedMemberLinkContracts";
+import { accountDeletionBoundary, type createAccountDeletionPort } from "./accountDeletion";
+import { accountDeletionPath } from "../../src/data/api/accountDeletionContracts";
 import { isTripInvitationLandingHost, tripInvitationLanding } from "./tripInvitationLanding";
 import { createTripInvitationPreviewHandler, tripInvitationPreviewPath, type TripInvitationPreviewReader } from "./tripInvitationPreview";
 import { tripClaimResolutionBoundary, type ClaimResolutionLog } from "./tripClaimResolutionHttp";
@@ -777,6 +779,7 @@ export type BackendDependencies = {
   accountProfileBootstrapPort?: AccountProfileBootstrapPort;
   privateAccountProfilePort?: PrivateAccountProfilePort;
   accountContactEmailPort?: ContactEmailPort;
+  accountDeletionPort?: ReturnType<typeof createAccountDeletionPort>;
   selfTripNicknamePort?: SelfTripNicknamePort;
   tripCreatePort?: TripCreatePort;
   tripMetadataPort?: TripMetadataPort;
@@ -2699,6 +2702,7 @@ export function createDevBackendHandler({
   accountProfileBootstrapPort,
   privateAccountProfilePort,
   accountContactEmailPort,
+  accountDeletionPort,
   selfTripNicknamePort,
   tripCreatePort,
   tripMetadataPort,
@@ -2850,6 +2854,10 @@ export function createDevBackendHandler({
       } else if (selfTripNicknameHttp && isSelfTripNicknamePath(url.pathname)) {
         route = "/v1/trips/:tripId/persons/:personId/self-nickname/:resource";
         response = (await selfTripNicknameHttp(request))!;
+      } else if (url.pathname === accountDeletionPath) {
+        route = accountDeletionPath;
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = await accountDeletionBoundary(request, actor.id, getBearerToken(request), accountDeletionPort);
       } else if (isAccountContactEmailPath(url.pathname)) {
         route = accountContactEmailPath;
         const actor = await authenticateNormalAccount(request, gateway);

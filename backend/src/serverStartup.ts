@@ -58,6 +58,7 @@ export function startDevBackend(
   startOptions: Pick<
     BackendDependencies,
     | "accountContactEmailPort"
+    | "accountDeletionPort"
     | "privateAccountProfilePort"
     | "tripCreatePort"
     | "tripPersonCloudCreatePort"
@@ -143,6 +144,7 @@ export function startDevBackend(
       publishableKey: environment.OTR_DEV_SUPABASE_PUBLISHABLE_KEY,
     }),
     accountContactEmailPort: startOptions.accountContactEmailPort,
+    accountDeletionPort: startOptions.accountDeletionPort,
     privateAccountProfilePort: startOptions.privateAccountProfilePort,
     captureMaterialCustody: startOptions.captureMaterialCustody,
     captureRemoteProcessing: startOptions.captureRemoteProcessing,

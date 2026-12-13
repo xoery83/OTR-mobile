@@ -529,6 +529,17 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
 
         {active ? (
           <AccountSection title={t("account.security")}>
+            {manageMethods && !adoption && process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" ? (
+              <ActionRow
+                destructive
+                icon="trash"
+                label={t("account.deletionTitle")}
+                onPress={() => {
+                  if (!busy && accountGeneration === getAccountGeneration())
+                    router.push("/account-deletion");
+                }}
+              />
+            ) : null}
             <ActionRow
               destructive
               icon="arrow.right"

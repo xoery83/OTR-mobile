@@ -98,6 +98,18 @@ AutoFill.
 
 ## Universal Import V3 interpretation profile
 
+## Account deletion request
+
+`GET /v1/account/deletion-request` returns the caller's active receipt or
+JSON null. `POST` accepts only `{"confirmed":true}`. A first submission
+requires a verified email and a normal, active Auth session created within
+five minutes. The caller and session are verified against their owning Auth
+records. A token refresh does not renew that window. One active request per
+Account preserves the original receipt and due date across devices and retries.
+The client uses GET to recover an uncertain response. Guest/anonymous sessions,
+OAuth clients and other Accounts have no authority. The endpoint exposes no
+operator commands or private email. Both operations are private/no-store.
+
 ## Directed Account acceptance
 
 The Claim preview supports the `X-OTR-Directed-Account-Accept: 1` capability
