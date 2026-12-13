@@ -365,6 +365,36 @@ Qualify other accounting history, exports and mutation routes before enabling
 Hosted retirement. Drain pre-change readers and writers before activating
 this path.
 
+## Shared identity detachment
+
+After the terminal Claim phase commits, run the detachment for the same
+admitted case, Trip and Person. The database checks the original Core revoke
+receipt and requires all former-actor journal rows on the approved hold
+inventory. An unexpected denial, active Auth session or journal row outside
+the verified Trip stops the transaction. Keep concurrent schema and
+deployment changes paused during exact target qualification and execution.
+
+The denial keeps the original UUID for existing authorization checks. A
+generated reference keeps the original Profile cascade for ordinary denial
+rows and removes only the checked subject's dependency. The Owner RLS keeps
+its existing six columns. The two new internal columns are limited to
+trusted backend roles. First-party callers already select named columns.
+
+The approved journal rows lose only the deleted actor reference. Operation
+IDs, hashes, original bodies and revision evidence remain under their holds.
+The detached receipt ID inventory is private and binds rechecks to the exact
+original case. Retry a missing response by invoking the same case after
+independent readback. Retaining the minimum required evidence and retiring it
+when eligible remain separate duties.
+
+Before the permanent Auth removal, independently recheck the complete
+identity and dependency graph, active sessions and Storage ownership. After
+removal, read back the Auth user, identity, sessions, Profile and the preserved
+Trip, denial, receipt digests, accounting history and owner/remaining-member
+access before issuing the completion notice. After a committed Auth removal,
+retain schema support for the detached denial and receipts during any runtime
+rollback.
+
 ## Qualification and remaining external gates
 
 The isolated test exercises request persistence, a resumed case, a synthetic
