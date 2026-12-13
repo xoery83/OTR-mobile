@@ -314,3 +314,31 @@ it.each(["IMPORT", "CREATE"] as const)("shows the remembered method in the %s sh
   expect(apple.props.height).toBe(52);
   expect(tree.find(node => node.props.accessibilityLabel === "account.email")?.props.value).toBe("");
 });
+
+it("offers reviewer password sign-in only on the hosted Shared DEV TestFlight form", () => {
+  const reviewButton = (options = props) =>
+    render(options).find((node) => node.props.label === "auth.reviewerPassword");
+  const hostedProps = { ...props, hosted: true };
+  expect(reviewButton(hostedProps)).toBeUndefined();
+  vi.stubEnv("EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV", "1");
+  expect(reviewButton()).toBeUndefined();
+  expect(reviewButton(hostedProps)).toBeDefined();
+});
+
+it("installs a verified reviewer password session without requesting an OTP", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV", "1");
+  const hostedProps = { ...props, hosted: true };
+  const field = (key: string) => render(hostedProps).find((node) => node.props.accessibilityLabel === key)!;
+  const button = (key: string) => render(hostedProps).find((node) => node.props.label === key)!;
+  const session = { accessToken: "access", refreshToken: "refresh", expiresAt: null, identity: { userId: "reviewer", email: "qa@example.invalid", displayName: "Reviewer" } };
+  state.verify.mockResolvedValueOnce({ status: "VERIFIED", provider: "email_password", session });
+  button("auth.reviewerPassword").props.onPress();
+  field("account.email").props.onChangeText("qa@example.invalid");
+  expect(field("account.password").props.secureTextEntry).toBe(true);
+  field("account.password").props.onChangeText("a fake password ");
+  button("account.login").props.onPress();
+  await vi.waitFor(() => expect(props.onAuthenticated).toHaveBeenCalledWith(session, 1));
+  expect(state.verify).toHaveBeenCalledWith({ provider: "email_password", email: "qa@example.invalid", password: "a fake password " });
+  expect(requestSupabaseDevEmailOtp).not.toHaveBeenCalled();
+  expect(field("account.password").props.value).toBe("");
+});
