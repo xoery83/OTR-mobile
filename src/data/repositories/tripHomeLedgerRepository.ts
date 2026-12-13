@@ -21,7 +21,7 @@ export type TripHomeLedgerSnapshot = {
   group: ReportingAggregate;
   mine: ReportingAggregate;
   expenseCount: number;
-  categories: { category: string; count: number }[];
+  categories: { category: string; count: number; totalMinor: number | null }[];
   recent: AnalysisExpense[];
 };
 
@@ -52,6 +52,10 @@ export function createTripHomeLedgerRepository(
                 const query = { journeyId: tripId, memberId };
                 const group = await reporting.summarize({ ...query, scope: "GROUP" });
                 const mine = await reporting.summarize({ ...query, scope: "MINE" });
+                const categoryTotals = new Map(
+                  (await reporting.analyze({ ...query, scope: "GROUP" }, "CATEGORY"))
+                    .map(({ key, totalMinor }) => [key, totalMinor]),
+                );
                 const expenses = [
                   ...new Map(dataset.expenses.map((item) => [item.id, item])).values(),
                 ];
@@ -66,7 +70,11 @@ export function createTripHomeLedgerRepository(
                   mine,
                   expenseCount: expenses.length,
                   categories: [...counts]
-                    .map(([category, count]) => ({ category, count }))
+                    .map(([category, count]) => ({
+                      category,
+                      count,
+                      totalMinor: categoryTotals.get(category) ?? null,
+                    }))
                     .sort(
                       (a, b) => b.count - a.count || a.category.localeCompare(b.category),
                     ),

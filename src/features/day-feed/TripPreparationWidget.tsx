@@ -133,7 +133,7 @@ export function TripPreparationWidget({
               <View key={family} style={styles.count}>
                 <AppIcon name={icons[family]} size={22} color={colors.textSecondary} />
                 <Text style={styles.metric}>{formatUiNumber(count)}</Text>
-                <Text style={styles.meta}>{copy.families[family]}</Text>
+                <Text style={styles.countLabel}>{copy.families[family]}</Text>
               </View>
             ))}
           </View>
@@ -160,7 +160,12 @@ export function TripPreparationWidget({
                       size={22}
                     />
                     <View style={styles.itemText}>
-                      <Text style={styles.row} numberOfLines={2}>
+                      <Text
+                        style={styles.row}
+                        numberOfLines={2}
+                        lineBreakStrategyIOS="push-out"
+                        textBreakStrategy="balanced"
+                      >
                         {String(item.title)}
                       </Text>
                       <Text style={styles.meta} numberOfLines={1}>
@@ -224,14 +229,20 @@ const createStyles = (c: UiColors) =>
       borderRadius: visual.radius.control,
       backgroundColor: c.surface,
     },
-    counts: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.section },
-    count: { alignItems: "center", gap: 4, flexBasis: "28%", flexGrow: 1 },
+    counts: { flexDirection: "row", flexWrap: "wrap", rowGap: visual.space.card },
+    count: {
+      width: "33.3333%",
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: visual.space.heading / 2,
+    },
+    countLabel: { ...visual.type.meta, color: c.textSecondary, textAlign: "center" },
     recent: { gap: visual.space.heading },
     item: {
       minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
-      gap: visual.space.card,
+      gap: visual.space.heading,
       paddingVertical: visual.space.heading,
     },
     itemText: { flex: 1, gap: visual.space.heading },

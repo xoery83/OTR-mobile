@@ -1,6 +1,7 @@
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useIsFocused, useRoute } from "expo-router/react-navigation";
 import { useSyncExternalStore } from "react";
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
@@ -36,8 +37,15 @@ export default function TripMembersDirectedInviteRoute() {
   const tripId = canReturn && focused && !exitPending && entry?.onInvitePerson &&
     person?.connection === "NOT_CONNECTED" && !person.isCurrentActor && !person.localState
     ? entry.tripId : undefined;
+  const presentation = tripId && person && entry?.accountId ? {
+    context: { accountId: entry.accountId, tripId, generation: getAccountGeneration() },
+    person,
+    tripName: entry.tripName,
+  } : undefined;
   return (
-    <SheetRoutePanel title={t("people.directedInvite.title")} ownsScroll
+    <SheetRoutePanel title={person?.displayName
+      ? t("people.targetedInvite.title", { name: person.displayName })
+      : t("people.targetedInvite.genericTitle")} ownsScroll
       onBack={canReturn ? () => {
         const state = owningStack();
         if (state && navigation.isFocused())
@@ -45,12 +53,7 @@ export default function TripMembersDirectedInviteRoute() {
       } : undefined}>
       {tripId
         ? <DirectedInviteFlow key={JSON.stringify([invocation, rosterKey, tripId, personId])}
-          tripId={tripId} personId={personId}
-          onShareTripLink={() => {
-            if (owningStack() && navigation.isFocused() && !exitPending &&
-                tripMembersInvocations.read(invocation)?.onInvitePerson)
-              router.replace({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
-          }} />
+          tripId={tripId} personId={personId} presentation={presentation} />
         : <UiSection><UiText>{t("people.directedInvite.unavailable")}</UiText></UiSection>}
     </SheetRoutePanel>
   );

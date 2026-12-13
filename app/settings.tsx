@@ -24,6 +24,8 @@ import { systemMessage } from "@/ui/domainLabels";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -83,7 +85,8 @@ export default function SettingsRoute() {
   } | null>(null);
   const summary = account?.generation === generation ? account.summary : null;
   const kind = summary?.kind;
-  const developer = process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" && kind === "ACCOUNT";
+  const developer = process.env.EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV !== "1" &&
+    process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" && kind === "ACCOUNT";
   const accountName = summary?.name || t(
     kind === "SIGNED_OUT" ? "navigation.signIn" : "common.currentAccount",
   );
@@ -230,6 +233,16 @@ export default function SettingsRoute() {
           icon="arrow.triangle.2.circlepath"
           label={t("navigation.dataSync")}
           onPress={() => router.push("/data-sync")}
+        />
+        <SettingRow
+          divider
+          icon="hand.raised"
+          label={t("settings.privacyPolicy")}
+          onPress={() => {
+            void Linking.openURL("https://www.xoery.art/privacy/").catch(() =>
+              Alert.alert(t("settings.privacyPolicyUnavailable")),
+            );
+          }}
         />
       </View>
       {developer ? (

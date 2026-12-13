@@ -227,6 +227,17 @@ it("registers the row for a held move while preserving ordinary tap focus", () =
   target.onPress();
   expect(onDepth).toHaveBeenCalledOnce();
 });
+it("Focus has independent single-tap actions for collapse and immersive detail", () => {
+  const props = { event: event(), depth: "F" as const, onDepth: vi.fn() };
+  renderToStaticMarkup(createElement(P1Row, props));
+
+  state.nodes.find((entry) => entry.onPressIn).onPress();
+  expect(props.onDepth).toHaveBeenCalledExactlyOnceWith("B");
+
+  props.onDepth.mockClear();
+  node("Open place details").onPress();
+  expect(props.onDepth).toHaveBeenCalledExactlyOnceWith("I");
+});
 it("Immersive hides link expense without a callback and disables unavailable add actions", () => {
   const addExpense = vi.fn();
   const html = renderToStaticMarkup(

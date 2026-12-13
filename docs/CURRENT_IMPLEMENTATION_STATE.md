@@ -1,3 +1,30 @@
+## TestFlight external beta preparation — 13 December 2026 NZDT
+
+The separate TestFlight checkout stays on the production iOS app identity and
+targets only Sydney Shared DEV. Its public configuration check, TypeScript,
+UI Guard, Native generation and Pods installation passed. Settings includes
+the bilingual privacy-policy entry. The Owner-confirmed bilingual privacy policy is live at
+https://www.xoery.art/privacy/ and its public PDF was independently read back.
+A working review-only sign-in remains open. Account settings
+has local removal and sign-out. [Manual beta account deletion](ops/testflight-shared-dev/account-deletion-beta.md) is an
+external-review follow-up. Signing, upload and internal testing proceed
+independently. Device Hub verified that 1083 shows the old Person invitation
+picker. The follow-up build sources now include the latest Native QA invitation,
+TripHome, DayFeed, Expense FX and Immersive work and the email alignment fix.
+TypeScript, UI Guard and 110 targeted tests passed. Local 1084 archive,
+IPA export and signing readback passed. Upload and physical readback remain open.
+
+App Store Connect created Trip.XO App ID 6846635054. Verified Apple
+Distribution IPA and Xcode upload of 0.1.0 (1083) passed. Processing completed
+and Trip.XO Internal shows one assigned build. The Owner completed iPad
+TestFlight installation. CoreDevice verified the 1083 process and the Owner
+confirmed restoration of the original account and Nelson Tour. The travel
+iPhone remains QA1082. Clean installation and synthetic on-device invitation,
+cross-account sync and expense acceptance remain separate. No external
+review, public release or Shared DEV deployment was executed.
+See the [TestFlight packet](ops/testflight-shared-dev/README.md).
+
+
 ## Production MCP authorization lifetime
 
 The opt-in production candidate uses 15-minute access tokens, 30-day rotating

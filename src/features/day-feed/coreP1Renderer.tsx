@@ -32,9 +32,14 @@ export function createCoreP1Renderer(
     );
     const participation: P1ReadFacts["participation"] =
       mode === "WHOLE_GROUP" || mode === "SELF"
-        ? { mode }
+        ? {
+            mode,
+            ...(mode === "SELF" && typeof item.participation.selfPersonId === "string"
+              ? { selfPersonId: item.participation.selfPersonId, tripId: projection.tripId }
+              : {}),
+          }
         : mode === "SELECTED_MEMBERS" && personIds.length
-          ? { mode, personIds }
+          ? { mode, personIds, tripId: projection.tripId }
           : undefined;
     facts[item.itemId] = {
       itemId: item.itemId,

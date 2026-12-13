@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { router, useNavigation } from "expo-router";
-import { Alert, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { router, useFocusEffect, useNavigation } from "expo-router";
+import { StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
 import type { AddTravelerInput } from "@/features/people/AddTravelerSheet";
 import { PersonAvatar, PersonIdentity, PersonRow } from "@/features/people/PersonRow";
-import { readObservedOutgoingPersonInvitations, subscribeOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
-import { executeOutgoingPersonInvitation, type OutgoingPersonInvite } from "@/features/people/useOutgoingPersonInvitations";
+import { hydrateOutgoingPersonInvitations, readObservedOutgoingPersonInvitations, subscribeOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
+import { type OutgoingPersonInvite } from "@/features/people/useOutgoingPersonInvitations";
 import { hydrateTripInvitationReviews, readTripInvitationReviews, subscribeTripInvitationReviews } from "@/features/people/tripInvitationReviewProjection";
 import { useCachedTripInvitationState } from "@/features/people/useCachedTripInvitation";
 import { UiButton, UiText } from "@/ui/controls";
@@ -17,6 +17,7 @@ import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
+import { rememberTargetedInvitePresentation } from "@/features/people/targetedInvitePresentation";
 import { TripHomeWidgetActions } from "./TripHomeWidgetActions";
 import type { TripHomeWidget } from "./TripHomeWidgetHost";
 
@@ -25,6 +26,7 @@ type Person = Roster["people"][number];
 type Section = "members" | "invitation" | "add";
 type Props = {
   tripId: string | null;
+  tripName?: string;
   generation: number;
   eligible: boolean;
   past?: boolean;
@@ -53,7 +55,7 @@ function invitationFor(personId: string, invites: readonly OutgoingPersonInvite[
 }
 
 export function useTripHomeMembersWidget({
-  tripId, generation, eligible, past = false, setup, setupReady, showInvitation, now, recentAddAt, onSetup, onAddTraveler,
+  tripId, tripName, generation, eligible, past = false, setup, setupReady, showInvitation, now, recentAddAt, onSetup, onAddTraveler,
 }: Props): TripHomeWidget | null | undefined {
   useUiLocale();
   const navigation = useNavigation();
@@ -66,6 +68,17 @@ export function useTripHomeMembersWidget({
   const scope = roster ? JSON.stringify([tripId, context?.accountId, generation]) : null;
   const [opened, setOpened] = useState<{ scope: string; section: Section } | null>(null);
   const canManageInvitations = showInvitation && roster?.canManageTravelers === true;
+  const accountId = context?.accountId;
+  const hasInviteTargets = !!roster?.people.some(canInvitePerson);
+  useFocusEffect(useCallback(() => {
+    if (!canManageInvitations || past || !hasInviteTargets || !tripId || !accountId) return;
+    let active = true;
+    void hydrateOutgoingPersonInvitations(
+      { accountId, tripId, generation },
+      () => active,
+    ).catch(() => {});
+    return () => { active = false; };
+  }, [accountId, canManageInvitations, generation, hasInviteTargets, past, tripId]));
   const canReview = canManageInvitations;
   useEffect(() => {
     if (!canReview || !context) return;
@@ -87,35 +100,19 @@ export function useTripHomeMembersWidget({
     )),
   };
   const current = useRef<typeof frame | null>(null);
-  const sharing = useRef(false);
   useLayoutEffect(() => {
     current.current = frame;
     return () => { current.current = null; };
   });
   if (!roster || !scope || !tripId) return withinScope && !setupReady ? undefined : null;
   const isCurrent = () => current.current?.scope === scope && navigation.isFocused() && getAccountGeneration() === generation;
-  const invitePerson = (personId: string, shortcut = false) => {
+  const invitePerson = (personId: string) => {
     const latest = current.current;
-    if (latest?.scope !== scope || !latest.roster || !latest.canManageInvitations ||
-        getAccountGeneration() !== generation) return;
+    if (!isCurrent() || latest?.scope !== scope || !latest.roster || !latest.canManageInvitations ||
+        latest.past || !context) return;
     const person = latest.roster.people.find(row => row.personId === personId);
     if (!person || !canInvitePerson(person)) return;
-    if (shortcut) {
-      const observed = readObservedOutgoingPersonInvitations(context);
-      if (!isCurrent() || latest.past || !observed) return;
-      const invitation = invitationFor(personId, observed, Date.now(), latest.roster.canManageLinkedMembers === true);
-      if (!invitation) return;
-      if (invitation.live) {
-        if (sharing.current) return;
-        sharing.current = true;
-        void executeOutgoingPersonInvitation(tripId, invitation.live, "SHARE", () =>
-          isCurrent() && current.current?.canManageInvitations === true,
-        ).catch(() => {
-          if (isCurrent()) Alert.alert(t("people.tripLink.shareFailed"));
-        }).finally(() => { sharing.current = false; });
-        return;
-      }
-    }
+    rememberTargetedInvitePresentation({ context, person, tripName });
     router.push({ pathname: "/directed-invite", params: { tripId, personId } });
   };
   const open = (section: Section) => {
@@ -158,8 +155,8 @@ export function useTripHomeMembersWidget({
           onOpenMembers={() => open("members")}
           onOpenAdd={!past && frame.onAddTraveler ? () => open("add") : undefined}
           onOpenInvitation={!past && (!showInvitation || frame.canOpenInvitation) ? openInvitation : undefined}
-          onInvitePerson={canManageInvitations && !past ? personId => invitePerson(personId, true) : undefined} />
-        <TripMembersSheet visible={visible} tripId={tripId} members={visible ? roster : null}
+          onInvitePerson={canManageInvitations && !past ? invitePerson : undefined} />
+        <TripMembersSheet visible={visible} tripId={tripId} tripName={tripName} members={visible ? roster : null}
           accountId={showInvitation ? context?.accountId : undefined}
           initialSection={visible && opened.section !== "members" ? opened.section : undefined}
           onClose={() => setOpened(value => value?.scope === scope ? null : value)} onSetup={onSetup}
@@ -279,9 +276,9 @@ function TripHomeMembersContent({
             <View key={person.personId} style={styles.person}>
               <PersonIdentity person={{ ...person, displayName: name(person), invitation: invitation.status }} wrap />
               <UiButton size="compact" variant="secondary"
-                label={t(invitation.status === "PENDING" ? "tripHome.members.share" : invitation.status === "EXPIRED"
+                label={t(invitation.status === "PENDING" ? "people.targetedInvite.view" : invitation.status === "EXPIRED"
                   ? "tripHome.members.inviteAgain" : "tripMembers.invite")}
-                accessibilityLabel={t(invitation.status === "PENDING" ? "tripHome.members.sharePerson"
+                accessibilityLabel={t(invitation.status === "PENDING" ? "people.targetedInvite.viewPerson"
                   : invitation.status === "EXPIRED" ? "tripHome.members.invitePersonAgain" : "tripHome.members.invitePerson", { name: name(person) })}
                 onPress={() => onInvitePerson?.(person.personId)} />
             </View>

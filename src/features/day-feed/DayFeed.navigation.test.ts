@@ -32,6 +32,17 @@ vi.mock("react", async (original) => ({
       },
     ];
   },
+  useMemo: <T,>(compute: () => T, dependencies: readonly unknown[]) => {
+    const i = state.cursor++;
+    const previous = state.hooks[i] as { dependencies: readonly unknown[]; value: T } | undefined;
+    if (!previous || dependencies.length !== previous.dependencies.length ||
+        dependencies.some((dependency, index) => !Object.is(dependency, previous.dependencies[index]))) {
+      const value = compute();
+      state.hooks[i] = { dependencies, value };
+      return value;
+    }
+    return previous.value;
+  },
   useRef: (initial: any) => (state.refs[state.refCursor++] ??= { current: initial }),
 }));
 vi.mock("react-native", () => {
@@ -589,7 +600,23 @@ it("rejects explicit Floating on legacy accepted projection without dropping it 
   ).toThrow("DAY_ZONE_INVALID");
 });
 
-it("accepted Core P1 richer detail delegates to the owning preview without losing Day focus", () => {
+it("reuses the cached date queries through Focus changes and parent presentation updates", () => {
+  const dates = Array.from({ length: 30 }, (_, i) =>
+    new Date(Date.parse(syntheticDate) + i * 86_400_000).toISOString().slice(0, 10),
+  );
+  const query = vi.fn((date: string, zone: string) => itemsForLocalDate(fixture.day, date, zone));
+  const props = { dates, query };
+  const p1 = () => state.nodes.find((p) => p.event?.id === fixture.before.id);
+  render(props);
+  const initialQueries = query.mock.calls.length;
+  p1().onDepth("F");
+  expect(render(props)).toContain(`${fixture.before.id}:F`);
+  p1().onDepth("B");
+  expect(render({ ...props, presentation: {} })).toContain(`${fixture.before.id}:B`);
+  expect(query.mock.calls.length - initialQueries).toBe(0);
+});
+
+it("accepted Core P1 collapses and opens richer detail without restarting scroll restoration", () => {
   const open = vi.fn();
   const props = {
     projection: {
@@ -599,17 +626,25 @@ it("accepted Core P1 richer detail delegates to the owning preview without losin
       flightFacts: {},
       query: (date: string, zone: string) => itemsForLocalDate(fixture.day, date, zone),
     },
+    dates: [syntheticDate],
     onOpenAcceptedP1: open,
   };
+  const p1 = () => state.nodes.find((p) => p.event?.id === fixture.before.id);
   render(props);
-  state.nodes
-    .find((p) => p.event?.id === fixture.before.id && p.depth === "B")
-    .onDepth("F");
+  const layoutRevision = state.window.layoutRevision;
+  expect(p1().depth).toBe("B");
+  p1().onDepth("F");
   render(props);
-  state.nodes
-    .find((p) => p.event?.id === fixture.before.id && p.depth === "F")
-    .onDepth("I");
-  expect(open).toHaveBeenCalledWith(fixture.before.id, 4);
+  expect(p1().depth).toBe("F");
+  expect(state.window.layoutRevision).toBe(layoutRevision);
+  p1().onDepth("B");
+  render(props);
+  expect(p1().depth).toBe("B");
+  expect(state.window.layoutRevision).toBe(layoutRevision);
+  p1().onDepth("F");
+  render(props);
+  p1().onDepth("I");
+  expect(open).toHaveBeenCalledExactlyOnceWith(fixture.before.id, 4);
   expect(render(props)).toContain(`${fixture.before.id}:F`);
   expect(state.nodes.some((p) => p.depth === "I")).toBe(false);
 });

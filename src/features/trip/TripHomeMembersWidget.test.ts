@@ -7,7 +7,7 @@ import {
   readTripInvitationReviews,
   tripInvitationReviewVersion,
 } from "@/features/people/tripInvitationReviewProjection";
-import { publishObservedOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
+import { publishObservedOutgoingPersonInvitations, readObservedOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
 import { useTripHomeMembersWidget } from "./TripHomeMembersWidget";
 import TripMembersSheetIndex from "../../../app/trip-members-sheet/index";
 import TripMembersDirectedInviteRoute from "../../../app/trip-members-sheet/direct-invite";
@@ -26,7 +26,8 @@ const state = vi.hoisted(() => ({
   rosterKey: "people-route-key",
   dispatch: vi.fn(),
   predecessor: "people-route-key",
-  focusEffect: undefined as (() => void) | undefined,
+  focusEffects: [] as (() => (() => void) | undefined)[],
+  outgoing: vi.fn(),
   issuedAt: undefined as number | undefined,
   executeInvite: vi.fn(async () => {}),
 }));
@@ -53,7 +54,7 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => state.directRoute
     ? { invocation: state.invocation, rosterKey: state.rosterKey, personId: "unlinked0", tripId: "injected" }
     : { invocation: state.invocation },
-  useFocusEffect: (fn: () => void) => { state.focusEffect = fn; },
+  useFocusEffect: (fn: () => (() => void) | undefined) => { state.focusEffects.push(fn); },
 }));
 vi.mock("expo-router/react-navigation", () => ({
   useRoute: () => ({ key: state.directRoute ? "direct-invite-key" : "people-route-key" }),
@@ -76,6 +77,10 @@ vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
 }));
 vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
+vi.mock("@/data/auth/authRepository", () => ({
+  requireAdoptedUserId: async () => "a",
+  readNativeDirectedInvitePorts: async () => ({ reader: { outgoing: state.outgoing } }),
+}));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: (fn: () => void) => { state.generationChanged = fn; },
@@ -124,6 +129,7 @@ function render(input: Parameters<typeof useTripHomeMembersWidget>[0]) {
   const Probe = () => { widget = useTripHomeMembersWidget(input); return widget?.content; };
   state.cursor = 0;
   state.buttons.clear();
+  state.focusEffects = [];
   const html = renderToStaticMarkup(createElement(Probe));
   return { widget, html };
 }
@@ -142,6 +148,8 @@ beforeEach(() => {
   state.dispatch.mockClear();
   state.push.mockClear();
   state.executeInvite.mockClear();
+  state.outgoing.mockReset();
+  state.outgoing.mockResolvedValue({ invitations: [] });
 });
 
 it("loads the directed invite only within the owning focused roster and derives Trip from that roster", () => {
@@ -183,7 +191,12 @@ it("opens the stable invitation shortcut once and records its focused roster pre
   state.invocation = tripMembersInvocations.stage({
     visible: true, tripId: "t", members: null, onClose: () => {}, initialSection: "invitation",
   });
-  const draw = () => { state.cursor = 0; TripMembersSheetIndex(); state.focusEffect?.(); };
+  const draw = () => {
+    state.cursor = 0;
+    state.focusEffects = [];
+    TripMembersSheetIndex();
+    state.focusEffects.forEach(effect => effect());
+  };
   draw();
   expect(state.push).not.toHaveBeenCalled();
   state.cached = true;
@@ -214,6 +227,51 @@ it("waits for scoped local setup and shows at most three unjoined people and fiv
   expect(html).toContain("+6");
   state.buttons.get("Invite Other0")?.();
   expect(state.push).toHaveBeenCalledWith({ pathname: "/directed-invite", params: { tripId: "t", personId: "unlinked0" } });
+});
+
+it("loads direct invitation rows from the first Home focus without opening the roster", async () => {
+  const input = props();
+  expect(render(input).html).not.toContain("Not invited");
+  const stop = state.focusEffects[0]();
+  await vi.waitFor(() =>
+    expect(readObservedOutgoingPersonInvitations(input.setup.context)).toEqual([]),
+  );
+  expect(state.outgoing).toHaveBeenCalledExactlyOnceWith(input.setup.context);
+  expect(render(input).html).toContain("Other0");
+  expect(state.buttons.has("Invite Other0")).toBe(true);
+  expect(state.push).not.toHaveBeenCalled();
+  await state.focusEffects[0]();
+  expect(state.outgoing).toHaveBeenCalledTimes(1);
+  stop?.();
+});
+
+it("ignores a Home read superseded by the latest observed invitation state", async () => {
+  const input = props();
+  let finish!: (value: { invitations: [] }) => void;
+  state.outgoing.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  render(input);
+  const stop = state.focusEffects[0]();
+  await vi.waitFor(() => expect(state.outgoing).toHaveBeenCalledTimes(1));
+
+  const pending = { personId: "unlinked0", inviteId: "i0", status: "PENDING" as const,
+    expiresAt: "2040-12-07T00:00:00Z", canCancel: true };
+  publishObservedOutgoingPersonInvitations(input.setup.context, [pending]);
+  finish({ invitations: [] });
+  await Promise.resolve();
+
+  expect(readObservedOutgoingPersonInvitations(input.setup.context)).toEqual([pending]);
+  stop?.();
+});
+
+it("keeps unconfirmed invitations hidden after a failed Home read", async () => {
+  const input = props();
+  state.outgoing.mockRejectedValue(new Error("OFFLINE"));
+  render(input);
+  const stop = state.focusEffects[0]();
+  await vi.waitFor(() => expect(state.outgoing).toHaveBeenCalledTimes(1));
+  expect(readObservedOutgoingPersonInvitations(input.setup.context)).toBeUndefined();
+  expect(render(input).html).not.toContain("Not invited");
+  stop?.();
 });
 
 it("starts existing stable invitation through People and closes stale exact person actions", () => {
@@ -315,7 +373,7 @@ it("shows the self-only setup, opens Add directly, and routes only the explicit 
   expect(state.push).toHaveBeenCalledExactlyOnceWith("/foundation");
 });
 
-it("reuses the exact pending Share action, shows expired invitations, and hides shortcuts when a review is pending", () => {
+it("opens the targeted page for a pending invitation, shows expiry, and prioritizes reviews", () => {
   const input = props(), context = input.setup.context;
   const pending = { personId: "unlinked0", inviteId: "i0", status: "PENDING" as const,
     expiresAt: "2040-12-07T00:00:00Z", canCancel: true };
@@ -325,14 +383,15 @@ it("reuses the exact pending Share action, shows expired invitations, and hides 
   const { html } = render(input);
   expect(html).toContain("Invitation pending");
   expect(html).toContain("Invitation expired");
-  state.buttons.get("Share invitation for Other0")?.();
-  expect(state.executeInvite).toHaveBeenCalledExactlyOnceWith("t", pending, "SHARE", expect.any(Function));
+  state.buttons.get("View invitation for Other0")?.();
+  expect(state.push).toHaveBeenLastCalledWith({ pathname: "/directed-invite", params: { tripId: "t", personId: "unlinked0" } });
+  expect(state.executeInvite).not.toHaveBeenCalled();
   state.buttons.get("Invite Other1 again")?.();
   expect(state.push).toHaveBeenCalledWith({ pathname: "/directed-invite", params: { tripId: "t", personId: "unlinked1" } });
   publishTripInvitationReviews(context, tripInvitationReviewVersion(context), [{ requestId: "r", expiresAt: now + 1_000 }]);
   render(input);
   expect(state.buttons.has("Review requests")).toBe(true);
-  expect(state.buttons.has("Share invitation for Other0")).toBe(false);
+  expect(state.buttons.has("View invitation for Other0")).toBe(false);
 });
 
 it("shows legal Travelers and historical Trips without proactive management or invitation shortcuts", () => {

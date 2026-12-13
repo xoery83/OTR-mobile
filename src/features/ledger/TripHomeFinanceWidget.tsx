@@ -14,15 +14,17 @@ import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledg
 import type { TripHomeWidgetSignal } from "@/features/trip/tripHomeWidgetOrder";
 import type { TripHomeWidget } from "@/features/trip/TripHomeWidgetHost";
 import { TripHomeWidgetActions } from "@/features/trip/TripHomeWidgetActions";
-import { UiText } from "@/ui/controls";
+import { AppIcon } from "@/components/AppIcon";
+import { UiButton, UiText } from "@/ui/controls";
 import { categoryLabel } from "@/ui/domainLabels";
-import { t } from "@/ui/locale";
+import { formatUiDate, formatUiPercent, t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
-import { useThemedStyles } from "@/ui/theme";
+import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 import { createLatestRequest } from "./latestRequest";
 import { MoneyText } from "./MoneyText";
+import { formatExpenseCount } from "./searchFilters";
 import {
   readSharedSettlementProjection,
   readSavedSettlementProjection,
@@ -141,8 +143,10 @@ export function TripHomeFinanceWidget({
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
+  const { accent } = useUiTheme();
   const { fontScale } = useWindowDimensions();
   const { journey, group, mine } = data;
+  const stackMetrics = fontScale >= 1.6;
   const open = (href: Href) => {
     try {
       assertAccountRequestGeneration(data.context);
@@ -158,15 +162,12 @@ export function TripHomeFinanceWidget({
     });
   return (
     <View style={styles.content}>
-      <View style={styles.metrics}>
+      <View style={[styles.metrics, stackMetrics && styles.stackedMetrics]}>
         {[
-          { label: t("ui.groupSpending"), summary: group },
-          { label: t("ui.mySpending"), summary: mine },
-        ].map(({ label, summary }) => (
-          <View
-            key={label}
-            style={[styles.metric, fontScale > 1 && { flexBasis: "100%" }]}
-          >
+          { label: t("ui.mySpending"), summary: mine, personal: true },
+          { label: t("ui.groupSpending"), summary: group, personal: false },
+        ].map(({ label, summary, personal }) => (
+          <View key={label} style={styles.metric}>
             <UiText style={styles.secondary}>{label}</UiText>
             {summary.expenseCount ? (
               <MoneyText
@@ -174,12 +175,19 @@ export function TripHomeFinanceWidget({
                 currency={journey.settlementCurrency}
                 scale={journey.settlementScale}
                 variant="headline"
+                style={personal ? styles.personalAmount : undefined}
               />
             ) : (
               <UiText style={styles.body}>{t("ui.spendingTotalUnavailable")}</UiText>
             )}
           </View>
         ))}
+      </View>
+      <View style={styles.summaryMeta}>
+        <UiText style={styles.secondary}>
+          {t("tripHome.finance.expenseCount", { count: formatExpenseCount(data.expenseCount) })}
+        </UiText>
+        <UiText style={styles.secondary}>{journey.settlementCurrency}</UiText>
       </View>
       {group.expenseCount < data.expenseCount ? (
         <UiText style={styles.secondary}>
@@ -196,40 +204,80 @@ export function TripHomeFinanceWidget({
       {group.openConflictCount ? (
         <UiText style={styles.secondary}>{t("ui.changesNeedReview")}</UiText>
       ) : null}
-      {data.categories.map(({ category }) => (
-        <View key={category} style={styles.category}>
-          <UiText style={styles.body}>{categoryLabel(category)}</UiText>
+      {data.categories.length ? (
+        <View style={styles.categories}>
+          {data.categories.map(({ category, count, totalMinor }) => (
+            <View key={category} style={styles.category}>
+              <UiText style={styles.categoryName}>{categoryLabel(category)}</UiText>
+              {totalMinor === null ? (
+                <UiText style={styles.categoryFallback}>{formatExpenseCount(count)}</UiText>
+              ) : (
+                <MoneyText
+                  minor={totalMinor}
+                  currency={journey.settlementCurrency}
+                  scale={journey.settlementScale}
+                  variant="standard"
+                  style={styles.categoryAmount}
+                />
+              )}
+              <UiText style={styles.percentage}>
+                {totalMinor !== null && group.expenseCount > 0 && group.totalMinor > 0
+                  ? formatUiPercent(totalMinor / group.totalMinor)
+                  : null}
+              </UiText>
+            </View>
+          ))}
         </View>
-      ))}
+      ) : null}
       {lifecycle !== "Past" && data.recent.length ? (
         <View style={styles.section}>
-          <UiText style={styles.heading}>{t("ledger.recentExpenses")}</UiText>
-          {data.recent.map((expense) => (
-            <Pressable
-              key={expense.id}
-              accessibilityRole="button"
-              onPress={() =>
-                open({
-                  pathname: "/trip-expense/[id]",
-                  params: { id: expense.id },
+          <View style={styles.sectionHeader}>
+            <UiText accessibilityRole="header" style={styles.heading}>{t("ledger.recentExpenses")}</UiText>
+            <UiButton
+              label={t("tripHome.finance.all")}
+              accessibilityLabel={t("ui.viewAll")}
+              variant="text"
+              size="compact"
+              icon={<AppIcon name="chevron.right" size={14} color={accent} />}
+              onPress={openSpending}
+            />
+          </View>
+          {data.recent.map((expense, index) => {
+            const day = expense.economicDate ?? expense.occurredAt.slice(0, 10);
+            const date = new Date(day + "T00:00:00Z");
+            const category = categoryLabel(expense.category);
+            const metadata = Number.isFinite(date.getTime())
+              ? t("tripHome.finance.recentMetadata", {
+                  category,
+                  date: formatUiDate(date, { timeZone: "UTC", month: "short", day: "numeric" }),
                 })
-              }
-              style={styles.recentRow}
-            >
-              <View style={[styles.recentTitle, fontScale > 1 && { flexBasis: "100%" }]}>
-                <UiText style={styles.body}>{expense.title}</UiText>
-                <UiText style={styles.secondary}>
-                  {categoryLabel(expense.category)}
-                </UiText>
-              </View>
-              <MoneyText
-                minor={expense.originalMinor}
-                currency={expense.originalCurrency}
-                scale={expense.originalScale}
-                variant="standard"
-              />
-            </Pressable>
-          ))}
+              : category;
+            return (
+              <Pressable
+                key={expense.id}
+                accessibilityRole="button"
+                onPress={() =>
+                  open({
+                    pathname: "/trip-expense/[id]",
+                    params: { id: expense.id },
+                  })
+                }
+                style={[styles.recentRow, index > 0 && styles.recentDivider]}
+              >
+                <View style={styles.recentTitle}>
+                  <UiText style={styles.body}>{expense.title}</UiText>
+                  <UiText style={styles.secondary}>{metadata}</UiText>
+                </View>
+                <MoneyText
+                  minor={expense.originalMinor}
+                  currency={expense.originalCurrency}
+                  scale={expense.originalScale}
+                  variant="standard"
+                  style={styles.recentAmount}
+                />
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
       {lifecycle === "Past" && data.settlement ? (
@@ -296,23 +344,40 @@ const createStyles = (colors: UiColors) =>
     content: { gap: visual.space.card },
     actions: { paddingTop: visual.space.card },
     section: { gap: visual.space.heading },
-    metrics: { gap: visual.space.card, flexDirection: "row", flexWrap: "wrap" },
-    metric: { gap: visual.space.heading, minWidth: 0, flexBasis: "45%", flexGrow: 1 },
+    sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: visual.space.heading },
+    metrics: { gap: visual.space.card, flexDirection: "row" },
+    stackedMetrics: { flexDirection: "column" },
+    metric: { gap: visual.space.heading, minWidth: 0, flex: 1 },
+    personalAmount: { color: colors.accent },
+    summaryMeta: { flexDirection: "row", justifyContent: "space-between", gap: visual.space.card },
+    categories: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.separator,
+      paddingVertical: visual.space.heading,
+    },
+    category: {
+      minHeight: 40,
+      gap: visual.space.heading,
+      flexDirection: "row",
+      alignItems: "center",
+      paddingVertical: 4,
+    },
+    categoryName: { ...visual.type.row, color: colors.textPrimary, flex: 1, minWidth: 0 },
+    categoryAmount: { width: "44%", textAlign: "right" },
+    categoryFallback: { ...visual.type.meta, color: colors.textSecondary, width: "44%", textAlign: "right" },
+    percentage: { ...visual.type.percent, color: colors.textSecondary, width: "21%", textAlign: "right" },
     recentRow: {
       minHeight: 44,
       gap: visual.space.heading,
       flexDirection: "row",
-      flexWrap: "wrap",
-      alignItems: "center",
+      alignItems: "flex-start",
+      paddingVertical: visual.space.row,
     },
-    recentTitle: { flexBasis: "55%", flexGrow: 1 },
-    heading: { ...visual.type.eyebrow, color: colors.textSecondary },
+    recentDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
+    recentTitle: { flex: 1, minWidth: 0, gap: 3 },
+    recentAmount: { maxWidth: "45%", textAlign: "right" },
+    heading: { ...visual.type.section, color: colors.textPrimary, flexShrink: 1 },
     body: { ...visual.type.row, color: colors.textPrimary, flexShrink: 1 },
     secondary: { ...visual.type.meta, color: colors.textSecondary, flexShrink: 1 },
-    category: {
-      gap: visual.space.heading,
-      flexDirection: "row",
-      flexWrap: "wrap",
-      justifyContent: "space-between",
-    },
   });

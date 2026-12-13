@@ -4,12 +4,12 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import { Keyboard, StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
-import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { HostedConfirmExpenseDate } from "@/features/ledger/ConfirmExpenseDateScreen";
 import { CurrencyPicker } from "@/features/ledger/CurrencyPicker";
 import { ExpenseSharingSheet } from "@/features/ledger/ExpenseSharingSheet";
 import { ExpenseCategoryPicker } from "@/features/ledger/ExpenseCategoryPicker";
-import { completeLedgerCurrencySheet, readLedgerCurrencySheet, releaseLedgerCurrencySheet, type LedgerCurrencyChoice } from "@/features/ledger/ledgerCurrencySheet";
+import { completeLedgerCurrencySheet, readLedgerCurrencySheet, releaseLedgerCurrencySheet, subscribeLedgerCurrencySheet, type LedgerCurrencyChoice } from "@/features/ledger/ledgerCurrencySheet";
+import { UiEmptyMessage } from "@/ui/controls";
 import { UiChoiceChip, UiDatePicker } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -17,9 +17,14 @@ import { visual } from "@/ui/visual";
 
 export default function LedgerCurrencyPickerRoute() {
   useUiLocale();
-  useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
-  const { invocation } = useLocalSearchParams<{ invocation?: string }>();
-  const picker = readLedgerCurrencySheet(invocation);
+  const { invocation, presentation } = useLocalSearchParams<{
+    invocation?: string;
+    presentation?: string;
+  }>();
+  const picker = useSyncExternalStore(
+    subscribeLedgerCurrencySheet,
+    () => readLedgerCurrencySheet(invocation),
+  );
   const [date, setDate] = useState(() => picker?.kind === "date" ? picker.initial : new Date());
   const { requestCloseWithAction, isExitPending, exitPending } = useSheetMotion();
   useEffect(() => () => {
@@ -32,26 +37,33 @@ export default function LedgerCurrencyPickerRoute() {
     requestCloseWithAction(() => completeLedgerCurrencySheet(invocation, picker, apply));
   }
 
-  const title = t(picker?.titleKey ?? "currencySettings.copy31");
-  if (picker?.kind === "confirm-date") {
+  if (!picker) {
+    return (
+      <SheetRoutePanel title={t(presentation === "fx-details" ? "ui.rateDetails" : "ui.unavailable")}>
+        <UiEmptyMessage>{t("ui.tryAgain")}</UiEmptyMessage>
+      </SheetRoutePanel>
+    );
+  }
+  const title = t(picker.titleKey);
+  if (picker.kind === "confirm-date") {
     return <HostedConfirmExpenseDate
       key={invocation}
       choice={picker}
       isCurrent={() => !isExitPending() && readLedgerCurrencySheet(invocation) === picker}
     />;
   }
-  if (picker?.kind === "fx-details") return <ExpenseFxSheet key={invocation} choice={picker} />;
-  if (picker?.kind === "currency") {
+  if (picker.kind === "fx-details") return <ExpenseFxSheet key={invocation} choice={picker} />;
+  if (picker.kind === "currency") {
     return <SheetRoutePanel title={title} ownsScroll>
       <CurrencyPicker hosted selected={picker.selected} suggestions={picker.suggestions} onSelect={code => select(() => picker.choose(code))} />
     </SheetRoutePanel>;
   }
-  if (picker?.kind === "display") {
+  if (picker.kind === "display") {
     return <DisplayCurrencyOptions choice={picker} onSelect={code => {
       if (picker.readOptions().includes(code)) select(() => picker.choose(code));
     }} />;
   }
-  if (picker?.kind === "sharing") {
+  if (picker.kind === "sharing") {
     return <ExpenseSharingSheet
       key={invocation}
       {...picker}
@@ -60,18 +72,18 @@ export default function LedgerCurrencyPickerRoute() {
       onApply={staged => select(() => picker.onApply(staged))}
     />;
   }
-  if (picker?.kind === "category") {
+  if (picker.kind === "category") {
     return <SheetRoutePanel title={title}>
       <ExpenseCategoryPicker hosted category={picker.selected} onSelect={category => select(() => picker.choose(category))} />
     </SheetRoutePanel>;
   }
-  return <SheetRoutePanel title={title} action={picker?.kind === "date" ? {
+  return <SheetRoutePanel title={title} action={{
     label: t("common.done"), disabled: exitPending, onPress: () => select(() => picker.choose(date)),
-  } : undefined}>
-    {picker?.kind === "date" ? <View style={styles.clock}>
+  }}>
+    <View style={styles.clock}>
       <UiDatePicker display="spinner" maximumDate={picker.maximumDate} mode="date" value={date}
         accessibilityLabel={title} onChange={(_, next) => { if (next) setDate(next); }} />
-    </View> : null}
+    </View>
   </SheetRoutePanel>;
 }
 

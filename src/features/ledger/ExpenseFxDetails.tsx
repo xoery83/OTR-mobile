@@ -6,7 +6,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { MoneyText } from "./MoneyText";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,9 +20,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetHeader } from "@/components/SheetHeader";
-import { SheetScrollView } from "@/components/SheetScrollView";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedLedgerCurrencySheetEnabled, useLedgerCurrencySheet } from "./ledgerCurrencySheet";
 
 import { getDefaultLedgerExpenseRepository } from "@/data/repositories/defaultLedgerExpenseRepository";
 import { kickLedgerOperationalSync } from "@/data/operations/kickLedgerSync";
@@ -76,7 +74,6 @@ export function ExpenseFxDetails({
   const colors = useUiTheme();
   const chinese = useUiLocale() === "zh-Hans";
   const label = (en: string, zh: string) => (chinese ? zh : en);
-  const [expanded, setExpanded] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [manual, setManual] = useState(false);
   const [rate, setRate] = useState("");
@@ -85,25 +82,11 @@ export function ExpenseFxDetails({
   const [previous, setPrevious] = useState<SettlementValuationSnapshot[]>([]);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
-  const openedSheet = useRef<{ generation: number; isExitPending?: () => boolean } | null>(null);
+  const openedSheet = useRef<{ generation: number; expenseId: string; journeyId: string } | null>(null);
   const [renderedSheet, setRenderedSheet] = useState<typeof openedSheet.current>(null);
-  const [sheetBody] = useState(() => {
-    let content: ReactNode = null;
-    const listeners = new Set<() => void>();
-    return {
-      read: () => content,
-      subscribe(listener: () => void) {
-        listeners.add(listener);
-        return () => { listeners.delete(listener); };
-      },
-      update(next: ReactNode) {
-        if (content === next) return;
-        content = next;
-        listeners.forEach(listener => listener());
-      },
-    };
-  });
-  const openSheet = useLedgerCurrencySheet(expense.journeyId, expense.id);
+  // A local modal preserves the detail route's focus and its access-qualified data.
+  const expanded = renderedSheet?.generation === generation &&
+    renderedSheet.expenseId === expense.id && renderedSheet.journeyId === expense.journeyId;
   const currentFx = useRef<{ generation: number; expense: LedgerExpense; currency: string; scale: number; editable: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const valuation = expense.valuation;
@@ -188,8 +171,7 @@ export function ExpenseFxDetails({
       return current?.editable && current.expense === expense &&
         current.currency === currency && current.scale === scale &&
         current.generation === generation && generation === getAccountGeneration() &&
-        (!hostedLedgerCurrencySheetEnabled || (origin !== null &&
-          openedSheet.current === origin && origin.isExitPending?.() === false));
+        origin !== null && openedSheet.current === origin;
     };
     if (writing.current || !canSubmit()) return;
     Alert.alert(
@@ -254,13 +236,12 @@ export function ExpenseFxDetails({
     }
   };
 
-  const ContentScroll = hostedLedgerCurrencySheetEnabled ? SheetScrollView : ScrollView;
   const body = expanded && crossCurrency ? (
-    <ContentScroll
-      style={hostedLedgerCurrencySheetEnabled ? styles.hostedScroll : styles.scroll}
+    <ScrollView
+      style={styles.scroll}
       keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets={!hostedLedgerCurrencySheetEnabled}
-      contentContainerStyle={[styles.details, hostedLedgerCurrencySheetEnabled && styles.sheetReadingColumn]}
+      automaticallyAdjustKeyboardInsets
+      contentContainerStyle={[styles.details, styles.sheetReadingColumn]}
     >
       <View style={styles.summaryCard}>
         <Text style={styles.eyebrow}>
@@ -565,37 +546,18 @@ export function ExpenseFxDetails({
             : null}
         </>
       ) : null}
-    </ContentScroll>
+    </ScrollView>
   ) : null;
-  useLayoutEffect(() => {
-    if (hostedLedgerCurrencySheetEnabled) sheetBody.update(body);
-  });
-
   const open = () => {
-    if (currentFx.current?.generation !== generation || generation !== getAccountGeneration() ||
-      openedSheet.current?.generation === generation) return;
-    const invocation: NonNullable<typeof openedSheet.current> = { generation };
-    if (!openSheet({
-      kind: "fx-details",
-      titleKey: "ui.rateDetails",
-      read: sheetBody.read,
-      subscribe: sheetBody.subscribe,
-      isCurrent: () => openedSheet.current === invocation &&
-        currentFx.current?.generation === generation && generation === getAccountGeneration(),
-      isBusy: () => writing.current,
-      onOpen: () => {
-        openedSheet.current = invocation;
-        setRenderedSheet(invocation);
-        setExpanded(true);
-      },
-      bindExitPending: read => { invocation.isExitPending = read; },
-      onClose: () => {
-        if (openedSheet.current !== invocation) return;
-        openedSheet.current = null;
-        setRenderedSheet(null);
-        setExpanded(false);
-      },
-    })) setExpanded(true);
+    if (currentFx.current?.expense !== expense || generation !== getAccountGeneration() || expanded) return;
+    const invocation = { generation, expenseId: expense.id, journeyId: expense.journeyId };
+    openedSheet.current = invocation;
+    setRenderedSheet(invocation);
+  };
+  const close = () => {
+    if (writing.current) return;
+    openedSheet.current = null;
+    setRenderedSheet(null);
   };
 
   return (
@@ -623,25 +585,25 @@ export function ExpenseFxDetails({
         ) : null}
       </View>
       <Text style={styles.meta}>{t("common.journey")}</Text>
-      {expanded && crossCurrency && !hostedLedgerCurrencySheetEnabled ? (
+      {expanded && crossCurrency ? (
         <Modal
           animationType="slide"
           transparent
           visible={expanded}
-          onRequestClose={() => setExpanded(false)}
+          onRequestClose={close}
         >
           <View style={styles.overlay}>
             <Pressable
               accessibilityLabel={t("ui.closeRateDetails")}
               accessibilityRole="button"
-              onPress={() => setExpanded(false)}
+              onPress={close}
               style={StyleSheet.absoluteFill}
             />
             <SafeAreaView edges={["bottom"]} style={styles.sheet}>
               <SheetHeader
                 title={t("ui.rateDetails")}
                 leftLabel={t("ui.close")}
-                onLeft={() => setExpanded(false)}
+                onLeft={close}
                 safeTop={false}
               />
               {body}
@@ -679,7 +641,6 @@ const createStyles = (colors: UiColors) =>
       overflow: "hidden",
     },
     scroll: { flexGrow: 0 },
-    hostedScroll: { backgroundColor: colors.background },
     sheetReadingColumn: { width: "100%", maxWidth: 680, alignSelf: "center" },
     valueRow: { flexDirection: "row", alignItems: "center", gap: 4 },
     label: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" },
@@ -753,7 +714,8 @@ const createStyles = (colors: UiColors) =>
     secondaryActionText: { color: colors.accent, fontSize: 15, fontWeight: "700" },
     detailsToggle: {
       minHeight: 44,
-      minWidth: 32,
+      minWidth: 44,
+      flexShrink: 0,
       alignItems: "center",
       justifyContent: "center",
     },

@@ -16,13 +16,21 @@ vi.mock("@/ui/theme", () => ({ useThemedStyles: (fn: any) => fn(state.colors) })
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server");
-it.each([lightPalette, darkPalette])(
-  "uses semantic bars, one accessible loading status and no fake actions",
-  (colors) => {
+it.each([
+  ["detail", lightPalette],
+  ["detail", darkPalette],
+  ["feed", lightPalette],
+  ["feed", darkPalette],
+] as const)(
+  "uses semantic bars, one accessible loading status and no fake actions in the %s layout",
+  (layout, colors) => {
     state.colors = colors;
     state.nodes = [];
-    renderToStaticMarkup(createElement(DayReadSkeleton));
-    const root = state.nodes.find((n) => n.testID === "day-detail-skeleton");
+    renderToStaticMarkup(createElement(DayReadSkeleton, { layout }));
+    const root = state.nodes.find((n) => n.testID === `day-${layout}-skeleton`);
+    expect(state.nodes.filter((n) => n.accessibilityRole === "progressbar")).toHaveLength(
+      1,
+    );
     expect(root).toMatchObject({
       accessible: true,
       accessibilityRole: "progressbar",

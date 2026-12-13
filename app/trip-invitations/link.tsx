@@ -17,12 +17,19 @@ import { captureAccountRequestContext } from "@/data/auth/accountRequestContext"
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { generalInvitationAccountReturn } from "@/data/repositories/incomingInvitationSelection";
 import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
-import { isDevTripInvitationEnvironment, readDevTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
+import { isDevTripInvitationEnvironment, readDevTripInvitationUrl, targetedMemberLinkToken } from "@/domain/trip/tripInvitationLink";
 import { UiTextInput } from "@/ui/forms";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
+import { verifiesDirectedClaimPerson } from "@/features/people/directedInviteControllers";
+import { createTargetedMemberLinkRepository } from "@/data/repositories/targetedMemberLinkRepository";
+import type { targetedMemberLinkPreview } from "@/data/api/targetedMemberLinkContracts";
+import type { z } from "zod";
+
+const targetedLinks = createTargetedMemberLinkRepository(requireAdoptedUserId);
+type TargetedPreview = z.infer<typeof targetedMemberLinkPreview>;
 type Intake = Awaited<ReturnType<typeof readNativeDirectedInvitePorts>>["generalClaimIntake"];
 type Entry = NonNullable<Awaited<ReturnType<Intake["continuationReference"]>>>;
 const pasteErrorLabel = {
@@ -36,6 +43,7 @@ export default function OpenTripInvitationRoute() {
   const { requestClose } = useSheetMotion();
   const [retry, setRetry] = useState(0);
   const [inviteSignIn, setInviteSignIn] = useState(false);
+  const [targetedAction, setTargetedAction] = useState<{ requestId: string; state: "WORKING" | "RETRY" | "JOINED" }>();
   const finishInvitationSignIn = useCallback(() => setInviteSignIn(false), []);
   const { invalid, pending, requestId } = useLocalSearchParams<{ invalid?: string; pending?: string; requestId?: string }>();
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
@@ -52,6 +60,7 @@ export default function OpenTripInvitationRoute() {
     entry: Entry | null;
     account?: { name: string; email: string | null };
     preview?: InvitationPreviewResult;
+    targetedPreview?: TargetedPreview;
   } | null>(null);
   const opening = useRef(false);
   const focusEpoch = useRef(0);
@@ -78,6 +87,19 @@ export default function OpenTripInvitationRoute() {
         name: joinTripAccountLabel(profileName?.trim() || identity.displayName, identity.email),
         email: maskEmail(identity.email),
       } : undefined;
+      if (entry?.targeted) {
+        const targetedPreview = identity && !entry.targetedPersonId ? await generalClaimIntake.readPreview(
+          entry.reference.requestId, async source => {
+            const token = targetedMemberLinkToken(source.token);
+            if (!token || !current()) return undefined;
+            const context = await captureAccountRequestContext(source.tripId, requireAdoptedUserId);
+            if (!current() || context.accountId !== identity.userId) return undefined;
+            return targetedLinks.inspect(context, source.inviteId, token);
+          },
+        ).catch(() => undefined) : undefined;
+        if (current()) setView({ scope, entry, account, targetedPreview });
+        return;
+      }
       const preview = entry ? await generalClaimIntake.readPreview(
         entry.reference.requestId, source => readTripInvitationPreview(source, signal.signal),
       ).catch((): InvitationPreviewResult => ({ status: "TEMPORARY" })) : undefined;
@@ -90,6 +112,7 @@ export default function OpenTripInvitationRoute() {
       focusEpoch.current++;
       setLink("");
       setLinkError(null);
+      setTargetedAction(undefined);
     };
   }, [scope]));
 
@@ -149,6 +172,37 @@ export default function OpenTripInvitationRoute() {
     } finally { opening.current = false; }
   }
 
+  async function joinTargeted() {
+    if (!entry?.targeted || !current?.account || opening.current || !isCurrent()) return;
+    const personId = entry.targetedPersonId ?? current.targetedPreview?.personId;
+    if (!personId) return;
+    const { requestId, tripId } = entry.reference;
+    opening.current = true;
+    setTargetedAction({ requestId, state: "WORKING" });
+    try {
+      const context = await captureAccountRequestContext(tripId, requireAdoptedUserId);
+      const { generalClaimIntake, refreshAndReadPeople } = await readNativeDirectedInvitePorts();
+      if (!isCurrent() || generation !== context.generation) return;
+      await generalClaimIntake.confirmAccount(context, requestId);
+      await generalClaimIntake.acceptTargeted(context, requestId, personId, input => {
+        if (!isCurrent()) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+        return targetedLinks.accept(context, input);
+      });
+      if (!isCurrent()) return;
+      const observed = await refreshAndReadPeople(context);
+      if (!isCurrent()) return;
+      if (!verifiesDirectedClaimPerson(observed, context, personId)) {
+        setTargetedAction({ requestId, state: "RETRY" });
+        return;
+      }
+      await generalClaimIntake.finishTargeted(context, requestId, personId);
+      if (!isCurrent()) return;
+      setTargetedAction({ requestId, state: "JOINED" });
+    } catch {
+      if (isCurrent()) setTargetedAction({ requestId, state: "RETRY" });
+    } finally { opening.current = false; }
+  }
+
   async function discard() {
     if (!entry || opening.current || !isCurrent()) return;
     opening.current = true;
@@ -184,7 +238,46 @@ export default function OpenTripInvitationRoute() {
       <Stack.Screen options={{ headerShown: false }} />
       <SheetRoutePanel title={t("people.directedAccountJoin.title")}>
         <View style={styles.content}>
-          {!current ? <JoinTripSkeleton /> : entry && preview?.status === "VALID" ? (
+          {!current ? <JoinTripSkeleton /> : entry?.targeted ? (
+            <>
+              {targetedAction?.requestId === entry.reference.requestId && targetedAction.state === "JOINED" ? (
+                <UiText accessibilityLiveRegion="polite">{t("people.directedAccountJoin.joined")}</UiText>
+              ) : current.account ? (
+                <>
+                  <JoinTripAccountCard account={current.account} />
+                  {current.targetedPreview ? (
+                    <UiSection title={current.targetedPreview.tripName}>
+                      <UiText>{t("people.directedAccountJoin.joiningAs", { name: current.targetedPreview.personName })}</UiText>
+                    </UiSection>
+                  ) : null}
+                  {current.targetedPreview || entry.targetedPersonId ? (
+                    <UiButton label={t(entry.targetedPersonId || targetedAction?.state === "RETRY"
+                      ? "people.joinTrip.retry" : "people.directedAccountJoin.accept")}
+                      disabled={targetedAction?.state === "WORKING"} onPress={() => { void joinTargeted(); }} />
+                  ) : (
+                    <>
+                      <UiText>{t("people.directedAccountJoin.accountUnavailable")}</UiText>
+                      <UiButton label={t("people.joinTrip.retry")} onPress={() => setRetry(value => value + 1)} />
+                    </>
+                  )}
+                  {entry.requiresAccountConfirmation ? (
+                    <UiButton label={t("people.joinTrip.changeAccount")} variant="text" onPress={() => {
+                      if (isCurrent()) router.push({ pathname: "/account", params: { returnTo: generalInvitationAccountReturn } });
+                    }} />
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <UiText>{t("people.directedAccountJoin.signInPrompt")}</UiText>
+                  <UiButton label={t("people.joinTrip.signIn")} disabled={inviteSignIn} onPress={() => setInviteSignIn(true)} />
+                </>
+              )}
+              <UiButton label={t("people.joinTrip.notNow")} variant="text" onPress={requestClose} />
+              {!entry.targetedPersonId && targetedAction?.state !== "JOINED" ? (
+                <UiButton label={t("people.pendingClaim.discardLink")} variant="text" onPress={confirmDiscard} />
+              ) : null}
+            </>
+          ) : entry && preview?.status === "VALID" ? (
             <>
               <JoinTripPreview tripId={entry.reference.tripId} summary={preview} />
               {scope.pending === "1" ? <UiText>{t("people.pendingClaim.previousLink")}</UiText> : null}

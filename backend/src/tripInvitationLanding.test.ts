@@ -137,3 +137,44 @@ it("keeps the unqualified brand host closed and uses a web-only bridge when enab
   const association = new URL("/.well-known/apple-app-site-association", url);
   expect(await tripInvitationLanding(new Request(association), association)?.json()).toEqual({ applinks: { details: [] } });
 });
+
+
+it("opens a targeted link in Trip.XO without sending its token to the general preview", async () => {
+  const input = {
+    tripId: "11111111-1111-4111-8111-111111111111",
+    inviteId: "22222222-2222-4222-8222-222222222222",
+    token: "tml1_" + "b".repeat(64),
+  };
+  const original = shareTripInvitationUrl(input, "https://api-dev.xoery.art", "dev");
+  const landing = new URL(compactDevTripInvitationUrl(original));
+  const response = tripInvitationLanding(new Request(landing), landing)!;
+  const html = await response.text();
+  expect(html).not.toContain(input.token);
+  const script = html.match(/<script>([\s\S]+)<\/script>/)?.[1] ?? "";
+  const node = () => ({
+    addEventListener: vi.fn(), dataset: { copy: undefined as string | undefined }, hidden: false, textContent: "", href: "",
+    replaceChildren: vi.fn(), append: vi.fn(), removeAttribute: vi.fn(), childElementCount: 0,
+  });
+  const nodes = new Map<string, ReturnType<typeof node>>();
+  function getNode(key: string) {
+    if (!nodes.has(key)) nodes.set(key, node());
+    return nodes.get(key)!;
+  }
+  const writeText = vi.fn();
+  const fetcher = vi.fn();
+  runInNewContext(script, {
+    document: { documentElement: { lang: "en" }, getElementById: getNode, createElement: node,
+      querySelector: getNode, querySelectorAll: () => [] },
+    location: landing,
+    navigator: { clipboard: { writeText }, userAgent: "MicroMessenger" },
+    atob, btoa, URLSearchParams, AbortController, setTimeout, clearTimeout, fetch: fetcher,
+    addEventListener: vi.fn(),
+  });
+  expect(getNode("accept").hidden).toBe(false);
+  expect(getNode("accept").href).toBe("otrmobile:///trip-invitations/link");
+  expect(getNode("status").textContent).toMatch(/sign in/i);
+  expect(getNode("preview").hidden).toBe(true);
+  expect(fetcher).not.toHaveBeenCalled();
+  await getNode("copy").addEventListener.mock.calls[0][1]();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(original);
+});

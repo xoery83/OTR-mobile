@@ -68,6 +68,10 @@ export function localStayPresentation(
       ? {
           participation: {
             mode,
+            tripId: item.tripId,
+            ...(mode === "SELF" && typeof item.participation.selfPersonId === "string"
+              ? { selfPersonId: item.participation.selfPersonId }
+              : {}),
             personIds: item.participation.personIds.filter(
               (id): id is string => typeof id === "string",
             ),

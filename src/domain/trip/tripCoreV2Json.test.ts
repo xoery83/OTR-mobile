@@ -27,6 +27,13 @@ describe("Core v2 fractional canonical codec", () => {
     ])
       expect(() => parseCoreJson(value)).toThrow();
   });
+  it("matches primitives only at the cursor across nested arrays and objects", () => {
+    expect(parseCoreJson('[null, false, {"n": -0.125e-1}, [true, 247]]'))
+      .toEqual([null, false, { n: -0.0125 }, [true, 247]]);
+    for (const invalid of [
+      "[falseX, true]", '{"bad": --0.7, "good": 9}', "[01, 4]", "[nulle, 4]", "[1e-, 1]",
+    ]) expect(() => parseCoreJson(invalid)).toThrow("INVALID_CORE_JSON");
+  });
   it("keeps v1 integer-only wire and hash behavior untouched", () => {
     expect(() => parseEventJson('{"lat":0.1}')).toThrow();
     expect(() => canonicalEventJson({ lat: 0.1 })).toThrow();

@@ -14,7 +14,8 @@ import { visual } from "@/ui/visual";
 export default function UiFoundationCheckRoute() {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const developer = process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev";
+  const developer = process.env.EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV !== "1" &&
+    process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev";
   const [debugMode, setDebugMode] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 

@@ -6,6 +6,8 @@ import { createContext } from "react";
 export type TripMembersProps = {
   visible: boolean;
   tripId?: string;
+  tripName?: string;
+  accountId?: string;
   members: TripPreparationSetup["members"] | null;
   onClose(): void;
   onAddTraveler?(input: AddTravelerInput): Promise<void>;

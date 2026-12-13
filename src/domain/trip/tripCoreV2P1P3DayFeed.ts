@@ -3,7 +3,7 @@ import {
   itinerary_transport_endpointsSchema,
 } from "./tripCoreV2";
 import { coreBoundarySchema, coreStoredBoundary } from "./tripCoreV2Temporal";
-import { projectCoreDisplayDay } from "./tripCoreV2DayFeed";
+import { coreFlightDayQuery } from "./tripCoreV2DayFeed";
 import { projectCoreItem } from "./tripCoreV2Views";
 import { projectCoreFlightFeed, type CoreFlightDayProjection } from "./tripCoreV2DayFeed";
 import type { CoreActor, CoreGraph, CoreRow } from "./tripCoreV2Mutation";
@@ -32,7 +32,7 @@ export function projectCoreP1P3Feed(
   actor: CoreActor,
   certificate: CoreFlightDayProjection["source"] & { generation: number },
   participatingPersonIds: readonly string[],
-): CoreFlightDayProjection {
+): CoreFlightDayProjection & ReturnType<typeof coreFlightDayQuery> {
   const flight = projectCoreFlightFeed(graph, actor, certificate, participatingPersonIds);
   const items = graph.itinerary_events
     .filter((row) => ["P1", "P3"].includes(String(row.experience_family)))
@@ -85,9 +85,9 @@ export function projectCoreP1P3Feed(
     ...flight,
     items: [...flight.items, ...items],
     events: [...flight.events, ...events],
-    query(date, zone) {
-      const query = flight.query(date, zone);
-      const day = projectCoreDisplayDay(graph, actor, date, certificate).filter((r) =>
+    ...coreFlightDayQuery(graph, actor, certificate, (date, zone, displayRows) => {
+      const query = flight.queryWithRows(date, zone, displayRows);
+      const day = displayRows.filter((r) =>
         ["P1", "P2", "P3"].includes(r.family),
       );
       const timed = [...query.timed],
@@ -126,6 +126,6 @@ export function projectCoreP1P3Feed(
         coreRows: day,
         unresolved: [...query.unresolved, ...unresolvedCandidates({ events })],
       };
-    },
+    }),
   };
 }

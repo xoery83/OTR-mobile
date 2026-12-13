@@ -11,8 +11,8 @@ export type P1ReadFacts = Readonly<{
   semanticRevision: number;
   note?: string;
   participation?:
-    | { mode: "WHOLE_GROUP" | "SELF" }
-    | { mode: "SELECTED_MEMBERS"; personIds: readonly string[] };
+    | { mode: "WHOLE_GROUP" | "SELF"; selfPersonId?: string; tripId?: string }
+    | { mode: "SELECTED_MEMBERS"; personIds: readonly string[]; tripId?: string };
   photoIds?: readonly string[];
   documentIds?: readonly string[];
   expenseIds?: readonly string[];

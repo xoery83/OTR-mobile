@@ -154,6 +154,10 @@ export function P2Detail() {
     visible && (mode === "WHOLE_GROUP" || mode === "SELF" || mode === "SELECTED_MEMBERS")
       ? {
           mode,
+          tripId,
+          ...(mode === "SELF" && typeof visible.item.participation.selfPersonId === "string"
+            ? { selfPersonId: visible.item.participation.selfPersonId }
+            : {}),
           personIds: visible.item.participation.personIds.filter(
             (id): id is string => typeof id === "string",
           ),

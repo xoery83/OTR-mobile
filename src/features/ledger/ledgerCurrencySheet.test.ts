@@ -159,6 +159,7 @@ it("registers FX ownership before presenting and releases only its owning invoca
   expect(opened).toBe(false);
   open(choice);
   const { invocation } = state.push.mock.calls[0][0].params;
+  expect(state.push.mock.lastCall?.[0].params.presentation).toBe("fx-details");
   expect(choice.onOpen).toHaveBeenCalledOnce();
   expect(readLedgerCurrencySheet(invocation)).toBe(choice);
   writing = true;
@@ -171,4 +172,28 @@ it("registers FX ownership before presenting and releases only its owning invoca
   releaseLedgerCurrencySheet(invocation, true);
   expect(choice.onClose).toHaveBeenCalledOnce();
   expect(readLedgerCurrencySheet(invocation)).toBeUndefined();
+});
+
+
+it("notifies the sheet subscriber when its scoped invocation is staged or lost", async () => {
+  const { useLedgerCurrencySheet, readLedgerCurrencySheet, subscribeLedgerCurrencySheet } =
+    await import("./ledgerCurrencySheet");
+  const open = useLedgerCurrencySheet("trip", "expense");
+  const listener = vi.fn();
+  const stop = subscribeLedgerCurrencySheet(listener);
+  try {
+    const choice = {
+      kind: "currency" as const, titleKey: "ui.fromCurrency" as const,
+      selected: "CNY", suggestions: ["NZD"], choose: vi.fn(),
+    };
+    expect(open(choice)).toBe(true);
+    const { invocation } = state.push.mock.lastCall?.[0].params;
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(readLedgerCurrencySheet(invocation)).toBe(choice);
+    state.cleanup?.();
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(readLedgerCurrencySheet(invocation)).toBeUndefined();
+  } finally {
+    stop();
+  }
 });

@@ -3,7 +3,7 @@ import {
   itinerary_transport_endpointsSchema,
 } from "./tripCoreV2";
 import { coreBoundarySchema, coreStoredBoundary } from "./tripCoreV2Temporal";
-import { projectCoreDisplayDay } from "./tripCoreV2DayFeed";
+import { coreFlightDayQuery } from "./tripCoreV2DayFeed";
 import { projectCoreItem } from "./tripCoreV2Views";
 import { projectCoreP1P3Feed } from "./tripCoreV2P1P3DayFeed";
 import type { CoreFlightDayProjection } from "./tripCoreV2DayFeed";
@@ -33,7 +33,7 @@ export function projectCoreP4Feed(
   actor: CoreActor,
   certificate: CoreFlightDayProjection["source"] & { generation: number },
   participatingPersonIds: readonly string[],
-): CoreFlightDayProjection {
+): CoreFlightDayProjection & ReturnType<typeof coreFlightDayQuery> {
   const base = projectCoreP1P3Feed(graph, actor, certificate, participatingPersonIds);
   const items = graph.itinerary_events
     .filter((row) => row.experience_family === "P4")
@@ -80,9 +80,9 @@ export function projectCoreP4Feed(
     ...base,
     items: [...base.items, ...items],
     events: [...base.events, ...events],
-    query(date, zone) {
-      const query = base.query(date, zone);
-      const allDay = projectCoreDisplayDay(graph, actor, date, certificate).filter(
+    ...coreFlightDayQuery(graph, actor, certificate, (date, zone, displayRows) => {
+      const query = base.queryWithRows(date, zone, displayRows);
+      const allDay = displayRows.filter(
         (row) => ["P1", "P2", "P3", "P4"].includes(row.family),
       );
       const day = allDay.filter((row) => row.family === "P4");
@@ -125,6 +125,6 @@ export function projectCoreP4Feed(
           ),
         ],
       };
-    },
+    }),
   };
 }

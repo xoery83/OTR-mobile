@@ -26,7 +26,6 @@ export function TripMembersSheet({
   onSetup,
   ...props
 }: TripMembersProps & {
-  accountId?: string;
   onSetup?(setup: TripPreparationSetup): void;
 }) {
   const { tripId, visible } = props;
@@ -61,6 +60,7 @@ export function TripMembersSheet({
   if (!props.visible) return null;
   const entry = {
     ...props,
+    accountId,
     memberManagement: Boolean(props.onInvitePerson),
     onPeopleChanged: () => refreshLocal.current(),
     onInvitePerson: props.members?.state === "AVAILABLE" && props.members.canManageTravelers

@@ -6,6 +6,8 @@ function fail(): never {
 // v2 permits bounded fractional coordinates/regions; v1 integer codec stays unchanged.
 export function parseCoreJson(source: string, ceiling = 32768): Json {
   if (new TextEncoder().encode(source).byteLength > ceiling) fail();
+  // A sticky match reads the primitive at the cursor without copying the remaining document.
+  const primitive = /(?:null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
   let at = 0;
   const space = () => {
     while (/\s/.test(source[at] ?? "") && at < source.length) {
@@ -70,10 +72,8 @@ export function parseCoreJson(source: string, ceiling = 32768): Json {
       }
       return fail();
     }
-    const token =
-      /^(?:null|true|false|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/.exec(
-        source.slice(at),
-      )?.[0];
+    primitive.lastIndex = at;
+    const token = primitive.exec(source)?.[0];
     if (!token) return fail();
     at += token.length;
     const result = JSON.parse(token) as Json;

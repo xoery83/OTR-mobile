@@ -191,6 +191,10 @@ export function createDirectedInviteController(
         running = false;
       }
     },
+    clearSelection() {
+      if (!running && model.getSnapshot().phase === "READY")
+        model.update({ selectedAccountId: null });
+    },
     async select(accountId: string) {
       try {
         await model.guard();

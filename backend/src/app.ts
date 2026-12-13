@@ -1,3 +1,5 @@
+import { isTargetedMemberLinkRoute, targetedMemberLinkBoundary } from "./tripTargetedMemberLinkHttp";
+import type { TargetedMemberLinkAuthority } from "../../src/data/api/targetedMemberLinkContracts";
 import { isTripInvitationLandingHost, tripInvitationLanding } from "./tripInvitationLanding";
 import { createTripInvitationPreviewHandler, tripInvitationPreviewPath, type TripInvitationPreviewReader } from "./tripInvitationPreview";
 import { tripClaimResolutionBoundary, type ClaimResolutionLog } from "./tripClaimResolutionHttp";
@@ -746,6 +748,7 @@ export type BackendDependencies = {
   claimResolutionPort?: ClaimResolutionAuthority;
   claimOriginPort?: ClaimOriginAuthority;
   generalInvitePort?: GeneralInviteAuthority;
+  targetedMemberLinkPort?: TargetedMemberLinkAuthority;
   tripInvitationPreviewReader?: TripInvitationPreviewReader;
   directedInviteReadPort?: DirectedInviteReadPort;
   universalImportPort?: UniversalPort;
@@ -2680,6 +2683,7 @@ export function createDevBackendHandler({
   claimResolutionPort,
   claimOriginPort,
   generalInvitePort,
+  targetedMemberLinkPort,
   tripInvitationPreviewReader,
   directedInviteReadPort,
   universalImportPort,
@@ -3071,6 +3075,13 @@ export function createDevBackendHandler({
         route = "/v2/trips/:tripId/general-invite-operations/:resource";
         const actor = await authenticateNormalAccount(request, gateway);
         response = await tripGeneralInviteBoundary(request, actor, generalInvitePort, (event) => { generalInvite = event; });
+      } else if (isTargetedMemberLinkRoute(url.pathname)) {
+        route = "/v2/trips/:tripId/targeted-member-link";
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = await targetedMemberLinkBoundary(request, actor, targetedMemberLinkPort, async (signal) => {
+          const profile = await accountProfileBootstrapPort?.ensure(actor.id, getBearerToken(request), signal);
+          if (profile?.accountId !== actor.id || !profile.ready) throw Error("ACCOUNT_PROFILE_UNVERIFIED");
+        });
       } else if (/^\/v2\/trips\/[^/]+\/claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people)$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/claim-origins/verify";
         const actor = await authenticateNormalAccount(request, gateway);

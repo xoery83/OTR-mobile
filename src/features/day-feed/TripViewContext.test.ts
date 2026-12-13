@@ -161,6 +161,12 @@ describe("cold reading hints are preferences, never navigation authority", () =>
     expect(restored.entry.reading.offset).toBe(0);
     expect(restored.view?.zone).toBeNull();
   });
+  it("does not publish equivalent reading hints again", () => {
+    const reading = { offset: 77, focus: "local" };
+    const state = saveTripReading(enterTripDay(emptyTripNavigation, a), a, reading);
+    expect(saveTripReading(state, { ...a }, { ...reading })).toBe(state);
+    expect(saveTripReading(state, a, { ...reading, focus: null })).not.toBe(state);
+  });
   it("late disk hints cannot replace a current session bookmark", () => {
     const state = saveTripReading(enterTripDay(emptyTripNavigation, a), a, {
       offset: 77,

@@ -9,13 +9,13 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
-import { ReadFactTag } from "./P1Row";
+import { ReadFactTag } from "./ReadFactTag";
+import { ImmersiveParticipantsCard } from "./ImmersiveParticipantsCard";
 import {
   participationLabel,
   readableDocuments,
   type BookingAssociations,
   type ReadDocument,
-  type ReadParticipation,
 } from "./bookingReadPresentation";
 export function BookingCard({ title, icon, children }: {
   title?: string;
@@ -160,14 +160,7 @@ export function BookingTags({
     </View>
   );
 }
-export function ImmersiveParticipantsCard({ participation }: { participation?: ReadParticipation }) {
-  const label = participationLabel(participation);
-  return label ? (
-    <ImmersiveSectionCard title={t("tripCreate.planParticipants")} onPress={participation?.onOpen} accessibilityValue={label}>
-      <ImmersiveSectionBody><ReadFactTag label={label} /></ImmersiveSectionBody>
-    </ImmersiveSectionCard>
-  ) : null;
-}
+export { ImmersiveParticipantsCard };
 export function BookingCommonFooter({
   facts,
   gallery = false,
@@ -185,7 +178,7 @@ export function BookingCommonFooter({
     expenses = [...new Set(facts.expenseIds)];
   return (
     <>
-      {sharedSections ? <ImmersiveParticipantsCard participation={facts.participation} /> : people ? (
+      {(sharedSections || facts.participation?.tripId) ? <ImmersiveParticipantsCard participation={facts.participation} /> : people ? (
         <BookingCard title={t("tripCreate.planParticipants")}>
           <ReadFactTag label={people} onPress={facts.participation?.onOpen} />
         </BookingCard>

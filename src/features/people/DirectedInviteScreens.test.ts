@@ -178,6 +178,7 @@ it("A screen forwards explicit Account selection and one Send to its Auth model"
     subscribe: () => () => {},
     dispose: vi.fn(),
     load: vi.fn(async () => {}),
+    clearSelection: vi.fn(),
     select: vi.fn(async () => {}),
     send: vi.fn(async () => {}),
     checkOriginal: vi.fn(async () => {}),

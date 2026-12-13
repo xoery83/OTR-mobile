@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { hostedDayCalendarEnabled, stageDayCalendar, releaseDayCalendar, readDayCalendar, updateDayCalendarDates } from "./dayCalendarHandoff";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -14,7 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SheetHeader } from "@/components/SheetHeader";
 import { UiText } from "@/ui/controls";
-import { formatUiDate, formatUiNumber } from "@/ui/locale";
+import { getFormatLocale } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
@@ -101,8 +101,7 @@ export function dayFeedCalendarCoverage(
   };
 }
 const dateValue = (date: string) => new Date(`${date}T12:00:00Z`);
-const accessibleDay = (date: string) =>
-  formatUiDate(dateValue(date), { dateStyle: "full", timeZone: "UTC" });
+const noCalendarDates: readonly string[] = [];
 const markers: readonly DayFeedCalendarMarker[] = ["Plans", "Stay", "Transport"];
 
 export type DayFeedCalendarProps = {
@@ -176,10 +175,26 @@ function HostedDayCalendarLink(props: DayFeedCalendarProps) {
 // Summaries are already authorized and assigned by the owning Day reader, never inferred here.
 export function DayFeedCalendarContent({
   visible, onClose, onSelect, tripName, rangeLabel, tripStart, tripEnd,
-  selectedDate, today, dates = [], summaries, copy, hosted = false,
+  selectedDate, today, dates = noCalendarDates, summaries, copy, hosted = false,
 }: DayFeedCalendarProps & { hosted?: boolean }) {
-  useUiLocale();
+  const locale = useUiLocale();
   const styles = useThemedStyles(createStyles);
+  const formatter = useMemo(() => {
+    const region = getFormatLocale();
+    const fullDate = new Intl.DateTimeFormat(region, { dateStyle: "full", timeZone: "UTC" });
+    const month = new Intl.DateTimeFormat(region, { year: "numeric", month: "long", timeZone: "UTC" });
+    const weekday = new Intl.DateTimeFormat(region, { weekday: "narrow", timeZone: "UTC" });
+    const number = new Intl.NumberFormat(region);
+    return {
+      fullDate,
+      month,
+      weekdays: Array.from({ length: 7 }, (_, day) =>
+        weekday.format(dateValue(`2021-11-0${day + 1}`))),
+      days: Array.from({ length: 31 }, (_, day) => number.format(day + 1)),
+    };
+  // UI locale updates also change the active format locale.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const [sheetWidth, setSheetWidth] = useState(width);
@@ -190,13 +205,19 @@ export function DayFeedCalendarContent({
   const scroll = useRef<ScrollView>(null);
   const positioned = useRef(false);
   const offsets = useRef<Record<string, number>>({});
-  const coverage = dayFeedCalendarCoverage(tripStart, tripEnd, dates, selectedDate);
+  const coverage = useMemo(
+    () => dayFeedCalendarCoverage(tripStart, tripEnd, dates, selectedDate),
+    [tripStart, tripEnd, dates, selectedDate],
+  );
   const bounds = coverage.core;
   const months = coverage.months;
   const selectedMonth = months.includes(selectedDate?.slice(0, 7) ?? "")
     ? selectedDate!.slice(0, 7)
     : months[0];
-  const summaryByDate = new Map(summaries.map((summary) => [summary.date, summary]));
+  const summaryByDate = useMemo(
+    () => new Map(summaries.map((summary) => [summary.date, summary])),
+    [summaries],
+  );
   useEffect(() => {
     positioned.current = false;
   }, [visible, selectedMonth, tripStart, tripEnd]);
@@ -245,11 +266,7 @@ export function DayFeedCalendarContent({
             }}
           >
             <UiText accessibilityRole="header" style={styles.monthTitle}>
-              {formatUiDate(dateValue(`${month}-01`), {
-                year: "numeric",
-                month: "long",
-                timeZone: "UTC",
-              })}
+              {formatter.month.format(dateValue(`${month}-01`))}
             </UiText>
             <ScrollView
               keyboardShouldPersistTaps="handled"
@@ -260,13 +277,8 @@ export function DayFeedCalendarContent({
               }
             >
               <View style={[styles.grid, { width: gridWidth }]}>
-                {Array.from({ length: 7 }, (_, day) => (
-                  <UiText key={day} style={styles.weekday}>
-                    {formatUiDate(dateValue(`2021-11-0${day + 1}`), {
-                      weekday: "narrow",
-                      timeZone: "UTC",
-                    })}
-                  </UiText>
+                {formatter.weekdays.map((weekday, day) => (
+                  <UiText key={day} style={styles.weekday}>{weekday}</UiText>
                 ))}
                 {dayFeedCalendarCells(month).map((date, index) => {
                   if (!date)
@@ -292,7 +304,7 @@ export function DayFeedCalendarContent({
                       accessibilityState={{ selected, disabled: !allowed }}
                       disabled={!allowed}
                       accessibilityLabel={[
-                        accessibleDay(date),
+                        formatter.fullDate.format(dateValue(date)),
                         summary?.placeTransitionLabel,
                         ...hints.map((marker) => copy.markers[marker]),
                       ]
@@ -314,7 +326,7 @@ export function DayFeedCalendarContent({
                           selected && styles.selectedText,
                         ]}
                       >
-                        {formatUiNumber(+date.slice(8))}
+                        {formatter.days[+date.slice(8) - 1]}
                       </UiText>
                       {summary?.placeTransitionLabel ? (
                         <UiText

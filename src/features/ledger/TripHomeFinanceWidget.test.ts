@@ -90,7 +90,11 @@ vi.mock("@/ui/controls", () => ({
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
 vi.mock("@/ui/locale", () => ({
-  t: (key: string, args: any) => key + (args ? ":" + args.count : ""),
+  t: (key: string, args: Record<string, unknown> | undefined) =>
+    key + (args ? ":" + Object.values(args).join(":") : ""),
+  formatUiDate: (date: Date) => date.toISOString().slice(0, 10),
+  formatUiPercent: (value: number) => `${value * 100}%`,
+  formatUiNumber: (value: number) => String(value),
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/domainLabels", () => ({ categoryLabel: (category: string) => category }));
@@ -128,7 +132,7 @@ function snapshot(expenseCount = 1): TripHomeLedgerSnapshot {
     group: aggregate,
     mine: { ...aggregate, totalMinor: 800 },
     expenseCount,
-    categories: [{ category: "food", count: expenseCount }],
+    categories: expenseCount ? [{ category: "food", count: expenseCount, totalMinor: 2000 }] : [],
     recent: expenseCount
       ? [
           {
@@ -136,6 +140,7 @@ function snapshot(expenseCount = 1): TripHomeLedgerSnapshot {
             title: "Dinner",
             category: "food",
             occurredAt: "2026-10-10",
+            economicDate: "2026-10-09",
             updatedAt: "2026-10-12",
             createdAt: "2026-10-11",
             payerMemberId: "payer",
@@ -195,10 +200,12 @@ it("omits NoData, keeps all-incomplete unavailable instead of zero, and preserve
   data.group.expenseCount = 0;
   data.mine.expenseCount = 0;
   data.group.unresolvedRateCount = 1;
+  data.categories[0].totalMinor = null;
   const html = render(data, "Upcoming");
   expect(state.money).toHaveLength(1);
   expect(state.money[0]).toMatchObject({ currency: "EUR", minor: 1000 });
   expect(html).toContain("ui.spendingTotalUnavailable");
+  expect(html).toContain("search.expenseCountOne:1");
   expect(html).toContain("ui.waitingForConfirmedJourneyCurrencyValue");
   expect(html).toContain("analysis.excludedDescription:1");
   expect(html).not.toContain("Add Expense");
@@ -221,15 +228,18 @@ it("uses only current actor/Journey/generation cached Settlement in Past, no his
   advanceAccountGeneration();
   expect(financeDataForHome(data, "Past")).toBeNull();
 });
-it("keeps real amounts and recent category context without repeated expense counts", () => {
+it("renders category subtotal in Journey currency and recent expenses in their original currency", () => {
   const html = render(snapshot(), "Active");
   expect(html).toContain("Dinner");
   expect(html).toContain("food");
-  expect(html).not.toContain("search.expenseCountOne");
-  expect(html).not.toContain("search.expenseCountOther");
+  expect(html).toContain("tripHome.finance.expenseCount:search.expenseCountOne:1");
+  expect(html).toContain("tripHome.finance.recentMetadata:food:2026-10-09");
+  expect(html).toContain("100%");
+  expect(html.indexOf("ui.mySpending")).toBeLessThan(html.indexOf("ui.groupSpending"));
   expect(state.money.map(({ minor, currency }) => [minor, currency])).toEqual([
-    [2000, "NZD"],
     [800, "NZD"],
+    [2000, "NZD"],
+    [2000, "NZD"],
     [1000, "EUR"],
   ]);
   expect(state.rows[0].accessibilityRole).toBe("button");
@@ -237,10 +247,16 @@ it("keeps real amounts and recent category context without repeated expense coun
 it("opens real scoped Spending, Settlement, Analysis and expense detail; stale account callbacks cannot navigate", () => {
   render(snapshot(), "Active");
   expect(state.pairedColumns).toEqual([1, 1]);
-  expect(state.buttons.map(({ size, variant, icon }) => [size, variant, icon.props.name])).toEqual([
+  expect(state.buttons.filter(({ variant }) => variant !== "text").map(({ size, variant, icon }) => [size, variant, icon.props.name])).toEqual([
     ["compact", "primary", "list.bullet.rectangle"],
     ["compact", "outline", "chart.bar"],
   ]);
+  const openAll = state.buttons.find((b) => b.label === "tripHome.finance.all")!.onPress;
+  openAll();
+  expect(state.push).toHaveBeenLastCalledWith({
+    pathname: "/expenses/journey/[journeyId]",
+    params: { journeyId: "trip" },
+  });
   const expenseOpen = state.rows[0].onPress;
   expenseOpen();
   expect(state.push).toHaveBeenLastCalledWith({
@@ -339,7 +355,7 @@ it("renders an owning known zero only when accepted valued entries exist", () =>
   const data = snapshot();
   data.mine.totalMinor = 0;
   const html = render(data, "Active");
-  expect(state.money.slice(0, 2).map((item) => item.minor)).toEqual([2000, 0]);
+  expect(state.money.slice(0, 2).map((item) => item.minor)).toEqual([0, 2000]);
   expect(html).not.toContain("ui.spendingTotalUnavailable");
 });
 

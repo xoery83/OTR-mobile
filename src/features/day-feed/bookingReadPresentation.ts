@@ -14,6 +14,8 @@ export type ReadDocument = {
 export type ReadParticipation = {
   mode: "WHOLE_GROUP" | "SELF" | "SELECTED_MEMBERS";
   personIds?: readonly string[];
+  tripId?: string;
+  selfPersonId?: string;
   onOpen?: () => void;
 };
 export type BookingAssociations = {
@@ -119,10 +121,16 @@ export function readableDocuments(
   }
   return [...docs.values()];
 }
-export function readItemParticipation(value?: { mode: unknown; personIds: readonly unknown[] }): ReadParticipation | undefined {
+export function readItemParticipation(value?: { mode: unknown; personIds: readonly unknown[]; selfPersonId?: unknown }): ReadParticipation | undefined {
   if (value?.mode !== "WHOLE_GROUP" && value?.mode !== "SELF" && value?.mode !== "SELECTED_MEMBERS")
     return undefined;
-  return { mode: value.mode, personIds: value.personIds.filter((id): id is string => typeof id === "string") };
+  return {
+    mode: value.mode,
+    personIds: value.personIds.filter((id): id is string => typeof id === "string"),
+    ...(value.mode === "SELF" && typeof value.selfPersonId === "string"
+      ? { selfPersonId: value.selfPersonId }
+      : {}),
+  };
 }
 export function participationLabel(value?: ReadParticipation) {
   if (!value) return null;

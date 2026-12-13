@@ -1613,7 +1613,7 @@ function LocalTripContent({
     tripId: widgetTripId, lifecycle, generation, now, refreshKey, localOnly: guest === true,
   });
   const members = useTripHomeMembersWidget({
-    tripId: widgetTripId, generation, setup: homeSetup,
+    tripId: widgetTripId, tripName: metadata?.name, generation, setup: homeSetup,
     setupReady: setupResolutionScope === widgetScope,
     eligible: lifecycle !== undefined && lifecycle !== null,
     past: lifecycle === "Past",
@@ -2027,6 +2027,7 @@ function LocalTripContent({
           ) : null}
           <TripMembersSheet
             tripId={selected.id}
+            tripName={selected.name}
             accountId={guest === false ? setup?.context.accountId : undefined}
             onSetup={receiveSetup}
             visible={

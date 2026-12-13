@@ -35,6 +35,7 @@ function database() {
       original_amount_minor INTEGER, original_currency TEXT, original_scale INTEGER,
       business_status TEXT, settlement_participation TEXT, sync_status TEXT, deleted_at TEXT,
       local_owner_user_id TEXT, created_at TEXT NOT NULL DEFAULT '2026-09-09T08:00:00.000Z', updated_at TEXT NOT NULL DEFAULT '2026-09-12T08:00:00.000Z');
+    ALTER TABLE ledger_expenses ADD COLUMN economic_date TEXT;
     CREATE INDEX ledger_expenses_journey_occurred ON ledger_expenses(journey_id, occurred_at DESC, id);
     CREATE TABLE ledger_expense_participants (expense_id TEXT, member_id TEXT,
       display_name_snapshot TEXT, PRIMARY KEY(expense_id, member_id));
@@ -366,7 +367,15 @@ describe("Ledger reporting repository", () => {
       "UPDATE ledger_journeys SET start_date = '2024-01-01', end_date = '2026-09-30'",
     );
     const insert = sqlite.prepare(
-      "INSERT INTO ledger_expenses SELECT ?, ?, journey_id, payer_member_id, title, description, category, ?, original_amount_minor, original_currency, original_scale, business_status, settlement_participation, sync_status, deleted_at, local_owner_user_id, created_at, updated_at FROM ledger_expenses WHERE id='valued'",
+      `INSERT INTO ledger_expenses (
+        id, server_id, journey_id, payer_member_id, title, description, category, occurred_at,
+        original_amount_minor, original_currency, original_scale, business_status,
+        settlement_participation, sync_status, deleted_at, local_owner_user_id, created_at, updated_at
+      )
+      SELECT ?, ?, journey_id, payer_member_id, title, description, category, ?, original_amount_minor,
+        original_currency, original_scale, business_status, settlement_participation, sync_status,
+        deleted_at, local_owner_user_id, created_at, updated_at
+      FROM ledger_expenses WHERE id='valued'`,
     );
     const split = sqlite.prepare(
       "INSERT INTO ledger_expense_splits SELECT ?, member_id, original_amount_minor, settlement_amount_minor FROM ledger_expense_splits WHERE expense_id='valued'",

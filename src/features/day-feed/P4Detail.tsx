@@ -212,7 +212,7 @@ export function P4Detail() {
             <DayReadSkeleton />
           )}
           {visible?.presentation.participation ? (
-            <ImmersiveParticipantsCard participation={{ ...visible.presentation.participation, onOpen: editParticipants }} />
+            <ImmersiveParticipantsCard participation={{ ...visible.presentation.participation, tripId, onOpen: editParticipants }} />
           ) : null}
           {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} onAdd={facts?.onAddExpense} /> : null}
           {visible ? (

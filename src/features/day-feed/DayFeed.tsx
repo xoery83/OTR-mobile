@@ -2,7 +2,7 @@ import { transportDisplayOwningRow } from "./transportDisplayOwningRow";
 import { localDayDisplayOrder, mixedDayDisplayOrder } from "./localDayDisplayOrder";
 import { LocalManualDayFeed, LocalManualDayRows } from "./LocalManualDayFeed";
 import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRepository";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
 import {
   dayFeedEntryAnchor,
@@ -212,32 +212,36 @@ function AcceptedDayFeed({
 }) {
   const styles = useThemedStyles(createStyles);
   const continuous = Boolean(dates);
-  const pendingIds = new Set(localManual?.items.map((item) => item.itemId) ?? []);
-  const queryForDate = (day: string): DayFeedQuery => {
+  const calendar = useMemo(
+    () => dates?.length ? [...new Set([...dates, date])].sort() : [date],
+    [dates, date],
+  );
+  const queries = useMemo(() => {
     if (zone === null && (viewMode !== "FLOATING" || projection.version !== 2))
       throw new Error("DAY_ZONE_INVALID");
     if (zone === null && contributedQuery) throw new Error("DAY_ZONE_INVALID");
-    const query: DayFeedQuery = contributedQuery
-      ? contributedQuery(day, zone!)
-      : projection.version === 2
-        ? projection.query(
-            day,
-            zone === null ? { zone: null, viewMode: "FLOATING" } : zone,
-          )
-        : itemsForLocalDate(projection, day, zone!);
-    if (!pendingIds.size) return query;
-    return {
-      ...query,
-      timed: query.timed.filter((item) => !pendingIds.has(item.event.id)),
-      nonComparable: query.nonComparable.filter((item) => !pendingIds.has(item.event.id)),
-      unresolved: query.unresolved.filter((event) => !pendingIds.has(event.id)),
-      ...(query.coreRows
-        ? { coreRows: query.coreRows.filter((row) => !pendingIds.has(row.itemRef)) }
-        : {}),
-    };
-  };
-  const calendar = dates?.length ? [...new Set([...dates, date])].sort() : [date];
-  const query = queryForDate(date);
+    const pendingIds = new Set(localManual?.items.map((item) => item.itemId) ?? []);
+    return calendar.map((day) => {
+      const query: DayFeedQuery = contributedQuery
+        ? contributedQuery(day, zone!)
+        : projection.version === 2
+          ? projection.query(day, zone === null ? { zone: null, viewMode: "FLOATING" } : zone)
+          : itemsForLocalDate(projection, day, zone!);
+      return {
+        date: day,
+        query: pendingIds.size ? {
+          ...query,
+          timed: query.timed.filter((item) => !pendingIds.has(item.event.id)),
+          nonComparable: query.nonComparable.filter((item) => !pendingIds.has(item.event.id)),
+          unresolved: query.unresolved.filter((event) => !pendingIds.has(event.id)),
+          ...(query.coreRows
+            ? { coreRows: query.coreRows.filter((row) => !pendingIds.has(row.itemRef)) }
+            : {}),
+        } : query,
+        localRows: localDayDisplayOrder(localManual?.rows(day) ?? []),
+      };
+    });
+  }, [calendar, contributedQuery, localManual, projection, viewMode, zone]);
   const clock = useMinuteClock(zone);
   const publication = useFlexibleSnapshot(flexiblePublication, {
     accountId: projection.accountId,
@@ -255,38 +259,61 @@ function AcceptedDayFeed({
     directItem?.itemId,
     flexiblePublication?.scope?.generation,
   ]);
-  const initialFocus =
-    dates && entry?.reading.focus
-      ? (composeDayStream(query, instant ?? clock.instant).rows.find(
-          (row) => row.focusKey === entry.reading.focus,
-        )?.key ?? entry.reading.focus)
-      : (entry?.reading.focus ?? null);
+  const currentInstant = instant ?? clock.instant;
+  const savedFocus = entry?.reading.focus ?? null;
+  const initialFocus = useMemo(() => {
+    if (!continuous || !savedFocus) return savedFocus;
+    const query = queries.find((section) => section.date === date)!.query;
+    return composeDayStream(query, currentInstant).rows.find(
+      (row) => row.focusKey === savedFocus,
+    )?.key ?? savedFocus;
+  }, [continuous, currentInstant, date, queries, savedFocus]);
   const [navigationContext, setNavigationContext] = useState(viewContext);
   const [focus, setFocus] = useState<string | null>(initialFocus);
   const [immersive, setImmersive] = useState<string | null>(directItem?.itemId ?? null);
   const [choiceScopes, setChoiceScopes] = useState<Record<string, "MY" | "GROUP">>({});
-  const compose = (dayQuery: DayFeedQuery) =>
-    composeDayStream(dayQuery, instant ?? clock.instant, {
-      occurrenceFocus: Boolean(dates),
-      ...ports,
-      scope: flexiblePublication
-        ? { accountId: projection.accountId, tripId: projection.tripId }
-        : ports?.scope,
-      flexible: (flexiblePublication
-        ? (publication.snapshot?.blocks ?? [])
-        : ports?.flexible
-      )?.map((block) =>
-        "version" in block && choiceScopes[block.id]
-          ? { ...block, choiceScope: choiceScopes[block.id] }
-          : block,
-      ),
-      focus: navigationContext === viewContext ? focus : null,
-      immersive: navigationContext === viewContext ? immersive : null,
+  const streamPorts = useMemo(() => ({
+    occurrenceFocus: continuous,
+    ...ports,
+    focus: null,
+    immersive: null,
+    scope: flexiblePublication
+      ? { accountId: projection.accountId, tripId: projection.tripId }
+      : ports?.scope,
+    flexible: (flexiblePublication
+      ? (publication.snapshot?.blocks ?? [])
+      : ports?.flexible
+    )?.map((block) =>
+      "version" in block && choiceScopes[block.id]
+        ? { ...block, choiceScope: choiceScopes[block.id] }
+        : block,
+    ),
+  }), [choiceScopes, continuous, flexiblePublication, ports, projection.accountId,
+    projection.tripId, publication.snapshot]);
+  const baseSections = useMemo(() => queries.map((section) => ({
+    ...section,
+    stream: composeDayStream(section.query, currentInstant, streamPorts),
+  })), [queries, currentInstant, streamPorts]);
+  const activeFocus = navigationContext === viewContext ? focus : null;
+  const activeImmersive = navigationContext === viewContext ? immersive : null;
+  const sections = useMemo(() => {
+    if (!activeFocus && !activeImmersive) return baseSections;
+    // Only dates owning the active item or choice need an interaction projection.
+    return baseSections.map((section) => {
+      const ownsInteraction = section.stream.rows.some(
+        (row) => row.focusKey === activeFocus || row.focusKey === activeImmersive,
+      ) || section.stream.containers.some((block) =>
+        block.version === "g2-flexible/1" &&
+        (block.id === activeImmersive || block.choices.some((choice) => choice.key === activeFocus)),
+      );
+      return ownsInteraction ? {
+        ...section,
+        stream: composeDayStream(section.query, currentInstant, {
+          ...streamPorts, focus: activeFocus, immersive: activeImmersive,
+        }),
+      } : section;
     });
-  const sections = calendar.map((day) => {
-    const query = queryForDate(day);
-    return { date: day, query, stream: compose(query) };
-  });
+  }, [activeFocus, activeImmersive, baseSections, currentInstant, streamPorts]);
   const sectionContext = ({ date, stream }: (typeof sections)[number]) =>
     stream.context === "UNKNOWN"
       ? (presentation?.contextForDate?.(date) ?? stream.context)
@@ -396,23 +423,18 @@ function AcceptedDayFeed({
         ...(anchor ? { anchor } : {}),
       });
   };
-  const summaries = sections.map((section) =>
-    summarizeDay(
-      section.query,
-      localDayDisplayOrder(localManual?.rows(section.date) ?? []),
-    ),
+  const summaries = useMemo(
+    () => queries.map(({ query, localRows }) => summarizeDay(query, localRows)),
+    [queries],
   );
-  const summariesKey = JSON.stringify(summaries);
   const reportSummaries = presentation?.onSummaries;
   useLayoutEffect(() => {
-    reportSummaries?.(JSON.parse(summariesKey));
-  }, [summariesKey, reportSummaries]);
+    reportSummaries?.(summaries);
+  }, [summaries, reportSummaries]);
+  const focusedRows = new Set(sections.map(({ stream }) => stream.focus));
+  const immersiveRows = new Set(sections.map(({ stream }) => stream.immersive));
   const depth = (id: string): Depth =>
-    sections.some(({ stream }) => stream.immersive === id)
-      ? "I"
-      : sections.some(({ stream }) => stream.focus === id)
-        ? "F"
-        : "B";
+    immersiveRows.has(id) ? "I" : focusedRows.has(id) ? "F" : "B";
   const change = (id: string, next: Depth) => {
     interactedContext.current = viewContext;
     if (next === "I" && projection.version === 2 && onOpenAcceptedP1) {
@@ -618,7 +640,7 @@ function AcceptedDayFeed({
           presentation.renderDayHeading(
             section.date,
             !section.stream.entries.length &&
-              !localDayDisplayOrder(localManual?.rows(section.date) ?? []).length,
+              !section.localRows.length,
           )
         ) : (
           <View>
@@ -628,7 +650,7 @@ function AcceptedDayFeed({
               </Text>
             ) : null}
             {!section.stream.entries.length &&
-            !localDayDisplayOrder(localManual?.rows(section.date) ?? []).length ? (
+            !section.localRows.length ? (
               <Text style={styles.meta}>{emptyMessage ?? t("dayFeed.dayEmpty")}</Text>
             ) : null}
           </View>
@@ -680,7 +702,7 @@ function AcceptedDayFeed({
           ),
       });
     }
-    for (const row of localDayDisplayOrder(localManual?.rows(section.date) ?? []))
+    for (const row of section.localRows)
       itemRows.push({
         position: row.position,
         owningRow: row,
@@ -757,11 +779,11 @@ function AcceptedDayFeed({
               )
             }
             scopeKey={JSON.stringify([projection.accountId, projection.tripId])}
+            // Inline expansion relies on native visible-content anchoring.
+            // Restoring here can move the list while the next tap is in flight.
             layoutRevision={JSON.stringify([
               projection.version === 2 ? projection.source : null,
               localManual?.source.fingerprint,
-              focus,
-              immersive,
               choiceScopes,
             ])}
             initialAnchor={initialAnchor}
