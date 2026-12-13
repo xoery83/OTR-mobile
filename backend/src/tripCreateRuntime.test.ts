@@ -681,7 +681,7 @@ it("keeps ambiguous legacy settings closed", async () => {
   expect(fxt.connection.withLease).not.toHaveBeenCalled();
 });
 
-it.each([1, 2] as const)("recovers the original normal-account Journal in v%i while legacy writes stay closed", async version => {
+it.each([1, 2] as const)("recovers the original normal-account Journal in v%i with narrowly bound legacy cancellation", async version => {
   const fxt = claimFixture();
   const targetAccountId = randomUUID();
   const otherAccountId = randomUUID();
@@ -705,13 +705,14 @@ it.each([1, 2] as const)("recovers the original normal-account Journal in v%i wh
       const [actor, raw, id, digest] = parameters!;
       const binding = JSON.parse(String(raw));
       const isReceipt = sql.includes(".receipt(");
+      const isCancel = sql.includes(".cancel(");
       where(sql, actor, binding);
       if (actor !== targetAccountId || binding.contractVersion !== version ||
           binding.adoptionId !== input.adoptionId || binding.sourceGuestLocalId !== input.sourceGuestLocalId ||
           binding.inventorySha256 !== input.inventorySha256 ||
           (isReceipt && (id !== receiptRef.receiptId || digest !== receiptSha256)))
         throw Error("AUTH_ADOPTION_RECOVERY_FORBIDDEN");
-      return { rows: [{ result: isReceipt ? { ...unsigned, receiptSha256 } : {
+      return { rows: [{ result: isReceipt || isCancel ? { ...unsigned, receiptSha256 } : {
         ...binding, status: "CANCELLED", nextAction: "READ_CANCELLATION_RECEIPT", receipt: receiptRef,
       } }] };
     },
@@ -747,9 +748,15 @@ it.each([1, 2] as const)("recovers the original normal-account Journal in v%i wh
   expect(await (await request("receipt", "owner", { ...input, ...receiptRef })).json()).toEqual({
     ...unsigned, receiptSha256,
   });
-  const calls = where.mock.calls.length;
-  expect((await request("cancel", "owner", { ...input, contractVersion: 1 }, 1)).status).toBe(503);
-  expect(where).toHaveBeenCalledTimes(calls);
   expect(where.mock.calls.every(([sql]) => /\.(status|receipt)\(/.test(sql))).toBe(true);
+  const legacy = { ...input, contractVersion: 1 };
+  const calls = where.mock.calls.length;
+  expect((await request("cancel", "other", legacy, 1)).status).toBe(403);
+  expect(where).toHaveBeenCalledTimes(calls);
+  const result = await request("cancel", "owner", legacy, 1);
+  expect(result.status).toBe(version === 1 ? 200 : 503);
+  expect(where).toHaveBeenCalledTimes(calls + 1);
+  expect(where).toHaveBeenLastCalledWith(expect.stringContaining(".cancel("), targetAccountId, legacy);
+  if (version === 1) expect(await result.json()).toEqual({ ...unsigned, receiptSha256 });
   await runtime.close();
 });
