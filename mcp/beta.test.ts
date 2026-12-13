@@ -142,8 +142,8 @@ it("passes the default Trip List through the authenticated discovery contract", 
   expect(discoverTrips).toHaveBeenCalledWith(f.auth.accountId, null, 20, "ACTIVE", expect.any(AbortSignal));
 });
 
-it("discovers exactly 59 production tools and 103 frozen capabilities with concrete schemas", async () => {
-  const f = fixture(true);
+it.each([resource, publicMcpResource])("discovers 59 tools and 103 frozen capabilities with concrete schemas for %s", async (url) => {
+  const f = fixture(true, url);
   const listed = await f.rpc("tools/list");
   const tools = listed.result.tools;
   expect(tools).toHaveLength(59);
@@ -621,6 +621,94 @@ it.each([resource, publicMcpResource])("uses the scoped Personal Payment history
     readback.expected.verifyPaths.push("/events/0/actorUserId");
     const actorPath = await f.tool(planTool, { plan });
     expect(Boolean(actorPath.isError)).toBe(forPublic);
+  }
+});
+
+it.each([resource, publicMcpResource])("uses the matching Personal Payment record schemas for %s", async (url) => {
+  const f = fixture(true, url);
+  const forPublic = url === publicMcpResource;
+  const tripId = randomUUID();
+  const paymentId = randomUUID();
+  const privateNote = "Synthetic note kept in the owning view";
+  const visible = {
+    id: paymentId, journeyId: tripId, ownerMemberId: randomUUID(), counterpartyMemberId: randomUUID(),
+    amountMinor: 1250, currency: "NZD", scale: 2, direction: "PAID",
+    occurredAt: "2026-12-13T01:00:00Z", revision: 1, deletedAt: null,
+    createdAt: "2026-12-13T01:00:00Z", updatedAt: "2026-12-13T01:00:00Z",
+  };
+  const original = { ...visible, ownerUserId: f.auth.accountId, note: privateNote };
+  const exportPage = {
+    format: "JSON", schemaVersion: "otr.ledger.export/1", tripId,
+    scope: "PERSONAL_PAYMENTS", nextCursor: null, snapshot: "a".repeat(64),
+  };
+  const scenarios = [
+    {
+      capabilityId: "otr.personal_payment.list", toolName: "personal_payment_list",
+      pathParams: { tripId }, query: {},
+      privateBody: { payments: [original], serverTime: visible.createdAt },
+      publicBody: { payments: [visible], serverTime: visible.createdAt },
+      wrongScope: { payments: [{ ...visible, journeyId: randomUUID() }], serverTime: visible.createdAt },
+      allowedPath: "/payments/0/ownerMemberId", privatePath: "/payments/0/ownerUserId",
+    },
+    {
+      capabilityId: "otr.personal_payment.get", toolName: "personal_payment_get",
+      pathParams: { tripId, paymentId }, query: {},
+      privateBody: { record: original, projections: [] },
+      publicBody: { record: visible, projections: [] },
+      wrongScope: { record: { ...visible, id: randomUUID() }, projections: [] },
+      allowedPath: "/record/ownerMemberId", privatePath: "/record/ownerUserId",
+    },
+    {
+      capabilityId: "otr.ledger.export", toolName: "ledger_export",
+      pathParams: { tripId }, query: { scope: "PERSONAL_PAYMENTS", format: "JSON", targetId: paymentId },
+      privateBody: { ...exportPage, rows: [original] },
+      publicBody: { ...exportPage, rows: [visible] },
+      wrongScope: { ...exportPage, scope: "EXPENSES", rows: [] },
+      allowedPath: "/rows/0/ownerMemberId", privatePath: "/rows/0/ownerUserId",
+    },
+  ];
+  for (const scenario of scenarios) {
+    const { capabilityId, toolName, pathParams, query } = scenario;
+    const call = { capabilityId, toolName, pathParams, query, request: {} };
+    const body = forPublic ? scenario.publicBody : scenario.privateBody;
+    f.backend.mockResolvedValueOnce(Response.json(body));
+    const accepted = await f.tool(toolName, { call });
+    expect(accepted.structuredContent.result).toEqual(body);
+    expect(JSON.parse(accepted.content[0].text)).toEqual(accepted.structuredContent);
+    if (forPublic) {
+      for (const invalid of [scenario.privateBody, scenario.wrongScope]) {
+        f.backend.mockResolvedValueOnce(Response.json(invalid));
+        const rejected = await f.tool(toolName, { call });
+        expect(rejected.structuredContent).toMatchObject({
+          outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE",
+        });
+        expect(JSON.stringify(rejected)).not.toContain(privateNote);
+      }
+    }
+    const definition = (await f.tool("get_otr_capability_schema", { capabilityId })).structuredContent.responseSchema;
+    const paymentProperties = capabilityId === "otr.personal_payment.get"
+      ? definition.properties.record.properties
+      : capabilityId === "otr.personal_payment.list"
+        ? definition.properties.payments.items.properties
+        : (definition.oneOf ?? definition.anyOf).find(
+            (entry: any) => entry.properties.scope.const === "PERSONAL_PAYMENTS",
+          ).properties.rows.items.properties;
+    expect("ownerUserId" in paymentProperties).toBe(!forPublic);
+    expect("note" in paymentProperties).toBe(!forPublic);
+
+    const plan = JSON.parse(readFileSync(
+      new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url), "utf8",
+    ));
+    const readback = plan.steps.at(-1);
+    const plannedPath = { ...readback.call.pathParams, ...(pathParams.paymentId && { paymentId }) };
+    Object.assign(readback.call, { capabilityId, toolName, pathParams: plannedPath, query });
+    readback.guard[0].capabilityId = capabilityId;
+    for (const tool of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+      readback.expected.verifyPaths = [scenario.allowedPath];
+      expect((await f.tool(tool, { plan })).isError).not.toBe(true);
+      readback.expected.verifyPaths.push(scenario.privatePath);
+      expect(Boolean((await f.tool(tool, { plan })).isError)).toBe(forPublic);
+    }
   }
 });
 

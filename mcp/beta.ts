@@ -1,4 +1,5 @@
-import { publicLedgerHistoryPageSchema } from "../backend/src/ledgerBetaRead";
+import { publicLedgerExportSchema, publicLedgerHistoryPageSchema } from "../backend/src/ledgerBetaRead";
+import { publicPersonalPaymentListSchema, publicPersonalPaymentReadSchema } from "../src/data/api/ledgerSettlementContracts";
 import { projectPublicMcpLedgerResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import { createLedgerPaymentRecordRequestSchema } from "../src/data/api/ledgerMutationContracts";
 import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
@@ -351,7 +352,12 @@ export function createBetaMcpHandler(
       : betaRequestSchema(capabilityId);
   const responseSchemaForResource = (capabilityId: string) => {
     if (isPublicResource && capabilityId === "otr.people.list") return publicRosterSchema;
-    if (isPublicResource && capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
+    if (isPublicResource) {
+      if (capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
+      if (capabilityId === "otr.ledger.export") return publicLedgerExportSchema;
+      if (capabilityId === "otr.personal_payment.list") return publicPersonalPaymentListSchema;
+      if (capabilityId === "otr.personal_payment.get") return publicPersonalPaymentReadSchema;
+    }
     return betaResponseSchema(capabilityId);
   };
   const paymentCallShape = z.object({
@@ -1279,6 +1285,31 @@ export function createBetaMcpHandler(
               if (history.targetKind !== query.targetKind || history.targetId !== query.targetId)
                 throw Error("MCP_LEDGER_HISTORY_SCOPE_MISMATCH");
             }
+            const publicPaymentRead = isPublicResource && response.ok &&
+              (c.capabilityId === "otr.personal_payment.list" || c.capabilityId === "otr.personal_payment.get");
+            if (publicPaymentRead) {
+              const records = c.capabilityId === "otr.personal_payment.get"
+                ? publicPersonalPaymentReadSchema.parse(rawBody)
+                : publicPersonalPaymentListSchema.parse(rawBody);
+              const payments = "record" in records ? [records.record] : records.payments;
+              const tripId = call.pathParams.tripId;
+              const ids = new Set(payments.map(({ id }) => id));
+              if (
+                ("record" in records && records.record.id !== call.pathParams.paymentId) ||
+                payments.some(({ journeyId }) => journeyId !== tripId) ||
+                records.projections?.some(({ journeyId, paymentId }) => journeyId !== tripId || !ids.has(paymentId))
+              ) throw Error("MCP_PERSONAL_PAYMENT_SCOPE_MISMATCH");
+            }
+            const publicExport = isPublicResource && response.ok && c.capabilityId === "otr.ledger.export";
+            if (publicExport) {
+              const data = publicLedgerExportSchema.parse(rawBody);
+              const query = call.query as { scope: typeof data.scope; targetId?: string };
+              if (data.tripId !== call.pathParams.tripId || data.scope !== query.scope ||
+                data.rows.some(({ id }) => query.targetId !== undefined && id !== query.targetId))
+                throw Error("MCP_LEDGER_EXPORT_SCOPE_MISMATCH");
+              if (data.scope === "PERSONAL_PAYMENTS" && data.rows.some(({ journeyId }) => journeyId !== data.tripId))
+                throw Error("MCP_PERSONAL_PAYMENT_SCOPE_MISMATCH");
+            }
             const body = projectRoster
               ? projectPublicRoster(rawBody)
               : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody;
@@ -1343,7 +1374,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = responseSchemaForResource(c.capabilityId);
-            if (!projectRoster && !publicHistory) responseSchema.parse(rawBody);
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport) responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({

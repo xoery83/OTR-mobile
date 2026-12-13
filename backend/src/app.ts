@@ -1,3 +1,4 @@
+import { projectPublicMcpPersonalPaymentRecord, projectPublicMcpPersonalPaymentFx } from "./mcpPublicPaymentProjection";
 import { isTargetedMemberLinkRoute, targetedMemberLinkBoundary } from "./tripTargetedMemberLinkHttp";
 import type { TargetedMemberLinkAuthority } from "../../src/data/api/targetedMemberLinkContracts";
 import { isTripInvitationLandingHost, tripInvitationLanding } from "./tripInvitationLanding";
@@ -172,6 +173,8 @@ import {
   createPersonalSettlementPaymentRequestSchema,
   correctSettlementPaymentRequestSchema,
   deletePersonalSettlementPaymentRequestSchema,
+  publicPersonalPaymentListSchema,
+  publicPersonalPaymentReadSchema,
   recordSettlementPaymentRequestSchema,
   settlementAdjustmentFinalizeRequestSchema,
   settlementAdjustmentPreviewRequestSchema,
@@ -2138,6 +2141,7 @@ async function mutateSettlementPayment(request: Request, gateway: DevBackendGate
 async function readPersonalSettlementPayment(
   request: Request,
   gateway: DevBackendGateway,
+  publicMcpLedgerProjection: boolean,
 ) {
   const url = new URL(request.url);
   const attachmentMatch = url.pathname.match(
@@ -2196,10 +2200,13 @@ async function readPersonalSettlementPayment(
     if (!record) {
       throw new HttpError(404, "ENTITY_NOT_FOUND", "The Personal Payment was not found.");
     }
-    return json(200, {
-      record,
-      projections: projections.filter((projection) => projection.paymentId === resource),
-    });
+    const recordProjections = projections.filter((projection) => projection.paymentId === resource);
+    return json(200, publicMcpLedgerProjection
+      ? publicPersonalPaymentReadSchema.parse({
+          record: projectPublicMcpPersonalPaymentRecord(record),
+          projections: recordProjections.map(projectPublicMcpPersonalPaymentFx),
+        })
+      : { record, projections: recordProjections });
   }
 
   const counterpartyMemberId = url.searchParams.get("counterpartyMemberId");
@@ -2216,13 +2223,18 @@ async function readPersonalSettlementPayment(
       (deleted === "true" || payment.deletedAt === null),
   );
   const filteredPaymentIds = new Set(filteredPayments.map((payment) => payment.id));
-  return json(200, {
+  const response = {
     payments: filteredPayments,
-    projections: projections.filter((projection) =>
-      filteredPaymentIds.has(projection.paymentId),
-    ),
+    projections: projections.filter((projection) => filteredPaymentIds.has(projection.paymentId)),
     serverTime: new Date().toISOString(),
-  });
+  };
+  return json(200, publicMcpLedgerProjection
+    ? publicPersonalPaymentListSchema.parse({
+        ...response,
+        payments: filteredPayments.map(projectPublicMcpPersonalPaymentRecord),
+        projections: response.projections.map(projectPublicMcpPersonalPaymentFx),
+      })
+    : response);
 }
 
 async function linkPersonalPaymentAttachment(
@@ -2430,6 +2442,7 @@ async function readEntity(
   request: Request,
   gateway: DevBackendGateway,
   readMyLedger: DevBackendGateway["readMyLedger"] = gateway.readMyLedger,
+  publicMcpLedgerProjection = false,
 ) {
   const url = new URL(request.url);
   if (url.pathname === "/v2/ledger/reference-rate-snapshots") {
@@ -2444,7 +2457,7 @@ async function readEntity(
       url.pathname,
     )
   ) {
-    return readPersonalSettlementPayment(request, gateway);
+    return readPersonalSettlementPayment(request, gateway, publicMcpLedgerProjection);
   }
   if (url.pathname === "/v2/me/ledger") {
     const user = await authenticate(request, gateway);
@@ -3334,8 +3347,10 @@ export function createDevBackendHandler({
         response = await ledgerBetaReadBoundary(request, actor.id, gateway, publicMcpLedgerProjection);
       } else if (request.method === "GET" && url.pathname.startsWith("/v2/")) {
         route = redactLogRoute(url.pathname);
-        response = await readEntity(request, gateway, (userId, period, from, to) =>
-          readMyLedgerSingleFlight(
+        response = await readEntity(
+          request,
+          gateway,
+          (userId, period, from, to) => readMyLedgerSingleFlight(
             userId,
             period,
             from,
@@ -3345,6 +3360,7 @@ export function createDevBackendHandler({
               myLedgerFlightLog = { leader, flight, keyCount };
             },
           ),
+          publicMcpLedgerProjection,
         );
       } else if (
         request.method === "POST" &&

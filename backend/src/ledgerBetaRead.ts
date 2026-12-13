@@ -11,6 +11,7 @@ import {
 import {
   finalizedSettlementSchema,
   personalSettlementPaymentSchema,
+  publicPersonalSettlementPaymentSchema,
   settlementPaymentSchema,
 } from "../../src/data/api/ledgerSettlementContracts";
 import {
@@ -21,6 +22,7 @@ import type { DevBackendGateway } from "./app";
 import {
   projectPublicMcpLedgerExpense,
   projectPublicMcpPersonalPaymentAudit,
+  projectPublicMcpPersonalPaymentRecord,
 } from "./mcpPublicPaymentProjection";
 
 const limit = z
@@ -108,28 +110,39 @@ export const publicLedgerHistoryPageSchema = z.discriminatedUnion("targetKind", 
   settlementAuditPageSchema,
   publicPersonalPaymentAuditPageSchema,
 ]);
+const expenseExportSchema = pageSchema.extend({
+  format: z.literal("JSON"),
+  schemaVersion: z.literal("otr.ledger.export/1"),
+  tripId: coreUuid,
+  scope: z.literal("EXPENSES"),
+  rows: z.array(ledgerExpenseSchema),
+});
+const settlementExportSchema = pageSchema.extend({
+  format: z.literal("JSON"),
+  schemaVersion: z.literal("otr.ledger.export/1"),
+  tripId: coreUuid,
+  scope: z.literal("SETTLEMENT"),
+  rows: z.array(finalizedSettlementSchema),
+});
+const personalPaymentExportSchema = pageSchema.extend({
+  format: z.literal("JSON"),
+  schemaVersion: z.literal("otr.ledger.export/1"),
+  tripId: coreUuid,
+  scope: z.literal("PERSONAL_PAYMENTS"),
+  rows: z.array(personalSettlementPaymentSchema),
+});
 export const ledgerExportSchema = z.discriminatedUnion("scope", [
-  pageSchema.extend({
-    format: z.literal("JSON"),
-    schemaVersion: z.literal("otr.ledger.export/1"),
-    tripId: coreUuid,
-    scope: z.literal("EXPENSES"),
-    rows: z.array(ledgerExpenseSchema),
-  }),
-  pageSchema.extend({
-    format: z.literal("JSON"),
-    schemaVersion: z.literal("otr.ledger.export/1"),
-    tripId: coreUuid,
-    scope: z.literal("SETTLEMENT"),
-    rows: z.array(finalizedSettlementSchema),
-  }),
-  pageSchema.extend({
-    format: z.literal("JSON"),
-    schemaVersion: z.literal("otr.ledger.export/1"),
-    tripId: coreUuid,
-    scope: z.literal("PERSONAL_PAYMENTS"),
-    rows: z.array(personalSettlementPaymentSchema),
-  }),
+  expenseExportSchema,
+  settlementExportSchema,
+  personalPaymentExportSchema,
+]);
+export const publicPersonalPaymentExportSchema = personalPaymentExportSchema.extend({
+  rows: z.array(publicPersonalSettlementPaymentSchema),
+});
+export const publicLedgerExportSchema = z.discriminatedUnion("scope", [
+  expenseExportSchema,
+  settlementExportSchema,
+  publicPersonalPaymentExportSchema,
 ]);
 export function isLedgerBetaReadPath(path: string, query?: URLSearchParams) {
   // Existing Native reporting filters remain on their owning reporting reader.
@@ -425,7 +438,9 @@ export async function ledgerBetaReadBoundary(
         ? expenses
         : q.scope === "SETTLEMENT"
           ? (data.settlements ?? [])
-          : (data.personalPayments ?? []);
+          : publicMcpLedgerProjection
+            ? (data.personalPayments ?? []).map(projectPublicMcpPersonalPaymentRecord)
+            : (data.personalPayments ?? []);
     const rows = values
       .filter((row) => !q.targetId || row.id === q.targetId)
       .sort((a, b) => a.id.localeCompare(b.id));
@@ -433,7 +448,7 @@ export async function ledgerBetaReadBoundary(
     const page = paginate(rows, actor, trip, resource, q);
     return reply(
       200,
-      ledgerExportSchema.parse({
+      (publicMcpLedgerProjection ? publicLedgerExportSchema : ledgerExportSchema).parse({
         format: "JSON",
         schemaVersion: "otr.ledger.export/1",
         tripId: trip,

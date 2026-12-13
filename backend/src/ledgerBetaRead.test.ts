@@ -269,6 +269,8 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
     id: randomUUID(),
     journeyId: trip,
     ownerUserId: actor,
+    note: "Synthetic private record note",
+    referenceProvenance: { source: "Synthetic record provenance" },
     ownerMemberId: member,
     counterpartyMemberId: randomUUID(),
     direction: "PAID" as const,
@@ -282,6 +284,27 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
     deletedAt: null,
   };
   (f.data as unknown as LedgerBootstrapResponse).personalPayments = [payment];
+  const data = f.data as unknown as LedgerBootstrapResponse;
+  const exportPath = "ledger/export?scope=PERSONAL_PAYMENTS&format=JSON&limit=1";
+  const otherPayment = { ...payment, id: randomUUID() };
+  data.personalPayments = [payment, otherPayment];
+  const exportPage = async (path: string, publicProjection: boolean) => {
+    const response = await ledgerBetaReadBoundary(request(path), actor, f.gateway, publicProjection);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const native = await exportPage(exportPath + "&targetId=" + payment.id, false);
+  expect(native.rows[0]).toMatchObject({ ownerUserId: actor, note: payment.note });
+  const firstExport = await exportPage(exportPath, true);
+  expect(firstExport.nextCursor).toBeTruthy();
+  expect(firstExport.rows[0]).toMatchObject({ amountMinor: 100, ownerMemberId: member });
+  expect(firstExport.rows[0]).not.toHaveProperty("ownerUserId");
+  expect(firstExport.rows[0]).not.toHaveProperty("note");
+  expect(firstExport.rows[0]).not.toHaveProperty("referenceProvenance");
+  data.personalPayments = [{ ...payment, note: "Changed hidden record note" }, otherPayment];
+  const secondExport = await exportPage(exportPath + "&cursor=" + firstExport.nextCursor, true);
+  expect(secondExport.snapshot).toBe(firstExport.snapshot);
+  expect(secondExport.rows[0].id).not.toBe(firstExport.rows[0].id);
   const op = randomUUID();
   const snapshot =
     JSON.stringify({
