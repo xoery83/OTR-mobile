@@ -69,6 +69,56 @@ it("rejects OAuth tokens and reports disabled and upstream authorization failure
 const engine = process.env.OTR_ACCOUNT_DELETION_PGLITE;
 
 describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
+  it("accepts the erasure marker in the existing Ledger feed without granting access", async () => {
+    const { PGlite } = createRequire(import.meta.url)(engine!);
+    const db = new PGlite();
+    const ownerSchema = await readFile(
+      "supabase/migrations/20260911000100_ledger_2_domain.sql", "utf8",
+    );
+    const precedingSchema = await readFile(
+      "supabase/migrations/20260924000200_personal_payment_fx_projections.sql", "utf8",
+    );
+    const table = ownerSchema.match(/create table public\.ledger_changes \([\s\S]*?\n\);/)?.[0];
+    const priorCheck = precedingSchema.match(
+      /alter table public\.ledger_changes drop constraint ledger_changes_entity_type_check;[\s\S]*?\n\);/,
+    )?.[0];
+    if (!table || !priorCheck) throw new Error("Ledger feed fixture changed");
+    const candidate = await readFile("backend/sql/accountDeletionLedgerBarrier.sql", "utf8");
+    const markerInsert = `INSERT INTO public.ledger_changes
+      (journey_id, entity_type, entity_id, revision, is_tombstone)
+      VALUES ($1, $2, gen_random_uuid(), $3, $4)`;
+    try {
+      await db.exec("CREATE TABLE public.trips(id uuid PRIMARY KEY); CREATE ROLE authenticated;");
+      await db.exec(table);
+      await db.exec(priorCheck);
+      await db.query("INSERT INTO public.trips VALUES ($1)", [first]);
+      await db.query(markerInsert, [first, "JOURNEY_CURRENCY", 2, false]);
+      await expect(db.query(markerInsert, [first, "ACCOUNT_ERASURE", 1, false]))
+        .rejects.toMatchObject({ code: "23514" });
+      await db.exec(candidate);
+      await expect(db.query(markerInsert, [first, "ACCOUNT_ERASURE", 2, false]))
+        .rejects.toMatchObject({ code: "23514" });
+      await expect(db.query(markerInsert, [first, "ACCOUNT_ERASURE", 1, true]))
+        .rejects.toMatchObject({ code: "23514" });
+      await db.exec("SET ROLE authenticated");
+      await expect(db.query(markerInsert, [first, "ACCOUNT_ERASURE", 1, false]))
+        .rejects.toMatchObject({ code: "42501" });
+      await db.exec("RESET ROLE");
+      await db.exec("BEGIN");
+      await db.query(markerInsert, [first, "ACCOUNT_ERASURE", 1, false]);
+      await db.exec("ROLLBACK");
+      const feed = () => db.query("SELECT entity_type FROM public.ledger_changes ORDER BY sequence");
+      expect((await feed()).rows).toEqual([{ entity_type: "JOURNEY_CURRENCY" }]);
+      await db.query(markerInsert, [first, "ACCOUNT_ERASURE", 1, false]);
+      expect((await feed()).rows).toEqual([
+        { entity_type: "JOURNEY_CURRENCY" },
+        { entity_type: "ACCOUNT_ERASURE" },
+      ]);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("keeps an immutable receipt and applies the first-party and freshness boundaries", async () => {
     type Db = {
       exec(sql: string): Promise<unknown>;

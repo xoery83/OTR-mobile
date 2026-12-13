@@ -7000,22 +7000,19 @@ async function readLedgerChanges(
   const participation = await readTripPersonSnapshot(service, tripId);
   if (participation.fingerprint !== binding.participationFingerprint)
     throw new BackendError(400, "INVALID_CURSOR", "Trip Person refresh required.");
-  const currencyBarrier = await service
+  const bootstrapBarriers = ["JOURNEY_CURRENCY", "ACCOUNT_ERASURE"];
+  const ledgerBarrier = await service
     .from("ledger_changes")
     .select("sequence")
     .eq("journey_id", tripId)
-    .eq("entity_type", "JOURNEY_CURRENCY")
+    .in("entity_type", bootstrapBarriers)
     .gt("sequence", after)
     .order("sequence", { ascending: false })
     .limit(1);
-  if (currencyBarrier.error)
-    throw new Error("Supabase Dev currency barrier read failed.");
-  if ((currencyBarrier.data ?? []).length)
-    throw new BackendError(
-      400,
-      "INVALID_CURSOR",
-      "Journey Currency changed; bootstrap required.",
-    );
+  if (ledgerBarrier.error)
+    throw new Error("Supabase Dev Ledger barrier read failed.");
+  if ((ledgerBarrier.data ?? []).length)
+    throw new BackendError(400, "INVALID_CURSOR", "Ledger bootstrap required.");
   assertLedgerCursorContinuation(after, await latestLedgerSequence(service, tripId));
   const result = await service
     .from("ledger_changes")
@@ -7028,6 +7025,9 @@ async function readLedgerChanges(
   if (result.error) throw new Error("Supabase Dev Ledger changes failed.");
 
   const allRows = result.data ?? [];
+  // A barrier can commit between the early check and this page read.
+  if (allRows.some((row) => bootstrapBarriers.includes(row.entity_type)))
+    throw new BackendError(400, "INVALID_CURSOR", "Ledger bootstrap required.");
   const hasMore = allRows.length > 100;
   const rows = allRows.slice(0, 100);
   const personalPayments = rows.some(

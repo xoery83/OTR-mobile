@@ -1,5 +1,17 @@
 # OTR Mobile 2.0 Offline Sync Design
 
+## Shared Ledger account erasure
+
+When an approved account erasure removes a person's display name from shared
+expense history, publish an account-erasure barrier in the affected Trip's
+existing Ledger change feed in the same transaction. The barrier contains no
+Account ID or original name. The reader uses the existing INVALID_CURSOR
+recovery so QA1082 can bootstrap and replace stored participant names. Person
+and expense IDs, shares, business revisions, receipts and participation
+fingerprints retain their existing contracts. Update the Backend reader before
+enabling the erasure writer. Target verification covers a cached expense and
+a request that races the committed barrier.
+
 ## Directed Account acceptance
 
 Invitation continuity and submitted operation identity are private local data.

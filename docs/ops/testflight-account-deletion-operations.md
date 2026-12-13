@@ -234,6 +234,42 @@ workspace, or a pending publication to shortcut Guest erasure.
 [Apple TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple) ·
 [Manual Apple sign-in revocation](https://support.apple.com/en-us/102571).
 
+## Shared expense history refresh
+
+The approved erasure transaction owns the exact Trip and Person mapping.
+When it redacts historical expense names, insert one Ledger change with
+`entity_type = 'ACCOUNT_ERASURE'`, `revision = 1`, `is_tombstone = false` and
+a fresh random `entity_id` per affected Trip in the same transaction.
+Neither the Account UUID nor the intake receipt ID belongs in the feed.
+Acquire `SHARE ROW EXCLUSIVE` on `public.ledger_changes` after the erasure data
+updates and before allocating any erasure marker sequence. Verify beforehand
+that the feed uses its existing identity sequence with CACHE 1, NO CYCLE and
+no allocation outside normal feed insertion. PostgreSQL assigns sequences
+before commit. The relation lock prevents a later insert from publishing a
+higher cursor before the marker. Ordinary readers can continue. Use a short
+lock timeout and abort the whole transaction on failure. Insert the markers
+and commit without any further business-lock acquisition. An aborted attempt
+must leave the pre-erasure state before retry. Retain the marker while an
+older cursor can still resume. Do not publish feed markers before the
+serialized erasure transaction is wired and verified.
+
+Install the reader before enabling the erasure transaction. Confirm the exact
+existing Ledger check constraint before applying
+[the dormant SQL](../../backend/sql/accountDeletionLedgerBarrier.sql).
+The change grants no privileges. Retain the compatible reader and the additive
+constraint as long as any committed marker is still present. Disabling the
+erasure writer stops new markers. Rolling back an uncommitted erasure rolls
+back its marker and all of its participant redactions.
+
+QA1082's existing cursor recovery uses ordinary bootstrap. The clean SQLite
+expense view takes the sanitized participant data without changing the amount
+or split. Its canonical baseline still prefers the old same-revision snapshot,
+and historical queued projections can contain the original name. Keep erasure
+closed until old queued edits, canonical data, historical correction reads and
+receipt access have safe behavior. A clean-cache refresh is not an erasure
+proof. Preserve the existing financial revision, Participation v1 certificate
+and original receipt contracts.
+
 ## Qualification and remaining external gates
 
 The isolated test exercises request persistence, a resumed case, a synthetic
