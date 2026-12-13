@@ -1,3 +1,4 @@
+import { projectPublicTripResult, publicTripResultSchema } from "./publicTripResult";
 import { projectPublicCoreReceipt, publicCoreReceiptSchema } from "./publicCoreReceipt";
 import { projectPublicLifecycle, publicLifecycleSchema } from "./publicLifecycle";
 import { projectPublicCoreCollection, type PublicCoreAccountReference } from "./publicCoreCollection";
@@ -412,7 +413,7 @@ export function createBetaMcpHandler(
     if (isPublicResource && capabilityId === "otr.people.list") return publicRosterSchema;
     if (isPublicResource) {
       const alias = manifest.capabilities.find((row) => row.capabilityId === capabilityId)?.responseSchema;
-      const projected = alias && (publicLifecycleSchema(alias) ?? publicCoreReceiptSchema(alias));
+      const projected = alias && (publicLifecycleSchema(alias) ?? publicCoreReceiptSchema(alias) ?? publicTripResultSchema(alias));
       if (projected) return projected;
       if (capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
       if (capabilityId === "otr.ledger.export") return publicLedgerExportSchema;
@@ -1400,6 +1401,17 @@ export function createBetaMcpHandler(
               }
             }
             const responseAlias = manifest.capabilities.find((row) => row.capabilityId === c.capabilityId)!.responseSchema;
+            const publicTripResult = isPublicResource && publicTripResultSchema(responseAlias);
+            const tripResultBody = publicTripResult
+              ? response.ok
+                ? projectPublicTripResult(responseAlias, rawBody, {
+                  accountId: requestContext().auth.accountId,
+                  tripId: call.pathParams.tripId,
+                  operationId: operation ?? call.pathParams.operationId,
+                  submitted: downstream.body,
+                })
+                : { error: { code: responseFailure(response.status, rawBody).code } }
+              : undefined;
             const publicCoreReceipt = isPublicResource && publicCoreReceiptSchema(responseAlias);
             const coreReceiptBody = publicCoreReceipt
               ? response.ok
@@ -1425,7 +1437,7 @@ export function createBetaMcpHandler(
             const lifecycleBody = publicLifecycle
               ? lifecycle ?? { error: { code: responseFailure(response.status, rawBody).code } }
               : undefined;
-            const body = publicCore ?? coreReceiptBody ?? lifecycleBody ?? publicSettlement ?? (projectRoster
+            const body = publicCore ?? coreReceiptBody ?? tripResultBody ?? lifecycleBody ?? publicSettlement ?? (projectRoster
               ? projectPublicRoster(rawBody)
               : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody);
             emit(
@@ -1489,7 +1501,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = responseSchemaForResource(c.capabilityId);
-            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead && !publicCoreReceipt && !publicLifecycle)
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead && !publicCoreReceipt && !publicLifecycle && !publicTripResult)
               responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();

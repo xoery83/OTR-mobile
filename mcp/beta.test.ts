@@ -1,3 +1,6 @@
+import { tripCreateBoundary } from "../backend/src/tripCreate";
+import { tripMetadataV2Boundary } from "../backend/src/tripMetadataV2";
+import { tripBetaCapabilitiesBoundary } from "../backend/src/tripBetaCapabilities";
 import { coreHttpBoundary, type CoreHttpConnection } from "../backend/src/tripCoreV2Http";
 import type { CoreCommandTransaction } from "../backend/src/tripCoreV2Commands";
 import { coreReceiptStatus } from "../backend/src/tripCoreV2Commands";
@@ -44,7 +47,7 @@ const call = {
 function fixture(
   riskBasedWrites = false,
   resourceUrl = resource,
-  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "publicCoreAccountReference" | "evidence"> = {},
+  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "publicCoreAccountReference" | "evidence" | "preserveCompletedWriteReceipt"> = {},
 ) {
   const backend = vi.fn<BetaBackend>(async () =>
     Response.json(create.response, { status: 201 }),
@@ -1299,5 +1302,178 @@ it.each([resource, publicMcpResource])("advertises and validates Core receipt fi
     expect((await f.tool(toolName, { plan })).isError).not.toBe(true);
     readback.expected.verifyPaths.push("/receipt/actorAccountId");
     expect(Boolean((await f.tool(toolName, { plan })).isError)).toBe(forPublic);
+  }
+});
+
+it.each([resource, publicMcpResource])("keeps Trip operations, ordered destinations, and capability decisions for %s", async (url) => {
+  const evidence = vi.fn();
+  const f = fixture(false, url, { evidence, preserveCompletedWriteReceipt: true });
+  const forPublic = url === publicMcpResource;
+  const actorAccountId = f.auth.accountId, tripId = randomUUID();
+  const createId = randomUUID(), updateId = randomUUID(), ownerPersonId = randomUUID();
+  const first = { destinationId: randomUUID(), displayLabel: "Dunedin", source: "MANUAL" as const };
+  const second = { destinationId: randomUUID(), displayLabel: "Queenstown", source: "MANUAL" as const };
+  const original = { name: "Synthetic Trip", destination: null, destinations: [first, second], startDate: null, endDate: null };
+  const updated = { ...original, destinations: [second, first] };
+  const create = { ...original, formatVersion: 2 as const, tripId, operationId: createId };
+  const created = {
+    ...create, actorAccountId, ownerPersonId, coreEpoch: randomUUID(),
+    coreRevision: 1, coreAccessRevision: 1, metadataRevision: 0 as const,
+  };
+  const update = {
+    formatVersion: 3 as const, tripId, operationId: updateId,
+    expectedMetadataRevision: 4, before: original, after: updated,
+  };
+  const changed = { ...update, actorAccountId, resultMetadataRevision: 5 };
+  const snapshot = { formatVersion: 3 as const, tripId, actorAccountId, metadataRevision: 5, metadata: updated };
+  const createPort = {
+    create: vi.fn(async () => created),
+    receipt: async (actor: string, operation: string) =>
+      actor === actorAccountId && operation === createId ? created : null,
+  };
+  const metadataPort = {
+    update: vi.fn(async () => changed),
+    receipt: async (actor: string, operation: string) =>
+      actor === actorAccountId && operation === updateId ? changed : null,
+    snapshot: async () => snapshot,
+  };
+  const capabilityContext = {
+    actorAccountId, tripId, accessRevision: 3, epoch: randomUUID(), observedAt: lifecycleObservedAt,
+    state: "ACTIVE" as const, canManageTrip: true, commands: ["CREATE_ITEM" as const], families: ["P3" as const],
+  };
+  f.backend.mockImplementation(async ({ path, body, method, headers }) => {
+    const request = new Request(new URL(path, "https://owning.example.invalid"), {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (path.endsWith("/capabilities")) return tripBetaCapabilitiesBoundary(
+      request, actorAccountId, {
+        canReadTrip: async () => true,
+        canWriteTrip: async () => true,
+        canFinalizeSettlement: async () => false,
+        readLedgerCapabilityFacts: async () => ({
+          actorAccountId, tripId, hasFinalizedSettlement: false,
+          capabilities: {
+            canRead: true, canCreateExpense: true, canEditOwnExpense: true, canCorrectAnyExpense: false,
+            canSuggestCorrection: true, canResolveOwnExpenseConflict: true, canAddOwnPaymentEvidence: true,
+            canManageExpenseValuation: true, canManageLedgerValuationPolicy: false,
+          },
+        }),
+      }, {
+        betaCapabilityContext: async () => capabilityContext,
+        item: async () => { throw Error("Unexpected item read"); },
+        collection: async () => { throw Error("Unexpected collection read"); },
+      },
+    );
+    return path.includes("metadata")
+      ? tripMetadataV2Boundary(request, actorAccountId, metadataPort)
+      : tripCreateBoundary(request, actorAccountId, createPort);
+  });
+  const calls = {
+    create: { capabilityId: "otr.trip.create", toolName: "create_trip", pathParams: {}, query: {}, request: create },
+    readCreate: {
+      capabilityId: "otr.trip.operation.get", toolName: "get_trip_operation",
+      pathParams: { operationId: createId }, query: {}, request: {},
+    },
+    update: {
+      capabilityId: "otr.trip.update", toolName: "update_trip", pathParams: { tripId }, query: {}, request: update,
+    },
+    readUpdate: {
+      capabilityId: "otr.metadata.operation.get", toolName: "get_trip_metadata_operation",
+      pathParams: { operationId: updateId }, query: {}, request: {},
+    },
+    read: { capabilityId: "otr.trip.get", toolName: "get_trip", pathParams: { tripId }, query: {}, request: {} },
+    capabilities: {
+      capabilityId: "otr.permissions.read", toolName: "get_trip_capabilities",
+      pathParams: { tripId }, query: {}, request: {},
+    },
+  };
+  const get = (call: typeof calls[keyof typeof calls]) => f.tool(call.toolName, { call });
+  const getArgs = async (call: typeof calls.create | typeof calls.update) => {
+    const args = { call, idempotencyKey: call.request.operationId };
+    const preview = await f.tool(call.toolName, args);
+    expect(preview.structuredContent.outcome).toBe("PREVIEW");
+    return { ...args, mode: "APPLY", previewDigest: preview.structuredContent.previewDigest };
+  };
+  const createArgs = await getArgs(calls.create), updateArgs = await getArgs(calls.update);
+  const wroteCreate = await f.tool(calls.create.toolName, createArgs);
+  const wroteUpdate = await f.tool(calls.update.toolName, updateArgs);
+  const readCreate = await get(calls.readCreate), readUpdate = await get(calls.readUpdate);
+  const read = await get(calls.read), capabilities = await get(calls.capabilities);
+  for (const output of [wroteCreate, wroteUpdate, readCreate, readUpdate, read, capabilities]) {
+    expect(output.structuredContent.outcome).toBe("SERVER_RESPONSE");
+    expect(output.content[0].text.includes(actorAccountId)).toBe(!forPublic);
+  }
+  for (const call of Object.values(calls)) {
+    const output = await f.tool("get_otr_capability_schema", { capabilityId: call.capabilityId });
+    expect(JSON.stringify(output.structuredContent.responseSchema).includes("actorAccountId")).toBe(!forPublic);
+  }
+  expect(wroteCreate.structuredContent.result).toEqual(readCreate.structuredContent.result);
+  expect(wroteUpdate.structuredContent.result).toEqual(readUpdate.structuredContent.result);
+  expect(readCreate.structuredContent.result).toMatchObject({ tripId, operationId: createId, ownerPersonId });
+  expect(readUpdate.structuredContent.result).toMatchObject({ tripId, operationId: updateId, resultMetadataRevision: 5 });
+  expect(read.structuredContent.result).toMatchObject({ tripId, metadataRevision: 5, metadata: updated });
+  expect(capabilities.structuredContent.result.capabilities.map((row: { id: string }) => row.id))
+    .toEqual(betaCapabilities.map(({ capabilityId }) => capabilityId));
+  expect(createPort.create).toHaveBeenCalledOnce();
+  expect(metadataPort.update).toHaveBeenCalledOnce();
+
+  f.backend.mockResolvedValueOnce(Response.json({ outcome: "UNKNOWN", operationId: updateId }));
+  expect((await get(calls.readUpdate)).structuredContent.result).toEqual({ outcome: "UNKNOWN", operationId: updateId });
+  if (!forPublic) return;
+
+  const captures = evidence.mock.calls.filter(([event]) => event.event === "SERVER_RESPONSE");
+  expect(captures).toHaveLength(7);
+  expect(JSON.stringify(captures.map(([event]) => event.data))).not.toContain(actorAccountId);
+
+  for (const [call, forged] of [
+    [calls.read, { ...snapshot, tripId: randomUUID() }],
+    [calls.readCreate, { ...created, operationId: randomUUID() }],
+    [calls.readUpdate, { ...changed, actorAccountId: randomUUID() }],
+    [calls.readUpdate, { outcome: "UNKNOWN", operationId: randomUUID() }],
+  ] as const) {
+    evidence.mockClear();
+    f.backend.mockResolvedValueOnce(Response.json(forged));
+    expect((await get(call)).structuredContent).toMatchObject({
+      outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE",
+    });
+    expect(evidence.mock.calls.some(([event]) => event.event === "SERVER_RESPONSE")).toBe(false);
+  }
+
+  f.backend.mockResolvedValueOnce(Response.json({ ...created, tripId: randomUUID() }, { status: 201 }));
+  expect((await f.tool(calls.create.toolName, createArgs)).structuredContent).toMatchObject({
+    outcome: "UNKNOWN", recovery: { idempotencyKey: createId },
+  });
+  f.backend.mockResolvedValueOnce(Response.json({ ...changed, after: { ...updated, name: "Different intent" } }));
+  expect((await f.tool(calls.update.toolName, updateArgs)).structuredContent).toMatchObject({
+    outcome: "UNKNOWN", recovery: { idempotencyKey: updateId },
+  });
+
+  f.backend.mockResolvedValueOnce(Response.json({
+    error: { code: "TRIP_METADATA_LEASE_BUSY", message: actorAccountId }, diagnostic: changed,
+  }, { status: 503 }));
+  const busy = await f.tool(calls.update.toolName, updateArgs);
+  expect(busy.structuredContent).toMatchObject({
+    outcome: "REJECTED", httpStatus: 503, error_code: "TRIP_METADATA_LEASE_BUSY",
+    error: { error: { code: "TRIP_METADATA_LEASE_BUSY" } }, recovery: { idempotencyKey: updateId },
+  });
+  expect(JSON.stringify(busy)).not.toContain(actorAccountId);
+  expect((await get(calls.readUpdate)).structuredContent.result).toEqual(wroteUpdate.structuredContent.result);
+  const unrelated = { ...calls.readUpdate, pathParams: { operationId: randomUUID() } };
+  expect((await get(unrelated)).structuredContent).toMatchObject({
+    outcome: "REJECTED", httpStatus: 404, error_code: "TRIP_METADATA_RECEIPT_NOT_FOUND",
+  });
+});
+
+it.each([resource, publicMcpResource])("validates Trip plans against the corresponding response schema for %s", async (url) => {
+  const f = fixture(true, url);
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url), "utf8",
+  ));
+  const readback = plan.steps.at(-1);
+  for (const toolName of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+    readback.expected.verifyPaths = ["/tripId", "/metadataRevision", "/metadata/destinations"];
+    expect((await f.tool(toolName, { plan })).isError).not.toBe(true);
+    readback.expected.verifyPaths.push("/actorAccountId");
+    expect(Boolean((await f.tool(toolName, { plan })).isError)).toBe(url === publicMcpResource);
   }
 });
