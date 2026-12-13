@@ -78,17 +78,100 @@ fulfilment and do not drop the queue after it may have recorded a request.
 The device uses a read to recover an uncertain result. No SQLite migration,
 background sync command or QA1082 contract changes are needed.
 
+## Synthetic-only Shared DEV read-only preflight
+
+Select a newly reserved disposable Account with no connection to Nelson,
+reviewer logins, real data or the active iPad test session. Bind the exact
+reviewed QA address and immutable Account UUID. Verify the account is a normal
+registered profile with a confirmed email before requesting a baseline. Run
+only metadata and existence reads inside a repeatable-read read-only
+transaction with an 8-second statement timeout. Matching no Account or more
+than the one expected identity stops the exercise.
+
+1. Check that the pinned role is the approved restricted operator connection
+   and that Auth, Storage, Consent and Core all point at the existing Shared DEV
+   environment. Read `auth.users`, `auth.identities` and `auth.sessions`
+   by the exact Account ID. Keep the output to provider type, booleans and
+   counts. Never query or export token fields for this baseline.
+2. Enumerate referencing columns through `pg_constraint` with
+   `contype='f'` and `confrelid='auth.users'::regclass`. Join each
+   `conkey`/ `confkey` position to `pg_attribute`. For each reference
+   to `auth.users.id`, check `EXISTS` for the exact bound Account UUID.
+   Record behavior and owning contract for each hit from `confdeltype`.
+   A NO ACTION or RESTRICT hit has to be resolved by its owner before Auth
+   removal. A SET NULL hit needs separate verification of associated content.
+   Even CASCADE applies only to the matching database relationship.
+3. Inventory dependencies without a direct Auth FK separately. Use
+   `public.trips.created_by`, `public.trip_members.user_id`, existing
+   person/claim and private ledger/account readers, both Storage ownership
+   fields (`owner_id` and legacy `owner`), and OAuth state
+   `mcp_oauth_state.grant_bindings.account_id` and its owning Consent
+   projections. Check for pending Guest publication through the existing
+   exact binding and receipt. Record only nonzero counts or booleans.
+4. Begin with an account without any shared references. Read the projections
+   again against the exact case ID after the owner-authorized rehearsal. Keep
+   a separate Email OTP/Apple-linked and shared synthetic member follow-up for
+   the restricted cleanup paths. Leave real Trip membership and shared
+   accounting rules untouched.
+
+The target catalog readback on 13 December 2026 from a read-only transaction
+confirmed that the deletion intake is absent. `postgres` and
+`supabase_auth_admin` have direct Auth-user delete privileges. The ordinary
+`authenticated`, `service_role` SQL role and Core gateway do not. The
+PostgreSQL catalog reported 42 RESTRICT and 19 NO ACTION public Auth-user
+references, plus one NO ACTION Guest composite reference. Public also has
+7 CASCADE and 13 SET NULL references. These counts show why a generic Auth
+delete cannot be used as a full fulfilment method. Use the already authorized
+hosted Auth admin surface for the final identity step only, after exact
+account-owned cleanup. The database check did not enumerate real Accounts.
+
+## Apple and device-only Guest paths
+
+Apple TN3194 allows completing an existing account deletion where Apple access,
+refresh token and authorization code are unavailable. Complete the developer-side
+deletion, include Apple’s manual revocation instructions in the completion
+email, and handle a confirmed Apple credential revocation. Manual revocation is
+not a precondition to accepting or completing the request. This differs from
+new Apple account creation, for which TN3194 calls for secure token lifecycle
+handling.
+
+The current native Apple adapter discards the authorization code; it records
+the verified Trip.XO session but no stable Apple credential ID. Expo exposes
+`addRevokeListener` and `getCredentialStateAsync(user)`; the event has no
+account payload. There is no live App observer or account-to-Apple-subject
+binding today. The normal auth-user identity endpoint could provide a
+separately confirmed Apple subject, but the current wire projection does not
+retain it. Do not treat the event alone, an unavailable lookup, or
+NOT_FOUND as authorization to sign out or erase an Account. A scoped follow-up
+must verify that the Apple subject belongs to the exact current, Apple-based
+session, check the native credential status, and use the generation-fenced
+account transition only on explicit REVOKED. Ordinary offline/cached access on
+network errors remains valid. The current user-issued logout requires network
+and is not a substitute for this confirmed security event.
+
+A fresh device-only Guest explicitly has no cloud Account to delete. The
+existing Guest Delete Trip operation only inserts an offline tombstone and
+intentionally retains the underlying rows. It cannot satisfy deletion of all
+Guest data. Full Guest deletion needs one owning, generation-fenced operation
+that drains and closes the exact Guest SQLite workspace, removes its scoped
+Capture drafts and managed external files, and records a recoverable launch
+transition. If an adoption/publication is still unresolved, preserve its
+recovery checkpoint and follow the verified target Account’s deletion flow
+after reconciliation. Do not remove the whole app database, a shared account
+workspace, or a pending publication to shortcut Guest erasure.
+
+[Apple TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple) ·
+[Manual Apple sign-in revocation](https://support.apple.com/en-us/102571).
+
 ## Qualification and remaining external gates
 
 The isolated test exercises request persistence, a resumed case, a synthetic
 operator completion, normalized errors, and separate-account denial. The
 actual Sydney port still needs its exact installation and synthetic device
-run. The production Sign in with Apple adapter only exchanges the identity
-token today and discards `authorizationCode`. A reviewed Apple token
-exchange/revocation path and the authenticated deletion rehearsal for a
-synthetic Apple-linked account remain required. Also verify the real shared
-content policy, a viable completion email for Apple relay addresses, and the
-existing device-only guest deletion treatment before external submission.
+run. Existing Apple accounts with no token can use the documented fallback after
+the native observer and completion delivery are verified. New Apple account
+token handling, real shared-content cleanup, the authenticated synthetic
+rehearsal, and complete device-only Guest erasure remain open.
 No live account has been changed by this candidate.
 
 [Apple account deletion guidance](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion).
