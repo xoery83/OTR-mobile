@@ -1,3 +1,7 @@
+import type { Pool } from "pg";
+import { createMcpIssuerPgAdapter } from "../backend/src/mcpIssuer/pgAdapter";
+import { coreTableSchemas } from "../src/domain/trip/tripCoreV2";
+import { coreHashValue, makeCoreReadCollection, validateCoreReadCollection } from "../src/domain/trip/tripCoreV2Read";
 import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
@@ -29,7 +33,11 @@ const call = {
   query: {},
   request: create.request,
 };
-function fixture(riskBasedWrites = false, resourceUrl = resource) {
+function fixture(
+  riskBasedWrites = false,
+  resourceUrl = resource,
+  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "publicCoreAccountReference" | "evidence"> = {},
+) {
   const backend = vi.fn<BetaBackend>(async () =>
     Response.json(create.response, { status: 201 }),
   );
@@ -43,7 +51,7 @@ function fixture(riskBasedWrites = false, resourceUrl = resource) {
     read: async () => Response.json({}),
     betaBackend: backend,
   };
-  const handle = createBetaMcpHandler({ resource: resourceUrl, authorize: async () => auth, confirm, riskBasedWrites });
+  const handle = createBetaMcpHandler({ resource: resourceUrl, authorize: async () => auth, confirm, riskBasedWrites, ...overrides });
   const rpc = async (method: string, params?: unknown) => {
     const response = await handle(
       new Request(resourceUrl, {
@@ -832,6 +840,104 @@ it.each([resource, publicMcpResource])("uses the matching Settlement and Persona
       outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE",
     });
   }
+});
+
+it.each([resource, publicMcpResource])("certifies the Core collection at the matching identity boundary for %s", async (url) => {
+  const pool = { query: vi.fn(), connect: vi.fn() } as unknown as Pool;
+  const adapterOptions = {
+    issuer: "https://synthetic-issuer.example.invalid",
+    pool,
+    indexKey: Buffer.alloc(32, 11),
+    dataKeys: new Map([["synthetic", Buffer.alloc(32, 12)]]),
+    activeDataKeyId: "synthetic",
+  };
+  const adapter = createMcpIssuerPgAdapter(adapterOptions);
+  const replica = createMcpIssuerPgAdapter(adapterOptions);
+  const evidence = vi.fn();
+  const reference = (trip: string, reader: string, account: string) =>
+    adapter.publicCoreAccountReference(url, trip, reader, account);
+  const f = fixture(true, url, { publicCoreAccountReference: reference, evidence });
+  const publicRead = url === publicMcpResource;
+  const tripId = randomUUID(), rawActor = f.auth.accountId, owner = randomUUID(), person = randomUUID();
+  const bookingId = randomUUID();
+  const binding = { account_id: rawActor, person_id: person, active: true, participating: true };
+  const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const original = await makeCoreReadCollection([
+    { kind: "PERSON_BINDING", id: person, revision: 1, body: binding },
+    {
+      kind: "BOOKING", id: bookingId, revision: 1,
+      body: {
+        ...Object.fromEntries(Object.keys(coreTableSchemas.itinerary_reservations.shape).map((key) => [key, null])),
+        id: bookingId, trip_id: tripId, owner_account_id: owner, title: "Synthetic shared booking",
+        revision: 1, visibility: "GROUP", field_state: {}, commercial_status: "ACTIVE",
+        business_contract_version: 2, created_at: "2026-12-13T01:00:00Z", updated_at: "2026-12-13T01:00:00Z",
+        trip_booking_observations: [],
+      },
+    },
+  ], {
+    actorAccountId: rawActor, tripId, epoch: randomUUID(), revision: 1, accessRevision: 1,
+    generatedAt: "2026-12-13T01:00:00Z",
+    actorPersonBindingHash: await coreHashValue("otr-trip-core-person-bindings-v2", [binding], hash),
+    participatingRosterHash: await coreHashValue("otr-trip-core-participating-roster-v2", [person], hash),
+  }, hash);
+  const call = {
+    capabilityId: "otr.core.collection.read", toolName: "read_core_snapshot",
+    pathParams: { tripId }, query: {}, request: {},
+  };
+  f.backend.mockResolvedValueOnce(Response.json(original));
+  const reply = await f.tool("read_core_snapshot", { call });
+  expect(reply.structuredContent).toMatchObject({ outcome: "SERVER_RESPONSE", httpStatus: 200 });
+  expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+  const actual = reply.structuredContent.result;
+  if (!publicRead) {
+    expect(actual).toEqual(original);
+    return;
+  }
+  const actorRef = reference(tripId, rawActor, rawActor);
+  const ownerRef = reference(tripId, rawActor, owner);
+  expect(ownerRef).toEqual(replica.publicCoreAccountReference(url, tripId, rawActor, owner));
+  expect(reference(randomUUID(), rawActor, owner)).not.toBe(ownerRef);
+  expect(reference(tripId, randomUUID(), owner)).not.toBe(ownerRef);
+  expect(adapter.publicCoreAccountReference(resource, tripId, rawActor, owner)).not.toBe(ownerRef);
+  expect(pool.query).not.toHaveBeenCalled();
+  const validated = await validateCoreReadCollection(actual.manifest, actual.pages, actorRef, tripId, hash);
+  expect(validated.graph.itinerary_reservations[0]).toMatchObject({ id: bookingId, owner_account_id: ownerRef });
+  expect(validated.bindings[0]).toMatchObject({ person_id: person, account_id: actorRef });
+  expect(validated.manifest.participatingRosterHash).toBe(original.manifest.participatingRosterHash);
+  for (const rawId of [rawActor, owner]) {
+    expect(JSON.stringify(reply)).not.toContain(rawId);
+    const captured = evidence.mock.calls.find(([event]) => event.event === "SERVER_RESPONSE")?.[0];
+    expect(JSON.stringify(captured?.data)).not.toContain(rawId);
+  }
+  for (const invalid of [
+    { ...original, manifest: { ...original.manifest, actorAccountId: randomUUID() } },
+    { ...original, pages: [{ ...original.pages[0], pageSha256: "b".repeat(64) }] },
+  ]) {
+    evidence.mockClear();
+    f.backend.mockResolvedValueOnce(Response.json(invalid));
+    const rejected = await f.tool("read_core_snapshot", { call });
+    expect(rejected.structuredContent).toMatchObject({ outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+    expect(evidence.mock.calls.some(([event]) => event.event === "SERVER_RESPONSE")).toBe(false);
+  }
+  evidence.mockClear();
+  f.backend.mockResolvedValueOnce(Response.json({
+    error: { code: "NOT_VISIBLE", message: rawActor },
+    diagnostic: original,
+  }, { status: 403 }));
+  const denied = await f.tool("read_core_snapshot", { call });
+  expect(denied.structuredContent).toMatchObject({
+    outcome: "REJECTED", httpStatus: 403, error_code: "NOT_VISIBLE", error: { error: { code: "NOT_VISIBLE" } },
+  });
+  expect(JSON.stringify(denied)).not.toContain(rawActor);
+  expect(JSON.stringify(denied)).not.toContain(owner);
+  const denialCapture = evidence.mock.calls.find(([event]) => event.event === "SERVER_RESPONSE")?.[0];
+  expect(denialCapture?.data.originalBody).toEqual({ error: { code: "NOT_VISIBLE" } });
+  const noReference = fixture(true, publicMcpResource);
+  noReference.auth.accountId = rawActor;
+  noReference.backend.mockResolvedValueOnce(Response.json(original));
+  const closed = await noReference.tool("read_core_snapshot", { call });
+  expect(closed.structuredContent).toMatchObject({ outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+  expect(JSON.stringify(closed)).not.toContain(rawActor);
 });
 
 it.each([resource, publicMcpResource])("scopes the verified connection context for %s", async (url) => {

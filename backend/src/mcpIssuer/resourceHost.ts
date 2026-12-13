@@ -28,6 +28,7 @@ export function createMcpIssuerResourceHost(options: {
     clients: Readonly<Partial<Record<Provider, string>>>;
     revoke(accountId: string, clientId: string, signal: AbortSignal): Promise<void>;
   };
+  publicCoreAccountReference?: BetaOptions["publicCoreAccountReference"];
   operationApproval: NonNullable<BetaOptions["operationApproval"]>;
   currencyOperationApproval?: BetaOptions["currencyOperationApproval"];
   riskAdmission: NonNullable<BetaOptions["riskAdmission"]>;
@@ -58,6 +59,7 @@ export function createMcpIssuerResourceHost(options: {
     currencyOperationApproval: options.currencyOperationApproval,
     riskAdmission: options.riskAdmission,
     preserveCompletedWriteReceipt: true,
+    publicCoreAccountReference: options.publicCoreAccountReference,
   });
   const headers = { "Cache-Control": "private, no-store" };
 

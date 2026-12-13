@@ -488,5 +488,11 @@ export function createMcpIssuerPgAdapter(options: McpIssuerPgAdapterOptions) {
     revokeRestoredIssuerState,
     lockInteraction,
     accessTokenKey: (tokenId: string) => digest("AccessToken", "id", tokenId),
+    publicCoreAccountReference(resource: string, tripId: string, readerAccountId: string, accountId: string) {
+      // The issuer index key stays in the adapter. This domain cannot match a token or grant index.
+      const hex = digest("PublicCoreAccountReferenceV1", "scope",
+        JSON.stringify([resource, tripId, readerAccountId, accountId]));
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    },
   };
 }

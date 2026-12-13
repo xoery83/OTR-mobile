@@ -1,3 +1,4 @@
+import { projectPublicCoreCollection, type PublicCoreAccountReference } from "./publicCoreCollection";
 import {
   publicLedgerExportSchema,
   publicLedgerHistoryPageSchema,
@@ -369,6 +370,7 @@ export function createBetaMcpHandler(
     observeSuccessfulRead?: (authorization: McpAuthorization, signal: AbortSignal) => Promise<void>;
     acceptanceCaptureReady?: (event: BetaEvidence) => boolean;
     preserveCompletedWriteReceipt?: boolean;
+    publicCoreAccountReference?: PublicCoreAccountReference;
     legacyTripRead?: boolean;
     discoveryIdentity?: (request: Request) => DiscoveryIdentity | undefined;
     unapproved?: (request: Request, signal: AbortSignal) => Promise<Response | null>;
@@ -860,6 +862,9 @@ export function createBetaMcpHandler(
               : "") +
             (options.riskBasedWrites && (name === "expense_create" || name === "expense_update")
               ? expenseParticipantSnapshotHint + expenseCategoryHint
+              : "") +
+            (isPublicResource && name === "read_core_snapshot"
+              ? " Account fields are opaque references scoped to the Trip and MCP reader. Use Person and business record IDs where requested."
               : "") +
             (name === "ledger_history"
               ? isPublicResource
@@ -1369,7 +1374,22 @@ export function createBetaMcpHandler(
             const publicSettlement = isPublicResource && response.ok
               ? readPublicSettlementResult(c.capabilityId, call.pathParams.tripId, call.pathParams.settlementId, rawBody)
               : undefined;
-            const body = publicSettlement ?? (projectRoster
+            const publicCoreRead = isPublicResource && c.capabilityId === "otr.core.collection.read";
+            let publicCore: unknown;
+            if (publicCoreRead) {
+              if (response.ok) {
+                if (!options.publicCoreAccountReference) throw Error("MCP_PUBLIC_CORE_REFERENCE_UNAVAILABLE");
+                publicCore = await projectPublicCoreCollection(
+                  rawBody,
+                  requestContext().auth.accountId,
+                  z.uuid().parse(call.pathParams.tripId),
+                  options.publicCoreAccountReference,
+                );
+              } else {
+                publicCore = { error: { code: responseFailure(response.status, rawBody).code } };
+              }
+            }
+            const body = publicCore ?? publicSettlement ?? (projectRoster
               ? projectPublicRoster(rawBody)
               : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody);
             emit(
@@ -1433,7 +1453,7 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = responseSchemaForResource(c.capabilityId);
-            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement)
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement && !publicCoreRead)
               responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
