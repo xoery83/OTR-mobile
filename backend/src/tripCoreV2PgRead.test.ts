@@ -1191,9 +1191,12 @@ it("omits booking and ticket access references from the public reader before has
   const publicRecords = minimized.pages.flatMap((page) => page.records);
   expect(publicRecords.find(({ kind, id }) => kind === "BOOKING" && id === peerBooking.id)?.body)
     .toMatchObject({ owner_account_id: otherAccountId, title: peerBooking.title });
-  expect(publicRecords.some(({ kind, body }) =>
-    kind === "RELATION" && (body.row as Record<string, unknown>).booking_id === peerBooking.id &&
-      (body.row as Record<string, unknown>).linked_by === otherAccountId)).toBe(true);
+  expect(publicRecords).toContainEqual(expect.objectContaining({
+    kind: "RELATION",
+    body: expect.objectContaining({
+      row: expect.objectContaining({ booking_id: peerBooking.id, linked_by: otherAccountId }),
+    }),
+  }));
   expect(minimized.manifest.actorAccountId).toBe(accountId);
   expect(minimized.pages[0].actorAccountId).toBe(accountId);
   const references = new Map([[accountId, randomUUID()], [otherAccountId, randomUUID()]]);
