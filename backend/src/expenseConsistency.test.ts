@@ -833,6 +833,20 @@ it("routes the removed Person validation through the existing terminal Native er
     .toEqual({ classification: "terminal", category: "VALIDATION" });
 });
 
+it.each([
+  { sqlState: "22023", databaseCode: "STALE_PARTICIPANT_SNAPSHOT", status: 422, code: "INVALID_PARTICIPANTS" },
+  { sqlState: "PT503", databaseCode: "ACCOUNT_DELETION_LEDGER_BUSY", status: 503, code: "EXPENSE_PREPARATION_CHANGED" },
+])("maps a rejected Ledger history write to $code", async ({ sqlState, databaseCode, status, code }) => {
+  const mocked = service();
+  const ordinaryRpc = mocked.rpc.getMockImplementation()!;
+  mocked.rpc.mockImplementation(async (name, args) => {
+    if (name === "ledger_execute_expense_v2")
+      return { data: null, error: { code: sqlState, message: databaseCode } };
+    return ordinaryRpc(name, args);
+  });
+  await expect(execute(mocked.client, command())).rejects.toMatchObject({ status, code });
+});
+
 it("preserves KEEP_SERVER for an existing conflict without restoring the old participant label", async () => {
   const mocked = service({ storedParticipantName: "Deleted member", removedPersonName: "Deleted member" });
   const intent = { type: "UPDATE", patch: { participantSplit: { participants: base.participants } } } as const;

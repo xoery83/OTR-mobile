@@ -332,3 +332,60 @@ it.skipIf(!engine)(
     }
   },
 );
+
+it.skipIf(!engine)("checks the locked inventory and rejects new copies of a retired participant label", async () => {
+  const { PGlite } = await import(engine!);
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+      CREATE TABLE public.otr_account_deletion_person_retirements (trip_id uuid, person_id uuid);
+      CREATE TABLE public.ledger_idempotency_keys (id uuid, journey_id uuid, response_body jsonb);
+      CREATE TABLE public.expense_revision_evidence (receipt_id uuid, canonical jsonb, observed_base jsonb);
+      CREATE TABLE public.expense_audit_events (journey_id uuid, metadata jsonb);
+      CREATE TABLE public.settlement_audit_events (journey_id uuid, metadata jsonb);
+      CREATE TABLE public.expense_correction_requests (journey_id uuid, proposed_aggregate jsonb);
+      CREATE TABLE public.expense_participants (journey_id uuid, member_id uuid, display_name_snapshot text);
+      CREATE TABLE public.settlement_adjustment_deltas (LIKE public.expense_participants);
+      CREATE TABLE public.settlement_member_balances (LIKE public.expense_participants);
+    `);
+    const install = readFileSync("backend/sql/accountDeletionLedgerHistoryGuard.sql", "utf8");
+    const definitionEnd = install.indexOf("DO $install$");
+    assert.ok(definitionEnd > 0);
+    // The target-preimage substitutions are exercised separately against the
+    // exact Hosted functions. This fixture tests the durable write boundary.
+    await db.exec(install.slice(0, definitionEnd) + "COMMIT;");
+
+    const trip = "00000000-0000-4000-8000-000000000111";
+    const person = "00000000-0000-4000-8000-000000000222";
+    const receipt = "00000000-0000-4000-8000-000000000333";
+    const original = { entity: { participants: [{ memberId: person, displayNameSnapshot: "Former name" }] } };
+    await db.query("INSERT INTO public.ledger_idempotency_keys VALUES ($1,$2,$3)", [receipt, trip, original]);
+    const check = "SELECT public.otr_account_deletion_assert_ledger_history_inventory($1,$2,$3::uuid[])";
+    await assert.rejects(db.query(check, [trip, person, []]), {
+      code: "55000", message: "ACCOUNT_DELETION_HISTORY_INVENTORY_STALE",
+    });
+    await db.query(check, [trip, person, [receipt]]);
+    await db.query("INSERT INTO public.otr_account_deletion_person_retirements VALUES ($1,$2)", [trip, person]);
+    await assert.rejects(
+      db.query("INSERT INTO public.expense_revision_evidence VALUES ($1,NULL,$2)", [receipt, original]),
+      { code: "22023", message: "STALE_PARTICIPANT_SNAPSHOT" },
+    );
+    const legacy = { participants: [{ personId: person, name: "Former name" }] };
+    await assert.rejects(
+      db.query("INSERT INTO public.expense_correction_requests VALUES ($1,$2)", [trip, legacy]),
+      { code: "22023", message: "STALE_PARTICIPANT_SNAPSHOT" },
+    );
+    const { rows: projected } = await db.query(
+      "SELECT public.otr_account_deletion_project_ledger_names($1::jsonb,$2::text[]) AS value",
+      [original, [person]],
+    );
+    const anonymous = { entity: { participants: [{ memberId: person, displayNameSnapshot: "Deleted member" }] } };
+    assert.deepEqual(projected, [{ value: anonymous }]);
+    await db.query("INSERT INTO public.expense_revision_evidence VALUES ($1,NULL,$2)", [receipt, anonymous]);
+    const { rows } = await db.query("SELECT response_body FROM public.ledger_idempotency_keys WHERE id=$1", [receipt]);
+    assert.deepEqual(rows, [{ response_body: original }]);
+  } finally {
+    await db.close();
+  }
+});
