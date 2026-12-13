@@ -162,7 +162,7 @@ jobs:
             src/features/auth/ProviderSignInPill.tsx assets/apple-sign-in-mark.png assets/google-sign-in-mark.png; then
             exit 0
           fi
-          npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts backend/src/tripCoreV2PgRead.test.ts backend/src/expenseConsistency.test.ts backend/src/mcpBetaAccountBinding.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
+          npm test -- backend/src/mcpIssuer backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpOperationApproval.test.ts backend/src/tripLifecycle.test.ts backend/src/tripCreatePgStorage.test.ts backend/src/tripCoreV2PgRead.test.ts backend/src/ledgerBetaRead.test.ts backend/src/expenseConsistency.test.ts backend/src/mcpBetaAccountBinding.test.ts src/data/auth/mcpOperationApprovalRepository.test.ts
           npx vitest run --config mcp/vitest.config.mts mcp/beta.test.ts mcp/read.test.ts
           node --test backend/src/mcpIssuer/{bearer,brandedBrowser,issuerHttp,storageAcceptance}.test.mjs
           node --test deploy/mcp-issuer-candidate/*.test.mjs

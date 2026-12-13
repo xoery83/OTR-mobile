@@ -15,6 +15,7 @@ import {
 } from "../../src/data/api/ledgerSettlementContracts";
 import { personalPaymentAuditEventSchema } from "../../src/data/api/personalPaymentAuditContracts";
 import type { DevBackendGateway } from "./app";
+import { projectPublicMcpLedgerExpense } from "./mcpPublicPaymentProjection";
 
 const limit = z
   .string()
@@ -185,6 +186,7 @@ export async function ledgerBetaReadBoundary(
     DevBackendGateway,
     "canReadTrip" | "bootstrapLedger" | "readPersonalPaymentAudit"
   >,
+  omitExpensePaymentText = false,
 ) {
   const reply = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), {
@@ -238,9 +240,12 @@ export async function ledgerBetaReadBoundary(
     if (data.journey.id !== trip || data.actor.userId !== actor)
       throw new Error("RESULT_MISMATCH");
     if (!data.actor.capabilities.canRead) return fail(403, "FORBIDDEN");
+    const expenses = omitExpensePaymentText
+      ? data.expenses.map(projectPublicMcpLedgerExpense)
+      : data.expenses;
     if (resource === "expenses") {
       const q = expenseListQuery.parse(raw);
-      const rows = data.expenses
+      const rows = expenses
         .filter(
           (e) =>
             (q.includeDeleted ||
@@ -261,7 +266,7 @@ export async function ledgerBetaReadBoundary(
       );
     }
     if (parts[0] === "expenses") {
-      const expense = data.expenses.find((e) => e.id === parts[1]);
+      const expense = expenses.find((e) => e.id === parts[1]);
       return expense
         ? reply(200, ledgerExpenseSchema.parse(expense))
         : fail(404, "NOT_VISIBLE");
@@ -373,7 +378,7 @@ export async function ledgerBetaReadBoundary(
           }),
         );
       }
-      const expense = data.expenses.find((e) => e.id === q.targetId);
+      const expense = expenses.find((e) => e.id === q.targetId);
       if (!expense) return fail(404, "NOT_VISIBLE");
       const page = paginate(
         [...expense.auditEvents].sort(
@@ -398,7 +403,7 @@ export async function ledgerBetaReadBoundary(
     const q = exportQuery.parse(raw);
     const values =
       q.scope === "EXPENSES"
-        ? data.expenses
+        ? expenses
         : q.scope === "SETTLEMENT"
           ? (data.settlements ?? [])
           : (data.personalPayments ?? []);
