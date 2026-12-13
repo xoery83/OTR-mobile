@@ -1064,11 +1064,12 @@ it("omits linked booking confirmation codes from the public reader before hashin
   );
   const privateRead = connection.read!;
   const publicRead = connection.readWithoutBookingConfirmationCodes!;
-  const [original, minimized, originalItem, minimizedItem] = await Promise.all([
+  const [original, minimized, originalItem, minimizedItem, supplementalItem] = await Promise.all([
     privateRead.collection(accountId, tripId),
     publicRead.collection(accountId, tripId),
     privateRead.itemSnapshot!(accountId, tripId, itemId),
     publicRead.itemSnapshot!(accountId, tripId, itemId),
+    publicRead.item(accountId, tripId, itemId),
   ]);
   expect(originalItem.item.bookingSummaries?.[0]?.confirmationCode).toBe(code);
   expect(minimizedItem.item.bookingSummaries?.[0]).toMatchObject({
@@ -1080,7 +1081,8 @@ it("omits linked booking confirmation codes from the public reader before hashin
   const minimizedBooking = minimized.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING");
   expect(originalBooking?.body).toMatchObject({ confirmation_code: code });
   expect(minimizedBooking?.body).toMatchObject({ confirmation_code: null });
-  expect(JSON.stringify([minimized, minimizedItem])).not.toContain(code);
+  expect(supplementalItem?.bookingSummaries?.[0]?.id).toBe(booking.id);
+  expect(JSON.stringify([minimized, minimizedItem, supplementalItem])).not.toContain(code);
   await expect(validateCoreReadCollection(minimized.manifest, minimized.pages, accountId, tripId, hash))
     .resolves.toMatchObject({ manifest: minimized.manifest });
   expect(f.graph.itinerary_reservations[0].confirmation_code).toBe(code);

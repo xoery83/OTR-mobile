@@ -720,7 +720,7 @@ export function createCorePgReader(
     async item(actorAccountId: string, tripId: string, itemId: string) {
       coreUuid.parse(itemId);
       const s = await snapshot(actorAccountId, tripId);
-      return projectCoreItem(s.graph, s.actor, itemId, {
+      return projectCoreItem(s.readGraph, s.actor, itemId, {
         ...s.rights,
         rosterHash: s.collection.manifest.participatingRosterHash,
         participatingPersonIds: s.bindings
