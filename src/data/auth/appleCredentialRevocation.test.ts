@@ -1,0 +1,117 @@
+import { expect, it, vi } from "vitest";
+import type { LocalSession } from "@/domain/auth/localSession";
+import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
+import { observeAppleCredentialRevocation } from "./appleCredentialRevocation";
+
+const credentialState = { REVOKED: 0, AUTHORIZED: 1, NOT_FOUND: 2, TRANSFERRED: 3 } as const;
+
+function fixture(signInMethod: LocalSession["signInMethod"] = "apple") {
+  const revoke = vi.fn();
+  const remove = vi.fn();
+  const getCredentialStateAsync = vi.fn(async () => credentialState.REVOKED as 0 | 1 | 2 | 3);
+  const readAppleSubject = vi.fn(async () => "apple-subject" as string | null);
+  const sdk = {
+    addRevokeListener: vi.fn((_verify: () => void) => ({ remove })),
+    getCredentialStateAsync,
+    AppleAuthenticationCredentialState: credentialState,
+  };
+  let activeToken = "session-a";
+  const start = () => observeAppleCredentialRevocation(revoke, () => ({ remove }), {
+    loadApple: () => sdk,
+    readSession: async () => ({
+      signInMethod, identity: { userId: "account-a", displayName: "Fixture", email: null }, accessToken: activeToken,
+      refreshToken: "fixture-refresh", expiresAt: null,
+    }),
+    accessToken: async () => ({ userId: "account-a", token: activeToken }),
+    readAppleSubject,
+  });
+  return { replaceToken: (token: string) => { activeToken = token; }, revoke, remove, getCredentialStateAsync, readAppleSubject, sdk, start };
+}
+
+it("clears only the exact account and session after Apple confirms revocation", async () => {
+  const f = fixture();
+  const stop = f.start();
+  await vi.waitFor(() => expect(f.revoke).toHaveBeenCalledExactlyOnceWith({
+    accountId: "account-a", accessToken: "session-a", generation: getAccountGeneration(),
+  }));
+  expect(f.readAppleSubject).toHaveBeenCalledWith("session-a", "account-a", { signal: expect.anything() });
+  expect(f.getCredentialStateAsync).toHaveBeenCalledExactlyOnceWith("apple-subject");
+  stop?.();
+  expect(f.remove).toHaveBeenCalledTimes(2);
+});
+
+it.each([credentialState.AUTHORIZED, credentialState.NOT_FOUND, credentialState.TRANSFERRED])(
+  "retains the session for credential state %s",
+  async (state) => {
+    const f = fixture();
+    f.getCredentialStateAsync.mockResolvedValueOnce(state);
+    const stop = f.start();
+    await vi.waitFor(() => expect(f.getCredentialStateAsync).toHaveBeenCalled());
+    expect(f.revoke).not.toHaveBeenCalled();
+    stop?.();
+  },
+);
+
+it.each(["google", "email"] as const)("does not read Apple identity for a %s session", async (method) => {
+  const f = fixture(method);
+  const stop = f.start();
+  await Promise.resolve();
+  expect(f.readAppleSubject).not.toHaveBeenCalled();
+  expect(f.revoke).not.toHaveBeenCalled();
+  stop?.();
+});
+
+it("ignores an Apple reply that arrives after an account switch", async () => {
+  const f = fixture();
+  let resolve!: (state: 0) => void;
+  f.getCredentialStateAsync.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  const stop = f.start();
+  await vi.waitFor(() => expect(f.getCredentialStateAsync).toHaveBeenCalled());
+  advanceAccountGeneration();
+  resolve(credentialState.REVOKED);
+  await Promise.resolve();
+  expect(f.revoke).not.toHaveBeenCalled();
+  stop?.();
+});
+
+it("retains the session if the identity lookup is offline", async () => {
+  const f = fixture();
+  f.readAppleSubject.mockRejectedValueOnce(new Error("offline"));
+  const stop = f.start();
+  await vi.waitFor(() => expect(f.readAppleSubject).toHaveBeenCalled());
+  expect(f.getCredentialStateAsync).not.toHaveBeenCalled();
+  expect(f.revoke).not.toHaveBeenCalled();
+  stop?.();
+});
+
+it("rechecks the same Apple identity after a simultaneous token rotation", async () => {
+  const f = fixture();
+  f.revoke.mockImplementationOnce(async () => {
+    f.replaceToken("refreshed-session");
+    throw new Error("AUTH_CONTEXT_CHANGED");
+  });
+  const stop = f.start();
+  await vi.waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(2));
+  expect(f.readAppleSubject).toHaveBeenNthCalledWith(
+    2, "refreshed-session", "account-a", { signal: expect.anything() },
+  );
+  expect(f.revoke).toHaveBeenLastCalledWith({
+    accountId: "account-a", accessToken: "refreshed-session", generation: getAccountGeneration(),
+  });
+  stop?.();
+});
+
+it("coalesces an event arriving during the current credential lookup", async () => {
+  const f = fixture();
+  let resolve!: (state: 1) => void;
+  f.getCredentialStateAsync.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  const stop = f.start();
+  await vi.waitFor(() => expect(f.getCredentialStateAsync).toHaveBeenCalled());
+  const notify = f.sdk.addRevokeListener.mock.calls[0]?.[0];
+  notify?.();
+  notify?.();
+  resolve(credentialState.AUTHORIZED);
+  await vi.waitFor(() => expect(f.revoke).toHaveBeenCalledOnce());
+  expect(f.getCredentialStateAsync).toHaveBeenCalledTimes(2);
+  stop?.();
+});

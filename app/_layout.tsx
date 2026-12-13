@@ -18,8 +18,8 @@ import { TripViewProvider } from "@/features/day-feed/TripViewContext";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack, ThemeProvider, DarkTheme, DefaultTheme, useNavigationContainerRef } from "expo-router";
 import { CommonActions, type NavigationState, type PartialState } from "expo-router/react-navigation";
-import { findTripShellNavigator, tripShellBackStack } from "@/components/tripShellNavigation";
-import { useColorScheme } from "react-native";
+import { findTripShellNavigator, resetAccountTripStack, tripShellBackStack } from "@/components/tripShellNavigation";
+import { AppState, useColorScheme } from "react-native";
 import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { t } from "@/ui/locale";
@@ -32,6 +32,8 @@ import {
   getAccountGeneration,
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
+import { observeAppleCredentialRevocation } from "@/data/auth/appleCredentialRevocation";
+import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccountSwitchCoordinator";
 import { bootstrapApplication } from "@/data/bootstrap/bootstrapApplication";
 import {
   defaultBootstrapDependencies,
@@ -89,6 +91,7 @@ function TripShellBackStack() {
 }
 
 export default function RootLayout() {
+  const rootNavigation = useNavigationContainerRef();
   useEffect(() => {
     if (!__DEV__ || process.env.EXPO_PUBLIC_OTR_IMPORT_WORKBENCH !== "1") return;
     let stop: (() => void) | undefined;
@@ -163,6 +166,23 @@ export default function RootLayout() {
       subscription?.remove();
     };
   }, [ready, generation]);
+
+  useEffect(() => {
+    if (!ready || readingOwner !== generation) return;
+    const coordinator = createDefaultAccountSwitchCoordinator({
+      clearInMemoryState: () => queryClient.clear(),
+    });
+    return observeAppleCredentialRevocation(
+      async (context) => {
+        await coordinator.invalidateRevokedAppleSession(context);
+        if (getAccountGeneration() === context.generation + 1)
+          resetAccountTripStack(rootNavigation, true);
+      },
+      (verify) => AppState.addEventListener("change", (state) => {
+        if (state === "active") verify();
+      }),
+    );
+  }, [ready, readingOwner, generation, queryClient, rootNavigation]);
 
   if (!ready) return null;
   return (

@@ -344,6 +344,7 @@ const identityUserSchema = z.object({
   identities: z.array(z.object({
     provider: z.string(),
     identity_data: z.unknown().optional(),
+    provider_id: z.unknown().optional(),
   })),
 });
 const emailConnectionUserSchema = identityUserSchema.extend({
@@ -486,6 +487,21 @@ async function readSupabaseDevIdentityUser(
   );
   if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
   return user;
+}
+
+export async function readSupabaseDevAppleSubject(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = await readSupabaseDevIdentityUser(accessToken, accountId, options);
+  const matches = user.identities.filter(({ provider }) => provider === "apple");
+  if (matches.length !== 1) return null;
+  const identity = matches[0]!;
+  const claims = z.object({ sub: z.string().min(1).max(255) }).safeParse(identity.identity_data);
+  if (!claims.success || (identity.provider_id !== undefined && identity.provider_id !== claims.data.sub))
+    return null;
+  return claims.data.sub;
 }
 
 function methodsFromIdentities(identities: z.infer<typeof identityUserSchema>["identities"]) {

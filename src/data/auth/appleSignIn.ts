@@ -20,7 +20,7 @@ export function createAppleNonce() {
   return { raw, digest: bytesToHex(sha256(utf8ToBytes(raw))) };
 }
 
-export function loadNativeApple(): AppleSdk | null {
+export function loadNativeApple(): typeof Apple | null {
   const { Platform } = require("react-native") as typeof import("react-native");
   if (Platform.OS !== "ios") return null;
   const { default: Constants } =

@@ -210,19 +210,15 @@ not a precondition to accepting or completing the request. This differs from
 new Apple account creation, for which TN3194 calls for secure token lifecycle
 handling.
 
-The current native Apple adapter discards the authorization code; it records
-the verified Trip.XO session but no stable Apple credential ID. Expo exposes
-`addRevokeListener` and `getCredentialStateAsync(user)`; the event has no
-account payload. There is no live App observer or account-to-Apple-subject
-binding today. The normal auth-user identity endpoint could provide a
-separately confirmed Apple subject, but the current wire projection does not
-retain it. Do not treat the event alone, an unavailable lookup, or
-NOT_FOUND as authorization to sign out or erase an Account. A scoped follow-up
-must verify that the Apple subject belongs to the exact current, Apple-based
-session, check the native credential status, and use the generation-fenced
-account transition only on explicit REVOKED. Ordinary offline/cached access on
-network errors remains valid. The current user-issued logout requires network
-and is not a substitute for this confirmed security event.
+The native Apple adapter still discards the authorization code. The client
+observes the Apple revocation event and checks on foreground. For the
+active Apple session it reads the Apple subject from the authenticated
+Supabase user record, then checks that subject with the native credential API.
+An explicit REVOKED result clears the matching local session and restores
+the sign-in route through the existing account transition. Network errors,
+unavailable identities and NOT_FOUND retain local access. The candidate
+still needs Apple-signed device acceptance and the provider token lifecycle
+for new Apple account creation remains separate.
 
 A fresh device-only Guest explicitly has no cloud Account to delete. The
 existing Guest Delete Trip operation only inserts an offline tombstone and

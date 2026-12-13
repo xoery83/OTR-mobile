@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   authenticateToSupabaseDev,
+  readSupabaseDevAppleSubject,
   readSupabaseDevDeletionEmail,
   revalidateStoredSupabaseDevSession,
   requestSupabaseDevEmailConnection,
@@ -43,6 +44,27 @@ describe("Explicit Email login connection", () => {
     };
     return { options, calls, persistSession };
   }
+
+  it("reads the Apple subject only from one verified account identity response", async () => {
+    const apple = { provider: "apple", provider_id: "apple-subject", identity_data: { sub: "apple-subject" } };
+    const f = fixture(Response.json({ ...user, identities: [user.identities[0], apple] }));
+    await expect(readSupabaseDevAppleSubject(originalToken, accountId, f.options)).resolves.toBe("apple-subject");
+    expect(f.calls.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
+      ["GET", "/auth/v1/user"],
+    ]);
+    expect(f.calls[0]?.headers.get("authorization")).toBe("Bearer original-session");
+    for (const identities of [
+      [{ ...apple, provider_id: "other-subject" }],
+      [{ ...apple, identity_data: {} }],
+      [apple, apple],
+      [user.identities[0]],
+    ]) {
+      await expect(readSupabaseDevAppleSubject(originalToken, accountId,
+        fixture(Response.json({ ...user, identities })).options)).resolves.toBeNull();
+    }
+    await expect(readSupabaseDevAppleSubject(originalToken, "another-account",
+      fixture(Response.json({ ...user, identities: [apple] })).options)).rejects.toThrow("ACCOUNT_IDENTITY_READ_MISMATCH");
+  });
 
   it("qualifies deletion OTP only for the same Account and its confirmed Email identity", async () => {
     const eligible = { ...bound, email_confirmed_at: "2026-12-13T10:00:00Z", phone: "" };
