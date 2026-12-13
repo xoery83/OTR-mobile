@@ -526,28 +526,22 @@ export function createBetaMcpHandler(
       "get_otr_account_context",
       {
         inputSchema: z.strictObject({}),
-        description:
-          "Read the verified current Account/client/resource context; no token or permission elevation.",
+        description: isPublicResource
+          ? "Read the verified Resource and scopes for the current connection."
+          : "Read the verified current Account/client/resource context; no token or permission elevation.",
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async () => {
-        if (active())
-          emit("ACCOUNT_READ", {
-            input: {},
-            output: {
-              accountId: requestContext().auth.accountId,
-              clientId: requestContext().auth.clientId,
-              resource: requestContext().auth.resource,
-              scopes: [...requestContext().auth.scopes],
-            },
-          });
+        if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
+        const { accountId, clientId, resource, scopes } = requestContext().auth;
+        const output = {
+          ...(!isPublicResource && { accountId, clientId }),
+          resource,
+          scopes: [...scopes],
+        };
+        emit("ACCOUNT_READ", { input: {}, output });
         const response = active()
-          ? result({
-              accountId: requestContext().auth.accountId,
-              clientId: requestContext().auth.clientId,
-              resource: requestContext().auth.resource,
-              scopes: [...requestContext().auth.scopes],
-            })
+          ? result(output)
           : result({ error: { code: "AUTH_REQUIRED" } }, true);
         if (options.observeSuccessfulRead && !response.isError) await observeSuccessfulRead();
         return response;
