@@ -58,7 +58,7 @@ function nodes(raw: unknown): Node[] {
   const node = raw as Node;
   return [node, ...nodes(node.props.children)];
 }
-function fixture(showUnavailableProviders = false) {
+function fixture(showUnavailableProviders = false, reviewer = false) {
   const repo = {
     browserProviders: [] as ("google" | "apple")[],
     identityLinkEnabled: false,
@@ -69,6 +69,7 @@ function fixture(showUnavailableProviders = false) {
     signInProvider: vi.fn(),
     requestCode: vi.fn(async () => undefined),
     verifyCode: vi.fn(),
+    signInWithPassword: reviewer ? vi.fn() : undefined,
     load: vi.fn(),
     decide: vi.fn(),
     close: vi.fn(async (): Promise<void> => undefined),
@@ -433,4 +434,38 @@ it("keeps the email cooldown visible and usable after correcting the address", a
     stopTimer?.();
     vi.useRealTimers();
   }
+});
+
+it("offers password sign-in only when the issuer supplies it and retains the email-code path", async () => {
+  const normal = fixture();
+  expect(normal.render().some((node) => node.props.label === "auth.reviewerPassword")).toBe(false);
+  const reviewer = fixture(false, true);
+  reviewer.fill("oauthConsent.email", "reviewer@example.invalid");
+  reviewer.press("auth.reviewerPassword");
+  expect(reviewer.render().some((node) => node.props.accessibilityLabel === "oauthConsent.send")).toBe(false);
+  reviewer.repo.signInWithPassword!.mockResolvedValueOnce({ kind: "REDIRECT", url: "https://issuer.example.invalid/auth" });
+  reviewer.fill("account.password", "synthetic-test-password");
+  reviewer.press("account.login");
+  await vi.waitFor(() => expect(reviewer.navigate).toHaveBeenCalledWith("https://issuer.example.invalid/auth"));
+  expect(reviewer.repo.signInWithPassword).toHaveBeenCalledWith("reviewer@example.invalid", "synthetic-test-password");
+  expect(reviewer.repo.requestCode).not.toHaveBeenCalled();
+  expect(reviewer.repo.decide).not.toHaveBeenCalled();
+});
+
+it("allows a reviewer to return to email code after a failed password exchange", async () => {
+  const reviewer = fixture(false, true);
+  reviewer.fill("oauthConsent.email", "reviewer@example.invalid");
+  reviewer.press("auth.reviewerPassword");
+  reviewer.fill("account.password", "synthetic-test-password");
+  reviewer.repo.signInWithPassword!.mockRejectedValueOnce(new McpConsentError("PASSWORD_FAILED"));
+  reviewer.press("account.login");
+  await vi.waitFor(() =>
+    expect(reviewer.render().find((node) => node.props.accessibilityRole === "alert")?.props.children)
+      .toBe("oauthConsent.PASSWORD_FAILED"),
+  );
+  expect(reviewer.render().find((node) => node.props.label === "account.login")?.props.disabled).toBe(true);
+  reviewer.press("auth.useEmailCode");
+  reviewer.press("oauthConsent.send");
+  await vi.waitFor(() => expect(reviewer.repo.requestCode).toHaveBeenCalledWith("reviewer@example.invalid"));
+  expect(reviewer.navigate).not.toHaveBeenCalled();
 });

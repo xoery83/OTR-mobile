@@ -45,3 +45,21 @@ test("approval page separates Auth and Resource, with the existing ChatGPT attri
   assert.equal(handle(new Request(expected, { method: "POST" })).status, 405);
   assert.equal(handle(new Request(expected.replace(resourceOrigin, authOrigin))), null);
 });
+
+
+test("exposes the optional reviewer password entry only on enabled Issuer login views", () => {
+  const browserUi = {
+    authOrigin,
+    publishableKey: "sb_publishable_candidate_fixture",
+    providers: ["google", "apple"],
+    javascript: Buffer.from("/* isolated browser fixture */"),
+  };
+  const normal = createMcpIssuerBrandedBrowser(browserUi);
+  const reviewer = createMcpIssuerBrandedBrowser({ ...browserUi, reviewerPasswordEnabled: true });
+  assert.doesNotMatch(normal.render({ kind: "LOGIN" }), /reviewerPasswordEnabled/);
+  assert.match(reviewer.render({ kind: "LOGIN" }), /"reviewerPasswordEnabled":true/);
+  assert.doesNotMatch(reviewer.render({ kind: "CONSENT" }), /reviewerPasswordEnabled/);
+  assert.throws(() => createMcpIssuerBrandedBrowser({
+    ...browserUi, reviewerPasswordEnabled: "true",
+  }), TypeError);
+});
