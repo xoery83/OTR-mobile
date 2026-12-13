@@ -9,6 +9,8 @@ import {
   type CoreActor,
 } from "../../src/domain/trip/tripCoreV2Mutation";
 import { createCorePgReader } from "./tripCoreV2PgRead";
+import { createCorePgHttpConnection } from "./tripCoreV2PgHttpConnection";
+import { validateCoreReadCollection } from "../../src/domain/trip/tripCoreV2Read";
 import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 import { createTripDocumentOriginalRead } from "./tripDocumentOriginalRead";
 
@@ -1016,4 +1018,70 @@ it("read-only Journey recovery retains negotiation, ownership, member visibility
   expect((await records(1)).some((r) => r.kind === "FLIGHT_JOURNEY")).toBe(false);
   f.actor.active = false;
   await expect(records(1)).rejects.toThrow("NOT_VISIBLE");
+});
+
+it("omits linked booking confirmation codes from the public reader before hashing and projecting Item detail", async () => {
+  const mode = { betaLifecycle: true } as const;
+  const f = journeyReadFixture(mode);
+  const { accountId, tripId } = f.actor;
+  const itemId = f.journey.member_item_ids[0];
+  const code = "SYNTH-BOOKING-CODE";
+  const booking = coreTableSchemas.itinerary_reservations.parse({
+    ...Object.fromEntries(Object.keys(coreTableSchemas.itinerary_reservations.shape).map((key) => [key, null])),
+    id: randomUUID(),
+    trip_id: tripId,
+    revision: 1,
+    owner_account_id: accountId,
+    visibility: "PRIVATE",
+    created_at: "2026-11-21T00:00:00Z",
+    updated_at: "2026-11-21T00:00:00Z",
+    field_state: {},
+    business_contract_version: 2,
+    title: "Synthetic booking",
+    commercial_status: "ACTIVE",
+    confirmation_code: code,
+  });
+  f.graph.itinerary_reservations = [booking];
+  f.graph.trip_booking_item_links = [coreTableSchemas.trip_booking_item_links.parse({
+    booking_id: booking.id,
+    item_id: itemId,
+    trip_id: tripId,
+    active: true,
+    linked_by: accountId,
+    linked_at: "2026-11-21T00:00:00Z",
+  })];
+  const base = f.lease.query.getMockImplementation()!;
+  const query: CorePgLease["query"] = async (sql, params) => {
+    if (sql.includes("trip_core_read_expense_relations"))
+      return { rows: [{ result: { links: [], authorizedExpenseIds: [] } }] };
+    if (sql.includes("trip_core_item_lifecycle_states"))
+      return { rows: [{ result: { tripState: "ACTIVE", deletedItemIds: [] } }] };
+    return base(sql, params);
+  };
+  const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const connection = createCorePgHttpConnection(
+    { withLease: (work) => work({ ...f.lease, query }) }, hash, undefined, mode,
+  );
+  const privateRead = connection.read!;
+  const publicRead = connection.readWithoutBookingConfirmationCodes!;
+  const [original, minimized, originalItem, minimizedItem] = await Promise.all([
+    privateRead.collection(accountId, tripId),
+    publicRead.collection(accountId, tripId),
+    privateRead.itemSnapshot!(accountId, tripId, itemId),
+    publicRead.itemSnapshot!(accountId, tripId, itemId),
+  ]);
+  expect(originalItem.item.bookingSummaries?.[0]?.confirmationCode).toBe(code);
+  expect(minimizedItem.item.bookingSummaries?.[0]).toMatchObject({
+    id: booking.id,
+    title: booking.title,
+  });
+  expect(minimizedItem.item.bookingSummaries?.[0]).not.toHaveProperty("confirmationCode");
+  const originalBooking = original.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING");
+  const minimizedBooking = minimized.pages.flatMap((p) => p.records).find((r) => r.kind === "BOOKING");
+  expect(originalBooking?.body).toMatchObject({ confirmation_code: code });
+  expect(minimizedBooking?.body).toMatchObject({ confirmation_code: null });
+  expect(JSON.stringify([minimized, minimizedItem])).not.toContain(code);
+  await expect(validateCoreReadCollection(minimized.manifest, minimized.pages, accountId, tripId, hash))
+    .resolves.toMatchObject({ manifest: minimized.manifest });
+  expect(f.graph.itinerary_reservations[0].confirmation_code).toBe(code);
 });

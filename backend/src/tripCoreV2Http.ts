@@ -119,6 +119,7 @@ export type CoreHttpConnection = {
         "itemLifecycle" | "people" | "memberProfileDisplayNames" | "betaCapabilityContext" | "advisoryAccess"
       >
     >;
+  readWithoutBookingConfirmationCodes?: CoreHttpConnection["read"];
   commands: CoreCommandStorage;
   source?: CoreSourcePlanStorageV2;
   hash: ImportHash;

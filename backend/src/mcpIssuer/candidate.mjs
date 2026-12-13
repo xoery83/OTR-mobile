@@ -62,6 +62,12 @@ export function createMcpIssuerCandidate({
       betaCapabilities.some(({ capabilityId }) => !permissions.has(capabilityId)))
     throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
   const resource = pin.policy.resource;
+  const isPublicResource = resource === "https://mcp.xoery.art/mcp";
+  const core = resourcePorts?.dependencies?.coreConnection;
+  const publicRead = isPublicResource ? core?.readWithoutBookingConfirmationCodes : undefined;
+  if (isPublicResource &&
+      (typeof publicRead?.collection !== "function" || typeof publicRead?.itemSnapshot !== "function"))
+    throw new TypeError("The public MCP resource requires a Core Reader that omits booking confirmation codes");
   const browserAssets = createMcpIssuerBrandedBrowser(browserUi);
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
   const browserOwners = Object.fromEntries(
@@ -181,7 +187,12 @@ export function createMcpIssuerCandidate({
       verifyActiveGrant,
     }),
     binding: (verify) => createMcpBetaAccountBinding(
-      { ...resourcePorts.dependencies, tripCreatePort, managedWriteAdmissionVersion: 2 },
+      {
+        ...resourcePorts.dependencies,
+        ...(publicRead && { coreConnection: { ...core, read: publicRead } }),
+        tripCreatePort,
+        managedWriteAdmissionVersion: 2,
+      },
       verify,
       undefined,
       (grant) => createMcpL3LifecyclePort(resourcePorts.metadataConnection, grant, {
