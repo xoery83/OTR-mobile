@@ -1,4 +1,8 @@
 import type { LedgerExpenseDto } from "../../src/data/api/ledgerReadContracts";
+import {
+  publicPersonalPaymentSnapshotKeys,
+  type PersonalPaymentAuditEvent,
+} from "../../src/data/api/personalPaymentAuditContracts";
 
 export const publicMcpResource = "https://mcp.xoery.art/mcp";
 
@@ -45,4 +49,23 @@ export function projectPublicMcpLedgerResult(value: unknown): unknown {
   // Expense payment writers copy the same note to the linked audit event.
   if (isPaymentEvent(projected.eventType) && "reason" in projected) projected.reason = null;
   return projected;
+}
+
+// This backend uses Node 24. Keep PostgreSQL numeric tokens out of JS Number serialization.
+const parseWithSource = JSON.parse as (
+  text: string,
+  reviver: (key: string, value: unknown, context: { source: string }) => unknown,
+) => Record<string, unknown>;
+const rawJson = (JSON as JSON & { rawJSON: (text: string) => unknown }).rawJSON;
+
+export function projectPublicMcpPersonalPaymentAudit(event: PersonalPaymentAuditEvent) {
+  const { actorUserId: _accountId, recordSnapshotJson, ...facts } = event;
+  const snapshot = parseWithSource(recordSnapshotJson, (_key, value, context) =>
+    typeof value === "number" ? rawJson(context.source) : value);
+  const visibleSnapshot = Object.fromEntries(
+    publicPersonalPaymentSnapshotKeys
+      .filter((key) => Object.hasOwn(snapshot, key))
+      .map((key) => [key, snapshot[key]]),
+  );
+  return { ...facts, reason: null, recordSnapshotJson: JSON.stringify(visibleSnapshot) };
 }
