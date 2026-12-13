@@ -116,6 +116,17 @@ The client uses GET to recover an uncertain response. Guest/anonymous sessions,
 OAuth clients and other Accounts have no authority. The endpoint exposes no
 operator commands or private email. Both operations are private/no-store.
 
+## Restricted historical Ledger receipts
+
+Once a reviewed erasure restricts a specific journal receipt, the ordinary
+operation read keeps the receipt identity and digest in the journal but
+returns HTTP 409 with `LEDGER_RECEIPT_RESTRICTED` in place of its body.
+The logged-in Account and Trip continue to use the existing admission checks.
+A lookup of the original expense conflict also checks the verified resolution.
+A direct lookup of the resolution checks that receipt's own hold. This is a known
+terminal conflict for older Native clients. The response does not describe the
+operation as missing or eligible for resubmission.
+
 ## Directed Account acceptance
 
 The Claim preview supports the `X-OTR-Directed-Account-Accept: 1` capability

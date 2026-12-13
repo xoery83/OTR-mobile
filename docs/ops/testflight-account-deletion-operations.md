@@ -306,6 +306,29 @@ This action cannot delete Auth, complete the case or handle an organizer's
 ownership. Its receipt uses the same case reference to recover an uncertain
 commit. Other cases or members must not use that receipt.
 
+## Restricted Ledger evidence reads
+
+The operator passes the explicit approved inventory of completed historical
+journal receipt IDs on this Trip and includes each affected payload separately.
+An empty array asserts that the audited case has no payloads to restrict.
+The retirement writes its erasure marker and holds atomically. A retry must
+provide the same set. Each hold binds the original journal row and its
+retirement marker without copying the body or modifying its digest. Multiple
+cases can restrict the same receipt independently.
+
+The ordinary original-operation reader returns 409 for a held receipt or its
+held verified resolution. Direct resolution recovery checks its own receipt.
+If a marked Trip cannot read the registry, recovery fails closed. The database
+rejects deletion of a held receipt, private case record or erasure marker while
+its hold exists. Any approved purge must preserve a non-replayable operation
+identity before removing held evidence. Qualify that purge before applying
+the minimum necessary retention period.
+
+Install the hold-aware reader and registry before allowing a retirement.
+Qualify the same denial on mutation replay, conflict reads and other
+accounting history or export routes before enabling Hosted retirement.
+Drain pre-change readers and writers before activating this path.
+
 ## Qualification and remaining external gates
 
 The isolated test exercises request persistence, a resumed case, a synthetic

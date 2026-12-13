@@ -98,6 +98,7 @@ it.skipIf(!engine)(
         "expense_participants",
         "expense_splits",
         "ledger_changes",
+        "ledger_idempotency_keys",
       ])
         await db.exec(table(ledger, name));
       await db.exec(table(create, "trip_create_receipts"));
@@ -280,10 +281,16 @@ it.skipIf(!engine)(
       );
       await db.exec(String(trigger.definition));
       await db.exec(candidate);
-      const perform = (r = request, t = trip, p = personLinked) =>
+      await db.exec(sql("backend/sql/accountDeletionLedgerReceiptHolds.sql"));
+      const perform = (
+        r = request,
+        t = trip,
+        p = personLinked,
+        receiptIds: string[] | null = [],
+      ) =>
         db.query(
-          "SELECT public.otr_account_deletion_retire_shared_person($1,$2,$3) AS applied",
-          [r, t, p],
+          "SELECT public.otr_account_deletion_retire_shared_person($1,$2,$3,$4::uuid[]) AS applied",
+          [r, t, p, receiptIds],
         );
       await assert.rejects(perform(), { code: "42501" });
       await db.query(
@@ -455,8 +462,54 @@ it.skipIf(!engine)(
       });
       await db.exec("ALTER SEQUENCE public.ledger_changes_sequence_seq CACHE 1");
 
+      const heldReceipt = account(51);
+      const otherReceipt = account(52);
+      const otherTrip = account(53);
+      await db.query(
+        "INSERT INTO public.trips(id,name,created_by) VALUES ($1,'Other synthetic trip',$2)",
+        [otherTrip, owner],
+      );
+      for (const [receipt, receiptTrip] of [
+        [heldReceipt, trip],
+        [otherReceipt, otherTrip],
+      ]) {
+        await db.query(
+          "INSERT INTO public.ledger_idempotency_keys(id,actor_user_id,journey_id,command_type,idempotency_key,payload_hash,response_status,response_body,completed_at) VALUES ($1,$2,$3,'CREATE_EXPENSE','synthetic','original-hash',200,$4::jsonb,now())",
+          [
+            receipt,
+            owner,
+            receiptTrip,
+            JSON.stringify({ personId: personLinked, displayName: "Same name" }),
+          ],
+        );
+      }
+      const readOriginal = () =>
+        one(
+          "SELECT payload_hash,response_body FROM public.ledger_idempotency_keys WHERE id=$1",
+          [heldReceipt],
+        );
+      const original = await readOriginal();
+      const retireWithHold = () => perform(request, trip, personLinked, [heldReceipt]);
+      await assert.rejects(perform(request, trip, personLinked, [otherReceipt]), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_LEDGER_HOLD_SCOPE",
+      });
+      await assert.rejects(
+        perform(request, trip, personLinked, [heldReceipt, heldReceipt]),
+        {
+          code: "42501",
+          message: "ACCOUNT_DELETION_LEDGER_HOLD_SCOPE",
+        },
+      );
+
       await db.exec("BEGIN");
-      assert.deepEqual((await perform()).rows, [{ applied: true }]);
+      assert.deepEqual((await retireWithHold()).rows, [{ applied: true }]);
+      assert.deepEqual(
+        await one(
+          "SELECT receipt_id,trip_id,person_id FROM public.otr_account_deletion_ledger_receipt_holds",
+        ),
+        { receipt_id: heldReceipt, trip_id: trip, person_id: personLinked },
+      );
       await db.exec("ROLLBACK");
       assert.deepEqual(
         await one("SELECT status,user_id FROM public.journey_members WHERE id=$1", [
@@ -467,8 +520,56 @@ it.skipIf(!engine)(
       assert.deepEqual(await one("SELECT count(*) AS n FROM public.ledger_changes"), {
         n: 0,
       });
-      assert.deepEqual((await perform()).rows, [{ applied: true }]);
-      assert.deepEqual((await perform()).rows, [{ applied: false }]);
+      assert.deepEqual(
+        await one(
+          "SELECT count(*) AS n FROM public.otr_account_deletion_ledger_receipt_holds",
+        ),
+        { n: 0 },
+      );
+      assert.deepEqual((await retireWithHold()).rows, [{ applied: true }]);
+      assert.deepEqual((await retireWithHold()).rows, [{ applied: false }]);
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_LEDGER_HOLD_SCOPE",
+      });
+      await assert.rejects(perform(request, trip, personLinked, null), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_LEDGER_HOLD_SCOPE",
+      });
+      await assert.rejects(
+        db.query("DELETE FROM public.ledger_changes WHERE entity_type='ACCOUNT_ERASURE'"),
+        { code: "23503" },
+      );
+      await assert.rejects(
+        db.query("DELETE FROM public.otr_account_deletion_person_retirements"),
+        { code: "23503" },
+      );
+      await assert.rejects(
+        db.query("DELETE FROM public.ledger_idempotency_keys WHERE id=$1", [heldReceipt]),
+        { code: "23503" },
+      );
+      assert.deepEqual(await readOriginal(), original);
+      await db.exec("SET ROLE service_role");
+      assert.deepEqual(
+        await one(
+          "SELECT receipt_id,trip_id FROM public.otr_account_deletion_ledger_receipt_holds",
+        ),
+        { receipt_id: heldReceipt, trip_id: trip },
+      );
+      await assert.rejects(
+        db.query(
+          "SELECT person_id FROM public.otr_account_deletion_ledger_receipt_holds",
+        ),
+        { code: "42501" },
+      );
+      await db.exec("SET ROLE authenticated");
+      await assert.rejects(
+        db.query(
+          "SELECT receipt_id FROM public.otr_account_deletion_ledger_receipt_holds",
+        ),
+        { code: "42501" },
+      );
+      await db.exec("RESET ROLE");
       assert.deepEqual(
         await one(
           "SELECT status,user_id,display_name,avatar_url,notes,invite_email,invite_code,invited_by_user_id,linked_at FROM public.journey_members WHERE id=$1",

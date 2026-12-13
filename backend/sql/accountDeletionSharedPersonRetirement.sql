@@ -34,7 +34,8 @@ CREATE TABLE public.otr_account_deletion_person_retirements (
   request_id uuid NOT NULL REFERENCES public.otr_account_deletion_requests(request_id),
   trip_id uuid NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
   person_id uuid PRIMARY KEY REFERENCES public.journey_members(id) ON DELETE CASCADE,
-  transaction_id bigint NOT NULL
+  transaction_id bigint NOT NULL,
+  restricted_receipts uuid[] NOT NULL
 );
 ALTER TABLE public.otr_account_deletion_person_retirements ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.otr_account_deletion_person_retirements
@@ -106,7 +107,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION public.otr_account_deletion_retire_shared_person(
-  target_request uuid, target_trip uuid, target_person uuid
+  target_request uuid, target_trip uuid, target_person uuid, receipt_inventory uuid[]
 )
 RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog SET lock_timeout = '3s' AS $$
 DECLARE
@@ -115,10 +116,21 @@ DECLARE
   previous_revision bigint;
   previous_access_revision bigint;
   removed_legacy integer;
+  sorted_receipts uuid[];
+  marker_sequence bigint;
+  locked_receipts integer;
 BEGIN
   IF session_user <> 'postgres' OR current_user <> 'postgres'
     OR target_request IS NULL OR target_trip IS NULL OR target_person IS NULL THEN
     RAISE EXCEPTION 'ACCOUNT_DELETION_RETIREMENT_FORBIDDEN' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT coalesce(array_agg(DISTINCT receipt_id ORDER BY receipt_id), ARRAY[]::uuid[])
+    INTO sorted_receipts FROM unnest(receipt_inventory) AS ids(receipt_id)
+    WHERE receipt_id IS NOT NULL;
+  IF receipt_inventory IS NULL OR cardinality(receipt_inventory) > 1000
+    OR cardinality(receipt_inventory) <> cardinality(sorted_receipts) THEN
+    RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_HOLD_SCOPE' USING ERRCODE = '42501';
   END IF;
 
   PERFORM 1 FROM public.trips WHERE id = target_trip FOR UPDATE;
@@ -139,6 +151,12 @@ BEGIN
     SELECT 1 FROM public.otr_account_deletion_person_retirements p
     WHERE p.person_id = target_person AND p.trip_id = target_trip AND p.request_id = target_request
   ) THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.otr_account_deletion_person_retirements p
+      WHERE p.person_id = target_person AND p.restricted_receipts = sorted_receipts
+    ) THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_HOLD_SCOPE' USING ERRCODE = '42501';
+    END IF;
     RETURN false;
   END IF;
   IF person.role IS DISTINCT FROM 'group_member' OR person.status IS DISTINCT FROM 'linked'
@@ -215,7 +233,7 @@ BEGIN
   ) ORDER BY e.id FOR UPDATE;
 
   INSERT INTO public.otr_account_deletion_person_retirements VALUES (
-    target_request, target_trip, target_person, txid_current()
+    target_request, target_trip, target_person, txid_current(), sorted_receipts
   );
   UPDATE public.journey_members SET status = 'removed', user_id = NULL, linked_at = NULL,
     display_name = 'Deleted member', avatar_url = NULL, notes = NULL, invite_email = NULL,
@@ -233,6 +251,18 @@ BEGIN
 
   UPDATE public.expense_participants SET display_name_snapshot = 'Deleted member'
   WHERE journey_id = target_trip AND member_id = target_person;
+  -- Acquire journal row locks before the feed lock, matching the Writer order.
+  IF cardinality(sorted_receipts) > 0 THEN
+    PERFORM 1 FROM public.ledger_idempotency_keys j
+    WHERE j.id = ANY(sorted_receipts) AND j.journey_id = target_trip
+      AND j.completed_at IS NOT NULL AND j.response_status IS NOT NULL
+      AND j.response_body IS NOT NULL
+    ORDER BY j.id FOR KEY SHARE;
+    GET DIAGNOSTICS locked_receipts = ROW_COUNT;
+    IF locked_receipts <> cardinality(sorted_receipts) THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_HOLD_SCOPE' USING ERRCODE = '42501';
+    END IF;
+  END IF;
   -- Run the deferred Person and Ledger checks before serializing the feed.
   SET CONSTRAINTS ALL IMMEDIATE;
   LOCK TABLE public.ledger_changes IN SHARE ROW EXCLUSIVE MODE;
@@ -245,11 +275,17 @@ BEGIN
     RAISE EXCEPTION 'ACCOUNT_DELETION_RETIREMENT_LEDGER_SEQUENCE' USING ERRCODE = '55000';
   END IF;
   INSERT INTO public.ledger_changes (journey_id, entity_type, entity_id, revision, is_tombstone)
-  VALUES (target_trip, 'ACCOUNT_ERASURE', gen_random_uuid(), 1, false);
+  VALUES (target_trip, 'ACCOUNT_ERASURE', gen_random_uuid(), 1, false)
+  RETURNING sequence INTO marker_sequence;
+  IF cardinality(sorted_receipts) > 0 THEN
+    PERFORM public.otr_account_deletion_restrict_ledger_receipts(
+      target_request, target_trip, target_person, marker_sequence, sorted_receipts
+    );
+  END IF;
   RETURN true;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.otr_account_deletion_retire_shared_person(uuid, uuid, uuid)
+REVOKE ALL ON FUNCTION public.otr_account_deletion_retire_shared_person(uuid, uuid, uuid, uuid[])
   FROM PUBLIC, anon, authenticated, service_role, otr_trip_person_command_gateway;
 
 COMMIT;
