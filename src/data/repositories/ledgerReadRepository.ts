@@ -28,7 +28,6 @@ import {
 } from "@/domain/trip/personParticipationCommand";
 import {
   storeExpenseCanonical,
-  readExpenseCanonical,
   storeExpenseConflictMetadata,
 } from "./ledgerExpenseConsistency";
 import type * as SQLite from "expo-sqlite";
@@ -874,6 +873,7 @@ async function applyExpenseChange(
   change: ServerChange,
   userId: string,
 ) {
+  let aggregate: ServerExpense | undefined;
   if (change.aggregate && "creatorMemberId" in change.aggregate) {
     const local = await database.getFirstAsync<{ id: string }>(
       `SELECT id FROM ledger_expenses WHERE journey_id = ? AND (id = ? OR server_id = ?)`,
@@ -901,19 +901,15 @@ async function applyExpenseChange(
           local.id,
         )
       : null;
-    if (localRevision && localRevision.serverRevision > change.aggregate.revision) return;
-    const known = await readExpenseCanonical(
-      database,
-      userId,
-      local?.id ?? change.entityId,
-    );
-    if (known && known.revision > change.aggregate.revision) return;
-    await storeExpenseCanonical(
+    const accepted = await storeExpenseCanonical(
       database,
       userId,
       local?.id ?? change.entityId,
       change.aggregate,
+      localRevision?.serverRevision,
     );
+    if (!accepted) return;
+    aggregate = accepted;
   }
   const existing = await database.getFirstAsync<{ syncStatus: string }>(
     `SELECT sync_status AS syncStatus
@@ -924,11 +920,11 @@ async function applyExpenseChange(
     change.entityId,
   );
   if (existing && pendingStatuses.has(existing.syncStatus)) {
-    await deferChange(database, journeyId, change);
+    await deferChange(database, journeyId, aggregate ? { ...change, aggregate } : change);
     return;
   }
-  if (change.aggregate && "creatorMemberId" in change.aggregate) {
-    await applyExpense(database, change.aggregate);
+  if (aggregate) {
+    await applyExpense(database, aggregate);
     return;
   }
   // A feed event alone is not a canonical aggregate revision, including deletes.
@@ -1025,10 +1021,15 @@ async function applyBootstrapExpense(
         local.id,
       )
     : null;
-  if (localRevision && localRevision.serverRevision > expense.revision) return;
-  const known = await readExpenseCanonical(database, userId, local?.id ?? expense.id);
-  if (known && known.revision > expense.revision) return;
-  await storeExpenseCanonical(database, userId, local?.id ?? expense.id, expense);
+  const accepted = await storeExpenseCanonical(
+    database,
+    userId,
+    local?.id ?? expense.id,
+    expense,
+    localRevision?.serverRevision,
+  );
+  if (!accepted) return;
+  expense = accepted;
   const existing = await database.getFirstAsync<{ syncStatus: string }>(
     `SELECT sync_status AS syncStatus
      FROM ledger_expenses
@@ -1302,7 +1303,11 @@ async function applyPayment(
       `INSERT OR REPLACE INTO ledger_expense_audit_events (
         id, server_id, expense_id, expense_revision, event_type, reason,
         after_json, actor_user_id, actor_member_id, changed_groups_json, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?,
+        CASE WHEN EXISTS (
+          SELECT 1 FROM ledger_expense_audit_events
+          WHERE id = ? AND server_id = id AND expense_id = ? AND actor_user_id IS NULL
+        ) THEN NULL ELSE ? END, ?, ?, ?)`,
       event.id,
       event.id,
       expenseId,
@@ -1310,6 +1315,8 @@ async function applyPayment(
       event.eventType,
       event.reason,
       JSON.stringify({ paymentRecordId: payment.id }),
+      event.id,
+      expenseId,
       event.actorUserId,
       event.actorMemberId,
       JSON.stringify(event.changedGroups),

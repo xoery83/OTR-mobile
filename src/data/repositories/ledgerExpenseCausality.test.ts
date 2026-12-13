@@ -16,6 +16,7 @@ import {
 } from "./ledgerExpenseRepository";
 
 import { ApiClientError } from "@/data/api/client";
+import type { LedgerExpenseDto } from "@/data/api/ledgerReadContracts";
 import { createLedgerCollaborationRepository } from "./ledgerCollaborationRepository";
 import { expenseCommandRequestSchema } from "@/data/api/ledgerMutationContracts";
 import { createLedgerExpenseConflictRepository } from "./ledgerExpenseConflictRepository";
@@ -1782,6 +1783,121 @@ it("converges same-revision closure audit and later server time without stale fe
   ).toHaveLength(1);
   expect(operationIds(sqlite, expense.id)).toHaveLength(1);
   sqlite.close();
+});
+
+it.each([false, true])("refreshes erased audit attribution with pending edit=%s", async (pending) => {
+  const { sqlite, api } = database();
+  try {
+    const repository = createLedgerExpenseRepository(api, async () => userId);
+    const reads = createLedgerReadRepository(api, async () => userId);
+    const original = serverExpense("shared expense", 2);
+    const actor = "20000000-0000-4000-8000-000000000002";
+    const event = {
+      id: "60000000-0000-4000-8000-000000000003",
+      expenseId: original.id,
+      actorUserId: actor,
+      actorMemberId: memberId,
+      eventType: "EXPENSE_UPDATED" as const,
+      reason: "Original audit evidence",
+      changedGroups: ["descriptive"],
+      revision: 2,
+      createdAt: original.updatedAt,
+    };
+    const bootstrap = (expense: LedgerExpenseDto, cursor: string) => reads.applyBootstrap({
+      journey: {
+        id: journeyId,
+        title: "Shared trip",
+        startDate: null,
+        endDate: null,
+        settlementCurrency: "NZD",
+        settlementScale: 2,
+        valuationPolicy: "REFERENCE_RATE",
+        updatedAt: original.updatedAt,
+      },
+      expenses: [expense],
+      members: [],
+      households: [],
+      corrections: [],
+      rateQuotes: [],
+      actor: {
+        memberId,
+        role: "owner",
+        capabilities: {
+          canRead: true,
+          canCreateExpense: true,
+          canEditOwnExpense: true,
+          canCorrectAnyExpense: true,
+          canSuggestCorrection: true,
+          canResolveOwnExpenseConflict: true,
+          canAddOwnPaymentEvidence: true,
+          canManageExpenseValuation: true,
+          canManageLedgerValuationPolicy: true,
+        },
+      },
+      cursor,
+      serverTime: original.updatedAt,
+    });
+    const audit = sqlite.prepare(
+      "SELECT actor_user_id,actor_member_id,expense_revision,reason FROM ledger_expense_audit_events WHERE id=?",
+    );
+    const baseline = sqlite.prepare(
+      "SELECT canonical_json FROM ledger_expense_canonical_baselines WHERE expense_id=?",
+    );
+    const before = { ...original, auditEvents: [event] };
+    await bootstrap(before, "cursor-after-retirement");
+    expect(audit.get(event.id)).toMatchObject({ actor_user_id: actor });
+    if (pending) await repository.updateExpense(original.id, command("offline edit"), "edit");
+    await bootstrap({ ...before, revision: 3 }, "newer-expense-before-erasure");
+    const operations = operationIds(sqlite, original.id);
+    if (pending) expect(operations).toHaveLength(1);
+
+    await bootstrap({ ...before, auditEvents: [{ ...event, actorUserId: null }] }, "cursor-after-erasure");
+    expect(audit.get(event.id)).toMatchObject({ actor_user_id: null });
+    await bootstrap(before, "cursor-stale-snapshot");
+    await bootstrap({ ...before, revision: 4, auditEvents: [] }, "cursor-partial-audit-snapshot");
+    await bootstrap({ ...before, revision: 5 }, "cursor-newer-expense-with-stale-audit");
+    const paymentId = "60000000-0000-4000-8000-000000000004";
+    await reads.applyChanges(journeyId, {
+      cursor: "cursor-payment-with-stale-audit",
+      serverTime: original.updatedAt,
+      changes: [{
+        entityType: "PAYMENT_RECORD",
+        entityId: paymentId,
+        revision: 1,
+        isTombstone: false,
+        aggregate: {
+          id: paymentId,
+          expenseId: original.id,
+          expenseRevision: 2,
+          instrumentLabel: null,
+          authorization: null,
+          posted: null,
+          postedAt: null,
+          fee: null,
+          supersedesPaymentRecordId: null,
+          auditEvent: event,
+        },
+      }],
+    });
+    expect(sqlite.prepare("SELECT id FROM ledger_payment_records WHERE id=?").get(paymentId))
+      .toEqual({ id: paymentId });
+    expect(audit.get(event.id)).toEqual({
+      actor_user_id: null,
+      actor_member_id: memberId,
+      expense_revision: 2,
+      reason: event.reason,
+    });
+    expect(JSON.parse(String(baseline.get(original.id)?.canonical_json)).auditEvents)
+      .toEqual([{ ...event, actorUserId: null }]);
+    expect(await repository.getExpense(original.id)).toMatchObject({
+      title: pending ? "offline edit" : "shared expense",
+      serverRevision: 5,
+      syncStatus: pending ? "PENDING_UPDATE" : "SYNCED",
+    });
+    expect(operationIds(sqlite, original.id)).toEqual(operations);
+  } finally {
+    sqlite.close();
+  }
 });
 
 it.each(["bound first request", "claim at compaction boundary"] as const)(
