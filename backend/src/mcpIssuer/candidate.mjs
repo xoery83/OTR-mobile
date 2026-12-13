@@ -1,4 +1,4 @@
-import { publicMcpResource } from "../mcpPublicPaymentProjection.ts";
+import { assertPublicMcpBinding, publicMcpResource } from "./publicBinding.mjs";
 import {
   createMcpOperationApprovalHandler,
   createMcpOperationApprovalService,
@@ -26,9 +26,6 @@ import { createMcpIssuerResourceHost } from "./resourceHost.ts";
 import { createMcpIssuerHttp } from "./issuerHttp.mjs";
 import { createMcpIssuerInteraction } from "./interaction.mjs";
 import { createMcpIssuerConnectionObservations } from "./connectionObservation.ts";
-
-const publicIssuer = "https://mcp-auth.xoery.art";
-const publicHosts = new Set([new URL(publicIssuer).hostname, new URL(publicMcpResource).hostname]);
 
 export function createMcpIssuerCandidate({
   issuer,
@@ -69,9 +66,7 @@ export function createMcpIssuerCandidate({
     throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
   const resource = pin.policy.resource;
   const isPublicResource = resource === publicMcpResource;
-  if ([issuer, resource].some((url) => publicHosts.has(new URL(url).hostname.replace(/\.$/, ""))) &&
-      (!isPublicResource || issuer !== publicIssuer))
-    throw new TypeError("The public MCP resource and issuer must be configured together");
+  assertPublicMcpBinding(issuer, resource);
   const journeyCurrency = resourcePorts?.journeyCurrency === true;
   if (journeyCurrency && (
     !isPublicResource ||
@@ -263,6 +258,7 @@ export function createMcpIssuerCandidate({
   }
   return {
     issuer,
+    resource,
     journeyCurrencyReady,
     issuerHttp: createMcpIssuerHttp({
       provider,
