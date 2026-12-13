@@ -12,21 +12,29 @@ BEGIN
       WHERE t.tgrelid='public.otr_account_deletion_person_retirements'::regclass
         AND t.tgname='account_deletion_ledger_attribution_commit_guard' AND t.tgenabled='O'
         AND t.tgdeferrable AND t.tginitdeferred
+        AND encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')='a98a05f77e76ea3c0eeefc2608c36ab3618f0a9117d906492394c424c247ee14'
         AND t.tgfoid='public.otr_account_deletion_ledger_attribution_commit_guard()'::regprocedure)
+    OR NOT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid
+      WHERE c.conrelid='public.otr_account_deletion_person_retirements'::regclass
+        AND c.conname='otr_account_deletion_ledger_attribution_detachment_shape' AND c.convalidated
+        AND a.attname='ledger_attribution_detachment' AND a.atttypid='jsonb'::regtype
+        AND NOT a.attnotnull AND NOT a.atthasdef AND NOT a.attisdropped
+        AND encode(sha256(convert_to(pg_get_constraintdef(c.oid),'UTF8')),'hex')='dff8ae883a7b6c0f7ccce0276dfdb24bee1a48397a439dbbc4196001b427b143')
     OR EXISTS (
       SELECT 1 FROM (VALUES
-        ('public.ledger_guard_valuation_snapshot()'::regprocedure,'61e4ee83ca1a39871ea483bb15f187dfbb9e4ef9cc8a99ba93a095ac031ce01c'),
-    ('public.ledger_record_change()'::regprocedure,'f77d6f84d27a10c493fde196e7104519276760af66d294d55f56ed65972104b0'),
-    ('public.ledger_reject_immutable_change()'::regprocedure,'231e1f3ba3329b5cbf80cd2e91bee1d594cde5835a11e5483189720e77d956ab'),
-    ('public.ledger_touch_revision()'::regprocedure,'684431e1620e0462b1c555801e1d42f16c86008ef7c38b7a6050435dbd4c4301'),
-    ('public.otr_account_deletion_detach_ledger_attribution(uuid,uuid,uuid,jsonb)'::regprocedure,'7640bc638b503d4da999a86e7ba26fea87869a7bc1514992d23cfa0248709fc2'),
-    ('public.otr_account_deletion_keep_retired_claim_ids()'::regprocedure,'544851de723aa110b293edbdc6c4cb2f673e588733fe805d92c48cbb4780cf81'),
-    ('public.otr_account_deletion_ledger_attribution_commit_guard()'::regprocedure,'0a0ce1a01ddea3728aeaa1ff9ed4c2f70290b23ffb2bab5ceda3cb213b3af8bc'),
-    ('public.otr_account_deletion_ledger_attribution_valid(oid,jsonb,jsonb)'::regprocedure,'536986456eed196e3897a224880c8517b34e6f46074b5c5828adea8fe9f65844')
-      ) AS expected(routine, source_sha)
+        ('public.ledger_guard_valuation_snapshot()'::regprocedure,'6864d02a2b39f95737086729483a60d8ed0a2795a2422e3ec6185cb0b9ba21c4','{postgres=X/postgres,service_role=X/postgres}'::aclitem[],'v'),
+    ('public.ledger_record_change()'::regprocedure,'355dee90a8be942fa61a9e8b103d6e5681b3bf02230154c7d96382ce4ca9a43c','{postgres=X/postgres,service_role=X/postgres}'::aclitem[],'v'),
+    ('public.ledger_reject_immutable_change()'::regprocedure,'a9a8cec7a3368d1b597b715e1bb9b38aa261be41fbfba5c536b3068fe4023520','{postgres=X/postgres,service_role=X/postgres}'::aclitem[],'v'),
+    ('public.ledger_touch_revision()'::regprocedure,'a9e1de1f59a0fcc283bb630a0fee719e58014f431f0b3dcd30a95b13806fe743','{postgres=X/postgres,service_role=X/postgres}'::aclitem[],'v'),
+    ('public.otr_account_deletion_detach_ledger_attribution(uuid,uuid,uuid,jsonb)'::regprocedure,'2f2c904b0feb0f4d72fc7f3f67ba111702448cf452b6c7d8ba6da0b5d5e8a1f3','{postgres=X/postgres}'::aclitem[],'v'),
+    ('public.otr_account_deletion_keep_retired_claim_ids()'::regprocedure,'c5a1b86077ea328a20342e8534c5a8e1e4babd44da4fc5811b60285f2f93f3c8','{postgres=X/postgres}'::aclitem[],'v'),
+    ('public.otr_account_deletion_ledger_attribution_commit_guard()'::regprocedure,'ada0c97e6b211283445ad13a98651affd0b37578bdf946570a9508f87106d90d','{postgres=X/postgres}'::aclitem[],'v'),
+    ('public.otr_account_deletion_ledger_attribution_valid(oid,jsonb,jsonb)'::regprocedure,'eb5fc773effa80ef351cd543f45e84f1b4742c310dfbfc9ab6986b0efa6cad33','{postgres=X/postgres}'::aclitem[],'s')
+      ) AS expected(routine, definition_sha, acl, volatility)
       WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=expected.routine
         AND p.proowner='postgres'::regrole AND NOT p.prosecdef
-        AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=expected.source_sha)
+        AND p.proacl=expected.acl AND p.provolatile::text=expected.volatility
+        AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')=expected.definition_sha)
     ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_ATTRIBUTION_ROLLBACK_BLOCKED' USING ERRCODE='55000'; END IF;
 END;
 $preimage$;

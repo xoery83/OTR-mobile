@@ -166,6 +166,10 @@ BEGIN
     OR jsonb_typeof(rows_for_case->'settlement_valuation_snapshots') IS DISTINCT FROM 'object'
     OR rows_for_case = '{"expenses":{},"expense_audit_events":{},"settlement_valuation_snapshots":{}}'::jsonb
     OR NOT EXISTS (
+      SELECT 1 FROM pg_locks WHERE locktype='relation' AND pid=pg_backend_pid()
+        AND relation='public.ledger_changes'::regclass AND mode='ShareRowExclusiveLock' AND granted
+    )
+    OR NOT EXISTS (
       SELECT 1 FROM public.ledger_changes c WHERE c.journey_id=NEW.trip_id
         AND c.entity_id=marker AND c.entity_type='ACCOUNT_ERASURE' AND c.revision=1 AND NOT c.is_tombstone
         AND c.xmin::text::bigint = txid_current() % 4294967296
@@ -346,7 +350,6 @@ BEGIN
     ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_ATTRIBUTION_SEQUENCE' USING ERRCODE='55000'; END IF;
   INSERT INTO public.ledger_changes(journey_id,entity_type,entity_id,revision,is_tombstone)
   VALUES (target_trip,'ACCOUNT_ERASURE',refresh_id,1,false) RETURNING sequence INTO refresh_sequence;
-  SET CONSTRAINTS public.account_deletion_ledger_attribution_commit_guard IMMEDIATE;
   RETURN refresh_sequence;
 END;
 $$;
