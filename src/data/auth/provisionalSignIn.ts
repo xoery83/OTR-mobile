@@ -1,13 +1,14 @@
 import { getAccountGeneration, subscribeAccountGeneration } from "./accountGeneration";
 import type { LocalSession } from "@/domain/auth/localSession";
 
-export type SignInProvider = "apple" | "google" | "email_otp";
+export type SignInProvider = "apple" | "google" | "email_otp" | "email_password";
 export type ProviderCapability =
   | { available: true }
   | { available: false; reason: "NATIVE_MODULE_MISSING" | "CONFIGURATION_UNVERIFIED" };
 export type SignInRequest =
   | { provider: "apple" | "google" }
-  | { provider: "email_otp"; email: string; code: string };
+  | { provider: "email_otp"; email: string; code: string }
+  | { provider: "email_password"; email: string; password: string };
 export type SignInAdapter = {
   capability(): Promise<ProviderCapability>;
   verify(request: SignInRequest, signal: AbortSignal): Promise<LocalSession>;

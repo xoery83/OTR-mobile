@@ -1,3 +1,9 @@
+## TestFlight reviewer login · 2026-12-13 NZDT
+
+- Shared DEV accepts Supabase native email/password for the dedicated synthetic reviewer. The existing verified Account and sample Trip remain in the same ACL. Remote checks covered the standard authenticated role, same Account, same Trip list and an invalid password rejection. Both verification sessions were closed.
+- The Shared DEV TestFlight sign-in sheet has a separate password option using the existing provisional sign-in and account activation. The usual Apple, Google and email verification options use their existing paths. TestFlight install and private App Store Connect credential readback require release evidence.
+- Keep credentials out of source, logs and build variables. Rotate only this Account through the official Supabase Auth password update, update the private App Review credentials and close old sessions. To retire it, disable that Account with hosted Auth administration and revoke its sessions. Treat any already minted access JWT as live until expiry unless the existing enforcement path rejects it. Leave ordinary login configuration and QA1082 in place.
+
 ## TestFlight external beta preparation — 13 December 2026 NZDT
 
 The separate TestFlight checkout stays on the production iOS app identity and

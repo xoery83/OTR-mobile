@@ -6,6 +6,7 @@ import { emailLoginOtpLength, emailLoginOtpResendMs, isCompleteEmailOtp } from "
 import type { SignInHistoryContext } from "@/data/auth/authSessionRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { createDevProvisionalSignIn } from "@/data/auth/devProvisionalSignIn";
+import type { SignInProvider } from "@/data/auth/provisionalSignIn";
 import {
   requestSupabaseDevEmailOtp,
   SupabaseDevAuthError,
@@ -59,6 +60,9 @@ export function EmailOtpSignIn({
   const pending = useRef(false);
   const request = useRef<AbortController | null>(null);
   const [email, setEmail] = useState("");
+  const [passwordMode, setPasswordMode] = useState(false);
+  const [password, setPassword] = useState("");
+  const allowPassword = hosted && process.env.EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV === "1";
   const emailEdited = useRef(false);
   const appliedPrefill = useRef(false);
   const [lastUsed, setLastUsed] = useState<AccountSignInMethod | null>(null);
@@ -106,6 +110,7 @@ export function EmailOtpSignIn({
         alive.current = false;
         request.current?.abort();
         flow.cancel();
+        setPassword("");
         onBusyChange(false);
       };
     }, [flow, generation, historyContext, onBusyChange]),
@@ -113,9 +118,10 @@ export function EmailOtpSignIn({
 
   async function submit(
     verify: boolean,
-    provider: "email_otp" | "google" | "apple" = "email_otp",
+    provider: SignInProvider = "email_otp",
   ) {
     if (completed || pending.current || isExitPending?.() || isCurrent?.() === false) return;
+    if (provider === "email_password" && (!allowPassword || !passwordMode || !email.trim() || !password)) return;
     if (provider === "email_otp" && !verify && retryAt && retryAt > Date.now()) return;
     if (provider === "email_otp") {
       if (verify && (!challenge || !isCompleteEmailOtp(code.trim(), emailLoginOtpLength))) return;
@@ -140,12 +146,10 @@ export function EmailOtpSignIn({
         setInstalling(true);
         await onAuthenticated(result.session, generation);
         if (hosted && alive.current) setCompleted(true);
-      } else if (verify && challenge) {
-        const result = await flow.verify({
-          provider: "email_otp",
-          email: challenge,
-          code,
-        });
+      } else if (provider === "email_password" || (verify && challenge)) {
+        const result = await flow.verify(provider === "email_password"
+          ? { provider, email: email.trim(), password }
+          : { provider: "email_otp", email: challenge!, code });
         if (!alive.current || isExitPending?.() || isCurrent?.() === false || result.status === "CANCELLED") return;
         if (result.status !== "VERIFIED") throw new Error("AUTH_PROVIDER_UNAVAILABLE");
         setInstalling(true);
@@ -198,6 +202,7 @@ export function EmailOtpSignIn({
     } finally {
       pending.current = false;
       if (alive.current) {
+        if (provider === "email_password") setPassword("");
         setBusy(false);
         setVerifying(false);
         setInstalling(false);
@@ -302,7 +307,7 @@ export function EmailOtpSignIn({
   ) : null;
 
   if (hosted) {
-    const showSubmit = !completed && (emailFocused || !!email.length);
+    const showSubmit = !passwordMode && !completed && (emailFocused || !!email.length);
     const unavailable = busy || completed || closingOtp;
     const canSend = !unavailable && !!email.trim();
     return (
@@ -339,7 +344,7 @@ export function EmailOtpSignIn({
                   autoComplete="email"
                   autoCorrect={false}
                   keyboardType="email-address"
-                  returnKeyType="send"
+                  returnKeyType={passwordMode ? "done" : "send"}
                   submitBehavior="submit"
                   multiline
                   scrollEnabled={false}
@@ -353,7 +358,7 @@ export function EmailOtpSignIn({
                   onChangeText={updateEmail}
                   onFocus={() => setEmailFocused(true)}
                   onBlur={() => setEmailFocused(false)}
-                  onSubmitEditing={() => void submit(false)}
+                  onSubmitEditing={passwordMode ? undefined : () => void submit(false)}
                 />
                 {badge("email")}
               </View>
@@ -371,6 +376,40 @@ export function EmailOtpSignIn({
                 </Pressable>
               ) : null}
             </View>
+            {allowPassword && passwordMode ? (
+              <>
+                <UiTextInput
+                  accessibilityLabel={t("account.password")}
+                  placeholder={t("account.password")}
+                  autoCapitalize="none"
+                  autoComplete="current-password"
+                  autoCorrect={false}
+                  secureTextEntry
+                  returnKeyType="go"
+                  editable={!unavailable}
+                  value={password}
+                  onChangeText={setPassword}
+                  onSubmitEditing={() => void submit(true, "email_password")}
+                />
+                <UiButton
+                  label={busy ? t("account.signingIn") : t("account.login")}
+                  disabled={unavailable || !email.trim() || !password}
+                  onPress={() => void submit(true, "email_password")}
+                />
+              </>
+            ) : null}
+            {allowPassword ? (
+              <UiButton
+                label={t(passwordMode ? "auth.useEmailCode" : "auth.reviewerPassword")}
+                variant="text"
+                disabled={unavailable}
+                onPress={() => {
+                  setErrorKey(null);
+                  setPassword("");
+                  setPasswordMode(!passwordMode);
+                }}
+              />
+            ) : null}
           </View>
         </View>
       </SheetRoutePanel>
