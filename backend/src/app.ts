@@ -723,6 +723,7 @@ export type SafeLogEvent = {
 };
 
 export type BackendDependencies = {
+  omitExpensePaymentText?: boolean;
   managedWriteAdmissionVersion?: 1 | 2;
   /** Optional Auth-owned adapter passed only to the Managed MCP mount. */
   managedNativeConsent?: unknown;
@@ -2672,6 +2673,7 @@ function reportingFilters(url: URL): ReportingFilters {
 }
 
 export function createDevBackendHandler({
+  omitExpensePaymentText,
   managedNativeConsent,
   managedWriteAdmission,
   sourcePngPreparationForRequest,
@@ -3334,7 +3336,7 @@ export function createDevBackendHandler({
       } else if (request.method === "GET" && isLedgerBetaReadPath(url.pathname, url.searchParams)) {
         route = redactLogRoute(url.pathname);
         const actor = await authenticateNormalAccount(request, gateway);
-        response = await ledgerBetaReadBoundary(request, actor.id, gateway);
+        response = await ledgerBetaReadBoundary(request, actor.id, gateway, omitExpensePaymentText);
       } else if (request.method === "GET" && url.pathname.startsWith("/v2/")) {
         route = redactLogRoute(url.pathname);
         response = await readEntity(request, gateway, (userId, period, from, to) =>

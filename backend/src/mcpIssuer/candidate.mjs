@@ -1,3 +1,4 @@
+import { publicMcpResource } from "../mcpPublicPaymentProjection.ts";
 import {
   createMcpOperationApprovalHandler,
   createMcpOperationApprovalService,
@@ -62,6 +63,12 @@ export function createMcpIssuerCandidate({
       betaCapabilities.some(({ capabilityId }) => !permissions.has(capabilityId)))
     throw new TypeError("Candidate Consent must match the frozen MCP capability registry");
   const resource = pin.policy.resource;
+  const isPublicResource = resource === publicMcpResource;
+  const core = resourcePorts?.dependencies?.coreConnection;
+  const publicRead = isPublicResource ? core?.publicMcpRead : undefined;
+  if (isPublicResource &&
+      (typeof publicRead?.collection !== "function" || typeof publicRead?.itemSnapshot !== "function"))
+    throw new TypeError("The public MCP resource requires its scoped Core Reader");
   const browserAssets = createMcpIssuerBrandedBrowser(browserUi);
   const store = createMcpIssuerPgAdapter({ ...persistence, issuer });
   const browserOwners = Object.fromEntries(
@@ -181,7 +188,13 @@ export function createMcpIssuerCandidate({
       verifyActiveGrant,
     }),
     binding: (verify) => createMcpBetaAccountBinding(
-      { ...resourcePorts.dependencies, tripCreatePort, managedWriteAdmissionVersion: 2 },
+      {
+        ...resourcePorts.dependencies,
+        omitExpensePaymentText: isPublicResource,
+        ...(publicRead && { coreConnection: { ...core, read: publicRead, publicMcpProjection: true } }),
+        tripCreatePort,
+        managedWriteAdmissionVersion: 2,
+      },
       verify,
       undefined,
       (grant) => createMcpL3LifecyclePort(resourcePorts.metadataConnection, grant, {

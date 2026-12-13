@@ -579,6 +579,15 @@ export function signInToSupabaseDev(
   return tokenRequest("password", { email, password }, options);
 }
 
+export async function verifySupabaseDevEmailPassword(
+  email: string,
+  password: string,
+  options: DevAuthOptions = {},
+): Promise<LocalSession> {
+  const token = await authRequest("/token?grant_type=password", { email, password }, options);
+  return sessionFromToken(token, undefined, "email");
+}
+
 export function authenticateToSupabaseDev(
   email: string,
   password: string,

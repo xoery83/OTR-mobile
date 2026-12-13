@@ -31,7 +31,9 @@ export function McpOAuthConsent({
 }: {
   repository?: Pick<ReturnType<typeof createMcpOAuthConsentRepository>,
     "browserProviders" | "platform" | "supportsDecisionRecovery" | "close" | "requestCode" |
-    "verifyCode" | "signInProvider" | "decide" | "switchAccount" | "load" | "linkProvider">;
+    "verifyCode" | "signInProvider" | "decide" | "switchAccount" | "load" | "linkProvider"> & {
+      signInWithPassword?(email: string, password: string): Promise<McpConsentView>;
+    };
   initialView?: McpConsentView;
   issuerRecovery?: boolean;
   navigate(url: string): void;
@@ -44,6 +46,8 @@ export function McpOAuthConsent({
   const styles = useThemedStyles(createStyles);
   const [email, setEmail] = useState(""),
     [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordMode, setPasswordMode] = useState(false);
   const [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
   const [loadedView, setView] = useState<McpConsentView | undefined>(initialView);
@@ -171,6 +175,8 @@ export function McpOAuthConsent({
       setView(undefined);
       setEmail("");
       setCode("");
+      setPassword("");
+      setPasswordMode(false);
       setSent(false);
       setRetryAt(0);
       setLinkState({});
@@ -190,7 +196,17 @@ export function McpOAuthConsent({
   }
   const seconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const canSend = !busy && emailValid && seconds === 0;
+  const passwordSignIn = repository?.signInWithPassword;
+  const usePassword = Boolean(passwordMode && passwordSignIn);
+  const canSend = !busy && !usePassword && emailValid && seconds === 0;
+  const canSignIn = !busy && usePassword && emailValid && password.length > 0;
+  function submitPassword() {
+    if (!canSignIn || !passwordSignIn) return;
+    void run(async () => {
+      setPassword("");
+      await finish(await passwordSignIn(email.trim(), password));
+    });
+  }
   function requestCode() {
     if (!canSend) return;
     void run(async () => {
@@ -240,6 +256,7 @@ export function McpOAuthConsent({
                   onChangeText={(value) => {
                     setEmail(value);
                     setCode("");
+                    setPassword("");
                     setSent(false);
                   }}
                   autoCapitalize="none"
@@ -249,10 +266,10 @@ export function McpOAuthConsent({
                   editable={!busy}
                   variant="bare"
                   style={styles.emailInput}
-                  returnKeyType="send"
-                  onSubmitEditing={() => { if (!sent) requestCode(); }}
+                  returnKeyType={usePassword ? "next" : "send"}
+                  onSubmitEditing={() => { if (!sent && !usePassword) requestCode(); }}
                 />
-                {!sent ? (
+                {!sent && !usePassword ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t("oauthConsent.send")}
@@ -267,10 +284,10 @@ export function McpOAuthConsent({
                   </Pressable>
                 ) : null}
               </View>
-              {!sent && seconds > 0 ? (
+              {!usePassword && !sent && seconds > 0 ? (
                 <Text style={styles.meta}>{t("oauthConsent.wait", { seconds })}</Text>
               ) : null}
-              {sent ? (
+              {!usePassword && sent ? (
                 <UiTextInput
                   autoFocus
                   accessibilityLabel={t("oauthConsent.code")}
@@ -283,7 +300,7 @@ export function McpOAuthConsent({
                   editable={!busy}
                 />
               ) : null}
-              {sent ? (
+              {!usePassword && sent ? (
                 <UiButton
                   label={t("oauthConsent.verify")}
                   disabled={busy || !/^\d{8}$/.test(code)}
@@ -295,12 +312,48 @@ export function McpOAuthConsent({
                   }
                 />
               ) : null}
-              {sent ? (
+              {!usePassword && sent ? (
                 <UiButton
                   variant="secondary"
                   disabled={!canSend}
                   label={seconds > 0 ? t("oauthConsent.wait", { seconds }) : t("oauthConsent.resend")}
                   onPress={requestCode}
+                />
+              ) : null}
+              {usePassword ? (
+                <>
+                  <UiTextInput
+                    accessibilityLabel={t("account.password")}
+                    placeholder={t("account.password")}
+                    value={password}
+                    onChangeText={setPassword}
+                    autoCapitalize="none"
+                    autoComplete="current-password"
+                    autoCorrect={false}
+                    secureTextEntry
+                    editable={!busy}
+                    returnKeyType="go"
+                    onSubmitEditing={submitPassword}
+                  />
+                  <UiButton
+                    label={t(busy ? "account.signingIn" : "account.login")}
+                    disabled={!canSignIn}
+                    onPress={submitPassword}
+                  />
+                </>
+              ) : null}
+              {passwordSignIn ? (
+                <UiButton
+                  label={t(usePassword ? "auth.useEmailCode" : "auth.reviewerPassword")}
+                  variant="text"
+                  disabled={busy}
+                  onPress={() => {
+                    setPassword("");
+                    setCode("");
+                    setSent(false);
+                    setError(undefined);
+                    setPasswordMode(!usePassword);
+                  }}
                 />
               ) : null}
             </View>

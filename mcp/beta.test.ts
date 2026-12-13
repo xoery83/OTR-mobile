@@ -27,7 +27,7 @@ const call = {
   query: {},
   request: create.request,
 };
-function fixture(riskBasedWrites = false) {
+function fixture(riskBasedWrites = false, resourceUrl = resource) {
   const backend = vi.fn<BetaBackend>(async () =>
     Response.json(create.response, { status: 201 }),
   );
@@ -35,16 +35,16 @@ function fixture(riskBasedWrites = false) {
   const auth: McpAuthorization = {
     accountId: randomUUID(),
     clientId: "synthetic-client",
-    resource,
+    resource: resourceUrl,
     scopes: ["otr.trips.read", "otr.trips.write"],
     expiresAt: Date.now() + 60000,
     read: async () => Response.json({}),
     betaBackend: backend,
   };
-  const handle = createBetaMcpHandler({ resource, authorize: async () => auth, confirm, riskBasedWrites });
+  const handle = createBetaMcpHandler({ resource: resourceUrl, authorize: async () => auth, confirm, riskBasedWrites });
   const rpc = async (method: string, params?: unknown) => {
     const response = await handle(
-      new Request(resource, {
+      new Request(resourceUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -156,7 +156,15 @@ it("discovers exactly 59 production tools and 103 frozen capabilities with concr
       method: capability.method, path: capability.path, toolName: capability.toolName,
     });
   }
-  for (const t of tools) expect(t.inputSchema.type).toBe("object");
+  for (const t of tools) {
+    expect(t.inputSchema.type).toBe("object");
+    expect(t.annotations).toMatchObject({
+      readOnlyHint: expect.any(Boolean),
+      destructiveHint: expect.any(Boolean),
+      openWorldHint: expect.any(Boolean),
+    });
+    if (t.annotations.readOnlyHint) expect(t.annotations.destructiveHint).toBe(false);
+  }
   const legacyFixture = fixture();
   const legacy = (await legacyFixture.rpc("tools/list")).result.tools;
   const legacyList = legacy.find(({ name }: { name: string }) => name === "list_trip_items");
@@ -373,4 +381,115 @@ it("treats invalid success bodies and thrown transport errors as unavailable rea
   const brokenTransport = await f.tool(metadataRead.toolName, { call: metadataRead });
   expect(brokenTransport.structuredContent).toMatchObject({ outcome: "UNAVAILABLE", error_code: "MCP_REQUEST_UNAVAILABLE" });
   expect(JSON.stringify(brokenTransport)).not.toContain("private diagnostic");
+});
+
+it("keeps original payment receipt identity while excluding text only on the public Resource", async () => {
+  const tripId = randomUUID();
+  const operationId = randomUUID();
+  const event = {
+    id: randomUUID(),
+    expenseId: randomUUID(),
+    actorUserId: null,
+    actorMemberId: null,
+    eventType: "PAYMENT_RECORD_SUPERSEDED",
+    reason: "Private synthetic payment note",
+    changedGroups: ["EVIDENCE"],
+    revision: 1,
+    createdAt: "2026-12-13T00:00:00Z",
+  };
+  const entity = {
+    id: randomUUID(),
+    instrumentLabel: "Private synthetic instrument",
+    notes: event.reason,
+    authorization: null,
+    posted: { minor: 1200, currency: "NZD", scale: 2 },
+    postedAt: event.createdAt,
+    fee: null,
+    supersedesPaymentRecordId: randomUUID(),
+    auditEvent: event,
+  };
+  for (const resourceUrl of [resource, "https://mcp.xoery.art/mcp"]) {
+    const f = fixture(true, resourceUrl);
+    const publicOutput = resourceUrl !== resource;
+    const original = {
+      operationId,
+      actorAccountId: f.auth.accountId,
+      tripId,
+      requestDigest: "a".repeat(64),
+      state: "CONFIRMED",
+      receipt: {
+        entity,
+        serverId: entity.id,
+        revision: 1,
+        updatedAt: event.createdAt,
+        idempotentReplay: false,
+      },
+    };
+    f.backend.mockResolvedValueOnce(Response.json(original));
+    const reply = await f.tool("get_ledger_operation", {
+      call: {
+        capabilityId: "otr.ledger.operation.get",
+        toolName: "get_ledger_operation",
+        pathParams: { tripId, operationId },
+        query: { kind: "EXPENSE_PAYMENT_RECORD" },
+        request: {},
+      },
+    });
+    expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+    expect(reply.structuredContent.result).toEqual(publicOutput ? {
+      ...original,
+      receipt: {
+        ...original.receipt,
+        entity: {
+          ...entity,
+          instrumentLabel: null,
+          notes: null,
+          auditEvent: { ...event, reason: null },
+        },
+      },
+    } : original);
+  }
+});
+
+it("publishes a null-only payment text contract and preserves structured payment preview", async () => {
+  const f = fixture(true, "https://mcp.xoery.art/mcp");
+  const toolName = "expense_payment_record";
+  const capabilityId = "otr.expense.payment_record";
+  const schema = await f.tool("get_otr_capability_schema", { capabilityId });
+  expect(schema.structuredContent.requestSchema.properties.instrumentLabel.type).toBe("null");
+  expect(schema.structuredContent.requestSchema.properties.notes.type).toBe("null");
+  const guide = await f.tool("get_otr_operating_guide", { section: "FIELDS" });
+  expect(guide.structuredContent.text).toContain("Set instrumentLabel to null");
+  const request = {
+    localId: randomUUID(),
+    instrumentLabel: null,
+    authorization: null,
+    posted: { minor: 1200, currency: "NZD", scale: 2 },
+    postedAt: "2026-12-13T00:00:00Z",
+    fee: null,
+    supersedesPaymentRecordId: null,
+  };
+  const args = {
+    idempotencyKey: randomUUID(),
+    mode: "PREVIEW",
+    call: {
+      capabilityId,
+      toolName,
+      pathParams: { tripId: randomUUID(), expenseId: randomUUID() },
+      query: {},
+      request,
+    },
+  };
+  const preview = await f.tool(toolName, args);
+  expect(preview.structuredContent).toMatchObject({ outcome: "PREVIEW", capabilityId });
+  const rejected = await f.rpc("tools/call", {
+    name: toolName,
+    arguments: {
+      ...args,
+      call: { ...args.call, request: { ...request, notes: "Synthetic private text" } },
+    },
+  });
+  expect(rejected.result?.structuredContent?.outcome).not.toBe("PREVIEW");
+  expect(JSON.stringify(rejected)).not.toContain("Synthetic private text");
+  expect(f.backend).not.toHaveBeenCalled();
 });

@@ -6,7 +6,53 @@ import { pathToFileURL } from "node:url";
 
 const candidatePath = pathToFileURL(resolve(process.argv[2]));
 const production = process.argv[3] === "--production-lifetimes";
-const { createMcpIssuer, createMcpIssuerBrowserSession } = await import(candidatePath);
+const {
+  betaCapabilities,
+  createMcpIssuer,
+  createMcpIssuerBrowserSession,
+  createMcpIssuerCandidate,
+} = await import(candidatePath);
+const authOrigin = "https://auth.example.invalid";
+const publicResource = "https://mcp.xoery.art/mcp";
+function candidateInput(resource) {
+  return {
+    enabled: () => false,
+    readiness: async () => false,
+    authIssuer: authOrigin + "/auth/v1",
+    browserUi: { authOrigin, publishableKey: "sb_publishable_fixture", providers: [] },
+    profileBootstrap: { ensure: async () => {} },
+    pin: {
+      contractVersion: 1,
+      policyHash: "a".repeat(64),
+      identityScopes: ["openid", "offline_access"],
+      policy: {
+        id: "public-booking-qualification",
+        version: "1",
+        resource,
+        permissions: betaCapabilities.map(({ capabilityId }) => capabilityId),
+        business_scopes: ["otr.trips.read", "otr.trips.write"],
+        allow_reuse: false,
+        grant_ttl_seconds: 600,
+      },
+    },
+    resourcePorts: { dependencies: { coreConnection: { read: {} } } },
+  };
+}
+assert.throws(
+  () => createMcpIssuerCandidate(candidateInput(publicResource)),
+  /scoped Core Reader/,
+);
+const optedIn = candidateInput(publicResource);
+optedIn.resourcePorts.dependencies.coreConnection.publicMcpRead = {
+  collection: async () => { throw Error("unexpected read during startup"); },
+  itemSnapshot: async () => { throw Error("unexpected read during startup"); },
+};
+// The supplied fixture has no browser assets, so assembly must still stop at its next gate.
+assert.throws(() => createMcpIssuerCandidate(optedIn), /Invalid branded OAuth browser configuration/);
+assert.throws(
+  () => createMcpIssuerCandidate(candidateInput("https://resource.example.invalid/mcp")),
+  /Invalid branded OAuth browser configuration/,
+);
 const { default: MemoryAdapter } = await import(
   new URL("./node_modules/oidc-provider/lib/adapters/memory_adapter.js", candidatePath)
 );

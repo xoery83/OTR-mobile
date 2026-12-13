@@ -157,6 +157,7 @@ export class McpConsentError extends Error {
       | "CALLBACK_FAILED"
       | "UNAVAILABLE"
       | "OTP_FAILED"
+      | "PASSWORD_FAILED"
       | "RATE_LIMIT"
       | "REQUEST_CHANGED"
       | "LINK_UNRESOLVED"

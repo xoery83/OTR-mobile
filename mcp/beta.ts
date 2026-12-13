@@ -1,3 +1,5 @@
+import { projectPublicMcpPaymentResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
+import { createLedgerPaymentRecordRequestSchema } from "../src/data/api/ledgerMutationContracts";
 import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
 import type { RiskAdmission } from "../backend/src/mcpRiskAdmission";
 import type { McpAuthorizationStage, McpFailureStage } from "../backend/src/mcpIngress";
@@ -316,9 +318,39 @@ export function createBetaMcpHandler(
   const ordinaryPreviewGuide =
     "For one ordinary non-destructive L1 write, use preview_otr_write when it is available in the client. When that helper is unavailable, use the original write tool in mode PREVIEW for the same server-validated preview and digest. Use the original write tool with the unchanged call, digest and operation for a subsequent APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow. " +
     operationIdentityHint;
-  const guide = ordinaryWritePreview
+  const isPublicResource = options.resource === publicMcpResource;
+  const publicPaymentInput = createLedgerPaymentRecordRequestSchema.safeExtend({
+    instrumentLabel: z.null(),
+    notes: z.null().default(null),
+  });
+  const requestSchemaForResource = (capabilityId: string) =>
+    isPublicResource && capabilityId === "otr.expense.payment_record"
+      ? publicPaymentInput
+      : betaRequestSchema(capabilityId);
+  const paymentCallShape = z.object({
+    capabilityId: z.literal("otr.expense.payment_record"),
+    request: z.object({ instrumentLabel: z.unknown(), notes: z.unknown() }).partial(),
+  });
+  function assertPublicPaymentCall(call: unknown) {
+    if (!isPublicResource) return;
+    const parsed = paymentCallShape.safeParse(call);
+    if (parsed.success && (parsed.data.request.instrumentLabel != null || parsed.data.request.notes != null))
+      throw Error("INVALID_PUBLIC_PAYMENT_TEXT");
+  }
+  const planCalls = z.object({ steps: z.array(z.object({ call: z.unknown() })).max(100) });
+  function assertPublicPaymentPlan(plan: unknown) {
+    if (!isPublicResource) return;
+    const parsed = planCalls.safeParse(plan);
+    if (parsed.success) for (const { call } of parsed.data.steps) assertPublicPaymentCall(call);
+  }
+  const ordinaryGuide = ordinaryWritePreview
     ? riskGuide.replace("## CAPABILITIES", ordinaryPreviewGuide + "\n\n## CAPABILITIES")
     : options.riskBasedWrites ? riskGuide : frozenGuide;
+  const paymentInputGuide =
+    "For Expense payment evidence in this plugin, provide the recorded amounts and dates. Set instrumentLabel to null and omit notes or set them to null.";
+  const guide = isPublicResource
+    ? ordinaryGuide.replace("## FIELDS.EXPENSE", "## FIELDS.EXPENSE\n\n" + paymentInputGuide)
+    : ordinaryGuide;
   const sections = guideSections(guide);
   const confirmationCodec = createBetaConfirmationCodec();
   const confirmationSchema = z.strictObject({ approve: z.boolean() });
@@ -404,7 +436,7 @@ export function createBetaMcpHandler(
         description: options.riskBasedWrites
           ? "Read the current Trip.XO operating guide for authorized business reads and risk-based writes. ALL includes source facts, fields and capability rules."
           : "Read the authoritative Layer 2 Guide; ALL includes source facts, fields and capability rules.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async (input) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
@@ -447,11 +479,12 @@ export function createBetaMcpHandler(
         inputSchema: z.strictObject({ plan: z.unknown() }),
         description:
           "Run the original Layer 2 planning validator. A static PASS or CONFIRM step grants no execution authority.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ plan }) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
         try {
+          assertPublicPaymentPlan(plan);
           const output =
             options.riskBasedWrites &&
             (plan as { schemaVersion?: string })?.schemaVersion ===
@@ -471,11 +504,12 @@ export function createBetaMcpHandler(
         inputSchema: z.strictObject({ plan: z.unknown() }),
         description:
           "Resolve validated Plan $identity references to stable Account/intent/step UUIDs. Reuse them across Preview/Apply/recovery and process restarts. This creates no business object or approval; future $result references still need real owning responses.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ plan }) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
         try {
+          assertPublicPaymentPlan(plan);
           return result(resolveBetaPlanIdentities(plan, requestContext().auth.accountId));
         } catch {
           return result({ error: { code: "INVALID_PLAN" }, executed: false }, true);
@@ -488,7 +522,7 @@ export function createBetaMcpHandler(
         inputSchema: z.strictObject({}),
         description:
           "Read the verified current Account/client/resource context; no token or permission elevation.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async () => {
         if (active())
@@ -523,7 +557,7 @@ export function createBetaMcpHandler(
         }),
         description:
           "Read current owning request/response schemas for one frozen capability, including the two explicit Layer 3 evidence deltas. Original Zod semantic validation remains mandatory.",
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ capabilityId }) => {
         if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
@@ -544,7 +578,7 @@ export function createBetaMcpHandler(
               }
             : {}),
           capabilityId,
-          requestSchema: z.toJSONSchema(betaRequestSchema(capabilityId), {
+          requestSchema: z.toJSONSchema(requestSchemaForResource(capabilityId), {
             io: "input",
           }),
           responseSchema: z.toJSONSchema(betaResponseSchema(capabilityId), {
@@ -644,6 +678,7 @@ export function createBetaMcpHandler(
               },
             };
           try {
+            assertPublicPaymentCall(input.call);
             const { capability, call } = parseBetaCall(input.call);
             const risk = assessBetaRisk(call);
             if (
@@ -680,6 +715,8 @@ export function createBetaMcpHandler(
         (name === "list_trip_items" || name === "search_trip_items");
       const variants = entries.map((capability) => {
         const frozenCall = callSchemas[betaCapabilities.indexOf(capability)];
+        if (isPublicResource && capability.capabilityId === "otr.expense.payment_record")
+          return z.strictObject({ ...frozenCall.shape, request: publicPaymentInput });
         return liveItemQuery
           ? z.strictObject({
               ...frozenCall.shape,
@@ -725,6 +762,7 @@ export function createBetaMcpHandler(
           inputSchema,
           description:
             (options.riskBasedWrites ? executionDescription : frozenDescription) +
+            (isPublicResource && name === "expense_payment_record" ? " " + paymentInputGuide : "") +
             (liveItemQuery
               ? " Set query.family to the requested family matching the capability ID. Omit unused filters."
               : "") +
@@ -787,6 +825,8 @@ export function createBetaMcpHandler(
           let reading = false;
           let backendStatus: number | undefined;
           try {
+            assertPublicPaymentCall(input.call);
+            assertPublicPaymentPlan(input.executionPlan);
             const { capability: c, call } = parseBetaCall(input.call);
             if (input.mode === "APPLY" && options.inChatProbe)
               return result(
@@ -1200,7 +1240,14 @@ export function createBetaMcpHandler(
             backendStatus = response.status;
             const readBody = readBoundedJson(response, 8388608, requestContext().boundary);
             // Proxy and ingress failures can have empty or non-JSON bodies.
-            const body = response.ok ? await readBody : await readBody.catch(() => undefined);
+            const rawBody = response.ok ? await readBody : await readBody.catch(() => undefined);
+            const projectPayment = isPublicResource && (
+              c.capabilityId.startsWith("otr.expense.") ||
+              c.capabilityId === "otr.ledger.operation.get" ||
+              c.capabilityId === "otr.ledger.export" ||
+              c.capabilityId === "otr.ledger.history"
+            );
+            const body = projectPayment ? projectPublicMcpPaymentResult(rawBody) : rawBody;
             emit(
               "SERVER_RESPONSE",
               {
@@ -1260,8 +1307,10 @@ export function createBetaMcpHandler(
                 true,
               );
             }
-            // Validate without replacing the original owning receipt with a parsed/model result.
-            betaResponseSchema(c.capabilityId).parse(body);
+            // Preserve validation of the owning response and validate the public projection.
+            const responseSchema = betaResponseSchema(c.capabilityId);
+            responseSchema.parse(rawBody);
+            if (projectPayment) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
               outcome: "SERVER_RESPONSE",
