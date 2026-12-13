@@ -148,6 +148,7 @@ export function createCorePgReader(
   hash: ImportHash,
   authority?: CorePgReadAuthority,
   gateMode?: CoreGateMode,
+  options: { omitBookingConfirmationCodes?: true } = {},
 ) {
   async function withCoreReadState<T>(
     actorAccountId: string,
@@ -272,9 +273,18 @@ export function createCorePgReader(
           };
       if (expenseRelations)
         rights.ledgerExpenseIds = expenseRelations.authorizedExpenseIds;
+      const readGraph = options.omitBookingConfirmationCodes === true
+        ? {
+            ...graph,
+            itinerary_reservations: graph.itinerary_reservations.map((booking) => ({
+              ...booking,
+              confirmation_code: null,
+            })),
+          }
+        : graph;
       const collection = await measureSourcePdfPhase("core_collection_projection", () =>
         buildCoreActorCollection(
-          graph,
+          readGraph,
           actor,
           {
             epoch: state.epoch,
@@ -302,7 +312,7 @@ export function createCorePgReader(
             "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes",
           )
         : undefined;
-      return { actor, graph, collection, rights, bindings, lifecycle, gate };
+      return { actor, graph, readGraph, collection, rights, bindings, lifecycle, gate };
     }, signal);
   }
   return {
@@ -507,7 +517,7 @@ export function createCorePgReader(
         true,
       );
       const result = buildTripItemSnapshot(
-        s.graph,
+        s.readGraph,
         s.actor,
         s.collection,
         itemId,
@@ -710,7 +720,7 @@ export function createCorePgReader(
     async item(actorAccountId: string, tripId: string, itemId: string) {
       coreUuid.parse(itemId);
       const s = await snapshot(actorAccountId, tripId);
-      return projectCoreItem(s.graph, s.actor, itemId, {
+      return projectCoreItem(s.readGraph, s.actor, itemId, {
         ...s.rights,
         rosterHash: s.collection.manifest.participatingRosterHash,
         participatingPersonIds: s.bindings

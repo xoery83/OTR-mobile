@@ -35,21 +35,19 @@ export function createCorePgHttpConnection(
         baseReader.currentDocumentAccess,
       )
     : undefined;
-  const read = custody
-    ? createCorePgReader(
-        connection,
-        hash,
-        {
-          authorize: async (lease, actor, graph) => {
-            const originalDocumentIds: string[] = [];
-            for (const row of graph.trip_operational_documents)
-              if (await custody.canReadDocument(lease, actor, graph, row))
-                originalDocumentIds.push(row.id as string);
-            return { originalDocumentIds, ledgerExpenseIds: [] };
-          },
+  const readAuthority: Parameters<typeof createCorePgReader>[2] = custody
+    ? {
+        authorize: async (lease, actor, graph) => {
+          const originalDocumentIds: string[] = [];
+          for (const row of graph.trip_operational_documents)
+            if (await custody.canReadDocument(lease, actor, graph, row))
+              originalDocumentIds.push(row.id as string);
+          return { originalDocumentIds, ledgerExpenseIds: [] };
         },
-        gateMode,
-      )
+      }
+    : undefined;
+  const read = readAuthority
+    ? createCorePgReader(connection, hash, readAuthority, gateMode)
     : baseReader;
   async function documentGraph(lease: CorePgLease, tripId: string) {
     const role = (await lease.query("SELECT current_user AS role")).rows[0]?.role;
@@ -131,6 +129,9 @@ export function createCorePgHttpConnection(
       : {}),
     publishSourceCandidates: authority.publish,
     read,
+    readWithoutBookingConfirmationCodes: createCorePgReader(connection, hash, readAuthority, gateMode, {
+      omitBookingConfirmationCodes: true,
+    }),
     ...(custody ? { documentOriginalReader: custody.original } : {}),
     hash,
     readOperation: (actor, trip, operation) =>
