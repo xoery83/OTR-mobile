@@ -845,6 +845,40 @@ describe("OTR Dev Backend", () => {
     );
   });
 
+  it.each([false, true])("preserves Personal Review while scoping reviewer identity for public=%s", async (publicMcpLedgerProjection) => {
+    const { gateway } = createGateway();
+    const review = await gateway.readPersonalSettlementReview(userId, tripId);
+    const checkpoint = {
+      id: "80000000-0000-4000-8000-000000000003",
+      journeyId: tripId,
+      reviewerUserId: userId,
+      reviewerMemberId: memberA,
+      statementFingerprint: review.statementFingerprint,
+      reviewedStatement: review.statement,
+      revision: 1,
+      reviewedAt: "2026-12-13T00:00:00Z",
+      reviewState: "LOOKS_GOOD" as const,
+    };
+    const readReview = vi.fn(async () => ({ ...review, checkpoint }));
+    const handle = createDevBackendHandler({
+      gateway: { ...gateway, readPersonalSettlementReview: readReview },
+      publicMcpLedgerProjection,
+    });
+    const response = await handle(new Request(`http://localhost/v2/trips/${tripId}/settlement-review`, {
+      headers: { Authorization: "Bearer valid-token" },
+    }));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.statement).toEqual(review.statement);
+    expect(result.checkpoint).toMatchObject({
+      reviewerMemberId: memberA, revision: 1, reviewState: "LOOKS_GOOD",
+      statementFingerprint: review.statementFingerprint,
+    });
+    expect(Object.hasOwn(result.checkpoint, "reviewerUserId")).toBe(!publicMcpLedgerProjection);
+    expect(readReview).toHaveBeenCalledWith(userId, tripId);
+    expect(gateway.createPersonalSettlementCheckpoint).not.toHaveBeenCalled();
+  });
+
   it("journals only a request-correlated Settlement GET failure stage and safe DB code", async () => {
     const { gateway } = createGateway();
     vi.mocked(gateway.readPersonalSettlementReview).mockRejectedValue(

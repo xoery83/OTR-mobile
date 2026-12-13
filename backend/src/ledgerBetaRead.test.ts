@@ -126,14 +126,14 @@ it("honors includeDeleted and binds Expense pagination to actor/filter/current a
     ),
   ).toBe(true);
 });
-it("reuses formal Settlement audit events in a targetKind union without an Expense identity", async () => {
+it("projects public Settlement and keeps native audit and cursor behavior", async () => {
   const settlement = randomUUID(),
     event = {
       id: randomUUID(),
       eventType: "FINALIZED" as const,
       actorUserId: actor,
       actorMemberId: member,
-      reason: null,
+      reason: "Synthetic Settlement audit note",
       transferId: null,
       paymentId: null,
       dischargeId: null,
@@ -141,11 +141,33 @@ it("reuses formal Settlement audit events in a targetKind union without an Expen
       revision: 1,
       createdAt: "2026-11-01T00:00:00Z",
     };
+  const peerAccountId = randomUUID();
+  const confirmerAccountId = randomUUID();
+  const transferId = randomUUID();
+  const evidenceAssetId = randomUUID();
+  const money = { minor: 1200, currency: "NZD", scale: 2 };
+  const zero = { ...money, minor: 0 };
+  const payment = {
+    id: randomUUID(), transferId, status: "CONFIRMED" as const,
+    payment: money, assertedDischarge: money, repaymentValuation: {
+      id: randomUUID(), decimalRate: "1.000000000000000001", source: "MANUAL_AGREED" as const,
+      sourceLabel: "Synthetic private rate label", effectiveAt: event.createdAt, reason: "Synthetic rate reason",
+    }, feeTreatment: null,
+    reportedByUserId: peerAccountId, reportedByMemberId: member,
+    reportingAuthority: "PAYER" as const, reportingReason: "Synthetic reporting reason",
+    paidAt: event.createdAt, evidenceAssetId, notes: "Synthetic payment note",
+    supersedesPaymentId: null, revision: 1, createdAt: event.createdAt,
+    syncStatus: "SYNCED" as const, discharge: {
+      id: randomUUID(), amount: money, confirmationAuthority: "RECIPIENT" as const,
+      confirmedByUserId: confirmerAccountId, confirmedByMemberId: member,
+      reason: "Synthetic confirmation reason", confirmedAt: event.createdAt,
+    },
+  };
   const f = fixture([
     {
       id: settlement,
       journeyId: trip,
-      status: "FINALIZED",
+      status: "SETTLED",
       throughTimestamp: event.createdAt,
       settlementCurrency: "NZD",
       settlementScale: 2,
@@ -157,10 +179,75 @@ it("reuses formal Settlement audit events in a targetKind union without an Expen
       finalizedAt: event.createdAt,
       inputs: [],
       balances: [],
-      transfers: [],
+      transfers: [{
+        id: transferId, fromMemberId: member, toMemberId: randomUUID(), amount: money,
+        confirmedDischarge: money, confirmedRemaining: zero, awaitingAmount: zero,
+        availableToReport: zero, status: "SETTLED", revision: 1,
+        payments: [payment, { ...payment, id: randomUUID(), supersedesPaymentId: payment.id, revision: 2 }],
+      }],
       auditEvents: [event],
     },
   ]);
+  for (const route of [
+    "settlements", `settlements/${settlement}`, `settlements/${settlement}/history`,
+    `settlements/${settlement}/payments`, `ledger/export?scope=SETTLEMENT&targetId=${settlement}&format=JSON`,
+  ]) {
+    const response = await ledgerBetaReadBoundary(request(route), actor, f.gateway, true);
+    expect(response.status).toBe(200);
+    const body = JSON.stringify(await response.json());
+    expect(body).not.toContain("Synthetic payment note");
+    expect(body).not.toContain(peerAccountId);
+    expect(body).not.toContain(evidenceAssetId);
+    expect(body).toContain(payment.id);
+    expect(body).toContain("1200");
+    expect(body).toContain("1.000000000000000001");
+    expect(body).not.toContain(confirmerAccountId);
+    expect(body).not.toContain("Synthetic confirmation reason");
+    expect(body).not.toContain("Synthetic rate reason");
+    expect(body).not.toContain("Synthetic private rate label");
+  }
+  const audit = await ledgerBetaReadBoundary(
+    request(`ledger/history?targetKind=SETTLEMENT&targetId=${settlement}`), actor, f.gateway, true);
+  expect(audit.status).toBe(200);
+  const publicAudit = (await audit.json()).events[0];
+  expect(publicAudit).toMatchObject({ actorMemberId: member, eventType: event.eventType });
+  expect(publicAudit).not.toHaveProperty("actorUserId");
+  expect(publicAudit).not.toHaveProperty("reason");
+  const childId = randomUUID();
+  f.data.settlements.push({
+    ...f.data.settlements[0],
+    id: childId,
+    kind: "ADJUSTMENT",
+    rootSettlementId: settlement,
+    finalizedAt: "2026-11-02T00:00:00Z",
+  });
+  const lineage = `settlements/${childId}/history?limit=1`;
+  const rootPage = await ledgerBetaReadBoundary(request(lineage), actor, f.gateway, true);
+  expect(rootPage.status).toBe(200);
+  const rootBody = await rootPage.json();
+  expect(rootBody).toMatchObject({
+    requestedSettlementId: childId, rootSettlementId: settlement, items: [{ id: settlement }],
+  });
+  const childPage = await ledgerBetaReadBoundary(
+    request(lineage + "&cursor=" + rootBody.nextCursor), actor, f.gateway, true,
+  );
+  expect(childPage.status).toBe(200);
+  expect(await childPage.json()).toMatchObject({
+    requestedSettlementId: childId, rootSettlementId: settlement, items: [{ id: childId }],
+  });
+  const privateDetail = await ledgerBetaReadBoundary(request(`settlements/${settlement}`), actor, f.gateway);
+  expect((await privateDetail.json()).transfers[0].payments[0]).toEqual(payment);
+  const paymentPage = `settlements/${settlement}/payments?limit=1`;
+  const first = await ledgerBetaReadBoundary(request(paymentPage), actor, f.gateway, true);
+  const firstPage = await first.json();
+  expect(first.status).toBe(200);
+  expect(firstPage.nextCursor).toBeTruthy();
+  payment.notes = "Updated hidden note only";
+  const next = await ledgerBetaReadBoundary(request(paymentPage + "&cursor=" + firstPage.nextCursor), actor, f.gateway, true);
+  expect(next.status).toBe(200);
+  const nextPage = await next.json();
+  expect(nextPage.snapshot).toBe(firstPage.snapshot);
+  expect(nextPage.items[0].id).not.toBe(firstPage.items[0].id);
   const r = await ledgerBetaReadBoundary(
       request(`ledger/history?targetKind=SETTLEMENT&targetId=${settlement}`),
       actor,

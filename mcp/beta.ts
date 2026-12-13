@@ -1,4 +1,14 @@
-import { publicLedgerExportSchema, publicLedgerHistoryPageSchema } from "../backend/src/ledgerBetaRead";
+import {
+  publicLedgerExportSchema,
+  publicLedgerHistoryPageSchema,
+  publicSettlementHistoryPageSchema,
+  publicSettlementPageSchema,
+  publicSettlementPaymentPageSchema,
+} from "../backend/src/ledgerBetaRead";
+import {
+  publicFinalizedSettlementSchema,
+  publicPersonalSettlementReviewSchema,
+} from "../backend/src/mcpPublicSettlementProjection";
 import { publicPersonalPaymentListSchema, publicPersonalPaymentReadSchema } from "../src/data/api/ledgerSettlementContracts";
 import { projectPublicMcpLedgerResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import { createLedgerPaymentRecordRequestSchema } from "../src/data/api/ledgerMutationContracts";
@@ -59,6 +69,50 @@ export const betaCapabilities = registryArtifact.capabilities;
 function projectPublicRoster(raw: unknown) {
   const { actorAccountId: _actor, ...roster } = rosterSnapshotSchema.parse(raw);
   return publicRosterSchema.parse(roster);
+}
+
+const publicSettlementReadSchemas = new Map<string, z.ZodType>([
+  ["otr.settlement.list", publicSettlementPageSchema],
+  ["otr.settlement.get", publicFinalizedSettlementSchema],
+  ["otr.settlement.history", publicSettlementHistoryPageSchema],
+  ["otr.settlement.payments.read", publicSettlementPaymentPageSchema],
+  ["otr.personal_review.read", publicPersonalSettlementReviewSchema],
+]);
+
+function readPublicSettlementResult(capabilityId: string, tripId: unknown, settlementId: unknown, raw: unknown) {
+  switch (capabilityId) {
+    case "otr.settlement.list": {
+      const page = publicSettlementPageSchema.parse(raw);
+      if (page.tripId !== tripId || page.items.some(({ journeyId }) => journeyId !== tripId))
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return page;
+    }
+    case "otr.settlement.get": {
+      const settlement = publicFinalizedSettlementSchema.parse(raw);
+      if (settlement.id !== settlementId || settlement.journeyId !== tripId)
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return settlement;
+    }
+    case "otr.settlement.history": {
+      const page = publicSettlementHistoryPageSchema.parse(raw);
+      if (page.requestedSettlementId !== settlementId ||
+        page.items.some((item) => item.journeyId !== tripId || (item.rootSettlementId ?? item.id) !== page.rootSettlementId))
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return page;
+    }
+    case "otr.settlement.payments.read": {
+      const page = publicSettlementPaymentPageSchema.parse(raw);
+      if (page.settlementId !== settlementId) throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return page;
+    }
+    case "otr.personal_review.read": {
+      const review = publicPersonalSettlementReviewSchema.parse(raw);
+      if (review.statement.journeyId !== tripId || (review.checkpoint &&
+        (review.checkpoint.journeyId !== tripId || review.checkpoint.reviewedStatement.journeyId !== tripId)))
+        throw Error("MCP_SETTLEMENT_SCOPE_MISMATCH");
+      return review;
+    }
+  }
 }
 
 const frozenGuide = readFileSync(
@@ -358,7 +412,7 @@ export function createBetaMcpHandler(
       if (capabilityId === "otr.personal_payment.list") return publicPersonalPaymentListSchema;
       if (capabilityId === "otr.personal_payment.get") return publicPersonalPaymentReadSchema;
     }
-    return betaResponseSchema(capabilityId);
+    return (isPublicResource ? publicSettlementReadSchemas.get(capabilityId) : undefined) ?? betaResponseSchema(capabilityId);
   };
   const paymentCallShape = z.object({
     capabilityId: z.literal("otr.expense.payment_record"),
@@ -1307,12 +1361,17 @@ export function createBetaMcpHandler(
               if (data.tripId !== call.pathParams.tripId || data.scope !== query.scope ||
                 data.rows.some(({ id }) => query.targetId !== undefined && id !== query.targetId))
                 throw Error("MCP_LEDGER_EXPORT_SCOPE_MISMATCH");
-              if (data.scope === "PERSONAL_PAYMENTS" && data.rows.some(({ journeyId }) => journeyId !== data.tripId))
-                throw Error("MCP_PERSONAL_PAYMENT_SCOPE_MISMATCH");
+              if (
+                (data.scope === "PERSONAL_PAYMENTS" || data.scope === "SETTLEMENT") &&
+                data.rows.some(({ journeyId }) => journeyId !== data.tripId)
+              ) throw Error("MCP_LEDGER_EXPORT_SCOPE_MISMATCH");
             }
-            const body = projectRoster
+            const publicSettlement = isPublicResource && response.ok
+              ? readPublicSettlementResult(c.capabilityId, call.pathParams.tripId, call.pathParams.settlementId, rawBody)
+              : undefined;
+            const body = publicSettlement ?? (projectRoster
               ? projectPublicRoster(rawBody)
-              : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody;
+              : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody);
             emit(
               "SERVER_RESPONSE",
               {
@@ -1374,7 +1433,8 @@ export function createBetaMcpHandler(
             }
             // Preserve validation of the owning response and validate the public projection.
             const responseSchema = responseSchemaForResource(c.capabilityId);
-            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport) responseSchema.parse(rawBody);
+            if (!projectRoster && !publicHistory && !publicPaymentRead && !publicExport && !publicSettlement)
+              responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({
