@@ -555,6 +555,75 @@ it.each([resource, publicMcpResource])("validates roster plan paths against the 
   }
 });
 
+it.each([resource, publicMcpResource])("uses the scoped Personal Payment history contract for %s", async (url) => {
+  const f = fixture(true, url);
+  const tripId = randomUUID();
+  const recordId = randomUUID();
+  const operationId = randomUUID();
+  const actorUserId = f.auth.accountId;
+  const actorMemberId = randomUUID();
+  const visibleSnapshot = {
+    id: recordId, journey_id: tripId, revision: 1, last_operation_id: operationId,
+  };
+  const privateText = "Synthetic restricted note";
+  const event = {
+    id: randomUUID(),
+    recordId, journeyId: tripId, priorRevision: null, revision: 1, eventType: "CREATED",
+    actorUserId, actorMemberId, operationId, reason: privateText, changedFields: ["amount"],
+    recordSnapshotJson: JSON.stringify({ ...visibleSnapshot, note: privateText, owner_user_id: actorUserId }),
+    createdAt: "2026-12-13T00:00:00Z",
+  };
+  const { actorUserId: _account, ...visibleEvent } = event;
+  const projected = { ...visibleEvent, reason: null, recordSnapshotJson: JSON.stringify(visibleSnapshot) };
+  const rawResponse = {
+    targetKind: "PERSONAL_PAYMENT", targetId: recordId, snapshot: "a".repeat(64),
+    nextCursor: null, events: [event],
+  };
+  const publicResponse = { ...rawResponse, events: [projected] };
+  const capabilityId = "otr.ledger.history";
+  const toolName = "ledger_history";
+  const query = { targetKind: "PERSONAL_PAYMENT", targetId: recordId };
+  const call = { capabilityId, toolName, pathParams: { tripId }, query, request: {} };
+  const forPublic = url === publicMcpResource;
+  if (forPublic) {
+    for (const invalid of [
+      rawResponse,
+      { ...publicResponse, targetId: randomUUID() },
+      { ...publicResponse, targetKind: "EXPENSE", events: [] },
+    ]) {
+      f.backend.mockResolvedValueOnce(Response.json(invalid));
+      const rejected = await f.tool(toolName, { call });
+      expect(rejected.structuredContent).toMatchObject({ outcome: "UNAVAILABLE", error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+      expect(JSON.stringify(rejected)).not.toContain(privateText);
+      expect(JSON.stringify(rejected)).not.toContain(actorUserId);
+    }
+  }
+  f.backend.mockResolvedValueOnce(Response.json(forPublic ? publicResponse : rawResponse));
+  const accepted = await f.tool(toolName, { call });
+  expect(accepted.structuredContent.result).toEqual(forPublic ? publicResponse : rawResponse);
+  expect(JSON.parse(accepted.content[0].text)).toEqual(accepted.structuredContent);
+
+  const definition = (await f.tool("get_otr_capability_schema", { capabilityId })).structuredContent.responseSchema;
+  const variant = (definition.oneOf ?? definition.anyOf).find(
+    (schema: any) => schema.properties.targetKind.const === "PERSONAL_PAYMENT",
+  );
+  expect("actorUserId" in variant.properties.events.items.properties).toBe(!forPublic);
+
+  const plan = JSON.parse(readFileSync(
+    new URL("../docs/mcp/beta-layer2/results/POS-TRIP-CREATE.actual.json", import.meta.url), "utf8",
+  ));
+  const readback = plan.steps.at(-1);
+  Object.assign(readback.call, { capabilityId, toolName, query });
+  readback.guard[0].capabilityId = capabilityId;
+  for (const planTool of ["validate_otr_plan", "resolve_otr_plan_identities"]) {
+    readback.expected.verifyPaths = ["/events/0/actorMemberId", "/events/0/operationId"];
+    expect((await f.tool(planTool, { plan })).isError).not.toBe(true);
+    readback.expected.verifyPaths.push("/events/0/actorUserId");
+    const actorPath = await f.tool(planTool, { plan });
+    expect(Boolean(actorPath.isError)).toBe(forPublic);
+  }
+});
+
 it.each([resource, publicMcpResource])("scopes the verified connection context for %s", async (url) => {
   const f = fixture(true, url);
   const reply = await f.tool("get_otr_account_context", {});

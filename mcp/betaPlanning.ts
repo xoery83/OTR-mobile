@@ -3,11 +3,26 @@ import { z } from "zod";
 import { rosterSnapshotSchema } from "../src/domain/trip/tripPersonCloudCreate";
 import { validatePlan } from "../docs/mcp/beta-layer2/schema/validate";
 import { responseSchemas } from "../docs/mcp/beta-layer2/schema/responses";
-import { ledgerHistoryPageSchema } from "../backend/src/ledgerBetaRead";
+import {
+  ledgerHistoryPageSchema,
+  publicLedgerHistoryPageSchema,
+  publicPersonalPaymentAuditPageSchema,
+} from "../backend/src/ledgerBetaRead";
 import { ledgerOperationStatusSchema } from "../backend/src/ledgerOperationRead";
 
 // Actual reads still validate the owning roster refinements before projecting the public shape.
 export const publicRosterSchema = z.strictObject(rosterSnapshotSchema.shape).omit({ actorAccountId: true });
+
+const personalPaymentHistoryCall = z.object({
+  capabilityId: z.literal("otr.ledger.history"),
+  query: z.object({ targetKind: z.literal("PERSONAL_PAYMENT") }),
+});
+
+function publicPlanResponseSchema(alias: string, call: unknown) {
+  if (alias === "LedgerHistoryPage" && personalPaymentHistoryCall.safeParse(call).success)
+    return publicPersonalPaymentAuditPageSchema;
+  return undefined;
+}
 
 export function validateBetaPlan(
   plan: unknown,
@@ -22,10 +37,10 @@ export function validateBetaPlan(
   };
   // The frozen validator is synchronous; restore its aliases before returning.
   try {
-    responseSchemas.LedgerHistoryPage = ledgerHistoryPageSchema;
+    responseSchemas.LedgerHistoryPage = publicResource ? publicLedgerHistoryPageSchema : ledgerHistoryPageSchema;
     responseSchemas.LedgerOperationStatus = ledgerOperationStatusSchema;
     if (publicResource) responseSchemas.RosterSnapshot = publicRosterSchema;
-    const result = validatePlan(plan, results, identities);
+    const result = validatePlan(plan, results, identities, publicResource ? publicPlanResponseSchema : undefined);
     const steps = (
       plan as {
         steps: {

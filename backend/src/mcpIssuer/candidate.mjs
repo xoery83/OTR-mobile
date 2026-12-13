@@ -205,7 +205,7 @@ export function createMcpIssuerCandidate({
     binding: (verify) => createMcpBetaAccountBinding(
       {
         ...resourcePorts.dependencies,
-        omitExpensePaymentText: isPublicResource,
+        publicMcpLedgerProjection: isPublicResource,
         ...(publicRead && { coreConnection: { ...core, read: publicRead, publicMcpProjection: true } }),
         tripCreatePort,
         managedWriteAdmissionVersion: 2,

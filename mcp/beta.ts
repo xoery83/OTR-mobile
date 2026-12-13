@@ -1,3 +1,4 @@
+import { publicLedgerHistoryPageSchema } from "../backend/src/ledgerBetaRead";
 import { projectPublicMcpLedgerResult, publicMcpResource } from "../backend/src/mcpPublicPaymentProjection";
 import { createLedgerPaymentRecordRequestSchema } from "../src/data/api/ledgerMutationContracts";
 import { EXPENSE_CATEGORIES } from "../src/domain/ledger/expenseCategories";
@@ -348,6 +349,11 @@ export function createBetaMcpHandler(
     isPublicResource && capabilityId === "otr.expense.payment_record"
       ? publicPaymentInput
       : betaRequestSchema(capabilityId);
+  const responseSchemaForResource = (capabilityId: string) => {
+    if (isPublicResource && capabilityId === "otr.people.list") return publicRosterSchema;
+    if (isPublicResource && capabilityId === "otr.ledger.history") return publicLedgerHistoryPageSchema;
+    return betaResponseSchema(capabilityId);
+  };
   const paymentCallShape = z.object({
     capabilityId: z.literal("otr.expense.payment_record"),
     request: z.object({ instrumentLabel: z.unknown(), notes: z.unknown() }).partial(),
@@ -597,9 +603,7 @@ export function createBetaMcpHandler(
             io: "input",
           }),
           responseSchema: z.toJSONSchema(
-            isPublicResource && capabilityId === "otr.people.list"
-              ? publicRosterSchema
-              : betaResponseSchema(capabilityId),
+            responseSchemaForResource(capabilityId),
             { io: "input" },
           ),
           semanticValidation:
@@ -798,7 +802,9 @@ export function createBetaMcpHandler(
               ? expenseParticipantSnapshotHint + expenseCategoryHint
               : "") +
             (name === "ledger_history"
-              ? " Current History is discriminated by targetKind; Personal Payment events preserve original PostgreSQL snapshot JSON text, never an expenseId."
+              ? isPublicResource
+                ? " History is discriminated by targetKind. Public Personal Payment history uses a snapshot projection with exact numeric text and no internal account ID."
+                : " History is discriminated by targetKind. Personal Payment history preserves original PostgreSQL snapshot JSON text, never an expenseId."
               : name === "get_ledger_operation"
                 ? " Completed unresolved typed 409 returns REJECTED with original responseStatus/responseBody; it is not success or UNKNOWN."
                 : "") +
@@ -1265,6 +1271,14 @@ export function createBetaMcpHandler(
               c.capabilityId === "otr.ledger.history"
             );
             const projectRoster = isPublicResource && response.ok && c.capabilityId === "otr.people.list";
+            const publicHistory = isPublicResource && response.ok && c.capabilityId === "otr.ledger.history";
+            if (publicHistory) {
+              const history = publicLedgerHistoryPageSchema.parse(rawBody);
+              // parseBetaCall has already validated this capability's concrete query.
+              const query = call.query as Pick<typeof history, "targetKind" | "targetId">;
+              if (history.targetKind !== query.targetKind || history.targetId !== query.targetId)
+                throw Error("MCP_LEDGER_HISTORY_SCOPE_MISMATCH");
+            }
             const body = projectRoster
               ? projectPublicRoster(rawBody)
               : projectLedger ? projectPublicMcpLedgerResult(rawBody) : rawBody;
@@ -1328,8 +1342,8 @@ export function createBetaMcpHandler(
               );
             }
             // Preserve validation of the owning response and validate the public projection.
-            const responseSchema = betaResponseSchema(c.capabilityId);
-            if (!projectRoster) responseSchema.parse(rawBody);
+            const responseSchema = responseSchemaForResource(c.capabilityId);
+            if (!projectRoster && !publicHistory) responseSchema.parse(rawBody);
             if (projectLedger) responseSchema.parse(body);
             if (!write && options.observeSuccessfulRead) await observeSuccessfulRead();
             return result({

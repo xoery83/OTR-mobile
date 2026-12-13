@@ -13,9 +13,15 @@ import {
   personalSettlementPaymentSchema,
   settlementPaymentSchema,
 } from "../../src/data/api/ledgerSettlementContracts";
-import { personalPaymentAuditEventSchema } from "../../src/data/api/personalPaymentAuditContracts";
+import {
+  personalPaymentAuditEventSchema,
+  publicPersonalPaymentAuditEventSchema,
+} from "../../src/data/api/personalPaymentAuditContracts";
 import type { DevBackendGateway } from "./app";
-import { projectPublicMcpLedgerExpense } from "./mcpPublicPaymentProjection";
+import {
+  projectPublicMcpLedgerExpense,
+  projectPublicMcpPersonalPaymentAudit,
+} from "./mcpPublicPaymentProjection";
 
 const limit = z
   .string()
@@ -74,22 +80,33 @@ export const settlementPaymentPageSchema = pageSchema.extend({
   settlementId: coreUuid,
   items: z.array(settlementPaymentSchema),
 });
+const expenseHistoryPageSchema = pageSchema.extend({
+  targetKind: z.literal("EXPENSE"),
+  targetId: coreUuid,
+  events: z.array(ledgerAuditEventSchema).max(100),
+});
+const settlementAuditPageSchema = pageSchema.extend({
+  targetKind: z.literal("SETTLEMENT"),
+  targetId: coreUuid,
+  events: finalizedSettlementSchema.shape.auditEvents.max(100),
+});
+const personalPaymentAuditPageSchema = pageSchema.extend({
+  targetKind: z.literal("PERSONAL_PAYMENT"),
+  targetId: coreUuid,
+  events: z.array(personalPaymentAuditEventSchema).max(100),
+});
 export const ledgerHistoryPageSchema = z.discriminatedUnion("targetKind", [
-  pageSchema.extend({
-    targetKind: z.literal("EXPENSE"),
-    targetId: coreUuid,
-    events: z.array(ledgerAuditEventSchema).max(100),
-  }),
-  pageSchema.extend({
-    targetKind: z.literal("SETTLEMENT"),
-    targetId: coreUuid,
-    events: finalizedSettlementSchema.shape.auditEvents.max(100),
-  }),
-  pageSchema.extend({
-    targetKind: z.literal("PERSONAL_PAYMENT"),
-    targetId: coreUuid,
-    events: z.array(personalPaymentAuditEventSchema).max(100),
-  }),
+  expenseHistoryPageSchema,
+  settlementAuditPageSchema,
+  personalPaymentAuditPageSchema,
+]);
+export const publicPersonalPaymentAuditPageSchema = personalPaymentAuditPageSchema.extend({
+  events: z.array(publicPersonalPaymentAuditEventSchema).max(100),
+});
+export const publicLedgerHistoryPageSchema = z.discriminatedUnion("targetKind", [
+  expenseHistoryPageSchema,
+  settlementAuditPageSchema,
+  publicPersonalPaymentAuditPageSchema,
 ]);
 export const ledgerExportSchema = z.discriminatedUnion("scope", [
   pageSchema.extend({
@@ -186,7 +203,7 @@ export async function ledgerBetaReadBoundary(
     DevBackendGateway,
     "canReadTrip" | "bootstrapLedger" | "readPersonalPaymentAudit"
   >,
-  omitExpensePaymentText = false,
+  publicMcpLedgerProjection = false,
 ) {
   const reply = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), {
@@ -240,7 +257,7 @@ export async function ledgerBetaReadBoundary(
     if (data.journey.id !== trip || data.actor.userId !== actor)
       throw new Error("RESULT_MISMATCH");
     if (!data.actor.capabilities.canRead) return fail(403, "FORBIDDEN");
-    const expenses = omitExpensePaymentText
+    const expenses = publicMcpLedgerProjection
       ? data.expenses.map(projectPublicMcpLedgerExpense)
       : data.expenses;
     if (resource === "expenses") {
@@ -358,8 +375,10 @@ export async function ledgerBetaReadBoundary(
           .parse(await gateway.readPersonalPaymentAudit(actor, trip, q.targetId));
         if (events.some((e) => e.recordId !== q.targetId || e.journeyId !== trip))
           throw new Error("RESULT_MISMATCH");
+        const visibleEvents: Array<(typeof events)[number] | ReturnType<typeof projectPublicMcpPersonalPaymentAudit>> =
+          publicMcpLedgerProjection ? events.map(projectPublicMcpPersonalPaymentAudit) : events;
         const page = paginate(
-          events.sort(
+          visibleEvents.sort(
             (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
           ),
           actor,
@@ -369,7 +388,7 @@ export async function ledgerBetaReadBoundary(
         );
         return reply(
           200,
-          ledgerHistoryPageSchema.parse({
+          (publicMcpLedgerProjection ? publicLedgerHistoryPageSchema : ledgerHistoryPageSchema).parse({
             targetKind: q.targetKind,
             targetId: q.targetId,
             events: page.rows,

@@ -289,7 +289,10 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
       journey_id: trip,
       revision: 1,
       last_operation_id: op,
-    }).slice(0, -1) + ',"reference_rate_decimal":1.123456789012345678}';
+      owner_user_id: actor,
+      note: "Synthetic private evidence",
+      reference_provenance: { trace: "Synthetic internal provenance" },
+    }).slice(0, -1) + ',"amount_minor":9007199254740993,"reference_rate_decimal":1.123456789012345678}';
   const event = {
     id: randomUUID(),
     recordId: payment.id,
@@ -300,7 +303,7 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
     actorUserId: actor,
     actorMemberId: member,
     operationId: op,
-    reason: null,
+    reason: "Synthetic audit reason",
     changedFields: ["amount"],
     recordSnapshotJson: snapshot,
     createdAt: "2026-11-16T00:00:00Z",
@@ -314,6 +317,50 @@ it("reads typed Personal Payment history with exact decimal evidence and rejects
   expect(body.events).toEqual([event]);
   expect(body.events[0].recordSnapshotJson).toContain("1.123456789012345678");
   expect(body.events[0]).not.toHaveProperty("expenseId");
+  const publicRead = async (query: string) => {
+    const response = await ledgerBetaReadBoundary(request(query), actor, gateway, true);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const nextOperation = randomUUID();
+  const secondEvent = {
+    ...event,
+    id: randomUUID(),
+    priorRevision: 1,
+    revision: 2,
+    eventType: "UPDATED",
+    operationId: nextOperation,
+    recordSnapshotJson: snapshot
+      .replace('"revision":1', '"revision":2')
+      .replace(op, nextOperation),
+    createdAt: "2026-11-17T00:00:00Z",
+  };
+  reader.mockResolvedValue([event, secondEvent]);
+  const first = await publicRead(path + "&limit=1");
+  expect(first.nextCursor).toBeTruthy();
+  expect(first.events[0]).toMatchObject({
+    actorMemberId: member,
+    operationId: op,
+    revision: 1,
+    reason: null,
+  });
+  expect(first.events[0]).not.toHaveProperty("actorUserId");
+  expect(first.events[0].recordSnapshotJson).toContain("9007199254740993");
+  expect(first.events[0].recordSnapshotJson).toContain("1.123456789012345678");
+  expect(JSON.parse(first.events[0].recordSnapshotJson)).toMatchObject({
+    id: payment.id, journey_id: trip, revision: 1, last_operation_id: op,
+  });
+  expect(first.events[0].recordSnapshotJson).not.toContain("Synthetic");
+  expect(first.events[0].recordSnapshotJson).not.toContain(actor);
+  reader.mockResolvedValue([{
+    ...event,
+    actorUserId: randomUUID(),
+    reason: "Changed hidden reason",
+    recordSnapshotJson: snapshot.replace("Synthetic private evidence", "Changed hidden note"),
+  }, secondEvent]);
+  const second = await publicRead(path + "&limit=1&cursor=" + first.nextCursor);
+  expect(second.snapshot).toBe(first.snapshot);
+  expect(second.events[0].operationId).toBe(nextOperation);
   expect(reader).toHaveBeenCalledWith(actor, trip, payment.id);
   reader.mockResolvedValue([{ ...event, journeyId: randomUUID() }]);
   expect((await ledgerBetaReadBoundary(request(path), actor, gateway)).status).toBe(503);
