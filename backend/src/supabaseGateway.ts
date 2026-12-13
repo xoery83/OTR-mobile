@@ -5,6 +5,7 @@ import type { PreparedExpenseExecutor, PreparedExpenseWrite, PreparedPaymentReco
 import { isOAuthResourceToken } from "./authResourceTokenBoundary";
 import {
   readLedgerOperationJournal,
+  restrictedLedgerReceipts,
   projectLedgerOperation,
   personalPaymentRowToDto,
 } from "./ledgerOperationRead";
@@ -2826,6 +2827,7 @@ async function createLedgerExpenseAggregate(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
 
   if (result.error?.message.includes("IDEMPOTENCY_CONFLICT")) {
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3062,6 +3064,7 @@ async function mutateLedgerExpenseAggregate(
     idempotency_key_value: idempotencyKey,
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
 
   if (result.error?.message.includes("IDEMPOTENCY_CONFLICT")) {
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3102,6 +3105,7 @@ async function mutateLedgerExpenseAggregate(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
+    assertLedgerReplayAccessible(recorded.error);
     if (recorded.error) throw new Error("Supabase Dev conflict persistence failed.");
     throw new BackendError(
       409,
@@ -3251,7 +3255,7 @@ async function completeLedgerEconomicDate(
 ): Promise<LedgerExpenseMutationResponse> {
   const prior = await service
     .from("ledger_idempotency_keys")
-    .select("payload_hash,response_body")
+    .select("id,payload_hash,response_body")
     .eq("actor_user_id", userId)
     .eq("journey_id", tripId)
     .eq("command_type", "COMPLETE_ECONOMIC_DATE_V1")
@@ -3265,6 +3269,8 @@ async function completeLedgerEconomicDate(
         "IDEMPOTENCY_CONFLICT",
         "The idempotency key conflicts.",
       );
+    const holds = await restrictedLedgerReceipts(service, tripId, [coreUuid.parse(prior.data.id)]);
+    if (holds.size > 0) throw ledgerReceiptRestricted();
     return {
       ...(prior.data.response_body as LedgerExpenseMutationResponse),
       idempotentReplay: true,
@@ -3308,6 +3314,7 @@ async function completeLedgerEconomicDate(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
   const message = result.error?.message ?? "";
   if (message.includes("IDEMPOTENCY_CONFLICT"))
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3334,21 +3341,29 @@ async function completeLedgerEconomicDate(
   return result.data as LedgerExpenseMutationResponse;
 }
 
+async function readExpenseRoster(
+  service: SupabaseClient,
+  tripId: string,
+  includeNames = false,
+) {
+  const table = service.from("journey_members");
+  const query = includeNames ? table.select("id,status,display_name") : table.select("id");
+  const members = await query.eq("trip_id", tripId);
+  if (members.error) throw new Error("Supabase Dev member validation failed.");
+  return (members.data ?? []) as ExpenseRoster;
+}
+
+type ExpenseRoster = { id: string; status?: string; display_name?: string }[];
+
 async function validateCanonicalExpense(
   service: SupabaseClient,
   tripId: string,
   expense: Parameters<typeof assertValidExpenseAggregate>[0],
+  roster?: ExpenseRoster,
 ) {
-  const members = await service
-    .from("journey_members")
-    .select("id")
-    .eq("trip_id", tripId);
-  if (members.error) throw new Error("Supabase Dev member validation failed.");
+  const members = roster ?? await readExpenseRoster(service, tripId);
   try {
-    assertValidExpenseAggregate(
-      expense,
-      new Set((members.data ?? []).map((member) => String(member.id))),
-    );
+    assertValidExpenseAggregate(expense, new Set(members.map((member) => member.id)));
   } catch (error) {
     if (error instanceof LedgerValidationError)
       throw new BackendError(422, error.code, error.message, {
@@ -3356,6 +3371,31 @@ async function validateCanonicalExpense(
       });
     throw error;
   }
+}
+
+function assertCurrentRemovedParticipantLabels(
+  submitted: LedgerExpenseDto["participants"],
+  previous: LedgerExpenseDto["participants"],
+  roster: ExpenseRoster,
+) {
+  const serverLabels = new Map(
+    previous.map((participant) => [participant.memberId, participant.displayNameSnapshot]),
+  );
+  const removedPeople = new Map(
+    roster.filter((member) => member.status === "removed").map((member) => [member.id, member]),
+  );
+  const staleLabel = submitted.some((participant) => {
+    const person = removedPeople.get(participant.memberId);
+    return person && participant.displayNameSnapshot !==
+      (serverLabels.get(participant.memberId) ?? person.display_name);
+  });
+  if (staleLabel)
+    throw new BackendError(
+      422,
+      "INVALID_PARTICIPANTS",
+      "A participant changed. Refresh the Trip and review the expense.",
+      { error: { issues: [{ code: "STALE_PARTICIPANT_SNAPSHOT", field: "participants" }] } },
+    );
 }
 
 type ClaimedRateDemand = {
@@ -4076,6 +4116,7 @@ async function applyLedgerValuation(
     response_body_value: response,
     automatic_reference: automaticReference,
   });
+  assertLedgerReplayAccessible(result.error);
   if (result.error?.message.includes("REVISION_CONFLICT")) {
     if (automaticReference)
       throw new BackendError(
@@ -4110,6 +4151,7 @@ async function applyLedgerValuation(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
+    assertLedgerReplayAccessible(recorded.error);
     if (recorded.error)
       throw new Error("Supabase Dev valuation conflict persistence failed.");
     throw new BackendError(
@@ -4274,12 +4316,26 @@ export function resolutionEnvelope(
   };
 }
 
+function ledgerReceiptRestricted() {
+  return new BackendError(
+    409,
+    "LEDGER_RECEIPT_RESTRICTED",
+    "This historical Ledger receipt is restricted.",
+  );
+}
+
+function assertLedgerReplayAccessible(error: { message: string; code?: string } | null | undefined) {
+  if (error?.code === "PT409" && error.message === "LEDGER_RECEIPT_RESTRICTED")
+    throw ledgerReceiptRestricted();
+}
+
 function typedExpenseError(
   error: { message: string; code?: string } | null | undefined,
   stage: string,
 ) {
   const message = error?.message;
   if (!message) return;
+  assertLedgerReplayAccessible(error);
   for (const code of [
     "REVISION_CONFLICT",
     "CONFLICT_CHAIN_DRIFT",
@@ -4349,6 +4405,13 @@ export async function readExpenseConflictChain(
       body: { error: Record<string, unknown> };
     }[];
   };
+  const held = await restrictedLedgerReceipts(
+    service,
+    tripId,
+    chain.records.map(({ conflictId }) => coreUuid.parse(conflictId)),
+    true,
+  );
+  if (held.size > 0) throw ledgerReceiptRestricted();
   return expenseConflictChainResponseSchema.parse({
     contractVersion: 2,
     canonical: current,
@@ -4461,6 +4524,7 @@ export async function executeExpenseCommand(
   }
   const intent = envelope.patchOrIntent;
   let current: LedgerExpenseDto | null = null;
+  let roster: ExpenseRoster | undefined;
   let historical: LedgerExpenseDto | null = null;
   let eligibility = "DIRECT";
   let response: LedgerExpenseMutationResponse;
@@ -4482,6 +4546,16 @@ export async function executeExpenseCommand(
     current = await readOneExpenseAggregate(service, expenseId);
     if (!current || current.journeyId !== tripId)
       throw new BackendError(404, "ENTITY_NOT_FOUND", "Expense missing.");
+    const submittedParticipants =
+      intent.type === "UPDATE" && (!resolution || resolution.choice === "APPLY_PATCH")
+        ? intent.patch.participantSplit?.participants
+        : undefined;
+    if (submittedParticipants) {
+      roster = await readExpenseRoster(service, tripId, true);
+      // Guard the submitted values before the owning Writer can store a
+      // conflict receipt, even when this operation will not change the expense.
+      assertCurrentRemovedParticipantLabels(submittedParticipants, current.participants, roster);
+    }
     const history = await service
       .from("expense_revision_evidence")
       .select("canonical")
@@ -4713,10 +4787,12 @@ export async function executeExpenseCommand(
       };
   }
   if (eligibility !== "CONFLICT" || resolution)
-    await validateCanonicalExpense(service, tripId, {
-      ...response.entity,
-      status: response.entity.businessStatus,
-    });
+    await validateCanonicalExpense(
+      service,
+      tripId,
+      { ...response.entity, status: response.entity.businessStatus },
+      roster,
+    );
   const prepared: PreparedExpenseWrite = {
     actor_user: userId,
     target_journey: tripId,
@@ -4819,6 +4895,7 @@ async function resolveLedgerExpenseConflict(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
   if (result.error?.message.includes("REVISION_CONFLICT")) {
     const canonical = await readOneExpenseAggregate(service, expenseId);
     if (!canonical) throw new BackendError(404, "ENTITY_NOT_FOUND", "Expense missing.");
@@ -4849,6 +4926,7 @@ async function resolveLedgerExpenseConflict(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
+    assertLedgerReplayAccessible(recorded.error);
     if (recorded.error) throw new Error("Supabase Dev conflict persistence failed.");
     throw new BackendError(
       409,
@@ -7000,22 +7078,19 @@ async function readLedgerChanges(
   const participation = await readTripPersonSnapshot(service, tripId);
   if (participation.fingerprint !== binding.participationFingerprint)
     throw new BackendError(400, "INVALID_CURSOR", "Trip Person refresh required.");
-  const currencyBarrier = await service
+  const bootstrapBarriers = ["JOURNEY_CURRENCY", "ACCOUNT_ERASURE"];
+  const ledgerBarrier = await service
     .from("ledger_changes")
     .select("sequence")
     .eq("journey_id", tripId)
-    .eq("entity_type", "JOURNEY_CURRENCY")
+    .in("entity_type", bootstrapBarriers)
     .gt("sequence", after)
     .order("sequence", { ascending: false })
     .limit(1);
-  if (currencyBarrier.error)
-    throw new Error("Supabase Dev currency barrier read failed.");
-  if ((currencyBarrier.data ?? []).length)
-    throw new BackendError(
-      400,
-      "INVALID_CURSOR",
-      "Journey Currency changed; bootstrap required.",
-    );
+  if (ledgerBarrier.error)
+    throw new Error("Supabase Dev Ledger barrier read failed.");
+  if ((ledgerBarrier.data ?? []).length)
+    throw new BackendError(400, "INVALID_CURSOR", "Ledger bootstrap required.");
   assertLedgerCursorContinuation(after, await latestLedgerSequence(service, tripId));
   const result = await service
     .from("ledger_changes")
@@ -7028,6 +7103,9 @@ async function readLedgerChanges(
   if (result.error) throw new Error("Supabase Dev Ledger changes failed.");
 
   const allRows = result.data ?? [];
+  // A barrier can commit between the early check and this page read.
+  if (allRows.some((row) => bootstrapBarriers.includes(row.entity_type)))
+    throw new BackendError(400, "INVALID_CURSOR", "Ledger bootstrap required.");
   const hasMore = allRows.length > 100;
   const rows = allRows.slice(0, 100);
   const personalPayments = rows.some(

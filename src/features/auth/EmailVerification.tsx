@@ -110,7 +110,7 @@ export function EmailVerification({
   );
 }
 
-function OtpDigits({ code, length, editable, invalid, onChange }: {
+export function OtpDigits({ code, length, editable, invalid, onChange }: {
   code: string; length: number; editable: boolean; invalid: boolean; onChange(code: string): void;
 }) {
   const styles = useThemedStyles(createStyles);

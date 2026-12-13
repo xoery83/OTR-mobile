@@ -344,6 +344,8 @@ const identityUserSchema = z.object({
   identities: z.array(z.object({
     provider: z.string(),
     identity_data: z.unknown().optional(),
+    id: z.unknown().optional(),
+    user_id: z.unknown().optional(),
   })),
 });
 const emailConnectionUserSchema = identityUserSchema.extend({
@@ -381,6 +383,34 @@ export async function readSupabaseDevEmailConnection(
   const currentEmail = user.email?.toLowerCase() ?? null;
   const pendingEmail = user.new_email?.toLowerCase() ?? null;
   return { currentEmail, pendingEmail, ...emailIdentityStatus(user.identities, currentEmail) };
+}
+
+const deletionEmailUserSchema = emailConnectionUserSchema.extend({
+  email_confirmed_at: z.string().nullish(),
+  phone: z.string().nullish(),
+  phone_confirmed_at: z.string().nullish(),
+});
+
+export async function readSupabaseDevDeletionEmail(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = deletionEmailUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_DELETION_IDENTITY_MISMATCH");
+  if (!user.email_confirmed_at || user.phone?.trim() || user.phone_confirmed_at ||
+      user.identities.some((identity) => identity.provider === "phone"))
+    return null;
+  const currentEmail = user.email?.toLowerCase() ?? null;
+  const email = emailIdentityStatus(user.identities, currentEmail);
+  if (email.hasEmailIdentity || !currentEmail) return email.verifiedEmail;
+  // This address only receives a fresh OTP for the existing Account.
+  return verifiedProviderEmail(user.identities, "apple") === currentEmail ||
+    verifiedProviderEmail(user.identities, "google") === currentEmail
+    ? currentEmail
+    : null;
 }
 
 export async function requestSupabaseDevEmailConnection(
@@ -458,6 +488,21 @@ async function readSupabaseDevIdentityUser(
   );
   if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
   return user;
+}
+
+export async function readSupabaseDevAppleSubject(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = await readSupabaseDevIdentityUser(accessToken, accountId, options);
+  const matches = user.identities.filter(({ provider }) => provider === "apple");
+  if (matches.length !== 1) return null;
+  const identity = matches[0]!;
+  const claims = z.object({ sub: z.string().min(1).max(255) }).safeParse(identity.identity_data);
+  // GoTrue exposes the provider subject as id and the identity row UUID as identity_id.
+  if (!claims.success || identity.id !== claims.data.sub || identity.user_id !== accountId) return null;
+  return claims.data.sub;
 }
 
 function methodsFromIdentities(identities: z.infer<typeof identityUserSchema>["identities"]) {

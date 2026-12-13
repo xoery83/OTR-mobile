@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   authenticateToSupabaseDev,
+  readSupabaseDevAppleSubject,
+  readSupabaseDevDeletionEmail,
   revalidateStoredSupabaseDevSession,
   requestSupabaseDevEmailConnection,
   signInToSupabaseDev,
@@ -42,6 +44,70 @@ describe("Explicit Email login connection", () => {
     };
     return { options, calls, persistSession };
   }
+
+  it("reads the Apple subject only from one verified account identity response", async () => {
+    const apple = {
+      provider: "apple", id: "apple-subject", user_id: accountId, identity_id: "identity-row",
+      identity_data: { sub: "apple-subject" },
+    };
+    const f = fixture(Response.json({ ...user, identities: [user.identities[0], apple] }));
+    await expect(readSupabaseDevAppleSubject(originalToken, accountId, f.options)).resolves.toBe("apple-subject");
+    expect(f.calls.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
+      ["GET", "/auth/v1/user"],
+    ]);
+    expect(f.calls[0]?.headers.get("authorization")).toBe("Bearer original-session");
+    for (const identities of [
+      [{ ...apple, id: "other-subject" }],
+      [{ ...apple, user_id: "different-account" }],
+      [{ ...apple, id: undefined, identity_id: "apple-subject" }],
+      [{ ...apple, identity_data: {} }],
+      [apple, apple],
+      [user.identities[0]],
+    ]) {
+      await expect(readSupabaseDevAppleSubject(originalToken, accountId,
+        fixture(Response.json({ ...user, identities })).options)).resolves.toBeNull();
+    }
+    await expect(readSupabaseDevAppleSubject(originalToken, "another-account",
+      fixture(Response.json({ ...user, identities: [apple] })).options)).rejects.toThrow("ACCOUNT_IDENTITY_READ_MISMATCH");
+  });
+
+  it("qualifies deletion OTP only for the same Account and its confirmed Email identity", async () => {
+    const eligible = { ...bound, email_confirmed_at: "2026-12-13T10:00:00Z", phone: "" };
+    for (const user of [
+      { ...eligible, email_confirmed_at: null },
+      { ...eligible, phone: "+10000000000" },
+      { ...eligible, phone_confirmed_at: "2026-12-13T10:00:00Z" },
+      { ...eligible, identities: [...eligible.identities, { provider: "phone" }] },
+      { ...eligible, email: oldEmail },
+    ]) {
+      const f = fixture(Response.json(user));
+      await expect(readSupabaseDevDeletionEmail(originalToken, accountId, f.options)).resolves.toBeNull();
+      expect(f.calls.map((request) => request.method)).toEqual(["GET"]);
+    }
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+      fixture(Response.json(eligible)).options)).resolves.toBe(newEmail);
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+      fixture(Response.json({ ...eligible, id: "different-account" })).options)).rejects.toThrow("ACCOUNT_DELETION_IDENTITY_MISMATCH");
+  });
+
+  it.each(["apple", "google"])("uses the confirmed primary address of a %s-only account for deletion OTP", async (provider) => {
+    const link = { provider, identity_data: { email: oldEmail.toUpperCase(), email_verified: true } };
+    const active = { ...user, email_confirmed_at: "2026-12-13T10:00:00Z", identities: [link] };
+    const f = fixture(Response.json(active));
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId, f.options)).resolves.toBe(oldEmail);
+    expect(f.calls.map((request) => request.method)).toEqual(["GET"]);
+    expect(f.persistSession).not.toHaveBeenCalled();
+
+    for (const identities of [
+      [{ ...link, identity_data: { email: oldEmail, email_verified: false } }],
+      [{ ...link, identity_data: { email: newEmail, email_verified: true } }],
+      [link, link],
+      [link, { provider: "email", identity_data: { email: newEmail, email_verified: true } }],
+    ]) {
+      await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+        fixture(Response.json({ ...active, identities })).options)).resolves.toBeNull();
+    }
+  });
 
   it("does not send for the unchanged address or implicitly send again while pending", async () => {
     const same = fixture(Response.json(user));

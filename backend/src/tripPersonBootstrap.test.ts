@@ -16,6 +16,7 @@ function fixture(
     rosters?: Record<string, unknown>[][];
     sequence?: number;
     feed?: Record<string, unknown>[];
+    barrier?: "JOURNEY_CURRENCY" | "ACCOUNT_ERASURE";
   } = {},
 ) {
   const memberSelects: string[] = [];
@@ -57,8 +58,11 @@ function fixture(
       };
     }
     if (url.pathname.endsWith("/ledger_changes")) {
-      body = url.searchParams.get("entity_type")
-        ? []
+      const entityType = url.searchParams.get("entity_type");
+      body = entityType
+        ? options.barrier && entityType.includes(options.barrier)
+          ? [{ sequence: 2 }]
+          : []
         : url.searchParams.get("select") === "sequence"
           ? options.sequence
             ? [{ sequence: options.sequence }]
@@ -233,6 +237,34 @@ describe("Trip Person complete snapshot and shared verification", () => {
       );
     },
   );
+  it.each(["JOURNEY_CURRENCY", "ACCOUNT_ERASURE"] as const)(
+    "requires bootstrap when the established cursor predates a %s barrier",
+    async (barrier) => {
+      const before = fixture(active, { sequence: 1 });
+      const { cursor } = await before.gateway.bootstrapLedger(userId, tripId);
+      const after = fixture(active, { sequence: 2, barrier });
+      await expect(after.gateway.pullLedgerChanges(userId, tripId, cursor))
+        .rejects.toMatchObject({ status: 400, code: "INVALID_CURSOR" });
+      expect(after.requests.some((url) =>
+        url.pathname.endsWith("/ledger_changes") && url.searchParams.get("select")?.includes("entity_type"),
+      )).toBe(false);
+    },
+  );
+
+  it("does not advance a Ledger cursor through an erasure committed after the barrier read", async () => {
+    const before = fixture(active, { sequence: 1 });
+    const { cursor } = await before.gateway.bootstrapLedger(userId, tripId);
+    const after = fixture(active, {
+      sequence: 2,
+      feed: [{ sequence: 2, entity_type: "ACCOUNT_ERASURE", is_tombstone: false }],
+    });
+    await expect(after.gateway.pullLedgerChanges(userId, tripId, cursor))
+      .rejects.toMatchObject({ status: 400, code: "INVALID_CURSOR" });
+    expect(after.requests.some((url) =>
+      url.pathname.endsWith("/ledger_changes") && url.searchParams.get("select")?.includes("entity_type"),
+    )).toBe(true);
+  });
+
   it("rejects legacy shared v1 before any database read", async () => {
     const { gateway, requests } = fixture(active);
     const token = btoa(

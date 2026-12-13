@@ -16,23 +16,26 @@ import {
 } from "../../src/data/api/ledgerSettlementContracts";
 import { journeyCurrencyCommitSchema } from "../../src/data/api/ledgerCurrencyContracts";
 import type { DevBackendGateway } from "./app";
-export const ledgerOperationQuerySchema = z.strictObject({
-  kind: z.enum([
-    "EXPENSE",
-    "VALUATION",
-    "EXPENSE_PAYMENT_RECORD",
-    "CURRENCY",
-    "EXPENSE_RESOLUTION",
-    "PERSONAL_PAYMENT",
-  ]),
-  targetId: coreUuid.optional(),
-  exactKey: z.literal("1").optional(),
-}).refine((query) =>
-  (query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined) &&
-  (!query.exactKey ||
-    ["PERSONAL_PAYMENT", "EXPENSE", "VALUATION"].includes(query.kind) ||
-    (query.kind === "EXPENSE_RESOLUTION" && query.targetId !== undefined)),
-);
+export const ledgerOperationQuerySchema = z
+  .strictObject({
+    kind: z.enum([
+      "EXPENSE",
+      "VALUATION",
+      "EXPENSE_PAYMENT_RECORD",
+      "CURRENCY",
+      "EXPENSE_RESOLUTION",
+      "PERSONAL_PAYMENT",
+    ]),
+    targetId: coreUuid.optional(),
+    exactKey: z.literal("1").optional(),
+  })
+  .refine(
+    (query) =>
+      (query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined) &&
+      (!query.exactKey ||
+        ["PERSONAL_PAYMENT", "EXPENSE", "VALUATION"].includes(query.kind) ||
+        (query.kind === "EXPENSE_RESOLUTION" && query.targetId !== undefined)),
+  );
 export type LedgerOperationQuery = z.infer<typeof ledgerOperationQuerySchema>;
 const commands = {
   EXPENSE: [
@@ -63,8 +66,54 @@ const rowSchema = z.strictObject({
   response_body: z.unknown(),
   completed_at: z.string().nullable(),
   resolved_receipt: ledgerExpenseMutationResponseSchema.optional(),
+  restricted: z.boolean().optional(),
 });
 export type LedgerOperationRow = z.infer<typeof rowSchema>;
+export async function restrictedLedgerReceipts(
+  service: SupabaseClient,
+  trip: string,
+  receiptIds: string[],
+  includeResolutionReceipts = false,
+): Promise<Set<string>> {
+  if (!receiptIds.length) return new Set();
+  // A pre-erasure database can serve the original receipts without installing
+  // the hold registry. After the first erasure marker, failure closes access.
+  const barrier = await service
+    .from("ledger_changes")
+    .select("sequence")
+    .eq("journey_id", trip)
+    .eq("entity_type", "ACCOUNT_ERASURE")
+    .limit(1);
+  if (barrier.error || !Array.isArray(barrier.data))
+    throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+  if (!barrier.data.length) return new Set();
+  const candidates = new Set(receiptIds);
+  if (includeResolutionReceipts) {
+    const links = await service
+      .from("expense_conflict_outcomes_v2")
+      .select("conflict_id,resolution_key_id", { count: "exact" })
+      .in("conflict_id", receiptIds);
+    if (links.error || !Array.isArray(links.data) || links.count !== links.data.length)
+      throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+    for (const link of links.data) {
+      if (!receiptIds.includes(coreUuid.parse(link.conflict_id)))
+        throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+      candidates.add(coreUuid.parse(link.resolution_key_id));
+    }
+  }
+  const holds = await service
+    .from("otr_account_deletion_ledger_receipt_holds")
+    .select("receipt_id", { count: "exact" })
+    .eq("trip_id", trip)
+    .in("receipt_id", [...candidates]);
+  if (holds.error || !Array.isArray(holds.data) || holds.count !== holds.data.length)
+    throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+  const heldIds = holds.data.map((hold) => coreUuid.parse(hold.receipt_id));
+  if (heldIds.some((receiptId) => !candidates.has(receiptId)))
+    throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+  return new Set(heldIds);
+}
+
 export async function readLedgerOperationJournal(
   service: SupabaseClient,
   actor: string,
@@ -82,9 +131,10 @@ export async function readLedgerOperationJournal(
           ? ["response_body->receipt->>operationId", "response_body->error->>commandId"]
           : []),
   ];
-  const commandTypes = query.exactKey && ["EXPENSE", "VALUATION"].includes(query.kind)
-    ? [...commands.EXPENSE, "APPLY_VALUATION"]
-    : [...commands[query.kind]];
+  const commandTypes =
+    query.exactKey && ["EXPENSE", "VALUATION"].includes(query.kind)
+      ? [...commands.EXPENSE, "APPLY_VALUATION"]
+      : [...commands[query.kind]];
   const rows = new Map<string, LedgerOperationRow>();
   for (const field of fields) {
     const result = await service
@@ -107,6 +157,7 @@ export async function readLedgerOperationJournal(
       rows.set(row.id, row);
     }
   }
+  const resolutionIds = new Map<string, string>();
   // Existing immutable conflict outcomes, not a new operation state machine.
   for (const row of rows.values()) {
     if (
@@ -127,6 +178,7 @@ export async function readLedgerOperationJournal(
       .maybeSingle();
     if (closed.error) throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
     if (!closed.data) continue;
+    resolutionIds.set(row.id, coreUuid.parse(closed.data.resolution_key_id));
     const resolution = await service
       .from("ledger_idempotency_keys")
       .select("journey_id,response_status,response_body")
@@ -161,6 +213,13 @@ export async function readLedgerOperationJournal(
       updatedAt: canonical.updatedAt,
       idempotentReplay: false,
     });
+  }
+  const referencedReceipts = [...new Set([...rows.keys(), ...resolutionIds.values()])];
+  const holds = await restrictedLedgerReceipts(service, trip, referencedReceipts);
+  for (const row of rows.values()) {
+    const resolutionId = resolutionIds.get(row.id);
+    if (holds.has(row.id) || (resolutionId && holds.has(resolutionId)))
+      row.restricted = true;
   }
   // Typed valuation shares its original Expense journal but has a distinct intent kind.
   return [...rows.values()].filter(
@@ -238,12 +297,20 @@ export function projectLedgerOperation(
   operation: string,
   query: LedgerOperationQuery,
 ) {
-  if (rows.some((row) => row.actor_user_id !== actor || row.journey_id !== trip ||
-    (query.exactKey && row.idempotency_key !== operation)))
+  if (
+    rows.some(
+      (row) =>
+        row.actor_user_id !== actor ||
+        row.journey_id !== trip ||
+        (query.exactKey && row.idempotency_key !== operation),
+    )
+  )
     throw new Error("RESULT_MISMATCH");
   const common = { operationId: operation, actorAccountId: actor, tripId: trip };
   const incomplete = (row: LedgerOperationRow) =>
-    row.completed_at === null || row.response_status === null || row.response_body === null;
+    row.completed_at === null ||
+    row.response_status === null ||
+    row.response_body === null;
   if (query.exactKey && (!rows.length || rows.some(incomplete)))
     return ledgerOperationStatusSchema.parse({
       ...common,
@@ -260,8 +327,10 @@ export function projectLedgerOperation(
       error?: { expenseId?: string };
     } | null;
     if (query.kind === "PERSONAL_PAYMENT")
-      return row.idempotency_key === operation &&
-        (row.response_status === null || body?.record?.id === query.targetId);
+      return (
+        row.idempotency_key === operation &&
+        (row.response_status === null || body?.record?.id === query.targetId)
+      );
     return (
       !query.targetId ||
       query.kind === "EXPENSE_PAYMENT_RECORD" ||
@@ -274,6 +343,7 @@ export function projectLedgerOperation(
   if (rows.length && !candidates.length) throw new Error("OPERATION_TARGET_MISMATCH");
   if (candidates.length > 1) throw new Error("OPERATION_LOOKUP_AMBIGUOUS");
   const row = candidates[0];
+  if (row?.restricted) throw new Error("LEDGER_RECEIPT_RESTRICTED");
   if (!row || row.response_status === null || incomplete(row))
     return ledgerOperationStatusSchema.parse({
       ...common,
@@ -309,10 +379,12 @@ export function projectLedgerOperation(
   }
   let body = row.resolved_receipt ?? row.response_body;
   if (query.kind === "PERSONAL_PAYMENT") {
-    const stored = z.strictObject({
-      record: z.record(z.string(), z.unknown()),
-      idempotentReplay: z.literal(false),
-    }).parse(body);
+    const stored = z
+      .strictObject({
+        record: z.record(z.string(), z.unknown()),
+        idempotentReplay: z.literal(false),
+      })
+      .parse(body);
     const record = personalPaymentRowToDto(stored.record);
     const creation = row.command_type === "CREATE_PERSONAL_SETTLEMENT_PAYMENT";
     const deletion = row.command_type === "DELETE_PERSONAL_SETTLEMENT_PAYMENT";
@@ -336,7 +408,8 @@ export function projectLedgerOperation(
       row.response_status !== 200 ||
       result.resolutionReceipt.idempotencyKey !== operation ||
       result.canonical.journeyId !== trip
-    ) throw new Error("RESULT_MISMATCH");
+    )
+      throw new Error("RESULT_MISMATCH");
   }
   const receipt = receiptSchemas[query.kind].parse(body);
   return ledgerOperationStatusSchema.parse({
@@ -409,12 +482,15 @@ export async function ledgerOperationReadBoundary(
       (result.state === "NO_COMMITTED_RESULT" && !query.data.exactKey)
     )
       throw new Error("RESULT_MISMATCH");
-    return reply(200, query.data.kind === "PERSONAL_PAYMENT"
-      ? personalSettlementPaymentOperationResultSchema.parse(result)
-      : result);
+    return reply(
+      200,
+      query.data.kind === "PERSONAL_PAYMENT"
+        ? personalSettlementPaymentOperationResultSchema.parse(result)
+        : result,
+    );
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
-    return code === "OPERATION_LOOKUP_AMBIGUOUS"
+    return code === "OPERATION_LOOKUP_AMBIGUOUS" || code === "LEDGER_RECEIPT_RESTRICTED"
       ? fail(409, code)
       : code === "OPERATION_TARGET_MISMATCH"
         ? fail(404, code)

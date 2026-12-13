@@ -39,6 +39,10 @@ on:
       - "backend/src/*AccountProfile*.ts"
       - "backend/src/accountContactEmail*.ts"
       - "backend/src/accountSettingsRuntime*.ts"
+      - "backend/src/accountDeletion*.ts"
+      - "src/data/api/accountDeletionContracts.ts"
+      - "src/data/auth/accountDeletionRepository*.ts"
+      - "src/features/auth/AccountDeletionScreen.tsx"
       - "backend/src/resendEmailTransport.ts"
       - "backend/src/accountProfileBootstrap*.ts"
       - "backend/src/guestAdoption*.ts"
@@ -271,6 +275,10 @@ jobs:
             backend/src/tripPersonSelfNicknameBeta.sql.test.ts backend/src/tripMemberProfileDisplayNames.sql.test.ts \
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts backend/src/tripSustainedRuntime.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
+            backend/src/accountDeletion.ts backend/src/accountDeletion.test.ts backend/sql/accountDeletionRequestIntake.sql \
+            backend/src/accountDeletionSharedPerson.sql.test.ts backend/sql/accountDeletionSharedPersonRetirement.sql backend/sql/accountDeletionLedgerBarrier.sql backend/sql/accountDeletionLedgerReceiptHolds.sql \
+            backend/src/ledgerOperationRead.ts backend/src/ledgerOperationRead.test.ts \
+            backend/sql/accountDeletionLedgerReplay.sql backend/src/accountDeletionLedgerReplay.sql.test.ts backend/sql/accountDeletionTerminalClaim.sql backend/sql/accountDeletionSharedIdentityDetachment.sql \
             src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
             src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
@@ -280,7 +288,11 @@ jobs:
           roster_fixture_deps="$RUNNER_TEMP/otr-joined-roster-pglite"
           npm install --prefix "$roster_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
           export OTR_R03_PGLITE_MODULE="$roster_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+          export OTR_ACCOUNT_DELETION_PGLITE="$OTR_R03_PGLITE_MODULE"
           npm test -- backend/src/tripPersonSelfNicknameBeta.sql.test.ts \
+            backend/src/accountDeletion.test.ts src/data/auth/accountDeletionRepository.test.ts \
+            backend/src/accountDeletionSharedPerson.sql.test.ts backend/src/ledgerOperationRead.test.ts \
+            backend/src/accountDeletionLedgerReplay.sql.test.ts \
             backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \

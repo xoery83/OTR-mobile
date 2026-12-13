@@ -175,6 +175,59 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
     }
   }
 
+  async function logout(confirmedApple?: AccountScope & { accessToken: string }) {
+    if (switching) throw new Error("An account transition is already in progress.");
+    switching = true;
+    let lease: AccountTransitionLease | null = null;
+    let paused = false;
+    try {
+      const generation = confirmedApple?.generation ?? getAccountGeneration();
+      const session = await dependencies.readSession();
+      const accountId = session?.identity?.userId ?? null;
+      const matchesConfirmedSession = (current: LocalSession | null) =>
+        confirmedApple && current?.signInMethod === "apple" &&
+        current.identity?.userId === confirmedApple.accountId &&
+        current.accessToken === confirmedApple.accessToken;
+      if (confirmedApple && (!matchesConfirmedSession(session) || generation !== getAccountGeneration()))
+        throw new Error("AUTH_CONTEXT_CHANGED");
+      if (!confirmedApple) await dependencies.assertLogoutAllowed?.();
+      paused = true;
+      await dependencies.pauseSync();
+      if (!confirmedApple) await dependencies.assertLogoutAllowed?.();
+      if (!confirmedApple && session && accountId && dependencies.revokeSession) {
+        const context = { accountId, generation };
+        assertAccountRequestGeneration(context);
+        if (accountId !== (await readAccountId()))
+          throw new Error("AUTH_CONTEXT_CHANGED");
+        assertAccountRequestGeneration(context);
+        await dependencies.revokeSession(session, context);
+      }
+      lease = await beginAccountTransition({
+        generation,
+        accountId,
+        getAccountId: confirmedApple
+          ? async () => (matchesConfirmedSession(await dependencies.readSession()) ? accountId : null)
+          : readAccountId,
+      });
+      if (!lease) throw new Error("AUTH_CONTEXT_CHANGED");
+      await dependencies.clearInMemoryState();
+      await dependencies.clearSession({ rememberVerifiedMethod: true });
+      endAccountTransition(lease);
+      lease = null;
+      await dependencies.bootstrapAccount(null);
+    } catch (error) {
+      if (lease) {
+        endAccountTransition(lease);
+        lease = null;
+      }
+      if (paused) await resumeRetainedAccount();
+      throw error;
+    } finally {
+      if (lease) endAccountTransition(lease);
+      switching = false;
+    }
+  }
+
   return {
     switchAccount(userId: string) {
       return activate(async () => {
@@ -217,49 +270,7 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
         candidate,
       );
     },
-    async logout() {
-      if (switching) throw new Error("An account transition is already in progress.");
-      switching = true;
-      let lease: AccountTransitionLease | null = null;
-      let paused = false;
-      try {
-        const generation = getAccountGeneration();
-        const session = await dependencies.readSession();
-        const accountId = session?.identity?.userId ?? null;
-        await dependencies.assertLogoutAllowed?.();
-        paused = true;
-        await dependencies.pauseSync();
-        await dependencies.assertLogoutAllowed?.();
-        if (session && accountId && dependencies.revokeSession) {
-          const context = { accountId, generation };
-          assertAccountRequestGeneration(context);
-          if (accountId !== (await readAccountId()))
-            throw new Error("AUTH_CONTEXT_CHANGED");
-          assertAccountRequestGeneration(context);
-          await dependencies.revokeSession(session, context);
-        }
-        lease = await beginAccountTransition({
-          generation,
-          accountId,
-          getAccountId: readAccountId,
-        });
-        if (!lease) throw new Error("AUTH_CONTEXT_CHANGED");
-        await dependencies.clearInMemoryState();
-        await dependencies.clearSession({ rememberVerifiedMethod: true });
-        endAccountTransition(lease);
-        lease = null;
-        await dependencies.bootstrapAccount(null);
-      } catch (error) {
-        if (lease) {
-          endAccountTransition(lease);
-          lease = null;
-        }
-        if (paused) await resumeRetainedAccount();
-        throw error;
-      } finally {
-        if (lease) endAccountTransition(lease);
-        switching = false;
-      }
-    },
+    logout: () => logout(),
+    invalidateRevokedAppleSession: (context: AccountScope & { accessToken: string }) => logout(context),
   };
 }

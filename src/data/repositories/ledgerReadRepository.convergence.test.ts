@@ -189,6 +189,33 @@ function strandEqualMirror(sqlite: DatabaseSync, title = expense.title) {
 }
 
 describe("Ledger canonical mirror convergence", () => {
+  it("replaces a cached participant name after bootstrap without altering the expense revision or split", async () => {
+    const { sqlite, repository } = fixture();
+    await repository.applyBootstrap(bootstrap());
+    const participant = sqlite.prepare(
+      "SELECT member_id, display_name_snapshot FROM ledger_expense_participants WHERE expense_id = ?",
+    );
+    expect(participant.get(expenseId)).toMatchObject({
+      member_id: memberId, display_name_snapshot: "Leon",
+    });
+    const erased = bootstrap({
+      ...expense,
+      participants: [{ ...expense.participants[0], displayNameSnapshot: "Deleted member" }],
+    });
+    await repository.applyBootstrap({ ...erased, cursor: "post-erasure" });
+
+    expect(participant.get(expenseId)).toMatchObject({
+      member_id: memberId, display_name_snapshot: "Deleted member",
+    });
+    expect(sqlite.prepare(
+      "SELECT server_revision, original_amount_minor FROM ledger_expenses WHERE id = ?",
+    ).get(expenseId)).toMatchObject({ server_revision: 1, original_amount_minor: 1200 });
+    expect(sqlite.prepare(
+      "SELECT member_id, original_amount_minor FROM ledger_expense_splits WHERE expense_id = ?",
+    ).get(expenseId)).toMatchObject({ member_id: memberId, original_amount_minor: 1200 });
+    expect(await repository.getCursor(journeyId)).toEqual({ cursor: "post-erasure" });
+  });
+
   it("preserves an equal failed command until a matching server-backed closure receipt", async () => {
     const { sqlite, repository } = fixture();
     await repository.applyBootstrap(bootstrap());

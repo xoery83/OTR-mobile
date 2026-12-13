@@ -126,6 +126,9 @@ async function main() {
       ...(accountSettings?.privateAccountProfilePort && {
         privateAccountProfilePort: accountSettings.privateAccountProfilePort,
       }),
+      ...(accountSettings?.accountDeletionPort && {
+        accountDeletionPort: accountSettings.accountDeletionPort,
+      }),
       ...(accountSettings?.accountContactEmailPort && {
         accountContactEmailPort: accountSettings.accountContactEmailPort,
       }),

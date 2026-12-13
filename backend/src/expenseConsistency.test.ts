@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { BackendError } from "./app";
 import {
   createSupabaseMcpCandidateGateway,
   executeExpenseCommand,
@@ -11,6 +12,8 @@ import type {
   ExpenseConflictChainResolutionRequest,
 } from "../../src/data/api/ledgerMutationContracts";
 import type { LedgerExpenseDto } from "../../src/data/api/ledgerReadContracts";
+import { ApiClientError } from "../../src/data/api/client";
+import { syncFailureDetails } from "../../src/data/sync/syncEngine";
 
 const expenseId = "89000000-0000-4000-8000-000000000001";
 const tripId = "10000000-0000-4000-8000-000000000001";
@@ -58,11 +61,14 @@ function service(
     deleted?: boolean;
     automatic?: boolean;
     participation?: "INCLUDED" | "EXCLUDED";
-    replay?: unknown;
+    receiptHeld?: "original" | "resolution";
+  replay?: unknown;
     sqlError?: string;
     chain?: unknown;
     causal?: LedgerExpenseDto;
     legacyEquivalent?: boolean;
+    removedPersonName?: string;
+    storedParticipantName?: string;
   } = {},
 ) {
   const data: Record<string, unknown> = {
@@ -87,14 +93,23 @@ function service(
       created_at: base.createdAt,
       updated_at: base.updatedAt,
     },
+    ledger_changes: options.receiptHeld ? [{ sequence: 1 }] : [],
+    expense_conflict_outcomes_v2: options.receiptHeld === "resolution"
+      ? [{ conflict_id: expenseId, resolution_key_id: memberId }] : [],
+    otr_account_deletion_ledger_receipt_holds: options.receiptHeld
+      ? [{ receipt_id: options.receiptHeld === "resolution" ? memberId : expenseId }] : [],
     expense_revision_evidence:
       options.history === null ? [] : [{ canonical: options.history ?? base }],
-    journey_members: [{ id: memberId }],
+    journey_members: [{
+      id: memberId,
+      status: options.removedPersonName ? "removed" : "linked",
+      display_name: options.removedPersonName ?? "Member",
+    }],
     expense_participants: [
       {
         expense_id: expenseId,
         member_id: memberId,
-        display_name_snapshot: "Member",
+        display_name_snapshot: options.storedParticipantName ?? "Member",
         household_id_snapshot: null,
         display_order: 0,
       },
@@ -149,7 +164,8 @@ function service(
     expense_audit_events: [],
   };
   const from = vi.fn((table: string) => {
-    const result = { data: data[table] ?? [], error: null };
+    const rows = data[table] ?? [];
+    const result = { data: rows, error: null, count: Array.isArray(rows) ? rows.length : null };
     const builder = {
       select: () => builder,
       eq: () => builder,
@@ -769,6 +785,128 @@ it("prepares an unnamed participant by stable identity without rewriting the fro
       splits: base.splits,
     },
   });
+});
+
+it.each([
+  { revision: 1, storedName: "Deleted member", rosterName: "Deleted member" },
+  { revision: 2, storedName: "Deleted member", rosterName: "Deleted member" },
+  { revision: 1, storedName: "Original travel label", rosterName: "Member's current roster name" },
+])("rejects a stale removed Person label before an expense or conflict receipt is written", async ({ revision, storedName, rosterName }) => {
+  const mocked = service({
+    revision, storedParticipantName: storedName, removedPersonName: rosterName,
+  });
+  const input = command({
+    type: "UPDATE",
+    patch: { descriptive: { title: "Edited title" }, participantSplit: { participants: base.participants } },
+  });
+  const original = structuredClone(input.envelope);
+  await expect(execute(mocked.client, input)).rejects.toMatchObject({
+    status: 422, code: "INVALID_PARTICIPANTS",
+  });
+  expect(input.envelope).toEqual(original);
+  expect(mocked.rpc.mock.calls.some(([name]) => name === "ledger_execute_expense_v2")).toBe(false);
+});
+
+it("keeps the recorded participant name and financial evidence on a descriptive edit", async () => {
+  const mocked = service({
+    revision: 1, storedParticipantName: "Deleted member", removedPersonName: "New roster label",
+  });
+  await execute(mocked.client);
+  expect(args(mocked.rpc).response_body_value).toMatchObject({
+    entity: {
+      participants: [{ ...base.participants[0], displayNameSnapshot: "Deleted member" }],
+      original: base.original,
+      valuation: { settlement: { minor: 4056, currency: "NZD" } },
+      splits: [{ memberId, originalMinor: base.original.minor, settlementMinor: 4056 }],
+      auditEvents: [{ changedGroups: ["DESCRIPTIVE"] }],
+    },
+  });
+});
+
+it("routes the removed Person validation through the existing terminal Native error code", async () => {
+  const mocked = service({ revision: 1, storedParticipantName: "Deleted member", removedPersonName: "Deleted member" });
+  const input = command({ type: "UPDATE", patch: { participantSplit: { participants: base.participants } } });
+  const rejection = await execute(mocked.client, input).catch((error) => error);
+  if (!(rejection instanceof BackendError)) throw new Error("Expected participant validation");
+  expect(rejection).toMatchObject({ status: 422, code: "INVALID_PARTICIPANTS" });
+  expect(syncFailureDetails(new ApiClientError(rejection.message, "http", rejection.status, rejection.code)))
+    .toEqual({ classification: "terminal", category: "VALIDATION" });
+});
+
+it("preserves KEEP_SERVER for an existing conflict without restoring the old participant label", async () => {
+  const mocked = service({ storedParticipantName: "Deleted member", removedPersonName: "Deleted member" });
+  const intent = { type: "UPDATE", patch: { participantSplit: { participants: base.participants } } } as const;
+  await execute(mocked.client, command(intent), {
+    ...resolution, choice: "KEEP_SERVER", submittedIntent: intent,
+  });
+  expect(args(mocked.rpc)).toMatchObject({
+    envelope_value: { patchOrIntent: intent },
+    resolution_value: { choice: "KEEP_SERVER" },
+    response_body_value: { entity: { revision: 2, participants: [{ memberId, displayNameSnapshot: "Deleted member" }] } },
+  });
+});
+
+it.each(["original", "resolution"] as const)(
+  "keeps a held %s receipt out of the public conflict response",
+  async (receiptHeld) => {
+    const mocked = service({
+      receiptHeld,
+      chain: {
+        chainDigest: "b".repeat(64),
+        records: [{
+          conflictId: expenseId,
+          commandType: "UPDATE_EXPENSE",
+          idempotencyKey: "held",
+          reason: "Synthetic historical alias",
+          lifecycle: "RESOLVED",
+          body: { error: { baseRevision: 1, currentRevision: 2, changedGroups: [] } },
+        }],
+      },
+    });
+
+    await expect(readExpenseConflictChain(mocked.client, userId, tripId, expenseId))
+      .rejects.toMatchObject({
+        status: 409, code: "LEDGER_RECEIPT_RESTRICTED",
+        message: "This historical Ledger receipt is restricted.",
+      });
+    expect(mocked.from).not.toHaveBeenCalledWith("expense_revision_evidence");
+  },
+);
+
+it.each(["ledger_replay_expense_v2", "ledger_execute_expense_v2"])(
+  "preserves a restricted receipt as a conflict from %s",
+  async (blockedFunction) => {
+    const mocked = service();
+    const ordinaryRpc = mocked.rpc.getMockImplementation()!;
+    mocked.rpc.mockImplementation(async (name, args) => {
+      if (name === blockedFunction)
+        return { data: null, error: { code: "PT409", message: "LEDGER_RECEIPT_RESTRICTED" } };
+      return ordinaryRpc(name, args);
+    });
+
+    await expect(execute(mocked.client, command())).rejects.toMatchObject({
+      status: 409,
+      code: "LEDGER_RECEIPT_RESTRICTED",
+      message: "This historical Ledger receipt is restricted.",
+    });
+    expect(mocked.rpc.mock.calls.filter(([name]) => name === blockedFunction)).toHaveLength(1);
+    if (blockedFunction === "ledger_replay_expense_v2") {
+      expect(mocked.rpc.mock.calls).toHaveLength(1);
+      expect(mocked.from).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it("recovers an established original typed receipt before checking a new roster", async () => {
+  const replay = { entity: { ...base, revision: 2 }, serverId: expenseId, revision: 2 };
+  const mocked = service({ replay, storedParticipantName: "Deleted member", removedPersonName: "Deleted member" });
+  const input = command({
+    type: "UPDATE",
+    patch: { participantSplit: { participants: base.participants } },
+  });
+  await expect(execute(mocked.client, input)).resolves.toEqual(replay);
+  expect(mocked.from).not.toHaveBeenCalled();
+  expect(mocked.rpc.mock.calls.map(([name]) => name)).toEqual(["ledger_replay_expense_v2"]);
 });
 
 it("replays a closed candidate resolution from its original causal envelope with no review writes", async () => {

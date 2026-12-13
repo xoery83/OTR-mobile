@@ -1,3 +1,5 @@
+import { accountDeletionBodyRejection } from "./accountDeletion";
+import { accountDeletionPath } from "../../src/data/api/accountDeletionContracts";
 import { aiFormDevKey, createAiFormProvider } from "./aiFormProvider";
 import { aiFormPath } from "./aiFormProviderContracts";
 import { Readable } from "node:stream";
@@ -58,6 +60,7 @@ export function startDevBackend(
   startOptions: Pick<
     BackendDependencies,
     | "accountContactEmailPort"
+    | "accountDeletionPort"
     | "privateAccountProfilePort"
     | "tripCreatePort"
     | "tripPersonCloudCreatePort"
@@ -143,6 +146,7 @@ export function startDevBackend(
       publishableKey: environment.OTR_DEV_SUPABASE_PUBLISHABLE_KEY,
     }),
     accountContactEmailPort: startOptions.accountContactEmailPort,
+    accountDeletionPort: startOptions.accountDeletionPort,
     privateAccountProfilePort: startOptions.privateAccountProfilePort,
     captureMaterialCustody: startOptions.captureMaterialCustody,
     captureRemoteProcessing: startOptions.captureRemoteProcessing,
@@ -209,6 +213,19 @@ export function startDevBackend(
         incomingUrl.pathname === tripInvitationBrandPath ||
         incomingUrl.pathname === tripInvitationAssociationPath;
       const invitationPreview = incomingUrl.pathname === tripInvitationPreviewPath;
+      const accountDeletion = incomingUrl.pathname === accountDeletionPath;
+      const deletionRejection = (bytes = 0) => accountDeletion ? accountDeletionBodyRejection(
+        incoming.method, incoming.headers["content-length"], incoming.headers["transfer-encoding"], bytes,
+      ) : null;
+      const rejectDeletion = (status: number) => outgoing.writeHead(status, {
+        "Cache-Control": "private, no-store", "Vary": "Authorization",
+        "Content-Type": "application/json", "Connection": "close",
+      }).end(JSON.stringify({ error: { code: "ACCOUNT_DELETION_INVALID" } }));
+      const deletionHeaderStatus = deletionRejection();
+      if (deletionHeaderStatus) {
+        rejectDeletion(deletionHeaderStatus);
+        return;
+      }
       const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:targeted-member-link|claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);
       const v3File = incoming.method === "PUT" && !!v3?.[2];
@@ -253,8 +270,14 @@ export function startDevBackend(
       const universalPrepare = incoming.method === "POST" &&
         /^\/v2\/import-batches\/[^/]+\/interpretations\/prepare$/.test(retainedUrl.pathname);
       let byteCount = 0;
-      for await (const chunk of streamBody ? [] : incoming) {
+      const bufferedInput = accountDeletion ? incoming.iterator({ destroyOnReturn: false }) : incoming;
+      for await (const chunk of streamBody ? [] : bufferedInput) {
         byteCount += chunk.length;
+        const deletionStatus = deletionRejection(byteCount);
+        if (deletionStatus) {
+          rejectDeletion(deletionStatus);
+          return;
+        }
         if (invitationPreview && byteCount > tripInvitationPreviewLimit) {
           outgoing.writeHead(413, { "Cache-Control": "private, no-store" }).end();
           return;

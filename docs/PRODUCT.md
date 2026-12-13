@@ -22,6 +22,19 @@ revoke action asks for confirmation and affects only the current Trip.XO
 Account and selected provider. The user can connect again through the normal
 authorization flow.
 
+## Beta account deletion
+
+The initial Beta account deletion candidate uses a fresh Email OTP to verify
+the same Account in Manage Account. It is limited to Accounts with an existing
+verified, deliverable primary address and no phone login. For Accounts without
+a separate Email login, an existing verified Apple or Google identity must
+match that address. A private
+server receipt gives the existing request reference, status and expected
+completion date. The operator fulfils the request and sends confirmation.
+Shared Trip content and financial records use the applicable ownership and
+retention rules. External TestFlight review requires an independently verified
+deletion, including Sign in with Apple.
+
 ## Phase A Manual Create
 
 P2 Flight, P3 Stay, P4 Rental and P5 Transport support multiple same-type items in

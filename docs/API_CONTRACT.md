@@ -98,6 +98,35 @@ AutoFill.
 
 ## Universal Import V3 interpretation profile
 
+## Account deletion request
+
+`GET /v1/account/deletion-request` returns the caller's active receipt or
+JSON null. `POST` accepts only `{"confirmed":true}`. A first submission
+requires a verified identity matching the current Auth email and an active
+first-party OTP session created within five minutes. If an Email login
+identity exists, it must match. Provider-only Accounts can use a verified
+Apple or Google identity matching the same address. Native reads the immutable
+Account and confirmed address from Auth, sends a code with registration
+disabled, and compares the re-authenticated subject. The initial SQL scope
+excludes phone-capable accounts because the provider uses the same `otp`
+authentication method reference for SMS and Email OTP. The caller and session
+are verified against their owning Auth records. A token refresh does not renew that window. One active request per
+Account preserves the original receipt and due date across devices and retries.
+The client uses GET to recover an uncertain response. Guest/anonymous sessions,
+OAuth clients and other Accounts have no authority. The endpoint exposes no
+operator commands or private email. Both operations are private/no-store.
+
+## Restricted historical Ledger receipts
+
+Once a reviewed erasure restricts a specific journal receipt, the ordinary
+operation read keeps the receipt identity and digest in the journal but
+returns HTTP 409 with `LEDGER_RECEIPT_RESTRICTED` in place of its body.
+The logged-in Account and Trip continue to use the existing admission checks.
+A lookup of the original expense conflict also checks the verified resolution.
+A direct lookup of the resolution checks that receipt's own hold. This is a known
+terminal conflict for older Native clients. The response does not describe the
+operation as missing or eligible for resubmission.
+
 ## Directed Account acceptance
 
 The Claim preview supports the `X-OTR-Directed-Account-Accept: 1` capability

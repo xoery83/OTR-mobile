@@ -541,3 +541,45 @@ it.each(["after-index-cancel", "launch-marker-failure", "before-index-failure"])
     }
   },
 );
+
+it.each(["unchanged", "refreshed", "switched"] as const)(
+  "confirmed Apple revocation clears only the checked session (%s)",
+  async (change) => {
+    const active = { ...session("user-a"), signInMethod: "apple" as const, accessToken: "checked" };
+    const clearSession = vi.fn();
+    const revokeSession = vi.fn();
+    const assertLogoutAllowed = vi.fn();
+    let current: LocalSession = active;
+    const coordinator = createAccountSwitchCoordinator({
+      assertLogoutAllowed,
+      revokeSession,
+      pauseSync: async () => {
+        if (change === "refreshed") current = { ...active, accessToken: "refreshed" };
+        if (change === "switched") {
+          current = session("user-b");
+          advanceAccountGeneration();
+        }
+      },
+      restartSync: vi.fn(async () => undefined),
+      readSession: async () => current,
+      writeSession: vi.fn(),
+      clearSession,
+      selectAccount: vi.fn(),
+      adoptLocalState: vi.fn(),
+      clearInMemoryState: vi.fn(),
+      bootstrapAccount: vi.fn(),
+    });
+    const confirmation = coordinator.invalidateRevokedAppleSession({
+      accountId: "user-a", generation: getAccountGeneration(), accessToken: "checked",
+    });
+    if (change === "unchanged") {
+      await confirmation;
+      expect(clearSession).toHaveBeenCalledExactlyOnceWith({ rememberVerifiedMethod: true });
+    } else {
+      await expect(confirmation).rejects.toThrow("AUTH_CONTEXT_CHANGED");
+      expect(clearSession).not.toHaveBeenCalled();
+    }
+    expect(assertLogoutAllowed).not.toHaveBeenCalled();
+    expect(revokeSession).not.toHaveBeenCalled();
+  },
+);
