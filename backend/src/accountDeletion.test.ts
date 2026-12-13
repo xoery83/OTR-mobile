@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { accountDeletionBoundary, createAccountDeletionPort } from "./accountDeletion";
+import { accountDeletionBodyRejection, accountDeletionBoundary, createAccountDeletionPort } from "./accountDeletion";
 
 const first = "10000000-0000-4000-8000-000000000001";
 const second = "10000000-0000-4000-8000-000000000002";
@@ -31,6 +31,19 @@ it("requires an explicit confirmation and returns only a same-Account receipt", 
   expect((await post({ confirmed: true }, second)).status).toBe(503);
   expect((await post({ confirmed: true })).status).toBe(200);
   expect(port).toHaveBeenLastCalledWith("app-token", true, expect.any(AbortSignal));
+});
+
+it("bounds Node ingress before buffering and rejects GET bodies at either entry point", async () => {
+  expect(accountDeletionBodyRejection("POST", "129", undefined)).toBe(413);
+  expect(accountDeletionBodyRejection("POST", undefined, "chunked", 129)).toBe(413);
+  expect(accountDeletionBodyRejection("POST", "128", undefined, 128)).toBeNull();
+  expect(accountDeletionBodyRejection("GET", "0", undefined)).toBeNull();
+  expect(accountDeletionBodyRejection("GET", undefined, "chunked")).toBe(400);
+  expect(accountDeletionBodyRejection("GET", undefined, undefined, 1)).toBe(400);
+  const port = vi.fn();
+  const get = new Request(path, { headers: { "Content-Length": "1" } });
+  expect((await accountDeletionBoundary(get, first, "app-token", port)).status).toBe(400);
+  expect(port).not.toHaveBeenCalled();
 });
 
 it("rejects OAuth tokens and reports disabled and upstream authorization failures safely", async () => {
@@ -69,6 +82,7 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
     const oauth = "20000000-0000-4000-8000-000000000003";
     const other = "20000000-0000-4000-8000-000000000004";
     const expired = "20000000-0000-4000-8000-000000000005";
+    const provider = "20000000-0000-4000-8000-000000000006";
     const rpc = async (sub: string, session_id: string, submit: boolean, client_id?: string) => {
       await db.query("SELECT set_config('request.jwt.claims', $1, false)", [
         JSON.stringify({ role: "authenticated", sub, session_id, ...(client_id && { client_id }) }),
@@ -81,12 +95,15 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
         CREATE SCHEMA auth;
         CREATE TABLE auth.users (
           id uuid PRIMARY KEY, is_anonymous boolean NOT NULL DEFAULT false,
-          email text, email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz
+          email text, email_confirmed_at timestamptz, phone text, phone_confirmed_at timestamptz,
+          deleted_at timestamptz, banned_until timestamptz
         );
         CREATE TABLE auth.sessions (
           id uuid PRIMARY KEY, user_id uuid NOT NULL, created_at timestamptz NOT NULL,
           not_after timestamptz, oauth_client_id uuid
         );
+        CREATE TABLE auth.identities (user_id uuid NOT NULL, provider text, identity_data jsonb);
+        CREATE TABLE auth.mfa_amr_claims (session_id uuid NOT NULL, created_at timestamptz, authentication_method text);
         CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
           AS $$ SELECT current_setting('request.jwt.claims', true)::jsonb $$;
         CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
@@ -96,10 +113,18 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       `);
       await db.query(`INSERT INTO auth.users (id, email, email_confirmed_at)
         VALUES ($1, 'first@example.invalid', now()), ($2, 'second@example.invalid', now())`, [first, second]);
+      await db.query(`INSERT INTO auth.identities
+        VALUES ($1, 'email', '{"email":"first@example.invalid","email_verified":true}'),
+        ($2, 'email', '{"email":"second@example.invalid","email_verified":false}')`, [first, second]);
       await db.query(`INSERT INTO auth.sessions VALUES
-        ($1, $6, now(), NULL, NULL), ($2, $6, now() - interval '20 minutes', NULL, NULL),
-        ($3, $6, now(), NULL, $3), ($4, $7, now(), NULL, NULL),
-        ($5, $6, now(), now() - interval '1 minute', NULL)`, [fresh, stale, oauth, other, expired, first, second]);
+        ($1, $7, now(), NULL, NULL), ($2, $7, now() - interval '20 minutes', NULL, NULL),
+        ($3, $7, now(), NULL, $3), ($4, $8, now(), NULL, NULL),
+        ($5, $7, now(), now() - interval '1 minute', NULL), ($6, $7, now(), NULL, NULL)`,
+        [fresh, stale, oauth, other, expired, provider, first, second]);
+      await db.query(`INSERT INTO auth.mfa_amr_claims VALUES
+        ($1, now(), 'otp'), ($2, now() - interval '20 minutes', 'otp'),
+        ($3, now(), 'otp'), ($4, now(), 'otp'), ($5, now(), 'otp'), ($6, now(), 'oauth')`,
+        [fresh, stale, oauth, other, expired, provider]);
       await db.exec(await readFile(new URL("../sql/accountDeletionRequestIntake.sql", import.meta.url), "utf8"));
       await db.exec("SET ROLE authenticated");
       await expect(rpc(first, fresh, false)).rejects.toMatchObject({ code: "42501" });
@@ -111,10 +136,20 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await expect(rpc(first, expired, true)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(first, fresh, true, oauth)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(second, fresh, false)).rejects.toMatchObject({ code: "PT403" });
-      const original = await rpc(first, fresh, true);
+      await expect(rpc(second, other, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED" });
+      await expect(rpc(first, provider, true)).rejects.toMatchObject({ code: "PT403", message: "ACCOUNT_DELETION_FRESH_SIGN_IN_REQUIRED" });
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE auth.users SET phone = '+0000000', phone_confirmed_at = now() WHERE id = $1", [first]);
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(first, fresh, true)).rejects.toMatchObject({ code: "PT403" });
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE auth.users SET phone = NULL, phone_confirmed_at = NULL WHERE id = $1", [first]);
+      await db.exec("SET ROLE authenticated");
+      // Ignore the successful submit reply. The same Account independently reads its existing receipt.
+      await rpc(first, fresh, true);
+      const original = await rpc(first, stale, false);
       expect(original).toMatchObject({ accountId: first, status: "RECEIVED" });
       await expect(rpc(first, stale, true)).resolves.toEqual(original);
-      await expect(rpc(first, stale, false)).resolves.toEqual(original);
       await expect(rpc(second, other, false)).resolves.toBeNull();
       await expect(db.query("SELECT * FROM public.otr_account_deletion_requests"))
         .rejects.toMatchObject({ code: "42501" });
@@ -139,6 +174,13 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await db.exec("SET ROLE authenticated");
       await expect(rpc(first, stale, false)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(second, other, false)).resolves.toBeNull();
+      await db.exec("RESET ROLE");
+      await db.exec("REVOKE EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean) FROM PUBLIC, authenticated, anon, service_role");
+      await db.exec("SET ROLE authenticated");
+      await expect(rpc(second, other, false)).rejects.toMatchObject({ code: "42501" });
+      await db.exec("RESET ROLE");
+      const { rows } = await db.query("SELECT request_id FROM public.otr_account_deletion_requests");
+      expect(rows).toEqual([{ request_id: (original as typeof receipt).requestId }]);
     } finally {
       await db.close();
     }

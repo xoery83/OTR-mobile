@@ -1429,8 +1429,10 @@ BETA09 realSubmit15:46:36 created originalbatch ef88ec6e-81f9-4c85-a126-0059f3ab
 
 ## TestFlight Beta account deletion candidate
 
-Manage Account opens the request and status screen. The existing sign-in flow
-verifies the same Account without replacing its active session. Backend and the
+Manage Account opens the request and status screen. Email OTP verifies the
+same Account at its existing verified login address without changing the
+active session or allowing a new registration. Accounts without that login
+method or with phone login are not covered by this candidate. Backend and the
 dormant actor-scoped SQL expose one durable receipt. Isolated HTTP/SQL tests
 cover the private scope, freshness, recovery and synthetic manual completion.
 The live port, shared-data rehearsal, Apple token revoke path and verified

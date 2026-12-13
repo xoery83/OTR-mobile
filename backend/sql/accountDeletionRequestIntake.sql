@@ -29,6 +29,7 @@ DECLARE
   verified_at timestamptz;
   checked_at timestamptz := statement_timestamp();
   verified_email boolean;
+  email_only_otp boolean;
   receipt public.otr_account_deletion_requests%ROWTYPE;
 BEGIN
   IF actor IS NULL OR p_submit IS NULL OR (auth.jwt()->>'role') IS DISTINCT FROM 'authenticated'
@@ -37,8 +38,21 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'PT403', MESSAGE = 'ACCOUNT_DELETION_NORMAL_SESSION_REQUIRED';
   END IF;
 
-  SELECT s.created_at, (nullif(btrim(u.email), '') IS NOT NULL AND u.email_confirmed_at IS NOT NULL)
-  INTO verified_at, verified_email
+  SELECT s.created_at,
+    (nullif(btrim(u.email), '') IS NOT NULL AND u.email_confirmed_at IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM auth.identities i WHERE i.user_id = actor AND i.provider = 'email'
+          AND lower(i.identity_data->>'email') = lower(u.email)
+          AND i.identity_data->'email_verified' = 'true'::jsonb
+      )),
+    (nullif(btrim(u.phone), '') IS NULL AND u.phone_confirmed_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM auth.identities i WHERE i.user_id = actor AND i.provider = 'phone')
+      AND EXISTS (
+        SELECT 1 FROM auth.mfa_amr_claims a WHERE a.session_id = s.id
+          AND a.authentication_method = 'otp' AND a.created_at >= checked_at - interval '5 minutes'
+          AND a.created_at <= checked_at
+      ))
+  INTO verified_at, verified_email, email_only_otp
   FROM auth.sessions AS s
   JOIN auth.users AS u ON u.id = s.user_id
   WHERE s.id = session_claim::uuid AND s.user_id = actor
@@ -57,7 +71,7 @@ BEGIN
     IF NOT verified_email THEN
       RAISE EXCEPTION USING ERRCODE = 'PT403', MESSAGE = 'ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED';
     END IF;
-    IF verified_at < checked_at - interval '5 minutes' OR verified_at > checked_at THEN
+    IF NOT email_only_otp OR verified_at < checked_at - interval '5 minutes' OR verified_at > checked_at THEN
       RAISE EXCEPTION USING ERRCODE = 'PT403', MESSAGE = 'ACCOUNT_DELETION_FRESH_SIGN_IN_REQUIRED';
     END IF;
     -- A repeat observes the existing request without extending its due date.

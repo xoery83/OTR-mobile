@@ -102,9 +102,13 @@ AutoFill.
 
 `GET /v1/account/deletion-request` returns the caller's active receipt or
 JSON null. `POST` accepts only `{"confirmed":true}`. A first submission
-requires a verified email and a normal, active Auth session created within
-five minutes. The caller and session are verified against their owning Auth
-records. A token refresh does not renew that window. One active request per
+requires the existing verified email login identity and an active first-party
+OTP session created within five minutes. Native reads the current immutable
+Account and matching login address from Auth, sends a code with registration
+disabled, and compares the re-authenticated subject. The initial SQL scope
+excludes phone-capable accounts because the provider uses the same `otp`
+authentication method reference for SMS and Email OTP. The caller and session
+are verified against their owning Auth records. A token refresh does not renew that window. One active request per
 Account preserves the original receipt and due date across devices and retries.
 The client uses GET to recover an uncertain response. Guest/anonymous sessions,
 OAuth clients and other Accounts have no authority. The endpoint exposes no

@@ -1,8 +1,14 @@
 # TestFlight Beta account deletion operations
 
 The request starts in Manage Account. The current Account verifies through
-normal Apple, Google or Email OTP, confirms the request, and receives an opaque
-reference and a due date. The verification session is provisional and is
+Email OTP sent only to the existing Auth-confirmed login address. The device
+cannot enter a different address, sign into providers, or open a new account
+from this flow. The user confirms and receives an opaque reference and due
+date. Accounts without a matching verified Email identity or a working inbox
+are outside this candidate. Phone-capable accounts are also outside scope
+because GoTrue does not distinguish email and SMS in its server OTP AMR claim.
+Keep the feature closed until the published population has a usable deletion
+path. The verification session is provisional and is
 discarded after use. The Backend reads or writes via the existing account
 settings composition and the actor-scoped SQL at
 [accountDeletionRequestIntake.sql](../../backend/sql/accountDeletionRequestIntake.sql).
@@ -72,9 +78,23 @@ WHERE request_id = $1::uuid AND account_id = $2::uuid AND completed_at IS NULL
 RETURNING request_id, received_at, due_at, completed_at;
 ```
 
-Runtime rollback closes the account-settings port. If authorized, revoke
-the new function's EXECUTE grant. Preserve every accepted request for
-fulfilment and do not drop the queue after it may have recorded a request.
+Enabling EXECUTE for `authenticated` exposes the same actor-scoped RPC on
+PostgREST directly. The SQL checks its own trusted first-party session, email
+identity and newly issued OTP evidence. The Backend flag alone is insufficient
+to contain this path. For an authorized rollback, revoke EXECUTE first in the
+existing restricted migration transaction, then close `accountDeletion` in
+the Backend and verify denial through each entry point.
+
+```sql
+BEGIN;
+REVOKE EXECUTE ON FUNCTION public.otr_account_deletion_request(boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+SELECT has_function_privilege('authenticated', 'public.otr_account_deletion_request(boolean)', 'EXECUTE') AS app_rpc_enabled;
+COMMIT;
+```
+
+Confirm the effective grant is false and verify the accepted request count and
+original receipts independently. Preserve accepted requests for fulfilment.
 The device uses a read to recover an uncertain result. No SQLite migration,
 background sync command or QA1082 contract changes are needed.
 

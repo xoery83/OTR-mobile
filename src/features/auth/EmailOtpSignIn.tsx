@@ -34,7 +34,6 @@ export function EmailOtpSignIn({
   onBusyChange,
   onCancel,
   hosted = false,
-  allowEmailRegistration = true,
   returningTripAction,
   historyContext = "ordinary",
   isExitPending,
@@ -45,7 +44,6 @@ export function EmailOtpSignIn({
   onBusyChange(busy: boolean): void;
   onCancel(): void;
   hosted?: boolean;
-  allowEmailRegistration?: boolean;
   returningTripAction?: ReturningTripAction;
   historyContext?: SignInHistoryContext;
   isExitPending?(): boolean;
@@ -158,7 +156,7 @@ export function EmailOtpSignIn({
         request.current = controller;
         const address = (challenge ?? email).trim();
         const requestedAt = Date.now();
-        await requestSupabaseDevEmailOtp(address, { signal: controller.signal, allowRegistration: allowEmailRegistration });
+        await requestSupabaseDevEmailOtp(address, { signal: controller.signal });
         if (!alive.current || controller.signal.aborted || isExitPending?.() || isCurrent?.() === false) return;
         if (hosted && !challenge) Keyboard.dismiss();
         setChallenge(address);

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   authenticateToSupabaseDev,
+  readSupabaseDevDeletionEmail,
   revalidateStoredSupabaseDevSession,
   requestSupabaseDevEmailConnection,
   signInToSupabaseDev,
@@ -42,6 +43,25 @@ describe("Explicit Email login connection", () => {
     };
     return { options, calls, persistSession };
   }
+
+  it("qualifies deletion OTP only for the same Account and its confirmed Email identity", async () => {
+    const eligible = { ...bound, email_confirmed_at: "2026-12-13T10:00:00Z", phone: "" };
+    for (const user of [
+      { ...eligible, email_confirmed_at: null },
+      { ...eligible, phone: "+10000000000" },
+      { ...eligible, phone_confirmed_at: "2026-12-13T10:00:00Z" },
+      { ...eligible, identities: [...eligible.identities, { provider: "phone" }] },
+      { ...eligible, email: oldEmail },
+    ]) {
+      const f = fixture(Response.json(user));
+      await expect(readSupabaseDevDeletionEmail(originalToken, accountId, f.options)).resolves.toBeNull();
+      expect(f.calls.map((request) => request.method)).toEqual(["GET"]);
+    }
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+      fixture(Response.json(eligible)).options)).resolves.toBe(newEmail);
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+      fixture(Response.json({ ...eligible, id: "different-account" })).options)).rejects.toThrow("ACCOUNT_DELETION_IDENTITY_MISMATCH");
+  });
 
   it("does not send for the unchanged address or implicitly send again while pending", async () => {
     const same = fixture(Response.json(user));

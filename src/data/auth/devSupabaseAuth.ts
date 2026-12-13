@@ -383,6 +383,27 @@ export async function readSupabaseDevEmailConnection(
   return { currentEmail, pendingEmail, ...emailIdentityStatus(user.identities, currentEmail) };
 }
 
+const deletionEmailUserSchema = emailConnectionUserSchema.extend({
+  email_confirmed_at: z.string().nullish(),
+  phone: z.string().nullish(),
+  phone_confirmed_at: z.string().nullish(),
+});
+
+export async function readSupabaseDevDeletionEmail(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = deletionEmailUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_DELETION_IDENTITY_MISMATCH");
+  if (!user.email_confirmed_at || user.phone?.trim() || user.phone_confirmed_at ||
+      user.identities.some((identity) => identity.provider === "phone"))
+    return null;
+  return emailIdentityStatus(user.identities, user.email?.toLowerCase() ?? null).verifiedEmail;
+}
+
 export async function requestSupabaseDevEmailConnection(
   email: string,
   accessToken: string,

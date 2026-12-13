@@ -24,8 +24,9 @@ authorization flow.
 
 ## Beta account deletion
 
-Registered users can request account and personal-data deletion in Manage
-Account after confirming the same Account with a fresh sign-in. A private
+The initial Beta account deletion candidate uses a fresh Email OTP to verify
+the same Account in Manage Account. It is limited to Accounts with an existing
+verified, deliverable login email and no phone login. A private
 server receipt gives the existing request reference, status and expected
 completion date. The operator fulfils the request and sends confirmation.
 Shared Trip content and financial records use the applicable ownership and

@@ -49,6 +49,19 @@ const reply = (status: number, body: unknown) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 const failure = (status: number, code: string) => reply(status, { error: { code, message: code } });
 
+const maximumDeletionBodyBytes = 128;
+
+export function accountDeletionBodyRejection(
+  method: string | undefined, contentLength: string | null | undefined,
+  transferEncoding: string | null | undefined, bytes = 0,
+) {
+  if (method === "GET" && (bytes > 0 || transferEncoding || (contentLength != null && contentLength !== "0")))
+    return 400;
+  if (bytes > maximumDeletionBodyBytes || (contentLength != null && Number(contentLength) > maximumDeletionBodyBytes))
+    return 413;
+  return null;
+}
+
 export async function accountDeletionBoundary(
   request: Request,
   accountId: string,
@@ -57,6 +70,9 @@ export async function accountDeletionBoundary(
 ) {
   const url = new URL(request.url);
   if (url.pathname !== accountDeletionPath || url.search) return failure(400, "ACCOUNT_DELETION_INVALID");
+  const bodyRejected = accountDeletionBodyRejection(request.method, request.headers.get("Content-Length"),
+    request.headers.get("Transfer-Encoding"), request.method === "GET" && request.body ? 1 : 0);
+  if (bodyRejected) return failure(bodyRejected, "ACCOUNT_DELETION_INVALID");
   if (!["GET", "POST"].includes(request.method)) return failure(405, "METHOD_NOT_ALLOWED");
   if (isOAuthResourceToken(accessToken)) return failure(403, "ACCOUNT_DELETION_SESSION_REQUIRED");
   if (!port) return failure(503, "ACCOUNT_DELETION_CLOSED");
@@ -65,7 +81,7 @@ export async function accountDeletionBoundary(
     const submit = request.method === "POST";
     if (submit) {
       try {
-        const confirmation = await readBoundedJson(new Response(request.body), 128, boundary);
+        const confirmation = await readBoundedJson(new Response(request.body), maximumDeletionBodyBytes, boundary);
         if (!accountDeletionConfirmation.safeParse(confirmation).success)
           return failure(400, "ACCOUNT_DELETION_INVALID");
       } catch {

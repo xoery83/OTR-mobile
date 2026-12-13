@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { ApiClientError } from "@/data/api/client";
@@ -7,7 +7,9 @@ import { createAccountDeletionRepository } from "@/data/auth/accountDeletionRepo
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountScope, type AccountScope } from "@/data/auth/accountRequestContext";
 import { requireAdoptedUserId } from "@/data/auth/authRepository";
-import { revokeSupabaseDevSession } from "@/data/auth/devSupabaseAuth";
+import { revokeSupabaseDevSession, SupabaseDevAuthError } from "@/data/auth/devSupabaseAuth";
+import { emailLoginOtpLength, emailLoginOtpResendMs } from "@/domain/auth/emailOtp";
+import { maskEmail } from "@/components/globalMenuModel";
 import type { LocalSession } from "@/domain/auth/localSession";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { formatUiDate, t } from "@/ui/locale";
@@ -15,7 +17,9 @@ import { useThemedStyles } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 import type { UiColors } from "@/ui/palette";
-import { EmailOtpSignIn } from "./EmailOtpSignIn";
+import { OtpDigits } from "./EmailVerification";
+
+type Repository = ReturnType<typeof createAccountDeletionRepository>;
 
 type View =
   | { kind: "loading" }
@@ -31,21 +35,26 @@ export function AccountDeletionScreen() {
   const fresh = useRef<LocalSession | null>(null);
   const pending = useRef(false);
   const [view, setView] = useState<View>({ kind: "loading" });
-  const [verify, setVerify] = useState(false);
+  const repository = useRef<Repository | null>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [canResend, setCanResend] = useState(true);
+  const resendTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [notice, setNotice] = useState<"account.deletionWrongAccount" | "account.deletionRetry" | "account.deletionSignInAgain" | null>(null);
+  const [notice, setNotice] = useState<
+    "account.deletionWrongAccount" | "account.deletionRetry" | "account.deletionSignInAgain" |
+    "account.deletionEmailRequired" | "auth.invalidCode" | "auth.requestFailed" | "auth.rateLimited" | null
+  >(null);
 
-  const accountId = view.kind === "ready" ? view.scope.accountId : undefined;
-  const historyContext = useMemo(() => accountId ? { accountId } : "ordinary", [accountId]);
-  const ignoreSignInBusy = useCallback(() => {}, []);
   const clearVerification = useCallback(() => {
     const token = fresh.current?.accessToken;
     fresh.current = null;
     if (token) void revokeSupabaseDevSession(token).catch(() => undefined);
     setVerified(false);
-    setVerify(false);
+    setDestination(null);
+    setCode("");
   }, []);
 
   useEffect(() => {
@@ -60,7 +69,9 @@ export function AccountDeletionScreen() {
     if (getAccountGeneration() === initialGeneration) {
       void captureAccountScope(requireAdoptedUserId).then(async (scope) => {
         if (scope.generation !== initialGeneration || controller.signal.aborted) return;
-        const receipt = await createAccountDeletionRepository(scope, controller.signal).read();
+        const candidate = createAccountDeletionRepository(scope, controller.signal);
+        const receipt = await candidate.read();
+        if (!controller.signal.aborted) repository.current = candidate;
         if (!controller.signal.aborted) setView({ kind: "ready", scope, receipt });
       }).catch(() => {
         if (!controller.signal.aborted) setView({ kind: "unavailable" });
@@ -68,41 +79,73 @@ export function AccountDeletionScreen() {
     }
     return () => {
       controller.abort();
+      repository.current = null;
+      clearTimeout(resendTimer.current);
+      setCanResend(true);
       clearVerification();
     };
   }, [clearVerification, initialGeneration, retry]));
 
-  async function acceptVerification(session: LocalSession) {
-    if (view.kind !== "ready" || getAccountGeneration() !== initialGeneration ||
-        !active.current || active.current.signal.aborted || session.identity?.userId !== view.scope.accountId ||
-        !session.accessToken) {
-      if (session.accessToken) void revokeSupabaseDevSession(session.accessToken).catch(() => undefined);
-      setVerify(false);
-      setNotice("account.deletionWrongAccount");
+  async function verificationAction(action: "send" | "verify") {
+    const current = active.current;
+    const intake = repository.current;
+    if (!current || current.signal.aborted || !intake || pending.current ||
+        getAccountGeneration() !== initialGeneration || (action === "send" && !canResend))
       return;
+    pending.current = true;
+    setBusy(true);
+    setNotice(null);
+    try {
+      if (action === "send") {
+        const email = await intake.sendVerification();
+        if (current.signal.aborted) return;
+        setDestination(maskEmail(email));
+        setCode("");
+        setCanResend(false);
+        clearTimeout(resendTimer.current);
+        resendTimer.current = setTimeout(() => setCanResend(true), emailLoginOtpResendMs);
+      } else {
+        const session = await intake.verifyCode(code);
+        if (current.signal.aborted || getAccountGeneration() !== initialGeneration) {
+          if (session.accessToken) void revokeSupabaseDevSession(session.accessToken).catch(() => undefined);
+          return;
+        }
+        fresh.current = session;
+        setVerified(true);
+        setDestination(null);
+        setCode("");
+      }
+    } catch (error) {
+      if (current.signal.aborted) return;
+      const code = error instanceof Error ? error.message : "";
+      setNotice(code === "ACCOUNT_DELETION_EMAIL_REQUIRED" ? "account.deletionEmailRequired"
+        : code === "ACCOUNT_DELETION_IDENTITY_MISMATCH" ? "account.deletionWrongAccount"
+        : error instanceof SupabaseDevAuthError && error.kind === "invalid_code" ? "auth.invalidCode"
+        : error instanceof SupabaseDevAuthError && error.kind === "rate_limited" ? "auth.rateLimited"
+        : "auth.requestFailed");
+    } finally {
+      pending.current = false;
+      if (!current.signal.aborted) setBusy(false);
     }
-    fresh.current = session;
-    setVerified(true);
-    setVerify(false);
   }
 
   async function submit() {
     const controller = active.current;
     const session = fresh.current;
-    if (!controller || controller.signal.aborted || view.kind !== "ready" ||
+    const intake = repository.current;
+    if (!intake || !controller || controller.signal.aborted || view.kind !== "ready" ||
         getAccountGeneration() !== initialGeneration || !session || pending.current)
       return;
     pending.current = true;
     setBusy(true);
     setNotice(null);
-    const repository = createAccountDeletionRepository(view.scope, controller.signal);
     try {
-      const receipt = await repository.submit(session);
+      const receipt = await intake.submit(session);
       if (!controller.signal.aborted) setView({ kind: "ready", scope: view.scope, receipt });
     } catch (error) {
       if (controller.signal.aborted) return;
       // This read only recovers the same account's active receipt. It never repeats the write.
-      const receipt = await repository.read().catch(() => null);
+      const receipt = await intake.read().catch(() => null);
       if (controller.signal.aborted || getAccountGeneration() !== initialGeneration) return;
       if (receipt) setView({ kind: "ready", scope: view.scope, receipt });
       else setNotice(error instanceof ApiClientError && error.status === 403
@@ -129,7 +172,7 @@ export function AccountDeletionScreen() {
         <UiText style={styles.copy}>{t("account.deletionExplanation")}</UiText>
         {generation !== initialGeneration ? (
           <UiText accessibilityRole="alert" style={styles.copy}>{t("account.deletionWrongAccount")}</UiText>
-        ) : view.kind === "loading" || busy ? (
+        ) : view.kind === "loading" ? (
           <ActivityIndicator accessibilityLabel={t("account.deletionChecking")} />
         ) : view.kind === "unavailable" ? (
           <>
@@ -148,22 +191,24 @@ export function AccountDeletionScreen() {
           <>
             {notice ? <UiText accessibilityRole="alert" style={styles.copy}>{t(notice)}</UiText> : null}
             {verified ? (
-              <UiButton label={t("account.deletionRequest")} variant="destructive" onPress={confirmation} />
-            ) : !verify ? (
-              <UiButton label={t("account.deletionVerify")} onPress={() => { setNotice(null); setVerify(true); }} />
-            ) : null}
+              <UiButton label={t("account.deletionRequest")} variant="destructive" disabled={busy} onPress={confirmation} />
+            ) : destination ? (
+              <>
+                <UiText style={styles.copy}>{t("account.deletionOtpSent", { email: destination })}</UiText>
+                <OtpDigits length={emailLoginOtpLength} code={code} onChange={setCode} editable={!busy}
+                  invalid={notice === "auth.invalidCode"} />
+                <UiButton label={t("auth.verify")} disabled={busy || code.length !== emailLoginOtpLength}
+                  onPress={() => void verificationAction("verify")} />
+                <UiButton label={t("auth.verifyResend")} variant="text" disabled={busy || !canResend}
+                  onPress={() => void verificationAction("send")} />
+              </>
+            ) : (
+              <UiButton label={t("account.deletionVerify")} disabled={busy || !canResend}
+                onPress={() => void verificationAction("send")} />
+            )}
           </>
         )}
       </UiSection>
-      {generation === initialGeneration && view.kind === "ready" && !receipt && verify && !verified ? (
-        <EmailOtpSignIn
-          allowEmailRegistration={false}
-          historyContext={historyContext}
-          onAuthenticated={acceptVerification}
-          onBusyChange={ignoreSignInBusy}
-          onCancel={clearVerification}
-        />
-      ) : null}
     </ScrollView>
   );
 }
