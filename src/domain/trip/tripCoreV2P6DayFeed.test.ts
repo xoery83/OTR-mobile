@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
+import { projectCoreDay } from "./tripCoreV2Day";
 import { ticketedActivityContribution } from "@/features/day-feed-lab/ticketedActivityContribution";
+vi.mock("./tripCoreV2Day", { spy: true });
 // This suite exercises projection facts, not the native renderer dependency tree.
 vi.mock("@/features/day-feed/TicketedActivityRow", () => ({
   TicketedActivityRow: () => null,
@@ -20,6 +22,18 @@ vi.mock("react-native", async () => {
     useWindowDimensions: () => ({ width: 375, height: 812, fontScale: 1 }),
     useColorScheme: () => "light",
   };
+});
+
+it("projects the actor-visible day once for all experience families", () => {
+  const fixture = ticketedActivityContribution("FUTURE");
+  const project = vi.mocked(projectCoreDay);
+  project.mockClear();
+  const query = fixture.query!(fixture.selectedDate, fixture.zone);
+  expect(project).toHaveBeenCalledTimes(1);
+  expect(query.coreRows?.some((row) => row.family === "P6")).toBe(true);
+
+  fixture.query!("2026-10-17", fixture.zone);
+  expect(project).toHaveBeenCalledTimes(2);
 });
 
 it("keeps qualified P6 start in Timeline and unresolved planned clock in Core TNS", () => {

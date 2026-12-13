@@ -119,10 +119,13 @@ export function nextCalendarDate(date: string): string {
   d.setUTCDate(d.getUTCDate() + 1);
   return validateCalendarDate(d.toISOString().slice(0, 10));
 }
+const dayCalendars = new Map<string, Intl.DateTimeFormat>();
 function calendar(zone: string) {
   // Require an explicit named context, including UTC; never use the device default.
   if (!zone || /^[+-]/.test(zone)) throw new Error("DAY_ZONE_INVALID");
-  return new Intl.DateTimeFormat("en-US", {
+  const previous = dayCalendars.get(zone);
+  if (previous) return previous;
+  const format = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
     calendar: "gregory",
     numberingSystem: "latn",
@@ -130,6 +133,10 @@ function calendar(zone: string) {
     month: "2-digit",
     day: "2-digit",
   });
+  const oldest = dayCalendars.keys().next().value;
+  if (dayCalendars.size === 8 && oldest !== undefined) dayCalendars.delete(oldest);
+  dayCalendars.set(zone, format);
+  return format;
 }
 export function instantMicroseconds(instant: string): bigint {
   const match =

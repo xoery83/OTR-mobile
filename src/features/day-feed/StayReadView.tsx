@@ -217,6 +217,8 @@ export function StayReadView({
 }) {
   useUiLocale();
   const s = useThemedStyles(styles);
+  const directions = context === "TODAY" ? stay.navigate : undefined;
+  const locationAction = directions ?? (context === "PAST" ? undefined : stay.map);
   const ledger = stay.ledger,
     nights = stayNights(stay);
   const money = (minor: number) =>
@@ -313,13 +315,9 @@ export function StayReadView({
           {stay.address || stay.area ? (
             <UiText style={s.meta}>{stay.address ?? stay.area}</UiText>
           ) : null}
-          {context === "TODAY" || context === "FUTURE" ? (
+          {locationAction ? (
             <View style={s.icons}>
-              {context === "TODAY" && stay.navigate ? (
-                <BookingGlyph kind="navigate" onPress={stay.navigate} />
-              ) : stay.map ? (
-                <BookingGlyph kind="map" onPress={stay.map} />
-              ) : null}
+              <BookingGlyph kind={directions ? "navigate" : "map"} onPress={locationAction} />
             </View>
           ) : null}
         </BookingCard>

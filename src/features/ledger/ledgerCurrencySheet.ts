@@ -38,7 +38,18 @@ export type LedgerCurrencyChoice = {
 let sequence = 0;
 let active: { id: string; current(): boolean; originFocused(): boolean; choice: LedgerCurrencyChoice } | undefined;
 
-subscribeAccountGeneration(() => { active = undefined; });
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach(listener => listener());
+
+subscribeAccountGeneration(() => {
+  active = undefined;
+  notify();
+});
+
+export function subscribeLedgerCurrencySheet(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 export function readLedgerCurrencySheet(id: string | undefined) {
   return active && active.id === id && active.current() && active.choice.isCurrent?.() !== false
@@ -54,6 +65,7 @@ export function releaseLedgerCurrencySheet(id: string | undefined, notifyOwner =
   if (!active || active.id !== id) return;
   const entry = active;
   active = undefined;
+  notify();
   if (notifyOwner && entry.current() && entry.choice.kind === "fx-details") entry.choice.onClose();
 }
 
@@ -107,7 +119,11 @@ export function useLedgerCurrencySheet(
         return true;
       }
     }
-    router.push({ pathname: "/ledger-currency-picker", params: { invocation: id } });
+    notify();
+    router.push({
+      pathname: "/ledger-currency-picker",
+      params: { invocation: id, ...(choice.kind === "fx-details" ? { presentation: "fx-details" } : {}) },
+    });
     return true;
   }, [enabled, featureEnabled, generation, journeyId, navigation, sourceKey]);
 }

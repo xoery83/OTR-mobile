@@ -6,12 +6,24 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 
 // Presentation only; placeholder shapes never stand in for business facts or actions.
-export function DayReadSkeleton({ compact = false }: { compact?: boolean }) {
+export function DayReadSkeleton({
+  compact = false,
+  layout = "detail",
+}: {
+  compact?: boolean;
+  layout?: "detail" | "feed";
+}) {
   useUiLocale();
   const s = useThemedStyles(styles);
   return (
     <View
-      testID={compact ? "day-widget-skeleton" : "day-detail-skeleton"}
+      testID={
+        layout === "feed"
+          ? "day-feed-skeleton"
+          : compact
+            ? "day-widget-skeleton"
+            : "day-detail-skeleton"
+      }
       accessible
       accessibilityRole="progressbar"
       accessibilityState={{ busy: true }}
@@ -23,25 +35,43 @@ export function DayReadSkeleton({ compact = false }: { compact?: boolean }) {
         importantForAccessibility="no-hide-descendants"
         style={s.root}
       >
-        <View style={[s.line, s.short]} />
-        {!compact ? <View style={s.title} /> : null}
-        <View style={[!compact && s.card, s.content]}>
-          <View style={s.line} />
-          <View style={[s.line, s.medium]} />
-          <View style={[s.line, s.short]} />
-        </View>
-        {!compact ? (
+        {layout === "feed" ? (
           <>
-            <View style={[s.card, s.content]}>
-              <View style={[s.line, s.short]} />
-              <View style={[s.line, s.medium]} />
-            </View>
-            <View style={s.actions}>
-              <View style={[s.card, s.action]} />
-              <View style={[s.card, s.action]} />
-            </View>
+            <View style={s.title} />
+            <View style={[s.line, s.short]} />
+            {[0, 1, 2].map((row) => (
+              <View key={row} style={s.feedRow}>
+                <View style={[s.line, s.feedClock]} />
+                <View style={s.feedRowContent}>
+                  <View style={[s.line, s.medium]} />
+                  <View style={[s.line, s.short]} />
+                </View>
+              </View>
+            ))}
           </>
-        ) : null}
+        ) : (
+          <>
+            <View style={[s.line, s.short]} />
+            {!compact ? <View style={s.title} /> : null}
+            <View style={[!compact && s.card, s.content]}>
+              <View style={s.line} />
+              <View style={[s.line, s.medium]} />
+              <View style={[s.line, s.short]} />
+            </View>
+            {!compact ? (
+              <>
+                <View style={[s.card, s.content]}>
+                  <View style={[s.line, s.short]} />
+                  <View style={[s.line, s.medium]} />
+                </View>
+                <View style={s.actions}>
+                  <View style={[s.card, s.action]} />
+                  <View style={[s.card, s.action]} />
+                </View>
+              </>
+            ) : null}
+          </>
+        )}
       </View>
     </View>
   );
@@ -66,6 +96,15 @@ const styles = (c: UiColors) =>
     },
     card: { backgroundColor: c.surface, borderRadius: visual.radius.association },
     content: { padding: visual.space.page, gap: visual.space.row },
+    feedRow: {
+      flexDirection: "row",
+      gap: visual.space.card,
+      paddingVertical: visual.space.row,
+      borderBottomColor: c.separator,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    feedClock: { width: 42 },
+    feedRowContent: { flex: 1, gap: visual.space.heading },
     actions: { flexDirection: "row", gap: visual.space.row },
     action: { flex: 1, height: 64 },
   });

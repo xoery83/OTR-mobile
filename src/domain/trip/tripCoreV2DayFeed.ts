@@ -76,6 +76,24 @@ export function projectCoreDisplayDay(
       : row,
   );
 }
+/** Each public query computes actor-visible Core rows once for all experience families. */
+export function coreFlightDayQuery(
+  graph: CoreGraph,
+  actor: CoreActor,
+  source: CoreFlightDayProjection["source"] & { generation: number },
+  queryWithRows: (
+    date: string,
+    zone: string | DayViewContext,
+    rows: readonly CoreDayRow[],
+  ) => ReturnType<CoreFlightDayProjection["query"]>,
+) {
+  return {
+    query(date: string, zone: string | DayViewContext) {
+      return queryWithRows(date, zone, projectCoreDisplayDay(graph, actor, date, source));
+    },
+    queryWithRows,
+  };
+}
 const spatialKeys = Object.keys(itinerary_transport_endpointsSchema.shape).filter(
   (key) =>
     ![...Object.keys(coreBoundarySchema.shape), "event_id", "trip_id", "role"].includes(
@@ -94,7 +112,7 @@ export function projectCoreFlightFeed(
   actor: CoreActor,
   certificate: CoreFlightDayProjection["source"] & { generation: number },
   participatingPersonIds: readonly string[],
-): CoreFlightDayProjection {
+): CoreFlightDayProjection & ReturnType<typeof coreFlightDayQuery> {
   const items = graph.itinerary_events
     .filter((row) => row.experience_family === "P2")
     .map((row) =>
@@ -196,7 +214,7 @@ export function projectCoreFlightFeed(
       ];
     }),
   );
-  const projection: CoreFlightDayProjection = {
+  const projection: CoreFlightDayProjection & ReturnType<typeof coreFlightDayQuery> = {
     version: 2,
     accountId: actor.accountId,
     nightStayCount: (date) => coreNightStayCount(graph, actor, date),
@@ -223,10 +241,10 @@ export function projectCoreFlightFeed(
     events,
     items,
     flightFacts,
-    query(date, zone) {
+    ...coreFlightDayQuery(graph, actor, certificate, (date, zone, displayRows) => {
       validateCalendarDate(date);
       const context = dayViewContext(zone);
-      const day = projectCoreDisplayDay(graph, actor, date, certificate).filter(
+      const day = displayRows.filter(
         (r) => r.family === "P2",
       );
       const timed: DayQuery["timed"] = [],
@@ -262,7 +280,7 @@ export function projectCoreFlightFeed(
         coreRows: day,
         unresolved: unresolvedCandidates({ events }),
       };
-    },
+    }),
   };
   return projection;
 }

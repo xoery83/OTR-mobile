@@ -50,6 +50,20 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
     ...(isolatedNativeQa ? { bundleIdentifier: isolatedNativeQaBundle } : {}),
   };
   const inviteOrigin = `https://${devTripInvitation.host}`;
+  const sharedDevTestFlight = process.env.EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV === "1";
+  const testFlightBuildNumber = process.env.OTR_TESTFLIGHT_BUILD_NUMBER;
+  if (sharedDevTestFlight && (
+    isolatedBuild ||
+    process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT !== "dev" ||
+    apiBase !== inviteOrigin ||
+    process.env.EXPO_PUBLIC_OTR_DEV_SUPABASE_URL !== "https://tuqigdxrvrerfewsxqgm.supabase.co" ||
+    ios.bundleIdentifier !== devTripInvitation.bundleId ||
+    ios.appleTeamId !== devTripInvitation.teamId ||
+    !sourceSha || !/^[a-f0-9]{40}$/.test(sourceSha) ||
+    !testFlightBuildNumber || !/^[1-9][0-9]*$/.test(testFlightBuildNumber)
+  )) {
+    throw Error("SHARED_DEV_TESTFLIGHT_BUILD_CONFIGURATION_INVALID");
+  }
   const privatePlugin = process.env.OTR_PRIVATE_CHATGPT_PLUGIN_URL;
   const validPrivatePlugin = privatePlugin && (
     /^https:\/\/chatgpt\.com\/plugins\/plugins_[a-f0-9]{32}$/.test(privatePlugin) ||
@@ -60,7 +74,7 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
   const privateChatGptPluginUrl =
     process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
     (isolatedNativeQa || apiBase === inviteOrigin || apiBase === `${inviteOrigin}/`) &&
-    validPrivatePlugin ? privatePlugin : undefined;
+    validPrivatePlugin && !sharedDevTestFlight ? privatePlugin : undefined;
   if (ios.bundleIdentifier === devTripInvitation.bundleId && ios.appleTeamId === devTripInvitation.teamId &&
       process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
       (apiBase === inviteOrigin || apiBase === `${inviteOrigin}/`)) {
@@ -94,6 +108,7 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
     ios: {
       ...ios,
       usesAppleSignIn: !isolatedNativeQa,
+      ...(sharedDevTestFlight ? { buildNumber: testFlightBuildNumber } : {}),
       ...(isolatedNativeQa ? { entitlements } : {}),
       infoPlist: {
         ...config.ios?.infoPlist,

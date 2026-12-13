@@ -43,8 +43,8 @@ export function updateDayCalendarDates(
   if (!calendar) return;
   if (calendar.tripStart === tripStart && calendar.tripEnd === tripEnd &&
       calendar.rangeLabel === rangeLabel && calendar.selectedDate === selectedDate &&
-      JSON.stringify(calendar.dates) === JSON.stringify(dates) &&
-      JSON.stringify(calendar.summaries) === JSON.stringify(summaries)) return;
+      (calendar.dates === dates || JSON.stringify(calendar.dates) === JSON.stringify(dates)) &&
+      (calendar.summaries === summaries || JSON.stringify(calendar.summaries) === JSON.stringify(summaries))) return;
   pending.calendar = { ...calendar, tripStart, tripEnd, rangeLabel, selectedDate, dates, summaries };
   notify();
 }

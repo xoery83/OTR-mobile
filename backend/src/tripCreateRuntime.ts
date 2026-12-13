@@ -1,6 +1,7 @@
+import { createTargetedMemberLinkAuthority } from "./tripTargetedMemberLink";
 import { composeTripInvitationPreview } from "./tripInvitationPreview";
 import { readFlightJourneyWriteScope } from "./tripSustainedGate";
-import { composeClaimResolutionPg, composeClaimOriginPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
+import { composeClaimResolutionPg, composeClaimOriginPg, composeGeneralInvitePg, createClaimResolutionPgStorage } from "./tripClaimResolutionPg";
 import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
 import { composeDirectedInviteReader } from "./tripDirectedInviteReadPg";
 import type { DirectedInviteReadPort } from "./tripDirectedInviteReadHttp";
@@ -268,9 +269,11 @@ export async function loadDevTripCreateRuntime(
     const claimGuard = () => {
       if (closed) throw Error("MEMBER_CLAIM_RUNTIME_CLOSED");
     };
+    const claimEffects = createClaimResolutionSqlEffects(true)!;
+    const targetedMemberLinkPort = createTargetedMemberLinkAuthority(createClaimResolutionPgStorage(rawCoreConnection, claimGuard), claimEffects, rawCoreConnection, claimGuard);
     const resolution = composeClaimResolutionPg(
       rawCoreConnection,
-      createClaimResolutionSqlEffects(true),
+      claimEffects,
       true,
       claimGuard,
     );
@@ -394,6 +397,7 @@ export async function loadDevTripCreateRuntime(
       ...(claimResolutionPort ? { claimResolutionPort } : {}),
       ...(claimOriginPort ? { claimOriginPort } : {}),
       ...(generalInvitePort ? { generalInvitePort } : {}),
+      targetedMemberLinkPort,
       tripInvitationPreviewReader,
       ...(directedInviteReadPort ? { directedInviteReadPort } : {}),
       selfTripNicknamePort,

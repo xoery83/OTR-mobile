@@ -203,7 +203,7 @@ export function P5Detail() {
               depth="I"
               sharedSections
               participation={visible.presentation.participation && {
-                ...visible.presentation.participation, onOpen: editParticipants,
+                ...visible.presentation.participation, tripId, onOpen: editParticipants,
               }}
               context={context}
               onDepth={() => {}}

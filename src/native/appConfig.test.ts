@@ -98,6 +98,38 @@ it("embeds the approved internal pair and leaves the standard identity and QA pr
     .toBe("https://api-dev.xoery.art");
 });
 
+function sharedDevTestFlightEnvironment() {
+  vi.stubEnv("EXPO_PUBLIC_OTR_TESTFLIGHT_SHARED_DEV", "1");
+  vi.stubEnv("OTR_IOS_VARIANT", "production");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("EXPO_PUBLIC_OTR_DEV_SUPABASE_URL", "https://tuqigdxrvrerfewsxqgm.supabase.co");
+  vi.stubEnv("OTR_PRIVATE_CHATGPT_PLUGIN_URL", plugin);
+  vi.stubEnv("OTR_TESTFLIGHT_BUILD_NUMBER", "1084");
+  vi.stubEnv("OTR_BUILD_SOURCE_SHA", "a".repeat(40));
+}
+
+it("records the Shared DEV TestFlight build number and exact source SHA", () => {
+  sharedDevTestFlightEnvironment();
+  const app = candidate();
+  expect(app.ios).toMatchObject({
+    bundleIdentifier: "art.xoery.otr", appleTeamId: "3K49Z2Q5X7", buildNumber: "1084",
+    usesAppleSignIn: true, infoPlist: { OTRBuildCommit: "a".repeat(40) },
+  });
+  expect(JSON.parse(JSON.stringify(app.extra))).not.toHaveProperty("privateChatGptPluginUrl");
+});
+
+it.each([
+  ["OTR_BUILD_SOURCE_SHA", "abc123"],
+  ["OTR_TESTFLIGHT_BUILD_NUMBER", "1084.1"],
+  ["EXPO_PUBLIC_OTR_API_BASE_URL", "https://other.example.invalid"],
+  ["EXPO_PUBLIC_OTR_DEV_SUPABASE_URL", "https://other.example.invalid"],
+])("rejects invalid Shared DEV TestFlight configuration for %s", (key, value) => {
+  sharedDevTestFlightEnvironment();
+  vi.stubEnv(key, value);
+  expect(candidate).toThrow("SHARED_DEV_TESTFLIGHT_BUILD_CONFIGURATION_INVALID");
+});
+
 const currentPrivatePlugin = "https://chatgpt.com/plugins/plugin_asdk_app_" + "a".repeat(32);
 
 it("accepts the current private ChatGPT link only in the isolated signing profile", () => {

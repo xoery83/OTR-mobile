@@ -10,10 +10,13 @@ const state = vi.hoisted(() => ({
   window: { width: 402, height: 874, fontScale: 1 },
   values: [] as any[],
   cursor: 0,
+  refs: [] as { current: unknown }[],
+  refCursor: 0,
   effects: [] as (() => void)[],
   nodes: [] as any[],
   scrollTo: vi.fn(),
 }));
+const nativePager = { scrollTo: state.scrollTo };
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
   useState: (initial: any) => {
@@ -26,8 +29,11 @@ vi.mock("react", async (importOriginal) => ({
           typeof value === "function" ? value(state.values[at]) : value),
     ];
   },
-  useRef: () => ({ current: { scrollTo: state.scrollTo } }),
-  useEffect: (fn: () => void) => state.effects.push(fn),
+  useRef: (initial: unknown) => {
+    const at = state.refCursor++;
+    return (state.refs[at] ??= { current: initial });
+  },
+  useLayoutEffect: (fn: () => void) => state.effects.push(fn),
 }));
 vi.mock("react-native", () => ({
   Pressable: (p: any) => {
@@ -39,6 +45,7 @@ vi.mock("react-native", () => ({
     return createElement("div", null, p.children);
   },
   ScrollView: (p: any) => {
+    if (p.ref) p.ref.current = nativePager;
     state.nodes.push(p);
     return createElement("div", null, p.children);
   },
@@ -83,12 +90,15 @@ beforeEach(() => {
   state.window = { width: 402, height: 874, fontScale: 1 };
   state.values = [];
   state.cursor = 0;
+  state.refs = [];
+  state.refCursor = 0;
   state.effects = [];
   state.nodes = [];
   state.scrollTo.mockClear();
 });
 const render = (widgets: any[]) => {
   state.cursor = 0;
+  state.refCursor = 0;
   state.effects = [];
   state.nodes = [];
   const html = renderToStaticMarkup(createElement(TripHomeWidgetHost, { widgets }));
@@ -107,6 +117,51 @@ it("renders one widget directly without a selector or a pager", () => {
   expect(state.nodes.some((p) => p.pagingEnabled || p.horizontal)).toBe(false);
   expect(state.nodes[0].style.minHeight).toBeUndefined();
 });
+it("positions a selected tab immediately and avoids echoing native swipe completion", () => {
+  const pages = [
+    { id: "a", title: "First", content: "Content A" },
+    { id: "b", title: "Second", content: "Content B" },
+  ];
+  const pager = () => state.nodes.find((p) => p.pagingEnabled);
+  render(pages);
+  pager().onLayout({ nativeEvent: { layout: { width: 380 } } });
+  render(pages);
+  state.scrollTo.mockClear();
+
+  state.nodes.find((p) => p.label === "Second").onPress();
+  expect(state.scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 380, animated: false });
+  render(pages);
+  expect(state.scrollTo).toHaveBeenCalledTimes(1);
+  expect(state.nodes.find((p) => p.label === "Second").selected).toBe(true);
+
+  pager().onLayout({ nativeEvent: { layout: { width: 640 } } });
+  render(pages);
+  expect(state.scrollTo).toHaveBeenLastCalledWith({ x: 640, animated: false });
+
+  state.scrollTo.mockClear();
+  pager().onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 0 } } });
+  render(pages);
+  expect(state.nodes.find((p) => p.label === "First").selected).toBe(true);
+  expect(state.scrollTo).not.toHaveBeenCalled();
+});
+
+it("only mounts the selected content before the viewport has a measured width", () => {
+  const pages = [
+    { id: "a", title: "First", content: "Actual selected content" },
+    { id: "b", title: "Second", content: "Actual unselected content" },
+  ];
+  const initial = render(pages);
+  expect(initial).toContain("Actual selected content");
+  expect(initial).not.toContain("Actual unselected content");
+
+  state.nodes
+    .find((p) => p.pagingEnabled)
+    .onLayout({ nativeEvent: { layout: { width: 380 } } });
+  const measured = render(pages);
+  expect(measured).toContain("Actual selected content");
+  expect(measured).toContain("Actual unselected content");
+});
+
 it("keeps named tag selection synchronized with manual swipe and stable qualified IDs", () => {
   const pages = [
     { id: "a", title: "Approved A", content: "Content A" },

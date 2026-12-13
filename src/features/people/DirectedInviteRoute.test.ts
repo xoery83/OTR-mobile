@@ -8,7 +8,8 @@ const run = vi.hoisted(() => ({
   cursor: 0,
   hooks: [] as any[],
   pending: [] as (() => void)[],
-  deps: undefined as unknown[] | undefined,
+  effectDeps: new Map<number, unknown[]>(),
+  effectCleanups: new Map<number, () => void>(),
   cleanup: undefined as (() => void) | undefined,
   capture: vi.fn(),
   guard: vi.fn(),
@@ -27,14 +28,19 @@ vi.mock("react", () => ({
     ];
   },
   useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
-  useEffect: (effect: () => () => void, deps: unknown[]) => {
-    if (!run.deps || deps.some((v, i) => v !== run.deps![i])) {
-      run.deps = deps;
+  useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
+    const i = run.cursor++;
+    const prior = run.effectDeps.get(i);
+    if (!prior || deps.some((v, j) => v !== prior[j])) {
+      run.effectDeps.set(i, deps);
       run.pending.push(() => {
-        run.cleanup?.();
-        run.cleanup = effect();
+        run.effectCleanups.get(i)?.();
+        const cleanup = effect();
+        if (cleanup) run.effectCleanups.set(i, cleanup);
+        else run.effectCleanups.delete(i);
       });
     }
+    run.cleanup = () => run.effectCleanups.forEach(cleanup => cleanup());
   },
 }));
 vi.mock("expo-router", () => ({
@@ -43,6 +49,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   View: "View",
+  ScrollView: "ScrollView",
   StyleSheet: { create: (s: unknown) => s },
 }));
 vi.mock("@/data/auth/authRepository", () => ({
@@ -62,6 +69,19 @@ vi.mock("./directedInviteControllers", () => ({
 }));
 vi.mock("./DirectedInviteScreens", () => ({
   DirectedInviteScreen: "ResolutionScreen",
+}));
+vi.mock("@/data/repositories/targetedMemberLinkRepository", () => ({ createTargetedMemberLinkRepository: () => ({ searchHistory: async () => [] }) }));
+vi.mock("./TargetedMemberLinkCard", () => ({ TargetedMemberLinkCard: "TargetedMemberLinkCard" }));
+vi.mock("./AccountBoundInviteLink", () => ({ AccountBoundInviteLink: "AccountBoundInviteLink" }));
+vi.mock("./PersonRow", () => ({ PersonAvatar: "Avatar", PersonStatus: "PersonStatus" }));
+vi.mock("@/ui/forms", () => ({ UiTextInput: "TextInput" }));
+vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
+  readTripPreparationSetupRepository: async () => ({ read: async () => ({
+    context: { accountId: run.accountId, generation: run.generation }, members: { state: "UNKNOWN" },
+  }) }),
+}));
+vi.mock("@/data/auth/localTripAccess", () => ({
+  readLocalTripRepository: async () => ({ getTrip: async () => null }),
 }));
 vi.mock("@/ui/controls", () => ({ UiSection: "Section", UiText: "Text" }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
@@ -84,7 +104,8 @@ beforeEach(() => {
   run.cursor = 0;
   run.hooks = [];
   run.pending = [];
-  run.deps = undefined;
+  run.effectDeps.clear();
+  run.effectCleanups.clear();
   run.cleanup = undefined;
   run.capture.mockReset().mockImplementation(async (tripId) => ({
     accountId: run.accountId,
@@ -108,6 +129,7 @@ beforeEach(() => {
     personId,
     load: vi.fn(async () => {}),
     dispose: vi.fn(),
+    getSnapshot: () => ({ outcome: null }),
   }));
 });
 it.each([
@@ -162,4 +184,31 @@ it("generation change hides the old controller before the new effect and dispose
   expect(render().some((n) => n.type === "ResolutionScreen")).toBe(false);
   await effects();
   expect(old.dispose).toHaveBeenCalledOnce();
+});
+
+it("shows the locally selected person and gives the link its scope before recipient lookup", async () => {
+  const tripId = randomUUID();
+  const personId = randomUUID();
+  const context = { accountId: run.accountId, tripId, generation: run.generation };
+  run.params = {
+    tripId,
+    personId,
+    presentation: {
+      context,
+      person: { personId, displayName: "Celine" },
+      tripName: "Synthetic Journey",
+    },
+  };
+  run.ports.mockImplementation(() => new Promise(() => {}));
+  const tree = render();
+  expect(tree.find(node => node.type === "Avatar")?.props.name).toBe("Celine");
+  expect(tree.find(node => node.type === "TextInput")?.props.value).toBe("Celine");
+  expect(tree.find(node => node.type === "TargetedMemberLinkCard")?.props)
+    .toMatchObject({ context, personId });
+  await effects();
+  expect(run.create).not.toHaveBeenCalled();
+  run.generation++;
+  expect(render().find(node => node.type === "TargetedMemberLinkCard")?.props.context)
+    .toBeUndefined();
+  expect(render().find(node => node.type === "Avatar")).toBeUndefined();
 });

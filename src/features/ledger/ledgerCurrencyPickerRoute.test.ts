@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   exit: undefined as (() => void) | undefined,
   layoutCleanup: undefined as (() => void) | undefined,
   exitPending: false,
+  presentation: undefined as string | undefined,
 }));
 
 vi.mock("react", async original => ({
@@ -16,7 +17,7 @@ vi.mock("react", async original => ({
   useState: (initial: () => Date) => [initial(), () => {}],
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
-vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ invocation: "selection" }) }));
+vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ invocation: "selection", presentation: state.presentation }) }));
 vi.mock("expo-router/react-navigation", () => ({ usePreventRemove: () => {} }));
 vi.mock("react-native", () => ({
   Keyboard: { dismiss: () => {} },
@@ -36,6 +37,7 @@ vi.mock("@/features/ledger/CurrencyPicker", () => ({ CurrencyPicker: "currency-p
 vi.mock("@/features/ledger/ExpenseSharingSheet", () => ({ ExpenseSharingSheet: "expense-sharing" }));
 vi.mock("@/features/ledger/ExpenseCategoryPicker", () => ({ ExpenseCategoryPicker: "expense-category-picker" }));
 vi.mock("@/features/ledger/ledgerCurrencySheet", () => ({
+  subscribeLedgerCurrencySheet: vi.fn(),
   readLedgerCurrencySheet: (id: string) => id === "selection" ? state.choice : undefined,
   completeLedgerCurrencySheet: (id: string, choice: LedgerCurrencyChoice, apply: () => void) => {
     if (id !== "selection" || state.choice !== choice) return;
@@ -44,6 +46,7 @@ vi.mock("@/features/ledger/ledgerCurrencySheet", () => ({
   },
   releaseLedgerCurrencySheet: (id: string) => { if (id === "selection") state.choice = undefined; },
 }));
+vi.mock("@/ui/controls", () => ({ UiEmptyMessage: "empty" }));
 vi.mock("@/ui/forms", () => ({ UiChoiceChip: "currency-option", UiDatePicker: "date-picker" }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 
@@ -52,6 +55,7 @@ beforeEach(() => {
   state.exit = undefined;
   state.layoutCleanup = undefined;
   state.exitPending = false;
+  state.presentation = undefined;
 });
 
 it("applies the date once through its own completed exit", () => {
@@ -183,4 +187,14 @@ it("keeps the FX write fence synchronized through a refused exit, then detaches 
   expect(readExitPending?.()).toBe(false);
   state.layoutCleanup?.();
   expect(readExitPending).toBeUndefined();
+});
+
+
+it("shows a retry state for rate details after losing the originating Expense", () => {
+  state.presentation = "fx-details";
+  const route = LedgerCurrencyPickerRoute();
+  expect(route.props.title).toBe("Rate details");
+  expect(route.props.children.type).toBe("empty");
+  expect(route.props.children.props.children).toBe("Try again.");
+  expect(route.props.action).toBeUndefined();
 });

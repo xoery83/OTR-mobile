@@ -141,6 +141,18 @@ export const coreHashValue = async (domain: string, body: unknown, hash: ImportH
   );
 const byteCount = (v: unknown) =>
   new TextEncoder().encode(canonicalCoreJson(v as Json)).length;
+async function pageDescriptor(unsigned: Omit<CoreReadPage, "pageSha256">, hash: ImportHash) {
+  const hashPrefix = "otr-trip-core-page-v2\n";
+  const encoded = new TextEncoder().encode(hashPrefix + canonicalCoreJson(unsigned as Json));
+  const sha256 = f.coreHash.parse(await hash(encoded));
+  // The signed page adds one ASCII object property to the canonical unsigned page.
+  const addedBytes = ',"pageSha256":""'.length + sha256.length;
+  return {
+    pageIndex: unsigned.pageIndex,
+    byteCount: encoded.byteLength - hashPrefix.length + addedBytes,
+    sha256,
+  };
+}
 const recordOrder = (a: CoreReadRecord, b: CoreReadRecord) =>
   a.kind + ":" + a.id < b.kind + ":" + b.id
     ? -1
@@ -187,7 +199,9 @@ export async function makeCoreReadCollection(
     });
   }
   const pages: CoreReadPage[] = [];
+  const descriptors: CoreReadManifest["pages"] = [];
   let current: CoreReadRecord[] = [];
+  let arrayBytes = 2; // Canonical JSON array brackets.
   const flush = async () => {
     const unsigned = {
       readVersion: 2 as const,
@@ -199,19 +213,22 @@ export async function makeCoreReadCollection(
       pageIndex: pages.length,
       records: current,
     };
-    pages.push({
-      ...unsigned,
-      pageSha256: await coreHashValue("otr-trip-core-page-v2", unsigned, hash),
-    });
+    const descriptor = await pageDescriptor(unsigned, hash);
+    pages.push({ ...unsigned, pageSha256: descriptor.sha256 });
+    descriptors.push(descriptor);
     current = [];
+    arrayBytes = 2;
   };
   for (const r of records) {
-    if (byteCount(r) > 262144) throw new Error("COLLECTION_TOO_LARGE");
-    if (byteCount([...current, r]) > 4000000 && current.length) await flush();
+    const recordBytes = byteCount(r);
+    if (recordBytes > 262144) throw new Error("COLLECTION_TOO_LARGE");
+    // Array elements use the same canonical UTF-8 bytes, plus a comma between records.
+    if (current.length && arrayBytes + 1 + recordBytes > 4000000) await flush();
+    arrayBytes += recordBytes + (current.length ? 1 : 0);
     current.push(r);
   }
   await flush();
-  if (pages.length > 100 || pages.reduce((n, p) => n + byteCount(p), 0) > 67108864)
+  if (pages.length > 100 || descriptors.reduce((n, page) => n + page.byteCount, 0) > 67108864)
     throw new Error("COLLECTION_TOO_LARGE");
   const unsigned = {
     ...header,
@@ -219,11 +236,7 @@ export async function makeCoreReadCollection(
     projectionVersion: 2 as const,
     complete: true as const,
     rosters: roster,
-    pages: pages.map((p) => ({
-      pageIndex: p.pageIndex,
-      byteCount: byteCount(p),
-      sha256: p.pageSha256,
-    })),
+    pages: descriptors,
   };
   return {
     manifest: coreReadManifestSchema.parse({
@@ -276,11 +289,9 @@ export async function validateCoreReadCollection(
       p.accessRevision !== manifest.accessRevision
     )
       throw new Error("CORE_READ_SNAPSHOT_MISMATCH");
-    if (
-      m.byteCount !== byteCount(p) ||
-      m.sha256 !== pageSha256 ||
-      (await coreHashValue("otr-trip-core-page-v2", unsigned, hash)) !== pageSha256
-    )
+    if (m.sha256 !== pageSha256) throw new Error("CORE_READ_HASH_MISMATCH");
+    const descriptor = await pageDescriptor(unsigned, hash);
+    if (m.byteCount !== descriptor.byteCount || descriptor.sha256 !== pageSha256)
       throw new Error("CORE_READ_HASH_MISMATCH");
     records.push(...p.records);
   }

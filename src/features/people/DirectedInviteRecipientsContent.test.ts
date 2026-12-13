@@ -1,3 +1,4 @@
+import { matchingDirectedRecipients } from "./directedInviteRecipientLabels";
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -228,4 +229,19 @@ it("offers the ordinary link without guessing among blank or indistinguishable n
   expect(mixed.filter(n => n.type === "Chip").map(n => n.props.label)).toEqual(["Jamie"]);
   expect(mixed.find(n => n.props.label === p.copy.send).props.disabled).toBe(true);
   expect(mixed.some(n => n.props.children === p.copy.empty)).toBe(false);
+});
+
+
+it("ranks approved history by exact, prefix and partial name and hides empty or ambiguous matches", () => {
+  const entries = [
+    { accountId: randomUUID(), displayName: "Anne Alex" },
+    { accountId: randomUUID(), displayName: "Alex Lee" },
+    { accountId: randomUUID(), displayName: "Alex" },
+    { accountId: randomUUID(), displayName: "Jamie" },
+    { accountId: randomUUID(), displayName: "Alex Kim" },
+    { accountId: randomUUID(), displayName: " alex  kim " },
+  ];
+  expect(matchingDirectedRecipients(entries, " ＡＬＥＸ ").map(row => row.displayName))
+    .toEqual(["Alex", "Alex Lee", "Anne Alex"]);
+  expect(matchingDirectedRecipients(entries, " ")).toEqual([]);
 });

@@ -8,6 +8,12 @@ export const devTripInvitationHost = devTripInvitation.host;
 export const devTripInvitationOrigin = `https://${devTripInvitationHost}`;
 export const tripInvitationAssociationPath = "/.well-known/apple-app-site-association";
 
+// Routing hint only. The owning Backend validates the bearer and exact invitation type.
+const targetedToken = /^tml1_([a-f0-9]{64})$/;
+export function targetedMemberLinkToken(token: string) {
+  return targetedToken.exec(token)?.[1];
+}
+
 export function isDevTripInvitationEnvironment(baseUrl: string | undefined, transport: string | undefined) {
   return transport === "dev" &&
     (baseUrl === devTripInvitationOrigin || baseUrl === `${devTripInvitationOrigin}/`);

@@ -6,6 +6,7 @@ import { Children, isValidElement, type ReactNode, type ReactElement } from "rea
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { TripScreen } from "./TripScreen";
 import { DayFeed } from "./DayFeed";
+import { DayReadSkeleton } from "./DayReadSkeleton";
 import { DayFeedCalendarSheet } from "./DayFeedCalendarSheet";
 import { DayFeedIntroduction } from "./DayFeedShell";
 import { JourneySnapshotWidget } from "./JourneySnapshotWidget";
@@ -1305,13 +1306,18 @@ it("historical accepted Day keeps the original localized disclosure", async () =
   expect(JSON.stringify(feed.presentation.header)).toContain("dayFeed.historical");
 });
 
-it("keeps unresolved Day entry in its loading shell rather than the legacy Today/Home fallback", () => {
+it("shows the Day Feed skeleton on the first paint and swaps it for the loaded itinerary", async () => {
   state.routeMode = "day";
   const node = render();
   expect(find(node, "ScrollView")).toBeNull();
   expect(find(node, LocalTripWorkspace)).toBeNull();
-  expect(find(node, "ThemedText").children).toBe("dayFeed.loading");
+  expect(find(node, DayReadSkeleton)).toEqual({ layout: "feed" });
+  expect(find(node, DayFeed)).toBeNull();
   expect(state.params).not.toHaveBeenCalled();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const ready = render();
+  expect(find(ready, DayReadSkeleton)).toBeNull();
+  expect(find(ready, DayFeed)).not.toBeNull();
 });
 
 it("keeps Trip title until the textual introduction scrolls off, then shows the visible date range", async () => {

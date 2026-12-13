@@ -40,9 +40,15 @@ export function DirectedInviteScreen({
   controller,
   copy,
   onShareTripLink,
+  query,
+  aliases,
+  suppressEmpty,
 }: {
   controller: ReturnType<typeof createDirectedInviteController>;
   onShareTripLink?(): void;
+  query?: string;
+  aliases?: ReadonlyMap<string, number>;
+  suppressEmpty?: boolean;
   copy: DirectedInviteCopy & StatusCopy;
 }) {
   const styles = useThemedStyles(createStyles);
@@ -58,8 +64,9 @@ export function DirectedInviteScreen({
   );
   useControllerLifetime(controller);
   if (generation !== controller.context.generation) return null;
+  const FeedbackContainer = query === undefined ? UiSection : View;
   return (
-    <View style={styles.screen}>
+    <View style={query === undefined ? styles.screen : undefined}>
       {state.recipients && state.phase !== "LOADING" ? (
         <DirectedInviteRecipientsContent
           context={controller.context}
@@ -68,6 +75,10 @@ export function DirectedInviteScreen({
           state={state.phase}
           copy={copy}
           onShareTripLink={onShareTripLink}
+          query={query}
+          aliases={aliases}
+          suppressEmpty={suppressEmpty}
+          embedded={query !== undefined}
           onSelect={(id) => {
             void controller.select(id);
           }}
@@ -79,10 +90,12 @@ export function DirectedInviteScreen({
           }}
         />
       ) : (
-        <UiSection>
+        <FeedbackContainer>
           <UiText>
             {state.phase === "LOADING"
-              ? copy.loading
+              ? query?.trim() === ""
+                ? ""
+                : copy.loading
               : state.phase === "ISSUED"
                 ? copy.pending
                 : state.phase === "UNKNOWN"
@@ -97,7 +110,7 @@ export function DirectedInviteScreen({
               }}
             />
           ) : null}
-        </UiSection>
+        </FeedbackContainer>
       )}
       {state.phase === "UNAVAILABLE" ? (
         <UiButton

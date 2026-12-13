@@ -429,13 +429,20 @@ const createStyles = (colors: UiColors) =>
       borderColor: colors.disabled, borderRadius: visual.radius.pill, minHeight: loginRowHeight,
       paddingEnd: visual.space.row,
     },
-    emailInputSlot: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center" },
+    emailInputSlot: {
+      flex: 1,
+      minWidth: 0,
+      alignSelf: "stretch",
+      justifyContent: "center",
+      paddingVertical: visual.space.heading,
+    },
     emailInput: {
-      // iOS positions multiline text at its top inset. Center the measured input in the pill.
+      // Center the native text block in the pill and let a long address grow the row.
       fontSize: providerTitleSize,
       minHeight: 0,
       paddingHorizontal: visual.space.page,
-      paddingVertical: visual.space.heading,
+      paddingVertical: 0,
+      textAlignVertical: "center",
       backgroundColor: colors.transparent,
     },
     inlineEmailField: { flexDirection: "row", alignItems: "center" },

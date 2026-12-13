@@ -184,3 +184,26 @@ it("reads the exact retained invitation before sign-in without confirming or cla
   await expect(intake.readPreview(ref.requestId, preview)).rejects.toThrow();
   expect(preview).toHaveBeenCalledOnce();
 });
+
+it("retains the same targeted acceptance across restart without exposing its bearer or falling through to general review", async () => {
+  const f = await fixture(), intake = f.open();
+  const secret = "b".repeat(64);
+  const ref = await intake.capture({ ...f.input, token: `tml1_${secret}` });
+  const personId = randomUUID();
+  const submit = vi.fn(async () => { throw Error("UNKNOWN"); });
+  expect(await intake.continuationReference()).toEqual({ reference: ref, requiresAccountConfirmation: true, targeted: true, targetedPersonId: undefined });
+  await expect(intake.acceptTargeted(f.context, ref.requestId, personId, submit)).rejects.toThrow("EXPLICIT_ACCOUNT_REQUIRED");
+  await intake.confirmAccount(f.context, ref.requestId);
+  await expect(intake.verify(f.context, ref)).rejects.toThrow("TARGET_CHANGED");
+  expect(f.verify).not.toHaveBeenCalled();
+  await expect(intake.acceptTargeted(f.context, ref.requestId, personId, submit)).rejects.toThrow("UNKNOWN");
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ inviteId: ref.inviteId, operationId: ref.requestId, token: secret, personId });
+  const restored = f.open();
+  const continuation = await restored.continuationReference();
+  expect(continuation?.targetedPersonId).toBe(personId);
+  expect(JSON.stringify(continuation)).not.toContain(secret);
+  await expect(restored.acceptTargeted(f.context, ref.requestId, randomUUID(), submit)).rejects.toThrow("TARGET_CHANGED");
+  await expect(restored.cancel(f.context, ref.requestId)).rejects.toThrow("TARGET_CHANGED");
+  await restored.finishTargeted(f.context, ref.requestId, personId);
+  expect(await restored.continuationReference()).toBeNull();
+});

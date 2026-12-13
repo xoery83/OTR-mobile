@@ -1,3 +1,5 @@
+import { ImmersiveParticipantsCard } from "./ImmersiveParticipantsCard";
+import { ReadFactTag } from "./ReadFactTag";
 import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCard";
 import { ImmersiveActions } from "./ImmersiveActions";
@@ -75,22 +77,6 @@ export type P1MoveInteraction = {
   wrapRow(key: string, date: string, content: ReactNode): ReactNode;
   wrapClock(key: string, date: string, minute: number, content: ReactNode): ReactNode;
 };
-export function ReadFactTag({ label, onPress }: { label: string; onPress?: () => void }) {
-  const styles = useThemedStyles(createStyles);
-  const tag = <Text style={styles.tag}>{label}</Text>;
-  return onPress ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={styles.tagTarget}
-      onPress={onPress}
-    >
-      {tag}
-    </Pressable>
-  ) : (
-    tag
-  );
-}
 export function P1Row({
   event: sourceEvent,
   display,
@@ -347,9 +333,10 @@ export function P1Row({
             </ImmersiveSectionBody>
           </ImmersiveSectionCard>
           {people ? (
-            <ImmersiveSectionCard title={t("tripCreate.planParticipants")} onPress={sharedSections ? activeActions?.participants : undefined}>
-              <ReadFactTag label={people} onPress={sharedSections ? undefined : activeActions?.participants} />
-            </ImmersiveSectionCard>
+            <ImmersiveParticipantsCard
+              participation={participation}
+              onPress={activeActions?.participants}
+            />
           ) : null}
           {facts?.note?.trim() ? (
             <ImmersiveSectionCard title={t("fidelity.note")}>
@@ -531,17 +518,6 @@ const createStyles = (c: UiColors) =>
     meta: { ...visual.type.feedNote, color: c.textSecondary },
     focusBody: { paddingHorizontal: 11 },
     tags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
-    tag: {
-      ...visual.type.feedTag,
-      color: c.accent,
-      backgroundColor: c.selected,
-      paddingVertical: 4,
-      paddingHorizontal: 9,
-      borderRadius: visual.radius.pill,
-      overflow: "hidden",
-      alignSelf: "flex-start",
-    },
-    tagTarget: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
     note: {
       ...visual.type.feedNote,
       fontStyle: "italic",

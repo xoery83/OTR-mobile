@@ -520,7 +520,7 @@ export function WindowedDayList<T>({
         key: includeTripHeader && header != null ? dayFeedTripHeaderKey : row.key,
         date: row.date,
         within: 0,
-      });
+      }, true);
     },
     scrollBy(delta) {
       if (!Number.isFinite(delta) || pending.current || !list.current) return false;

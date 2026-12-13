@@ -15,7 +15,7 @@ import { localStayPresentation, localStayMapTargets } from "./localStayPresentat
 import type { BookingContext } from "./bookingReadPresentation";
 import { P1Row, type P1MoveInteraction } from "./P1Row";
 import { localP1Presentation } from "./localP1Presentation";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DayFeedPresentation } from "./DayFeed";
 import type { DayEntry, DayReading } from "./TripViewContext";
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
@@ -66,18 +66,23 @@ export function LocalManualDayFeed({
   const styles = useThemedStyles(createStyles);
   const list = useRef<DayListHandle>(null);
   const [p1Focus, setP1Focus] = useState<string | null>(null);
-  const calendar = dates?.length ? [...new Set([...dates, date])].sort() : [date];
-  const summaries = calendar.map((day) =>
-    summarizeDay(
-      { date: day, timed: [], nonComparable: [] },
-      localDayDisplayOrder(read.rows(day)),
-    ),
+  const calendar = useMemo(
+    () => (dates?.length ? [...new Set([...dates, date])].sort() : [date]),
+    [date, dates],
   );
-  const summariesKey = JSON.stringify(summaries);
+  const sections = useMemo(
+    () => calendar.map((day) => ({ day, items: localDayDisplayOrder(read.rows(day)) })),
+    [calendar, read],
+  );
+  const summaries = useMemo(
+    () => sections.map(({ day, items }) =>
+      summarizeDay({ date: day, timed: [], nonComparable: [] }, items)),
+    [sections],
+  );
   const reportSummaries = presentation?.onSummaries;
   useLayoutEffect(() => {
-    reportSummaries?.(JSON.parse(summariesKey));
-  }, [summariesKey, reportSummaries]);
+    reportSummaries?.(summaries);
+  }, [summaries, reportSummaries]);
   const initialAnchor = dayFeedEntryAnchor(
     entry, date, presentation?.header != null ? calendar[0] : undefined,
   );
@@ -93,8 +98,7 @@ export function LocalManualDayFeed({
       });
   }, [initialKey, initialDate, initialWithin, entry?.revision]);
   const rows: DayWindowRow<() => React.ReactNode>[] = [];
-  for (const day of calendar) {
-    const items = localDayDisplayOrder(read.rows(day));
+  for (const { day, items } of sections) {
     rows.push({
       key: `day:${day}`,
       isDayHeader: true,

@@ -6,7 +6,7 @@ import {
   bookingReadStyles,
 } from "./BookingReadUi";
 import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
-import { ReadFactTag } from "./P1Row";
+import { ReadFactTag } from "./ReadFactTag";
 import { formatDayFeedVisibleDates } from "./DayFeedShell";
 import { PendingSyncDot } from "./PendingSyncDot";
 import { ImmersiveActions } from "./ImmersiveActions";

@@ -65,6 +65,7 @@ export function startDevBackend(
     | "claimResolutionPort"
     | "claimOriginPort"
     | "generalInvitePort"
+    | "targetedMemberLinkPort"
     | "tripInvitationPreviewReader"
     | "directedInviteReadPort"
     | "selfTripNicknamePort"
@@ -151,6 +152,7 @@ export function startDevBackend(
     claimResolutionPort: startOptions.claimResolutionPort,
     claimOriginPort: startOptions.claimOriginPort,
     generalInvitePort: startOptions.generalInvitePort,
+    targetedMemberLinkPort: startOptions.targetedMemberLinkPort,
     tripInvitationPreviewReader: startOptions.tripInvitationPreviewReader,
     directedInviteReadPort: startOptions.directedInviteReadPort,
     selfTripNicknamePort: startOptions.selfTripNicknamePort,
@@ -207,7 +209,7 @@ export function startDevBackend(
         incomingUrl.pathname === tripInvitationBrandPath ||
         incomingUrl.pathname === tripInvitationAssociationPath;
       const invitationPreview = incomingUrl.pathname === tripInvitationPreviewPath;
-      const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
+      const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:targeted-member-link|claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);
       const v3File = incoming.method === "PUT" && !!v3?.[2];
       const aiFormPost = incoming.method === "POST" && aiFormPath.test(incomingUrl.pathname);

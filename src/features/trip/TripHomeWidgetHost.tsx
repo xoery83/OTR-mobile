@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { UiChoiceChip } from "@/ui/forms";
 import { formatUiNumber, t } from "@/ui/locale";
@@ -21,7 +21,7 @@ export type TripHomeWidget = Readonly<{
 export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly TripHomeWidget[] }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const { fontScale } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const [storedOrder, setStoredOrder] = useState(ranked.map(widget => widget.id));
   const [selectedId, setSelectedId] = useState<string | null>(ranked[0]?.id ?? null);
   const { order, selected: currentId } = reconcileTripHomeWidgets(storedOrder, selectedId, ranked.map(widget => widget.id));
@@ -34,9 +34,22 @@ export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly Trip
     Record<string, { width: number; fontScale: number; height: number }>
   >({});
   const scroll = useRef<ScrollView>(null);
-  useEffect(() => {
-    if (width) scroll.current?.scrollTo({ x: index * width, animated: false });
-  }, [index, width]);
+  const position = useRef<{ width: number; index: number } | null>(null);
+  const moveToPage = useCallback((nextIndex: number) => {
+    const view = scroll.current;
+    if (!width || !view) return;
+
+    const previous = position.current;
+    if (previous?.width === width && previous.index === nextIndex) return;
+
+    view.scrollTo({ x: nextIndex * width, animated: false });
+    position.current = { width, index: nextIndex };
+  }, [width]);
+  const hasPager = widgets.length > 1;
+  useLayoutEffect(() => {
+    if (hasPager) moveToPage(index);
+    else position.current = null;
+  }, [hasPager, index, moveToPage]);
   if (!widgets.length) return null;
   if (widgets.length === 1) return <View style={styles.page}>{widgets[0].content}</View>;
   const measured = currentId ? sizes[currentId] : undefined;
@@ -52,7 +65,7 @@ export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly Trip
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tags}
       >
-        {widgets.map((widget) => (
+        {widgets.map((widget, at) => (
           <UiChoiceChip
             compact
             key={widget.id}
@@ -61,6 +74,7 @@ export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly Trip
               : widget.title}
             selected={widget.id === currentId}
             onPress={() => {
+              moveToPage(at);
               setSelectedId(widget.id);
             }}
           />
@@ -84,6 +98,7 @@ export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly Trip
               Math.round(event.nativeEvent.contentOffset.x / width),
             ),
           );
+          position.current = { width, index: at };
           setSelectedId(widgets[at].id);
         }}
       >
@@ -94,7 +109,7 @@ export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly Trip
             importantForAccessibility={
               widget.id === currentId ? "auto" : "no-hide-descendants"
             }
-            style={[styles.page, { width }]}
+            style={[styles.page, { width: width || (widget.id === currentId ? windowWidth : 0) }]}
             onLayout={(event) => {
               if (!width) return;
               const height = Math.ceil(event.nativeEvent.layout.height);
@@ -107,7 +122,7 @@ export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly Trip
               );
             }}
           >
-            {widget.content}
+            {width > 0 || widget.id === currentId ? widget.content : null}
           </View>
         ))}
       </ScrollView>

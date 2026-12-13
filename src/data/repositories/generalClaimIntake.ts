@@ -5,6 +5,7 @@ import { createUuid } from "@/domain/localId";
 import type { SecureSessionStorage } from "@/data/auth/authSessionRepository";
 import { assertAccountRequestContext, withAccountApplyGate, type AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { claimOriginVerificationInputSchema, claimOriginVerificationSchema } from "@/data/api/claimOriginContracts";
+import { targetedMemberLinkToken } from "@/domain/trip/tripInvitationLink";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 
 const reference = z.strictObject({ tripId: coreUuid, inviteId: coreUuid, requestId: coreUuid });
@@ -14,6 +15,7 @@ const retained = source.extend({
   requestId: coreUuid,
   accountId: coreUuid.nullable(),
   originVerificationStarted: z.boolean().optional(),
+  targetedPersonId: coreUuid.optional(),
 });
 const key = "otr.general-claim-intake.v1";
 type Reference = z.infer<typeof reference>;
@@ -61,10 +63,12 @@ export function createGeneralClaimIntake(
       return withAccountApplyGate(async () => {
         const saved = await read();
         if (!saved) return null;
-        if (saved.accountId === null) return { reference: ref(saved), requiresAccountConfirmation: true };
+        const targeted = targetedMemberLinkToken(saved.token);
+        const details = targeted ? { targeted: true as const, targetedPersonId: saved.targetedPersonId } : {};
+        if (saved.accountId === null) return { reference: ref(saved), requiresAccountConfirmation: true, ...details };
         try { await assertAccountRequestContext({ accountId: saved.accountId, tripId: saved.tripId, generation }, account); }
         catch { return null; }
-        return { reference: ref(saved), requiresAccountConfirmation: false };
+        return { reference: ref(saved), requiresAccountConfirmation: false, ...details };
       });
     },
     async readPreview<T>(requestId: string, preview: (value: z.infer<typeof source>) => Promise<T>) {
@@ -114,6 +118,21 @@ export function createGeneralClaimIntake(
         return ref(saved);
       });
     },
+    async acceptTargeted<T>(context: AccountRequestContext, requestId: string, personId: string,
+      submit: (input: { inviteId: string; personId: string; operationId: string; token: string }) => Promise<T>,
+    ) {
+      const scope = Object.freeze({ ...context });
+      const input = await scoped(scope, async current => {
+        const value = await bound(current);
+        const token = targetedMemberLinkToken(value.token);
+        if (!token || value.requestId !== requestId || !coreUuid.safeParse(personId).success ||
+            (value.targetedPersonId && value.targetedPersonId !== personId))
+          throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+        await write({ ...value, targetedPersonId: personId });
+        return { token, inviteId: value.inviteId, personId, operationId: requestId };
+      });
+      return submit(input);
+    },
     // Only for callers already holding the Account apply gate.
     async assertRequestWithinGate(scope: AccountRequestContext, requestId: string) {
       if ((await bound(scope)).requestId !== requestId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
@@ -123,7 +142,7 @@ export function createGeneralClaimIntake(
       const scope = Object.freeze({ ...context });
       const saved = await scoped(scope, async current => {
         const value = await bound(current);
-        if (value.inviteId !== original.inviteId || value.requestId !== original.requestId)
+        if (targetedMemberLinkToken(value.token) || value.inviteId !== original.inviteId || value.requestId !== original.requestId)
           throw Error("GENERAL_INTAKE_TARGET_CHANGED");
         // Older bound records cannot prove that verification was never attempted.
         if (value.originVerificationStarted !== false) return null;
@@ -149,9 +168,18 @@ export function createGeneralClaimIntake(
       checkWithinGate?: (scope: AccountRequestContext) => Promise<void>) {
       coreUuid.parse(requestId);
       return scoped(context, async scope => {
-        if ((await bound(scope)).requestId !== requestId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+        const saved = await bound(scope);
+        if (saved.requestId !== requestId || saved.targetedPersonId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
         await checkWithinGate?.(scope);
         await assertAccountRequestContext(scope, account);
+        await remove();
+      });
+    },
+    finishTargeted(context: AccountRequestContext, requestId: string, personId: string) {
+      return scoped(context, async scope => {
+        const saved = await bound(scope);
+        if (!targetedMemberLinkToken(saved.token) || saved.requestId !== requestId || saved.targetedPersonId !== personId)
+          throw Error("GENERAL_INTAKE_TARGET_CHANGED");
         await remove();
       });
     },

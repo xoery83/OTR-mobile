@@ -53,7 +53,7 @@ export function invitationPageScript(
           !uuid.test(params.get("inviteId") ?? "") || !params.get("token")) return null;
     }
     const original = appOrigin + appPath + "#" + params.toString();
-    return { original, verification: verification ?? original };
+    return { original, verification: verification ?? original, targeted: /^tml1_[a-f0-9]{64}$/.test(params.get("token")) };
   }
 
   function setText(id, value) {
@@ -69,7 +69,7 @@ export function invitationPageScript(
     byId("language").textContent = words.toggle;
     for (const element of document.querySelectorAll("[data-copy]")) element.textContent = words[element.dataset.copy];
     const showCard = state === "valid" && summary;
-    const usable = state === "valid" || state === "temporary";
+    const usable = state === "valid" || state === "temporary" || state === "targeted";
     heading.textContent = showCard && summary.issuerName ? words.issuer.replace("{name}", summary.issuerName) : words.title;
     status.textContent = state === "valid" ? "" : words[state] +
       (state === "expired" || state === "unavailable" ? " " + words.help : "");
@@ -123,7 +123,7 @@ export function invitationPageScript(
   let activeRead;
   byId("copy").addEventListener("click", async () => {
     const link = existing;
-    if (!link || (state !== "valid" && state !== "temporary")) return;
+    if (!link || (state !== "valid" && state !== "temporary" && state !== "targeted")) return;
     try {
       await navigator.clipboard.writeText(link.original);
       if (existing === link) copyState = "copied";
@@ -140,6 +140,8 @@ export function invitationPageScript(
     try { existing = links(); } catch { existing = null; }
     if (!existing) { state = "unavailable"; paint(); return; }
     accept.href = openPasteRoute ? "otrmobile://" + appPath : existing.original;
+    // Targeted links disclose no preview before sign-in. Leave verification to the App.
+    if (existing.targeted) { state = "targeted"; paint(); return; }
     state = "loading";
     paint();
     const read = new AbortController();

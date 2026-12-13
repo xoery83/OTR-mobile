@@ -114,6 +114,7 @@ it("reuses true consumption shares, keeps excluded Spending and original currenc
   const f = fixture();
   f.expense("a", "2026-10-10");
   f.expense("b", "2026-10-11", "RATE_REQUIRED", "transport");
+  f.expense("c", "2026-10-09", "ACCEPTED", "food");
   f.expense(
     "private",
     "2026-10-14",
@@ -123,12 +124,12 @@ it("reuses true consumption shares, keeps excluded Spending and original currenc
     "PENDING_CREATE",
   );
   const result = (await f.repository.read("trip"))!;
-  expect(result.group.totalMinor).toBe(2000);
-  expect(result.mine.totalMinor).toBe(800); // mine did not pay this expense.
-  expect(result.expenseCount).toBe(2);
+  expect(result.group.totalMinor).toBe(4000);
+  expect(result.mine.totalMinor).toBe(1600); // mine did not pay these expenses.
+  expect(result.expenseCount).toBe(3);
   expect(result.categories).toEqual([
-    { category: "food", count: 1 },
-    { category: "transport", count: 1 },
+    { category: "food", count: 2, totalMinor: 4000 },
+    { category: "transport", count: 1, totalMinor: null },
   ]);
   expect(result.group.unresolvedRateCount).toBe(1);
   expect(result.recent[0]).toMatchObject({

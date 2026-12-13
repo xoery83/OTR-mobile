@@ -33,9 +33,14 @@ export function localP1Presentation(item: Item, occurrence: "START" | "END" = "S
   );
   const participation: P1ReadFacts["participation"] =
     mode === "WHOLE_GROUP" || mode === "SELF"
-      ? { mode }
+      ? {
+          mode,
+          ...(mode === "SELF" && typeof item.participation.selfPersonId === "string"
+            ? { selfPersonId: item.participation.selfPersonId, tripId: item.tripId }
+            : {}),
+        }
       : mode === "SELECTED_MEMBERS" && personIds.length
-        ? { mode, personIds }
+        ? { mode, personIds, tripId: item.tripId }
         : undefined;
   const display: P1RowDisplay = {
     id: item.itemId,

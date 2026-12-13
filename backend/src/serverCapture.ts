@@ -230,6 +230,7 @@ async function main() {
         ? { memberClaimPort: trip.memberClaimPort }
         : {}),
       ...(trip && "claimResolutionPort" in trip ? { claimResolutionPort: trip.claimResolutionPort } : {}),
+      ...(trip && "targetedMemberLinkPort" in trip ? { targetedMemberLinkPort: trip.targetedMemberLinkPort } : {}),
       ...(trip && "claimOriginPort" in trip ? { claimOriginPort: trip.claimOriginPort } : {}),
       ...(trip && "generalInvitePort" in trip ? { generalInvitePort: trip.generalInvitePort } : {}),
       ...(trip && "tripInvitationPreviewReader" in trip ? { tripInvitationPreviewReader: trip.tripInvitationPreviewReader } : {}),

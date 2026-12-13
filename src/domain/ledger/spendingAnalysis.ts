@@ -6,6 +6,7 @@ export type AnalysisExpense = {
   title: string;
   category: string;
   occurredAt: string;
+  economicDate?: string | null;
   updatedAt: string;
   createdAt?: string;
   payerMemberId: string;

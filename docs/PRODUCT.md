@@ -601,3 +601,17 @@ and historical references. Active itinerary or Claim relationships can require
 resolution before deletion. Removing a connected member uses the existing Owner
 access revocation. The Trip invitation link and the Members widget's direct Invite
 shortcut remain available to authorized users.
+
+### Targeted member invitation
+
+A targeted invitation starts from an existing unlinked Trip Person. The page
+shows the locally qualified Person and Trip, existing targeted link actions,
+and matching known co-travel Accounts. Global discovery requires an explicit
+Account discovery policy and an authorized directory reader. The known
+co-travel reader exposes labels from eligible shared rosters.
+
+Existing registered-account invitations and their links remain bound to their
+intended Account. Issuing a shareable claim capability for an unspecified
+recipient requires a server-side origin for the exact Trip and Person,
+expiration, revocation and atomic single-use binding. The current general
+Trip link continues to use its existing approval flow.

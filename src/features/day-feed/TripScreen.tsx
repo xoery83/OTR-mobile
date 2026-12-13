@@ -27,6 +27,7 @@ import {
 import { dayFeedCalendarBounds, DayFeedCalendarSheet } from "./DayFeedCalendarSheet";
 import { hostedDayCalendarEnabled } from "./dayCalendarHandoff";
 import { hostedTripCreateEnabled, openHostedTripCreate } from "./hostedTripCreate";
+import { DayReadSkeleton } from "./DayReadSkeleton";
 import type { DayListHandle } from "./WindowedDayList";
 import type { DaySummary } from "./dayFeedWindow";
 import {
@@ -192,6 +193,14 @@ export function TripScreen({
     />
   );
 }
+function useDayInsertionCallback(openInsertion: ReturnType<typeof useHostedDayInsertion>) {
+  const latest = useRef(openInsertion);
+  useLayoutEffect(() => { latest.current = openInsertion; }, [openInsertion]);
+  return useCallback((suggestion: Parameters<typeof openInsertion>[0]) => {
+    latest.current(suggestion);
+  }, []);
+}
+
 function TripContent({
   today = false,
   sectionDay = false,
@@ -407,8 +416,8 @@ function TripContent({
   const localChecked = workspaceKind !== null;
   const knownWorkspaceTrip = workspaceKind === "LOCAL" || workspaceKind === "CACHED";
   const hideHomePrelude = !today && home && knownWorkspaceTrip;
-  const workingViewTripId = view?.tripId;
-  const workingViewGeneration = view?.generation;
+  const workingView = useRef(view);
+  useLayoutEffect(() => { workingView.current = view; }, [view]);
   const openCalendar = useCallback(() => {
     if (generation !== getAccountGeneration()) return;
     if (hostedDayCalendarEnabled) {
@@ -418,6 +427,11 @@ function TripContent({
     }
     setCalendarVisible(true);
   }, [generation, requested]);
+  const foregroundAccount = useRef<{
+    tripId: string;
+    generation: number;
+    accountId: string;
+  } | null>(null);
   const load = useCallback(async () => {
     const captured = getAccountGeneration(),
       ticket = ++request.current;
@@ -478,9 +492,15 @@ function TripContent({
           result.scope.generation === captured
         ) {
           confirmTripAccess(requested, captured);
-          if (workingViewTripId !== requested || workingViewGeneration !== captured)
+          if (workingView.current?.tripId !== requested || workingView.current.generation !== captured)
             switchTrip(requested, captured);
         }
+        // Keep the focused Sync subscriber current without restarting its local read.
+        foregroundAccount.current = {
+          tripId: requested,
+          generation: captured,
+          accountId: result.scope.accountId,
+        };
         // The qualified Day read must not wait for the optional Home summary.
         setTrip(result);
         setAccessLoss(null);
@@ -554,8 +574,6 @@ function TripContent({
   }, [
     requested,
     today,
-    workingViewTripId,
-    workingViewGeneration,
     switchTrip,
     retireTrip,
     confirmTripAccess,
@@ -604,8 +622,9 @@ function TripContent({
             setRevision((value) => value + 1);
             void load();
           };
-          if (foregroundAccountId) {
-            if (event.accountId === foregroundAccountId) refresh();
+          const account = foregroundAccount.current;
+          if (account?.tripId === requested && account.generation === generation) {
+            if (event.accountId === account.accountId) refresh();
           } else {
             void readLocalTripPrincipal().then((principal) => {
               if (principal?.kind === "ACCOUNT" && principal.accountId === event.accountId) refresh();
@@ -619,7 +638,7 @@ function TripContent({
         request.current += 1;
         sub.remove();
       };
-    }, [load, generation, foregroundAccountId, requested]),
+    }, [load, generation, requested]),
   );
   const open = (id: string) => {
     if (generation !== getAccountGeneration()) return;
@@ -1568,7 +1587,7 @@ function TripContent({
   const snapshotDates = projectedCalendarDates ?? currentCalendarSnapshot?.candidateDays;
   const firstKnownDate =
     snapshotDates?.[0] ?? calendarFacts?.startDate ?? calendarFacts?.endDate;
-  const dateChoices =
+  const dateChoices = useMemo(() => (
     snapshotDates && firstKnownDate
       ? wholeTripCalendarDates(calendarFacts, snapshotDates, firstKnownDate)
       : [
@@ -1588,7 +1607,8 @@ function TripContent({
               ].filter((date): date is string => !!date);
             }) ?? [],
           ),
-        ].sort();
+        ].sort()
+  ), [calendarFacts, firstKnownDate, snapshotDates, visibleTrip?.localManual]);
   const firstItemDate = String(dateChoices[0] ?? "");
   const routeDate = value(params.date);
   const chooseDay = useCallback(
@@ -1603,10 +1623,17 @@ function TripContent({
     },
     [view, resumeView, requested, generation, routeDate, zone, firstItemDate, enterDay],
   );
-  const calendarDates =
-    dayContext && (snapshotDates || dayFacts)
-      ? wholeTripCalendarDates(calendarFacts, snapshotDates ?? dateChoices, dayContext.date)
-      : undefined;
+  const activeDayDate = String(dayContext?.date ?? "");
+  const calendarDates = useMemo(
+    () => activeDayDate && (snapshotDates || dayFacts)
+      ? wholeTripCalendarDates(calendarFacts, snapshotDates ?? dateChoices, activeDayDate)
+      : undefined,
+    [activeDayDate, calendarFacts, dateChoices, dayFacts, snapshotDates],
+  );
+  const dayFeedDates = useMemo(
+    () => calendarDates ?? (activeDayDate ? [activeDayDate] : undefined),
+    [activeDayDate, calendarDates],
+  );
   const displayClock = useMinuteClock(dayContext?.zone ?? null);
   const appearanceToday = dayFeedAppearanceDate(
     displayClock.instant,
@@ -1834,7 +1861,7 @@ function TripContent({
         </Text>
       ) : null}
       {!isMyTrips && !hideHomePrelude && status === "LOADING" ? (
-        <Text style={styles.meta}>{t("dayFeed.loading")}</Text>
+        <DayReadSkeleton compact />
       ) : null}
       {!hideHomePrelude &&
       status === "UNAVAILABLE" &&
@@ -1887,6 +1914,47 @@ function TripContent({
       )}
     </ScrollView>
   );
+  const insertDayItem = useDayInsertionCallback(openInsertion);
+  const dayProjection = visibleTrip?.observed?.projection;
+  const hasDayContext = Boolean(dayContext);
+  const dayZone = String(dayContext?.zone ?? "");
+  const rendererInstant = String(displayClock.instant);
+  const insertionToday = appearanceToday === null ? null : String(appearanceToday);
+  const dayRenderer = useMemo(() => {
+    if (dayProjection?.version !== 2 || !hasDayContext) return undefined;
+    const context = !dayZone
+      ? { zone: null, viewMode: "FLOATING" as const }
+      : dayZone;
+    const insert = (itemId: string, role: string, day: string, side: "BEFORE" | "AFTER") => {
+      const suggestion = localInsertionTime(
+        {
+          items: dayProjection.items,
+          rows: (date) => dayProjection.query(date, context).coreRows ?? [],
+        },
+        itemId, role, day, side,
+      );
+      insertDayItem({ date: suggestion.startDate, startTime: suggestion.startTime });
+    };
+    return createCoreExperienceRenderer(dayProjection, {
+      instant: rendererInstant,
+      insertionToday,
+      onOpenFlight: (itemId) =>
+        router.push({ pathname: "/p2-detail", params: { tripId: requested, itemId } }),
+      onOpenActivity: (itemId, occurrence, date) =>
+        router.push({ pathname: "/p6-detail", params: { tripId: requested, itemId, occurrence, date } }),
+      onOpenTransport: (itemId, occurrence, date) =>
+        router.push({ pathname: "/p5-detail", params: { tripId: requested, itemId, occurrence, date } }),
+      onOpenRental: (itemId, occurrence, date) =>
+        router.push({ pathname: "/p4-detail", params: { tripId: requested, itemId, occurrence, date } }),
+      onOpenStay: (itemId, occurrence, date) =>
+        router.push({ pathname: "/p3-detail", params: { tripId: requested, itemId, occurrence, date } }),
+      onInsertActivity: insert,
+      onInsertTransport: insert,
+      onInsertRental: insert,
+      onInsertStay: insert,
+      onInsert: (itemId, side, date) => insert(itemId, "START", date, side),
+    });
+  }, [dayProjection, dayZone, hasDayContext, insertDayItem, insertionToday, rendererInstant, requested]);
   const dayContent =
     visibleTrip && dayContext && (visibleTrip.localManual || visibleTrip.observed) ? (
       <>
@@ -2090,7 +2158,7 @@ function TripContent({
               });
             }}
             date={dayContext.date}
-            dates={calendarDates ?? [dayContext.date]}
+            dates={dayFeedDates}
             zone={dayContext.zone}
             viewMode={dayContext.viewMode}
             onOpenAcceptedP1={(id, revision) => {
@@ -2099,129 +2167,7 @@ function TripContent({
               });
             }}
             services={visibleTrip.services}
-            renderer={
-              visibleTrip.observed?.projection.version === 2
-                ? createCoreExperienceRenderer(visibleTrip.observed.projection, {
-                    instant: new Date().toISOString(),
-                    insertionToday: appearanceToday,
-                    onOpenFlight: (itemId) =>
-                      router.push({
-                        pathname: "/p2-detail",
-                        params: { tripId: requested, itemId },
-                      }),
-                    onOpenActivity: (itemId, occurrence, date) =>
-                      router.push({
-                        pathname: "/p6-detail",
-                        params: { tripId: requested, itemId, occurrence, date },
-                      }),
-                    onInsertActivity: (itemId, role, date, side) => {
-                      const projection = visibleTrip.observed!.projection;
-                      if (projection.version !== 2) return;
-                      const suggestion = localInsertionTime(
-                        {
-                          items: projection.items,
-                          rows: (day) => projection.query(day, dayContext).coreRows ?? [],
-                        },
-                        itemId,
-                        role,
-                        date,
-                        side,
-                      );
-                      openInsertion({
-                        date: suggestion.startDate,
-                        startTime: suggestion.startTime,
-                      });
-                    },
-                    onOpenTransport: (itemId, occurrence, date) =>
-                      router.push({
-                        pathname: "/p5-detail",
-                        params: { tripId: requested, itemId, occurrence, date },
-                      }),
-                    onInsertTransport: (itemId, role, date, side) => {
-                      const projection = visibleTrip.observed!.projection;
-                      if (projection.version !== 2) return;
-                      const suggestion = localInsertionTime(
-                        {
-                          items: projection.items,
-                          rows: (day) => projection.query(day, dayContext).coreRows ?? [],
-                        },
-                        itemId,
-                        role,
-                        date,
-                        side,
-                      );
-                      openInsertion({
-                        date: suggestion.startDate,
-                        startTime: suggestion.startTime,
-                      });
-                    },
-                    onOpenRental: (itemId, occurrence, date) =>
-                      router.push({
-                        pathname: "/p4-detail",
-                        params: { tripId: requested, itemId, occurrence, date },
-                      }),
-                    onInsertRental: (itemId, role, date, side) => {
-                      const projection = visibleTrip.observed!.projection;
-                      if (projection.version !== 2) return;
-                      const suggestion = localInsertionTime(
-                        {
-                          items: projection.items,
-                          rows: (day) => projection.query(day, dayContext).coreRows ?? [],
-                        },
-                        itemId,
-                        role,
-                        date,
-                        side,
-                      );
-                      openInsertion({
-                        date: suggestion.startDate,
-                        startTime: suggestion.startTime,
-                      });
-                    },
-                    onOpenStay: (itemId, occurrence, date) =>
-                      router.push({
-                        pathname: "/p3-detail",
-                        params: { tripId: requested, itemId, occurrence, date },
-                      }),
-                    onInsertStay: (itemId, role, date, side) => {
-                      const projection = visibleTrip.observed!.projection;
-                      if (projection.version !== 2) return;
-                      const suggestion = localInsertionTime(
-                        {
-                          items: projection.items,
-                          rows: (day) => projection.query(day, dayContext).coreRows ?? [],
-                        },
-                        itemId,
-                        role,
-                        date,
-                        side,
-                      );
-                      openInsertion({
-                        date: suggestion.startDate,
-                        startTime: suggestion.startTime,
-                      });
-                    },
-                    onInsert: (itemId, side, date) => {
-                      const projection = visibleTrip.observed!.projection;
-                      if (projection.version !== 2) return;
-                      const suggestion = localInsertionTime(
-                        {
-                          items: projection.items,
-                          rows: (day) => projection.query(day, dayContext).coreRows ?? [],
-                        },
-                        itemId,
-                        "START",
-                        date,
-                        side,
-                      );
-                      openInsertion({
-                        date: suggestion.startDate,
-                        startTime: suggestion.startTime,
-                      });
-                    },
-                  })
-                : undefined
-            }
+            renderer={dayRenderer}
           />
           </GestureDetector>
           {readingOnly && !moveActive && dayTitle ? (
@@ -2279,23 +2225,18 @@ function TripContent({
       </>
     ) : null;
   // A confirmed denial also retires retained Home and editor UI for this scope.
-  if (accessRevoked || (dayActive && !visibleTrip))
+  if (accessRevoked || (dayActive && !dayContent))
     return (
       <View style={[styles.root, { paddingTop: dayTopInset }]} {...(accessRevoked ? {} : move.touchHandlers)}>
-        <ThemedText
-          accessibilityRole={accessRevoked || status === "UNAVAILABLE" ? "alert" : undefined}
-          style={styles.meta}
-        >
-          {t(accessRevoked || status === "UNAVAILABLE" ? "dayFeed.unavailable" : "dayFeed.loading")}
-        </ThemedText>
-      </View>
-    );
-  if (dayActive && !dayContent)
-    return (
-      <View style={[styles.root, { paddingTop: dayTopInset }]} {...move.touchHandlers}>
-        <ThemedText accessibilityRole="alert" style={styles.meta}>
-          {t("dayFeed.unavailable")}
-        </ThemedText>
+        {!accessRevoked && !visibleTrip && status !== "UNAVAILABLE" ? (
+          <View style={styles.content}>
+            <DayReadSkeleton layout="feed" />
+          </View>
+        ) : (
+          <ThemedText accessibilityRole="alert" style={styles.meta}>
+            {t("dayFeed.unavailable")}
+          </ThemedText>
+        )}
       </View>
     );
   return (

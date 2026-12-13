@@ -151,29 +151,42 @@ export function saveTripReading(
   } catch {
     /* Invalid layout hints never replace the known view date. */
   }
+  const bookmarkView = anchoredDate ? { ...view, date: anchoredDate } : view;
+  const nextReading: DayReading = {
+    offset: Number.isFinite(reading.offset) ? Math.max(0, reading.offset) : 0,
+    focus: reading.focus,
+    ...(reading.anchor &&
+    typeof reading.anchor.key === "string" &&
+    reading.anchor.key.length > 0 &&
+    reading.anchor.key.length <= 512 &&
+    reading.anchor.date === anchoredDate &&
+    Number.isFinite(reading.anchor.within) &&
+    reading.anchor.within >= 0
+      ? { anchor: reading.anchor }
+      : {}),
+    ...(reading.layout === "WHOLE_TRIP"
+      ? { layout: reading.layout, ...(anchoredDate ? { anchoredDate } : {}) }
+      : {}),
+  };
+  const previous = state.bookmarks[view.tripId];
+  if (
+    previous?.view.date === bookmarkView.date &&
+    previous.view.zone === bookmarkView.zone &&
+    previous.view.viewMode === bookmarkView.viewMode &&
+    previous.view.generation === bookmarkView.generation &&
+    previous.reading.offset === nextReading.offset &&
+    previous.reading.focus === nextReading.focus &&
+    previous.reading.layout === nextReading.layout &&
+    previous.reading.anchoredDate === nextReading.anchoredDate &&
+    previous.reading.anchor?.key === nextReading.anchor?.key &&
+    previous.reading.anchor?.date === nextReading.anchor?.date &&
+    previous.reading.anchor?.within === nextReading.anchor?.within
+  ) return state;
   return {
     ...state,
     bookmarks: {
       ...state.bookmarks,
-      [view.tripId]: {
-        view: anchoredDate ? { ...view, date: anchoredDate } : view,
-        reading: {
-          offset: Number.isFinite(reading.offset) ? Math.max(0, reading.offset) : 0,
-          focus: reading.focus,
-          ...(reading.anchor &&
-          typeof reading.anchor.key === "string" &&
-          reading.anchor.key.length > 0 &&
-          reading.anchor.key.length <= 512 &&
-          reading.anchor.date === anchoredDate &&
-          Number.isFinite(reading.anchor.within) &&
-          reading.anchor.within >= 0
-            ? { anchor: reading.anchor }
-            : {}),
-          ...(reading.layout === "WHOLE_TRIP"
-            ? { layout: reading.layout, ...(anchoredDate ? { anchoredDate } : {}) }
-            : {}),
-        },
-      },
+      [view.tripId]: { view: bookmarkView, reading: nextReading },
     },
   };
 }
