@@ -69,10 +69,11 @@ const rowSchema = z.strictObject({
   restricted: z.boolean().optional(),
 });
 export type LedgerOperationRow = z.infer<typeof rowSchema>;
-async function restrictedLedgerReceipts(
+export async function restrictedLedgerReceipts(
   service: SupabaseClient,
   trip: string,
   receiptIds: string[],
+  includeResolutionReceipts = false,
 ): Promise<Set<string>> {
   if (!receiptIds.length) return new Set();
   // A pre-erasure database can serve the original receipts without installing
@@ -86,15 +87,29 @@ async function restrictedLedgerReceipts(
   if (barrier.error || !Array.isArray(barrier.data))
     throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
   if (!barrier.data.length) return new Set();
+  const candidates = new Set(receiptIds);
+  if (includeResolutionReceipts) {
+    const links = await service
+      .from("expense_conflict_outcomes_v2")
+      .select("conflict_id,resolution_key_id", { count: "exact" })
+      .in("conflict_id", receiptIds);
+    if (links.error || !Array.isArray(links.data) || links.count !== links.data.length)
+      throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+    for (const link of links.data) {
+      if (!receiptIds.includes(coreUuid.parse(link.conflict_id)))
+        throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
+      candidates.add(coreUuid.parse(link.resolution_key_id));
+    }
+  }
   const holds = await service
     .from("otr_account_deletion_ledger_receipt_holds")
     .select("receipt_id", { count: "exact" })
     .eq("trip_id", trip)
-    .in("receipt_id", receiptIds);
+    .in("receipt_id", [...candidates]);
   if (holds.error || !Array.isArray(holds.data) || holds.count !== holds.data.length)
     throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
   const heldIds = holds.data.map((hold) => coreUuid.parse(hold.receipt_id));
-  if (heldIds.some((receiptId) => !receiptIds.includes(receiptId)))
+  if (heldIds.some((receiptId) => !candidates.has(receiptId)))
     throw new Error("LEDGER_OPERATION_READ_UNAVAILABLE");
   return new Set(heldIds);
 }

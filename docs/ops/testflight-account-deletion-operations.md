@@ -325,13 +325,22 @@ identity before removing held evidence. Qualify that purge before applying
 the minimum necessary retention period.
 
 Install the hold-aware reader and registry before allowing a retirement.
-The dormant typed-replay SQL checks the two exact server function preimages
-and inserts the receipt hold check after the existing idempotency comparison.
+The dormant Ledger replay SQL pins the exact owner, grants, search path and
+bodies of the typed and legacy functions. It adds the hold lookup after the
+existing idempotency comparison. Legacy creation, mutation, conflict
+recording, conflict resolution replay, valuation and economic-date completion
+return the same restricted-receipt conflict. The public conflict detail checks
+original journal rows and linked v2 resolutions. For a held successful legacy
+resolution or its copied update, the inventory must also hold every matching
+original conflict and its replay copies. An unprovable association stops the
+case. The ordinary sync metadata uses the existing chain digest and operation
+identifiers.
+
 Keep the original definitions for a definition-only rollback before any hold
 exists. With held receipts, block stale readers and writers before rollback.
-Qualify legacy mutation replay, conflict reads and other accounting history
-or export routes before enabling Hosted retirement. Drain pre-change readers
-and writers before activating this path.
+Qualify other accounting history, exports and mutation routes before enabling
+Hosted retirement. Drain pre-change readers and writers before activating
+this path.
 
 ## Qualification and remaining external gates
 

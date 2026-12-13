@@ -10,6 +10,14 @@ const ledger = readFileSync(
   "supabase/migrations/20260911000100_ledger_2_domain.sql",
   "utf8",
 );
+const typedLedger = readFileSync(
+  "supabase/migrations/20260929000100_expense_consistency_v2.sql",
+  "utf8",
+);
+const legacyConflicts = readFileSync(
+  "supabase/migrations/20260912000300_ledger_2_stage_4c_conflicts.sql",
+  "utf8",
+);
 const core = readFileSync(
   "supabase/migrations/20261011000100_trip_core_v2_foundation.sql",
   "utf8",
@@ -97,11 +105,14 @@ it.skipIf(!engine)(
         "expenses",
         "expense_participants",
         "expense_splits",
+        "expense_audit_events",
         "ledger_changes",
         "ledger_idempotency_keys",
       ])
         await db.exec(table(ledger, name));
       await db.exec(table(create, "trip_create_receipts"));
+      await db.exec(table(legacyConflicts, "expense_conflict_resolutions"));
+      await db.exec(table(typedLedger, "expense_conflict_outcomes_v2"));
       for (const name of ["is_trip_member_or_creator", "is_trip_owner_or_admin"]) {
         await db.exec(
           extract(
@@ -501,6 +512,118 @@ it.skipIf(!engine)(
           message: "ACCOUNT_DELETION_LEDGER_HOLD_SCOPE",
         },
       );
+
+      await db.exec("BEGIN");
+      const conflict = account(54),
+        resolution = account(55),
+        copiedUpdate = account(56);
+      await db.query(
+        `
+        INSERT INTO public.ledger_idempotency_keys
+          (id,actor_user_id,journey_id,command_type,idempotency_key,payload_hash,response_status,response_body,completed_at)
+        VALUES
+          ($1,$4,$5,'DELETE_EXPENSE','rejected','original-hash',409,'{}',now()),
+          ($2,$4,$5,'RESOLVE_EXPENSE_CONFLICT','resolution','original-hash',200,$6::jsonb,now()),
+          ($3,$4,$5,'UPDATE_EXPENSE','resolve-' || md5('resolution'),'original-hash',200,$6::jsonb,now())
+      `,
+        [
+          conflict,
+          resolution,
+          copiedUpdate,
+          owner,
+          trip,
+          JSON.stringify({ entity: { id: expense }, revision: 2 }),
+        ],
+      );
+      const legacyScope = {
+        code: "42501",
+        message: "ACCOUNT_DELETION_LEDGER_LEGACY_RESOLUTION_SCOPE",
+      };
+      await db.exec("SAVEPOINT missing_resolution_link");
+      await assert.rejects(
+        perform(request, trip, personLinked, [conflict, resolution, copiedUpdate]),
+        legacyScope,
+      );
+      await db.exec("ROLLBACK TO SAVEPOINT missing_resolution_link");
+      await db.query(
+        `
+        INSERT INTO public.expense_conflict_resolutions(
+          journey_id,expense_id,conflict_id,actor_user_id,resolution,selected_sources,reason,resulting_expense_revision
+        ) VALUES ($1,$2,$3,$4,'EDITED','{}','Synthetic reason',2)
+      `,
+        [trip, expense, conflict, owner],
+      );
+      // An unrelated KEEP_JOURNEY can close at the same revision and actor.
+      const otherConflict = account(57),
+        otherResolution = account(58),
+        audit = account(59);
+      await db.query(
+        `
+        INSERT INTO public.ledger_idempotency_keys
+          (id,actor_user_id,journey_id,command_type,idempotency_key,payload_hash,response_status,response_body,completed_at)
+        VALUES
+          ($1,$3,$4,'DELETE_EXPENSE','other-rejected','other-hash',409,'{}',now()),
+          ($2,$3,$4,'RESOLVE_EXPENSE_CONFLICT','other-resolution','other-hash',200,$5::jsonb,now())
+      `,
+        [
+          otherConflict,
+          otherResolution,
+          owner,
+          trip,
+          JSON.stringify({
+            entity: { id: expense, auditEvents: [{ id: audit }] },
+            revision: 2,
+          }),
+        ],
+      );
+      await db.query(
+        `
+        INSERT INTO public.expense_audit_events(
+          id,expense_id,journey_id,expense_revision,event_type,actor_user_id,after_hash,metadata
+        ) VALUES ($1,$2,$3,2,'CONFLICT_RESOLVED',$4,'other-hash',$5::jsonb)
+      `,
+        [audit, expense, trip, owner, JSON.stringify({ conflictId: otherConflict })],
+      );
+      await db.query(
+        `
+        INSERT INTO public.expense_conflict_resolutions(
+          journey_id,expense_id,conflict_id,actor_user_id,resolution,selected_sources,reason,resulting_expense_revision
+        ) VALUES ($1,$2,$3,$4,'KEEP_JOURNEY','{}','Unrelated synthetic reason',2)
+      `,
+        [trip, expense, otherConflict, owner],
+      );
+      for (const ids of [
+        [otherResolution],
+        [otherConflict],
+        [resolution, copiedUpdate],
+        [conflict, copiedUpdate],
+        [conflict, resolution],
+        [conflict],
+      ]) {
+        await db.exec("SAVEPOINT incomplete_receipts");
+        await assert.rejects(perform(request, trip, personLinked, ids), legacyScope);
+        await db.exec("ROLLBACK TO SAVEPOINT incomplete_receipts");
+      }
+      await db.exec("SAVEPOINT orphaned_original");
+      await db.query("DELETE FROM public.ledger_idempotency_keys WHERE id=$1", [
+        resolution,
+      ]);
+      await db.exec("SAVEPOINT orphaned_inventory");
+      await assert.rejects(perform(request, trip, personLinked, [conflict]), legacyScope);
+      await db.exec("ROLLBACK TO SAVEPOINT orphaned_original");
+      await db.exec("SAVEPOINT keep_journey");
+      assert.deepEqual(
+        (await perform(request, trip, personLinked, [otherConflict, otherResolution]))
+          .rows,
+        [{ applied: true }],
+      );
+      await db.exec("ROLLBACK TO SAVEPOINT keep_journey");
+      assert.deepEqual(
+        (await perform(request, trip, personLinked, [conflict, resolution, copiedUpdate]))
+          .rows,
+        [{ applied: true }],
+      );
+      await db.exec("ROLLBACK");
 
       await db.exec("BEGIN");
       assert.deepEqual((await retireWithHold()).rows, [{ applied: true }]);

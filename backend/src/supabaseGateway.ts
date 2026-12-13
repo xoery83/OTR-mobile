@@ -5,6 +5,7 @@ import type { PreparedExpenseExecutor, PreparedExpenseWrite, PreparedPaymentReco
 import { isOAuthResourceToken } from "./authResourceTokenBoundary";
 import {
   readLedgerOperationJournal,
+  restrictedLedgerReceipts,
   projectLedgerOperation,
   personalPaymentRowToDto,
 } from "./ledgerOperationRead";
@@ -2826,6 +2827,7 @@ async function createLedgerExpenseAggregate(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
 
   if (result.error?.message.includes("IDEMPOTENCY_CONFLICT")) {
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3062,6 +3064,7 @@ async function mutateLedgerExpenseAggregate(
     idempotency_key_value: idempotencyKey,
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
 
   if (result.error?.message.includes("IDEMPOTENCY_CONFLICT")) {
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -3102,6 +3105,7 @@ async function mutateLedgerExpenseAggregate(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
+    assertLedgerReplayAccessible(recorded.error);
     if (recorded.error) throw new Error("Supabase Dev conflict persistence failed.");
     throw new BackendError(
       409,
@@ -3251,7 +3255,7 @@ async function completeLedgerEconomicDate(
 ): Promise<LedgerExpenseMutationResponse> {
   const prior = await service
     .from("ledger_idempotency_keys")
-    .select("payload_hash,response_body")
+    .select("id,payload_hash,response_body")
     .eq("actor_user_id", userId)
     .eq("journey_id", tripId)
     .eq("command_type", "COMPLETE_ECONOMIC_DATE_V1")
@@ -3265,6 +3269,8 @@ async function completeLedgerEconomicDate(
         "IDEMPOTENCY_CONFLICT",
         "The idempotency key conflicts.",
       );
+    const holds = await restrictedLedgerReceipts(service, tripId, [coreUuid.parse(prior.data.id)]);
+    if (holds.size > 0) throw ledgerReceiptRestricted();
     return {
       ...(prior.data.response_body as LedgerExpenseMutationResponse),
       idempotentReplay: true,
@@ -3308,6 +3314,7 @@ async function completeLedgerEconomicDate(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
   const message = result.error?.message ?? "";
   if (message.includes("IDEMPOTENCY_CONFLICT"))
     throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
@@ -4109,6 +4116,7 @@ async function applyLedgerValuation(
     response_body_value: response,
     automatic_reference: automaticReference,
   });
+  assertLedgerReplayAccessible(result.error);
   if (result.error?.message.includes("REVISION_CONFLICT")) {
     if (automaticReference)
       throw new BackendError(
@@ -4143,6 +4151,7 @@ async function applyLedgerValuation(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
+    assertLedgerReplayAccessible(recorded.error);
     if (recorded.error)
       throw new Error("Supabase Dev valuation conflict persistence failed.");
     throw new BackendError(
@@ -4307,14 +4316,26 @@ export function resolutionEnvelope(
   };
 }
 
+function ledgerReceiptRestricted() {
+  return new BackendError(
+    409,
+    "LEDGER_RECEIPT_RESTRICTED",
+    "This historical Ledger receipt is restricted.",
+  );
+}
+
+function assertLedgerReplayAccessible(error: { message: string; code?: string } | null | undefined) {
+  if (error?.code === "PT409" && error.message === "LEDGER_RECEIPT_RESTRICTED")
+    throw ledgerReceiptRestricted();
+}
+
 function typedExpenseError(
   error: { message: string; code?: string } | null | undefined,
   stage: string,
 ) {
   const message = error?.message;
   if (!message) return;
-  if (error?.code === "PT409" && message === "LEDGER_RECEIPT_RESTRICTED")
-    throw new BackendError(409, message, "This historical Ledger receipt is restricted.");
+  assertLedgerReplayAccessible(error);
   for (const code of [
     "REVISION_CONFLICT",
     "CONFLICT_CHAIN_DRIFT",
@@ -4384,6 +4405,13 @@ export async function readExpenseConflictChain(
       body: { error: Record<string, unknown> };
     }[];
   };
+  const held = await restrictedLedgerReceipts(
+    service,
+    tripId,
+    chain.records.map(({ conflictId }) => coreUuid.parse(conflictId)),
+    true,
+  );
+  if (held.size > 0) throw ledgerReceiptRestricted();
   return expenseConflictChainResponseSchema.parse({
     contractVersion: 2,
     canonical: current,
@@ -4867,6 +4895,7 @@ async function resolveLedgerExpenseConflict(
     payload_hash_value: hashPayload(input),
     response_body_value: response,
   });
+  assertLedgerReplayAccessible(result.error);
   if (result.error?.message.includes("REVISION_CONFLICT")) {
     const canonical = await readOneExpenseAggregate(service, expenseId);
     if (!canonical) throw new BackendError(404, "ENTITY_NOT_FOUND", "Expense missing.");
@@ -4897,6 +4926,7 @@ async function resolveLedgerExpenseConflict(
       payload_hash_value: hashPayload(input),
       conflict_body_value: conflictBody,
     });
+    assertLedgerReplayAccessible(recorded.error);
     if (recorded.error) throw new Error("Supabase Dev conflict persistence failed.");
     throw new BackendError(
       409,

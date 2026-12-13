@@ -51,6 +51,56 @@ BEGIN
     RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_HOLD_SCOPE' USING ERRCODE = '42501';
   END IF;
 
+  -- Legacy resolution history stores the reason on the original conflict.
+  -- Verify the related receipts together, including a copied UPDATE result.
+  IF EXISTS (
+    WITH replay_groups AS (
+      SELECT j.id AS resolution_id, u.id AS update_id, legacy.conflict_ids
+      FROM public.ledger_idempotency_keys j
+      LEFT JOIN public.ledger_idempotency_keys u ON u.journey_id = j.journey_id
+        AND u.actor_user_id = j.actor_user_id AND u.command_type = 'UPDATE_EXPENSE'
+        AND u.idempotency_key = 'resolve-' || md5(j.idempotency_key)
+        AND u.payload_hash = j.payload_hash AND u.response_body = j.response_body
+      CROSS JOIN LATERAL (
+        SELECT coalesce(array_agg(r.conflict_id), ARRAY[]::uuid[]) AS conflict_ids
+        FROM public.expense_conflict_resolutions r
+        WHERE r.journey_id = j.journey_id AND r.actor_user_id = j.actor_user_id
+          AND r.expense_id::text = j.response_body #>> '{entity,id}'
+          AND r.resulting_expense_revision::text = j.response_body ->> 'revision'
+          AND NOT EXISTS (
+            SELECT 1 FROM public.expense_conflict_outcomes_v2 v WHERE v.conflict_id = r.conflict_id
+          )
+          AND ((u.id IS NOT NULL AND r.resolution IN ('KEEP_MINE','EDITED'))
+            OR (r.resolution = 'KEEP_JOURNEY' AND EXISTS (
+              SELECT 1 FROM public.expense_audit_events a
+              WHERE a.id::text = j.response_body #>> '{entity,auditEvents,-1,id}'
+                AND a.journey_id = r.journey_id AND a.expense_id = r.expense_id
+                AND a.actor_user_id = j.actor_user_id AND a.event_type = 'CONFLICT_RESOLVED'
+                AND a.metadata ->> 'conflictId' = r.conflict_id::text
+            )))
+      ) legacy
+      WHERE j.journey_id = target_trip AND j.command_type = 'RESOLVE_EXPENSE_CONFLICT'
+        AND j.response_status BETWEEN 200 AND 299
+    )
+    SELECT 1 FROM replay_groups g
+    WHERE (g.resolution_id = ANY(receipt_ids) OR g.update_id = ANY(receipt_ids)
+      OR g.conflict_ids && receipt_ids)
+      AND (NOT (g.resolution_id = ANY(receipt_ids))
+        OR (g.update_id IS NOT NULL AND NOT (g.update_id = ANY(receipt_ids)))
+        OR cardinality(g.conflict_ids) = 0 OR NOT (g.conflict_ids <@ receipt_ids))
+    UNION ALL
+    SELECT 1 FROM public.expense_conflict_resolutions r
+    WHERE r.journey_id = target_trip AND r.conflict_id = ANY(receipt_ids)
+      AND NOT EXISTS (
+        SELECT 1 FROM public.expense_conflict_outcomes_v2 v WHERE v.conflict_id = r.conflict_id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM replay_groups g WHERE r.conflict_id = ANY(g.conflict_ids)
+      )
+  ) THEN
+    RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_LEGACY_RESOLUTION_SCOPE' USING ERRCODE = '42501';
+  END IF;
+
   INSERT INTO public.otr_account_deletion_ledger_receipt_holds (receipt_id, trip_id, person_id, marker_sequence)
   SELECT j.id, target_trip, target_person, target_marker
   FROM public.ledger_idempotency_keys j WHERE j.id = ANY(receipt_ids) AND j.journey_id = target_trip

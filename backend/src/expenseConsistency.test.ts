@@ -61,7 +61,8 @@ function service(
     deleted?: boolean;
     automatic?: boolean;
     participation?: "INCLUDED" | "EXCLUDED";
-    replay?: unknown;
+    receiptHeld?: "original" | "resolution";
+  replay?: unknown;
     sqlError?: string;
     chain?: unknown;
     causal?: LedgerExpenseDto;
@@ -92,6 +93,11 @@ function service(
       created_at: base.createdAt,
       updated_at: base.updatedAt,
     },
+    ledger_changes: options.receiptHeld ? [{ sequence: 1 }] : [],
+    expense_conflict_outcomes_v2: options.receiptHeld === "resolution"
+      ? [{ conflict_id: expenseId, resolution_key_id: memberId }] : [],
+    otr_account_deletion_ledger_receipt_holds: options.receiptHeld
+      ? [{ receipt_id: options.receiptHeld === "resolution" ? memberId : expenseId }] : [],
     expense_revision_evidence:
       options.history === null ? [] : [{ canonical: options.history ?? base }],
     journey_members: [{
@@ -158,7 +164,8 @@ function service(
     expense_audit_events: [],
   };
   const from = vi.fn((table: string) => {
-    const result = { data: data[table] ?? [], error: null };
+    const rows = data[table] ?? [];
+    const result = { data: rows, error: null, count: Array.isArray(rows) ? rows.length : null };
     const builder = {
       select: () => builder,
       eq: () => builder,
@@ -838,6 +845,33 @@ it("preserves KEEP_SERVER for an existing conflict without restoring the old par
     response_body_value: { entity: { revision: 2, participants: [{ memberId, displayNameSnapshot: "Deleted member" }] } },
   });
 });
+
+it.each(["original", "resolution"] as const)(
+  "keeps a held %s receipt out of the public conflict response",
+  async (receiptHeld) => {
+    const mocked = service({
+      receiptHeld,
+      chain: {
+        chainDigest: "b".repeat(64),
+        records: [{
+          conflictId: expenseId,
+          commandType: "UPDATE_EXPENSE",
+          idempotencyKey: "held",
+          reason: "Synthetic historical alias",
+          lifecycle: "RESOLVED",
+          body: { error: { baseRevision: 1, currentRevision: 2, changedGroups: [] } },
+        }],
+      },
+    });
+
+    await expect(readExpenseConflictChain(mocked.client, userId, tripId, expenseId))
+      .rejects.toMatchObject({
+        status: 409, code: "LEDGER_RECEIPT_RESTRICTED",
+        message: "This historical Ledger receipt is restricted.",
+      });
+    expect(mocked.from).not.toHaveBeenCalledWith("expense_revision_evidence");
+  },
+);
 
 it.each(["ledger_replay_expense_v2", "ledger_execute_expense_v2"])(
   "preserves a restricted receipt as a conflict from %s",
