@@ -385,7 +385,11 @@ The typed Writer still verifies original historical evidence and request hashes.
 It projects the anonymous label in new derived audit and observed-base copies.
 Original journal payloads and historical evidence remain immutable. Qualify a
 post-retirement typed edit and conflict resolution, along with the existing
-Native and MCP write paths, before admitting a Hosted subject.
+Native and MCP write paths, before admitting a Hosted subject. A controlled
+case with an existing correction containing an old label must stop at the
+inventory check. An Expense that has both a restricted historical conflict
+and a new open conflict still needs a compatible recovery projection before
+general availability.
 
 ## Shared identity detachment
 

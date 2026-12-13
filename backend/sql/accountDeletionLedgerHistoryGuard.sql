@@ -236,9 +236,11 @@ BEGIN
   definition := replace(definition, inventory_anchor,
     '  PERFORM public.otr_account_deletion_assert_ledger_history_inventory(target_trip, target_person, sorted_receipts);'
     || chr(10) || inventory_anchor);
-  EXECUTE replace(definition, anchor, '  PERFORM pg_advisory_xact_lock(public.otr_account_deletion_ledger_history_key(target_trip));'
-    || chr(10) || anchor);
-
+  EXECUTE replace(definition, anchor, $retire$  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'ACCOUNT_DELETION_LEDGER_ISOLATION' USING ERRCODE = '55000';
+  END IF;
+  PERFORM pg_advisory_xact_lock(public.otr_account_deletion_ledger_history_key(target_trip));
+$retire$ || anchor);
 
   signature := 'public.ledger_execute_expense_v2(uuid,uuid,uuid,jsonb,text,bigint,jsonb,text,jsonb,jsonb,jsonb)'::regprocedure;
   SELECT prosrc, pg_get_functiondef(oid) INTO STRICT exact_body, definition

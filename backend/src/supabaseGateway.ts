@@ -5088,7 +5088,7 @@ async function actOnLedgerCorrection(
       response_body_value: response,
     });
     assertLedgerPersistenceOutcome(result.error);
-  mapCollaborationError(result.error?.message);
+    mapCollaborationError(result.error?.message);
     return result.data as LedgerCorrectionMutationResponse;
   }
 
