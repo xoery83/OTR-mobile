@@ -1,0 +1,544 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { it } from "vitest";
+
+const baseline = readFileSync(
+  "supabase/migrations/20260910000100_canonical_production_baseline.sql",
+  "utf8",
+);
+const ledger = readFileSync(
+  "supabase/migrations/20260911000100_ledger_2_domain.sql",
+  "utf8",
+);
+const core = readFileSync(
+  "supabase/migrations/20261011000100_trip_core_v2_foundation.sql",
+  "utf8",
+);
+const create = readFileSync(
+  "supabase/migrations/20261013000500_trip_create_owning_port.sql",
+  "utf8",
+);
+const person = readFileSync("backend/sql/person-management/candidate.sql", "utf8");
+
+function extract(source: string, regex: RegExp) {
+  const match = source.match(regex);
+  assert.ok(match, regex.toString());
+  return match[1] ?? match[0];
+}
+function table(source: string, name: string) {
+  return extract(
+    source,
+    new RegExp('create table public\\."' + "?" + name + '"? \\([\\s\\S]*?\\n\\);', "i"),
+  );
+}
+
+const engine = process.env.OTR_ACCOUNT_DELETION_PGLITE;
+
+it.skipIf(!engine)(
+  "retires exactly the revoked Person while preserving shared accounting and access",
+  async () => {
+    const { PGlite } = await import(engine!);
+    const db = new PGlite();
+    try {
+      const account = (n: number) =>
+        "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
+      const trip = account(10),
+        owner = account(1),
+        linked = account(2),
+        legacy = account(3),
+        outsider = account(4);
+      const personOwner = account(11),
+        personLinked = account(12),
+        expense = account(13);
+      await db.exec(
+        "create schema auth; create table auth.users(id uuid primary key,email text); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$; create role anon; create role authenticated; create role service_role; create role otr_trip_person_command_gateway;",
+      );
+      for (const name of [
+        "profiles",
+        "trips",
+        "trip_members",
+        "journey_members",
+        "journey_removed_users",
+        "journey_invites",
+      ]) {
+        await db.exec(table(baseline, name));
+        await db.exec(
+          baseline
+            .split("\n")
+            .filter(
+              (line) =>
+                line.startsWith('alter table public."' + name + '"') &&
+                line.includes(" PRIMARY KEY "),
+            )
+            .join("\n"),
+        );
+      }
+      const selectedFks = [
+        "profiles_id_fkey",
+        "trips_created_by_fkey",
+        "trip_members_trip_id_fkey",
+        "trip_members_user_id_fkey",
+        "journey_members_trip_id_fkey",
+        "journey_members_user_id_fkey",
+        "journey_members_invited_by_user_id_fkey",
+        "journey_members_status_check",
+      ];
+      for (const fk of selectedFks) {
+        await db.exec(
+          extract(
+            baseline,
+            new RegExp(
+              'alter table public\\."[^"]+" add constraint "' + fk + '" [^\\n]+;',
+            ),
+          ),
+        );
+      }
+      for (const name of [
+        "expenses",
+        "expense_participants",
+        "expense_splits",
+        "ledger_changes",
+      ])
+        await db.exec(table(ledger, name));
+      await db.exec(table(create, "trip_create_receipts"));
+      for (const name of ["is_trip_member_or_creator", "is_trip_owner_or_admin"]) {
+        await db.exec(
+          extract(
+            baseline,
+            new RegExp(
+              "CREATE OR REPLACE FUNCTION public\\." +
+                name +
+                "\\([\\s\\S]*?\\$function\\$;",
+            ),
+          ),
+        );
+      }
+      await db.exec(
+        extract(core, /create function public\.trip_core_actor_has_trip\([\s\S]*?\$\$;/),
+      );
+      await db.exec(
+        person.slice(
+          person.indexOf("ALTER TABLE"),
+          person.indexOf("CREATE FUNCTION public.trip_person_manage("),
+        ),
+      );
+
+      async function one(sql: string, params: string[] = []) {
+        const { rows } = await db.query(sql, params);
+        assert.equal(rows.length, 1);
+        return rows[0];
+      }
+      async function access(
+        actor: string,
+        expectedCore: boolean,
+        expectedLegacy: boolean,
+        expectedAdmin: boolean,
+      ) {
+        await db.query("select set_config('request.jwt.claim.sub', $1, false)", [actor]);
+        assert.deepEqual(
+          await one(
+            "select public.trip_core_actor_has_trip($1,$2) as core, public.is_trip_member_or_creator($2) as legacy, public.is_trip_owner_or_admin($2) as admin",
+            [actor, trip],
+          ),
+          { core: expectedCore, legacy: expectedLegacy, admin: expectedAdmin },
+        );
+      }
+      for (const id of [owner, linked, legacy, outsider]) {
+        await db.query("insert into auth.users(id) values ($1)", [id]);
+        await db.query("insert into public.profiles(id,display_name) values ($1,$2)", [
+          id,
+          "Synthetic account",
+        ]);
+      }
+      await db.query(
+        "insert into public.trips(id,name,created_by) values ($1,'Synthetic shared trip',$2)",
+        [trip, owner],
+      );
+      await db.query("insert into public.trip_members(trip_id,user_id) values ($1,$2)", [
+        trip,
+        legacy,
+      ]);
+      await db.query(
+        "insert into public.journey_members(id,trip_id,user_id,display_name,status,role) values ($1,$2,$3,'Same name','linked','owner'),($4,$2,$5,'Same name','linked','group_member')",
+        [personOwner, trip, owner, personLinked, linked],
+      );
+      await db.query(
+        "insert into public.trip_create_receipts(operation_id,trip_id,actor_account_id,request_payload) values ($1,$2,$3,'{\"formatVersion\":2}')",
+        [account(14), trip, owner],
+      );
+      await db.query(
+        "insert into public.expenses(id,journey_id,payer_member_id,created_by_user_id,title,occurred_at,original_amount_minor,original_currency,original_currency_scale) values ($1,$2,$3,$4,'Synthetic charge',now(),1200,'NZD',2)",
+        [expense, trip, personOwner, owner],
+      );
+      for (const id of [personOwner, personLinked]) {
+        await db.query(
+          "insert into public.expense_participants(expense_id,journey_id,member_id,display_name_snapshot) values ($1,$2,$3,'Same name')",
+          [expense, trip, id],
+        );
+        await db.query(
+          "insert into public.expense_splits(expense_id,journey_id,member_id,split_method,original_amount_minor) values ($1,$2,$3,'EQUAL_PERSON',600)",
+          [expense, trip, id],
+        );
+      }
+
+      const sql = (path: string) => readFileSync(path, "utf8");
+      const intake = sql("backend/sql/accountDeletionRequestIntake.sql");
+      await db.exec(
+        "create function auth.jwt() returns jsonb language sql stable as $$ select null::jsonb $$",
+      );
+      await db.exec(intake);
+      const priorLedger = sql(
+        "supabase/migrations/20260924000200_personal_payment_fx_projections.sql",
+      );
+      await db.exec(
+        extract(
+          priorLedger,
+          /alter table public\.ledger_changes drop constraint ledger_changes_entity_type_check;[\s\S]*?\n\);/,
+        ),
+      );
+      await db.exec(sql("backend/sql/accountDeletionLedgerBarrier.sql"));
+      await db.exec(
+        "create table public.trip_core_read_state (trip_id uuid primary key, revision bigint not null, access_revision bigint not null);",
+      );
+      await db.query("insert into public.trip_core_read_state values ($1,10,20)", [trip]);
+      const invalidation = sql(
+        "supabase/migrations/20261011000400_trip_core_v2_read_scope.sql",
+      );
+      await db.exec(
+        invalidation.slice(
+          invalidation.indexOf("create function public.trip_core_invalidate_actor_read"),
+          invalidation.lastIndexOf("commit;"),
+        ),
+      );
+      await db.query(
+        "UPDATE public.journey_members SET avatar_url='owner-visible-avatar',notes='private note',invite_email='old@example.invalid',invite_code='secret',invited_by_user_id=$1,linked_at=now() WHERE id=$2",
+        [owner, personLinked],
+      );
+      await db.query(
+        "INSERT INTO public.trip_members(trip_id,user_id,role) VALUES ($1,$2,'member')",
+        [trip, linked],
+      );
+      const request = account(18);
+      const otherRequest = account(19);
+      await db.query(
+        "INSERT INTO public.otr_account_deletion_requests(request_id,account_id,received_at,due_at,processing_at) VALUES ($1,$2,now(),now()+interval '7 days',now()),($3,$4,now(),now()+interval '7 days',now())",
+        [request, linked, otherRequest, owner],
+      );
+      const claim = sql("backend/sql/tripClaimResolutionState.sql");
+      const targets = sql(
+        "docs/ops/auth-c04-20261103/pg-candidate/MEMBER_CLAIM_CANDIDATE.sql",
+      );
+      await db.exec(table(claim, "trip_claim_requests"));
+      await db.exec(table(claim, "trip_claim_provisional_grants"));
+      await db.exec(table(targets, "trip_directed_invite_targets"));
+      await db.exec(table(targets, "trip_member_claim_receipts"));
+      await db.exec(
+        claim.slice(
+          claim.indexOf("ALTER TABLE public.trip_member_claim_receipts"),
+          claim.indexOf("ALTER TABLE public.trip_member_claim_receipts DROP CONSTRAINT"),
+        ),
+      );
+      // The targeted-link owner requires a Claim issue receipt. Only the columns
+      // used by this fixture's absence check are needed here.
+      await db.exec(
+        "CREATE TABLE public.trip_targeted_member_links (trip_id uuid, person_id uuid, status text)",
+      );
+      await db.exec(
+        "ALTER TABLE public.journey_members ADD COLUMN organizer_account_id uuid",
+      );
+      const candidate = sql("backend/sql/accountDeletionSharedPersonRetirement.sql");
+      await db.exec(
+        "ALTER TABLE public.journey_members DISABLE TRIGGER person_management_removed_guard",
+      );
+      await assert.rejects(db.exec(candidate), {
+        code: "55000",
+        message: "ACCOUNT_DELETION_RETIREMENT_PERSON_PREIMAGE",
+      });
+      await db.exec("ROLLBACK");
+      await db.exec(
+        "ALTER TABLE public.journey_members ENABLE TRIGGER person_management_removed_guard",
+      );
+      const trigger = await one(
+        "SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE tgname='person_management_remove_evidence'",
+      );
+      await db.exec(
+        "DROP TRIGGER person_management_remove_evidence ON public.journey_members",
+      );
+      const altered = String(trigger.definition).replace(
+        /WHEN .* EXECUTE FUNCTION/,
+        "WHEN (false) EXECUTE FUNCTION",
+      );
+      assert.notEqual(altered, trigger.definition);
+      await db.exec(altered);
+      await assert.rejects(db.exec(candidate), {
+        code: "55000",
+        message: "ACCOUNT_DELETION_RETIREMENT_PERSON_PREIMAGE",
+      });
+      await db.exec("ROLLBACK");
+      await db.exec(
+        "DROP TRIGGER person_management_remove_evidence ON public.journey_members",
+      );
+      await db.exec(String(trigger.definition));
+      await db.exec(candidate);
+      const perform = (r = request, t = trip, p = personLinked) =>
+        db.query(
+          "SELECT public.otr_account_deletion_retire_shared_person($1,$2,$3) AS applied",
+          [r, t, p],
+        );
+      await assert.rejects(perform(), { code: "42501" });
+      await db.query(
+        "INSERT INTO public.otr_account_deletion_rehearsal(account_id) VALUES ($1)",
+        [linked],
+      );
+      await assert.rejects(perform(), { code: "42501" });
+      await assert.rejects(perform(request, trip, personOwner), { code: "42501" });
+      await assert.rejects(perform(otherRequest), { code: "42501" });
+      await db.query(
+        "INSERT INTO public.journey_removed_users(trip_id,user_id,reason) VALUES ($1,$2,'CORE_MEMBER_REVOKE_V2')",
+        [trip, linked],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      const invite = account(27);
+      const claimId = account(28);
+      await db.query(
+        "INSERT INTO public.journey_invites(id,trip_id,token,is_active,max_uses,used_count) VALUES ($1,$2,'synthetic',false,1,1)",
+        [invite, trip],
+      );
+      await db.query(
+        "INSERT INTO public.trip_directed_invite_targets VALUES ($1,$2,$3,$4,$5,'CLAIMED',$4)",
+        [invite, trip, personLinked, linked, owner],
+      );
+      await db.query(
+        "INSERT INTO public.trip_claim_requests VALUES ($1,$2,$3,$4,$5,2,$1,$6,$7)",
+        [
+          claimId,
+          trip,
+          linked,
+          personLinked,
+          invite,
+          JSON.stringify({ snapshot: { state: "LINKED" } }),
+          JSON.stringify({
+            operationId: claimId,
+            intentDigest: "a".repeat(64),
+            personId: personLinked,
+          }),
+        ],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      await db.query(
+        "INSERT INTO public.trip_member_claim_receipts(operation_id,actor_account_id,trip_id,person_id,invite_id,intent_digest,outcome,receipt_version,request_id,receipt_body) VALUES ($1,$2,$3,$4,$5,$6,'LINKED',2,$1,$7)",
+        [
+          claimId,
+          linked,
+          trip,
+          personLinked,
+          invite,
+          "a".repeat(64),
+          JSON.stringify({ effects: { linkedPersonId: personLinked } }),
+        ],
+      );
+      await db.query(
+        "INSERT INTO public.trip_claim_provisional_grants VALUES ($1,$2,$3,$4,1,'ACTIVE',NULL,$1,clock_timestamp()+interval '1 hour')",
+        [account(29), claimId, trip, linked],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      await db.query(
+        "UPDATE public.trip_claim_provisional_grants SET state='REVOKED' WHERE grant_id=$1",
+        [account(29)],
+      );
+      await db.query(
+        "UPDATE public.journey_members SET organizer_account_id=$1 WHERE id=$2",
+        [linked, personLinked],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_FORBIDDEN",
+      });
+      await db.query(
+        "UPDATE public.journey_members SET organizer_account_id=NULL WHERE id=$1",
+        [personLinked],
+      );
+      const excludedInvite = account(31);
+      await db.query(
+        "INSERT INTO public.journey_invites(id,trip_id,token,is_active) VALUES ($1,$2,'pending-probe',false)",
+        [excludedInvite, trip],
+      );
+      await db.query(
+        "INSERT INTO public.trip_claim_requests VALUES ($1,$2,$3,$4,$5,1,$1,$6,NULL)",
+        [
+          account(32),
+          trip,
+          linked,
+          personLinked,
+          excludedInvite,
+          JSON.stringify({ snapshot: { state: "PENDING_REVIEW" } }),
+        ],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      await db.query("DELETE FROM public.trip_claim_requests WHERE request_id=$1", [
+        account(32),
+      ]);
+      await db.query(
+        "INSERT INTO public.trip_directed_invite_targets VALUES ($1,$2,$3,$4,$5,'PENDING',NULL)",
+        [excludedInvite, trip, personLinked, linked, owner],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      await db.query(
+        "DELETE FROM public.trip_directed_invite_targets WHERE invite_id=$1",
+        [excludedInvite],
+      );
+      await db.query(
+        "INSERT INTO public.trip_targeted_member_links VALUES ($1,$2,'OPEN')",
+        [trip, personLinked],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      await db.query("DELETE FROM public.trip_targeted_member_links WHERE person_id=$1", [
+        personLinked,
+      ]);
+      await db.query(
+        "INSERT INTO public.journey_members(id,trip_id,display_name,status,invite_email) VALUES ($1,$2,'Old alias','invite_pending','old@example.invalid')",
+        [account(33), trip],
+      );
+      await assert.rejects(perform(), {
+        code: "42501",
+        message: "ACCOUNT_DELETION_RETIREMENT_CLAIM_NOT_TERMINAL",
+      });
+      await db.query("DELETE FROM public.journey_members WHERE id=$1", [account(33)]);
+      await db.exec("SET ROLE service_role");
+      await assert.rejects(perform(), { code: "42501" });
+      await db.exec("RESET ROLE");
+      await assert.rejects(
+        db.query(
+          "UPDATE public.journey_members SET status='removed',user_id=NULL,linked_at=NULL WHERE id=$1",
+          [personLinked],
+        ),
+        { code: "42501" },
+      );
+      const before = await one(
+        "SELECT revision,access_revision FROM public.trip_core_read_state WHERE trip_id=$1",
+        [trip],
+      );
+      await db.exec("ALTER SEQUENCE public.ledger_changes_sequence_seq CACHE 2");
+      await assert.rejects(perform(), {
+        code: "55000",
+        message: "ACCOUNT_DELETION_RETIREMENT_LEDGER_SEQUENCE",
+      });
+      assert.deepEqual(
+        await one("SELECT status,user_id FROM public.journey_members WHERE id=$1", [
+          personLinked,
+        ]),
+        {
+          status: "linked",
+          user_id: linked,
+        },
+      );
+      assert.deepEqual(await one("SELECT count(*) AS n FROM public.ledger_changes"), {
+        n: 0,
+      });
+      await db.exec("ALTER SEQUENCE public.ledger_changes_sequence_seq CACHE 1");
+
+      await db.exec("BEGIN");
+      assert.deepEqual((await perform()).rows, [{ applied: true }]);
+      await db.exec("ROLLBACK");
+      assert.deepEqual(
+        await one("SELECT status,user_id FROM public.journey_members WHERE id=$1", [
+          personLinked,
+        ]),
+        { status: "linked", user_id: linked },
+      );
+      assert.deepEqual(await one("SELECT count(*) AS n FROM public.ledger_changes"), {
+        n: 0,
+      });
+      assert.deepEqual((await perform()).rows, [{ applied: true }]);
+      assert.deepEqual((await perform()).rows, [{ applied: false }]);
+      assert.deepEqual(
+        await one(
+          "SELECT status,user_id,display_name,avatar_url,notes,invite_email,invite_code,invited_by_user_id,linked_at FROM public.journey_members WHERE id=$1",
+          [personLinked],
+        ),
+        {
+          status: "removed",
+          user_id: null,
+          display_name: "Deleted member",
+          avatar_url: null,
+          notes: null,
+          invite_email: null,
+          invite_code: null,
+          invited_by_user_id: null,
+          linked_at: null,
+        },
+      );
+      assert.deepEqual(
+        await one(
+          "SELECT count(*) AS n FROM public.journey_removed_users WHERE trip_id=$1 AND user_id=$2",
+          [trip, linked],
+        ),
+        { n: 1 },
+      );
+      assert.deepEqual(
+        await one(
+          "SELECT revision,access_revision FROM public.trip_core_read_state WHERE trip_id=$1",
+          [trip],
+        ),
+        { revision: before.revision + 2, access_revision: before.access_revision + 2 },
+      );
+      assert.deepEqual(
+        await one("SELECT journey_id,entity_type,revision FROM public.ledger_changes"),
+        { journey_id: trip, entity_type: "ACCOUNT_ERASURE", revision: 1 },
+      );
+      const rows = (
+        await db.query(
+          "SELECT p.member_id,p.display_name_snapshot,s.original_amount_minor FROM public.expense_participants p JOIN public.expense_splits s USING(expense_id,journey_id,member_id) WHERE p.expense_id=$1 ORDER BY p.member_id",
+          [expense],
+        )
+      ).rows;
+      assert.deepEqual(rows, [
+        {
+          member_id: personOwner,
+          display_name_snapshot: "Same name",
+          original_amount_minor: 600,
+        },
+        {
+          member_id: personLinked,
+          display_name_snapshot: "Deleted member",
+          original_amount_minor: 600,
+        },
+      ]);
+      await access(owner, true, true, true);
+      await access(legacy, true, true, false);
+      await access(linked, false, false, false);
+      await access(outsider, false, false, false);
+      assert.deepEqual(
+        await one("SELECT count(*) AS n FROM auth.users WHERE id=$1", [linked]),
+        { n: 1 },
+      );
+      await assert.rejects(
+        db.query(
+          "UPDATE public.journey_members SET user_id=$1,status='linked' WHERE id=$2",
+          [outsider, personLinked],
+        ),
+        { code: "42501" },
+      );
+    } finally {
+      await db.close();
+    }
+  },
+);

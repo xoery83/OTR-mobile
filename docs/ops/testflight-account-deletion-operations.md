@@ -282,6 +282,30 @@ receipt access have safe behavior. A clean-cache refresh is not an erasure
 proof. Preserve the existing financial revision, Participation v1 certificate
 and original receipt contracts.
 
+## Dormant shared member retirement
+
+The isolated operator candidate uses the existing approved synthetic admission,
+open deletion receipt and recorded Core revocation. It requires a terminal
+LINKED Claim with a consumed directed invite, denies a delegated organizer and
+refuses open links or provisional grants on that Trip. It binds one ordinary
+member by Trip and Person ID, clears the old account association and personal
+display fields, removes any exact legacy Account membership and preserves the
+Person ID and Ledger relationships. The transaction records a private
+non-authentication receipt and redacts current expense participant labels.
+The operator runs this one action in a dedicated transaction, with a bounded
+statement timeout, then commits immediately. The action checks deferred
+constraints before acquiring the existing feed lock and publishing the marker.
+Keep Auth erasure and intake verification in their own later transactions.
+The candidate verifies both Core revision increments after the existing
+membership triggers run.
+
+The candidate is for qualification. It must not be executed on Hosted until
+the exact trigger definitions and their rollback have been reviewed against the
+target catalog and all outgoing write and historical read paths are ready.
+This action cannot delete Auth, complete the case or handle an organizer's
+ownership. Its receipt uses the same case reference to recover an uncertain
+commit. Other cases or members must not use that receipt.
+
 ## Qualification and remaining external gates
 
 The isolated test exercises request persistence, a resumed case, a synthetic

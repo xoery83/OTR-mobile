@@ -276,6 +276,7 @@ jobs:
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts backend/src/tripSustainedRuntime.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
             backend/src/accountDeletion.ts backend/src/accountDeletion.test.ts backend/sql/accountDeletionRequestIntake.sql \
+            backend/src/accountDeletionSharedPerson.sql.test.ts backend/sql/accountDeletionSharedPersonRetirement.sql backend/sql/accountDeletionLedgerBarrier.sql \
             src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
             src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
@@ -288,6 +289,7 @@ jobs:
           export OTR_ACCOUNT_DELETION_PGLITE="$OTR_R03_PGLITE_MODULE"
           npm test -- backend/src/tripPersonSelfNicknameBeta.sql.test.ts \
             backend/src/accountDeletion.test.ts src/data/auth/accountDeletionRepository.test.ts \
+            backend/src/accountDeletionSharedPerson.sql.test.ts \
             backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
