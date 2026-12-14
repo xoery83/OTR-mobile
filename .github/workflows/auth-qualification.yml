@@ -22,6 +22,7 @@ on:
       - "src/features/day-feed/TripMemberNameRoute.test.ts"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
+      - "backend/src/tripMetadataRuntime*.ts"
       - "backend/src/tripCreatePgStorage.ts"
       - "backend/src/tripCreatePgStorage.test.ts"
       - "backend/src/serverCapture.ts"
@@ -126,7 +127,7 @@ jobs:
         src/data/repositories/defaultAccountProfileRepository.test.ts
         src/data/repositories/generalClaimIntake.test.ts src/data/api/tripInvitationPreviewTransport.test.ts
         src/features/people/GeneralInvitationLink.test.ts src/features/people/DirectedInviteRoute.test.ts
-        backend/src/tripInvitationPreview.test.ts
+        backend/src/tripInvitationPreview.test.ts backend/src/tripMetadataRuntime.test.ts
         backend/src/authResourceTokenBoundary.test.ts backend/src/tripPublicationCatalogRead.test.ts
         backend/src/accountContactEmail backend/src/accountSettingsRuntime backend/src/accountProfileBootstrap backend/src/privateAccountProfile
     steps:

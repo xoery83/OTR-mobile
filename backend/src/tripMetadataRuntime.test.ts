@@ -87,13 +87,14 @@ it("keeps missing mount CLOSED without a connection or alternate credential", as
   expect(f.open).toHaveBeenCalledWith(tripMetadataV2RuntimePath, expect.any(Number));
   expect(f.pg).not.toHaveBeenCalled();
 });
-it("composes the existing exact dedicated port and preserves request/receipt identities", async () => {
+it.each([false, true])("preserves the finite request, receipt and optional write admission (admission=%s)", async (managed) => {
   const v = fixture(),
     runtime = await loadDevTripMetadataV2Runtime(environment);
   expect(f.pg).toHaveBeenCalledExactlyOnceWith(v.config.metadataPg);
   expect(f.storage).toHaveBeenCalledExactlyOnceWith(v.connection);
+  const admit = managed ? vi.fn(async () => true) : undefined;
   expect(
-    await runtime!.tripMetadataV2Port.update(v.config.actorAccountId, v.config.request),
+    await runtime!.tripMetadataV2Port.update(v.config.actorAccountId, v.config.request, admit),
   ).toEqual(v.result);
   expect(
     await runtime!.tripMetadataV2Port.receipt(
@@ -104,7 +105,13 @@ it("composes the existing exact dedicated port and preserves request/receipt ide
   expect(f.update).toHaveBeenCalledExactlyOnceWith(
     v.config.actorAccountId,
     v.config.request,
+    admit,
   );
+  expect(f.receipt).toHaveBeenCalledExactlyOnceWith(
+    v.config.actorAccountId,
+    v.config.request.operationId,
+  );
+  expect(admit?.mock.calls ?? []).toHaveLength(0);
   expect(v.close).toHaveBeenCalledExactlyOnceWith();
 });
 it.each([
