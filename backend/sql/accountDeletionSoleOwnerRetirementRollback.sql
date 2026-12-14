@@ -29,7 +29,7 @@ BEGIN
     ('public.otr_account_deletion_owner_retirement_matches(uuid,uuid,uuid,uuid)', 'a8a237116b3a6cbc3b47f0a2496e54eb9cb5ecb97761a6a3c2b3bcc6a0b421f7', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog']),
     ('public.otr_account_deletion_refresh_owner_ledger(uuid,uuid,uuid,uuid[])', 'a21a5890d4fff26d8057034431931342cda7ba572785f7f73b64821d87a2c432', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog','lock_timeout=2s']),
     ('public.otr_account_deletion_retire_trip_owner(uuid,uuid,uuid,uuid,uuid[])', '736e1efed15b67b8c0243c0a06b106f31dbe4065b20b38560d26d7533b911738', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog','lock_timeout=2s']),
-    ('public.otr_account_deletion_owner_denial_guard()', '7ec398c96a8ea98b49bca386eedddf77a964bf5c5c68916a2bbc6e6c9c655096', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog'])
+    ('public.otr_account_deletion_owner_denial_guard()', '42fa92bab7bc543b7bb68a01b193f9ccd902e4b47f4d000bb49902e233175013', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog'])
   ) AS pinned(signature, source_sha, definer, acl, config)
   LOOP
     IF NOT EXISTS (

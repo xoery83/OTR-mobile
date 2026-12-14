@@ -471,16 +471,20 @@ REVOKE ALL ON FUNCTION public.otr_account_deletion_retire_trip_owner(uuid,uuid,u
   FROM PUBLIC, anon, authenticated, service_role;
 CREATE FUNCTION public.otr_account_deletion_owner_denial_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $guard$
+DECLARE
+  retired_person uuid;
+  held_receipts uuid[];
 BEGIN
   IF TG_WHEN='AFTER' THEN
-    IF NOT EXISTS (
-      SELECT FROM public.otr_account_deletion_person_retirements p
+    SELECT p.person_id,p.restricted_receipts INTO retired_person,held_receipts
+      FROM public.otr_account_deletion_person_retirements p
       JOIN public.otr_account_deletion_requests r USING (request_id)
       JOIN public.journey_members m ON (m.id,m.trip_id)=(p.person_id,p.trip_id)
       JOIN public.trip_create_receipts c ON (c.trip_id,c.retirement_request_id)=(p.trip_id,p.request_id)
       JOIN public.trips t ON t.id=c.trip_id
       WHERE (p.trip_id,r.account_id)=(NEW.trip_id,NEW.user_id)
         AND p.transaction_id=txid_current() AND m.status='removed' AND m.user_id IS NULL
+        AND r.processing_at IS NOT NULL AND r.erasure_verified_at IS NULL
         AND m.display_name='Deleted member' AND m.linked_at IS NULL
         AND t.created_by IS NULL AND c.actor_account_id IS NULL
         AND NOT EXISTS (
@@ -490,6 +494,7 @@ BEGIN
           SELECT FROM public.ledger_changes l
           WHERE l.journey_id=p.trip_id AND l.entity_type='ACCOUNT_ERASURE'
             AND l.entity_id=p.person_id AND l.revision=1 AND NOT l.is_tombstone
+            AND l.xmin::text::bigint=txid_current()%4294967296
             AND NOT EXISTS (
               SELECT FROM unnest(p.restricted_receipts) ids(receipt_id)
               WHERE NOT EXISTS (
@@ -498,8 +503,22 @@ BEGIN
                     =(ids.receipt_id,p.trip_id,p.person_id,l.sequence)
               )
             )
-        )
-    ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_POSTIMAGE' USING ERRCODE='55000'; END IF;
+        );
+    IF retired_person IS NULL
+      OR NOT EXISTS (
+        SELECT FROM pg_locks WHERE locktype='relation' AND pid=pg_backend_pid()
+          AND relation='public.ledger_changes'::regclass AND mode='ShareRowExclusiveLock' AND granted
+      ) OR NOT pg_try_advisory_xact_lock(public.otr_account_deletion_ledger_history_key(NEW.trip_id))
+      OR EXISTS (
+        SELECT FROM public.expense_participants p
+        WHERE p.journey_id=NEW.trip_id AND p.member_id=retired_person
+          AND p.display_name_snapshot IS DISTINCT FROM 'Deleted member'
+      ) OR EXISTS (
+        SELECT FROM public.ledger_idempotency_keys j
+        WHERE j.journey_id=NEW.trip_id AND j.actor_user_id=NEW.user_id AND NOT (j.id=ANY(held_receipts))
+      )
+    THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_POSTIMAGE' USING ERRCODE='55000'; END IF;
+    PERFORM public.otr_account_deletion_assert_ledger_history_inventory(NEW.trip_id,retired_person,held_receipts);
     RETURN NULL;
   END IF;
   IF TG_OP='TRUNCATE' THEN
@@ -569,7 +588,7 @@ BEGIN
     ('public.otr_account_deletion_owner_retirement_matches(uuid,uuid,uuid,uuid)', 'a8a237116b3a6cbc3b47f0a2496e54eb9cb5ecb97761a6a3c2b3bcc6a0b421f7', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog']),
     ('public.otr_account_deletion_refresh_owner_ledger(uuid,uuid,uuid,uuid[])', 'a21a5890d4fff26d8057034431931342cda7ba572785f7f73b64821d87a2c432', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog','lock_timeout=2s']),
     ('public.otr_account_deletion_retire_trip_owner(uuid,uuid,uuid,uuid,uuid[])', '736e1efed15b67b8c0243c0a06b106f31dbe4065b20b38560d26d7533b911738', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog','lock_timeout=2s']),
-    ('public.otr_account_deletion_owner_denial_guard()', '7ec398c96a8ea98b49bca386eedddf77a964bf5c5c68916a2bbc6e6c9c655096', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog'])
+    ('public.otr_account_deletion_owner_denial_guard()', '42fa92bab7bc543b7bb68a01b193f9ccd902e4b47f4d000bb49902e233175013', false, ARRAY['postgres=X/postgres'::aclitem], ARRAY['search_path=pg_catalog'])
   ) AS pinned(signature, source_sha, definer, acl, config)
   LOOP
     IF NOT EXISTS (
