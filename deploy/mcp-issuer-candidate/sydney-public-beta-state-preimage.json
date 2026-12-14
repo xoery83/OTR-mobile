@@ -1,0 +1,293 @@
+{
+  "functions": [
+    {
+      "acl": "{postgres=X/postgres,otr_mcp_oauth_state=X/postgres}",
+      "argumentNames": [
+        "p_issuer",
+        "p_resource",
+        "p_account",
+        "p_client",
+        "p_policy_id",
+        "p_policy_version",
+        "p_policy_hash",
+        "p_auth_issuer",
+        "state",
+        "scope",
+        "expiresAt",
+        "usableUntil"
+      ],
+      "config": [
+        "search_path=pg_catalog"
+      ],
+      "cost": 100,
+      "defaultCount": 0,
+      "definer": true,
+      "kind": "f",
+      "language": "sql",
+      "leakproof": false,
+      "owner": "postgres",
+      "parallel": "u",
+      "returnType": "TABLE(state text, scope text, \"expiresAt\" bigint, \"usableUntil\" bigint)",
+      "returnsSet": true,
+      "rows": 1000,
+      "sha": "07a077e8fb340e399495c01d33f88d2c9ca1cbff321169aea235a6b19041f420",
+      "signature": "mcp_oauth_state.mcp_issuer_connection_snapshot(text,text,uuid,text,text,text,text,text)",
+      "strict": false,
+      "support": "0",
+      "volatility": "s"
+    },
+    {
+      "acl": "{postgres=X/postgres,otr_mcp_oauth_state=X/postgres}",
+      "argumentNames": [
+        "p_account",
+        "p_session"
+      ],
+      "config": [
+        "search_path=pg_catalog"
+      ],
+      "cost": 100,
+      "defaultCount": 0,
+      "definer": true,
+      "kind": "f",
+      "language": "sql",
+      "leakproof": false,
+      "owner": "postgres",
+      "parallel": "u",
+      "returnType": "text",
+      "returnsSet": false,
+      "rows": 0,
+      "sha": "edde4c706ad6913fa1bc943c67db3bf59d5e4d62fcb20b650bc21d12c3e485af",
+      "signature": "mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)",
+      "strict": false,
+      "support": "0",
+      "volatility": "s"
+    },
+    {
+      "acl": "{postgres=X/postgres,otr_mcp_oauth_state=X/postgres}",
+      "argumentNames": [
+        "p_issuer",
+        "p_account",
+        "p_client",
+        "p_resource",
+        "p_policy_hash"
+      ],
+      "config": [
+        "search_path=pg_catalog"
+      ],
+      "cost": 100,
+      "defaultCount": 0,
+      "definer": true,
+      "kind": "f",
+      "language": "plpgsql",
+      "leakproof": false,
+      "owner": "postgres",
+      "parallel": "u",
+      "returnType": "void",
+      "returnsSet": false,
+      "rows": 0,
+      "sha": "c59ea8cfab439b27048b46dd0506b0ed6e5daf6d15595a31e1cea975fc2b5c38",
+      "signature": "mcp_oauth_state.mcp_revoke_connection(text,uuid,text,text,text)",
+      "strict": false,
+      "support": "0",
+      "volatility": "v"
+    }
+  ],
+  "roleEdges": [
+    [
+      "otr_mcp_oauth_state",
+      "postgres",
+      "supabase_admin",
+      true,
+      false,
+      false
+    ],
+    [
+      "otr_mcp_oauth_state",
+      "otr_candidate_oauth_runtime",
+      "postgres",
+      false,
+      true,
+      false
+    ],
+    [
+      "otr_candidate_oauth_runtime",
+      "postgres",
+      "supabase_admin",
+      true,
+      false,
+      false
+    ]
+  ],
+  "stateSchemaAcl": "{postgres=UC/postgres,otr_mcp_oauth_state=U/postgres,otr_mcp_expense_writer_gateway=U/postgres,otr_trip_core_v2_gateway=U/postgres,otr_trip_create_gateway=U/postgres,otr_trip_metadata_gateway=U/postgres,otr_mcp_operation_approval_gateway=U/postgres}",
+  "tables": [
+    {
+      "acl": "{postgres=arwdDxtm/postgres,otr_mcp_oauth_state=rd/postgres}",
+      "columnAcls": [
+        [
+          "issuer",
+          "{otr_mcp_oauth_state=a/postgres}"
+        ],
+        [
+          "model",
+          "{otr_mcp_oauth_state=a/postgres}"
+        ],
+        [
+          "lookup_key",
+          "{otr_mcp_oauth_state=a/postgres}"
+        ],
+        [
+          "grant_key",
+          "{otr_mcp_oauth_state=a/postgres}"
+        ],
+        [
+          "uid_key",
+          "{otr_mcp_oauth_state=aw/postgres}"
+        ],
+        [
+          "user_code_key",
+          "{otr_mcp_oauth_state=aw/postgres}"
+        ],
+        [
+          "key_id",
+          "{otr_mcp_oauth_state=aw/postgres}"
+        ],
+        [
+          "ciphertext",
+          "{otr_mcp_oauth_state=aw/postgres}"
+        ],
+        [
+          "expires_at",
+          "{otr_mcp_oauth_state=aw/postgres}"
+        ],
+        [
+          "consumed_at",
+          "{otr_mcp_oauth_state=w/postgres}"
+        ],
+        [
+          "revoked_at",
+          "{otr_mcp_oauth_state=w/postgres}"
+        ],
+        [
+          "issued_at",
+          "{otr_mcp_oauth_state=w/postgres}"
+        ]
+      ],
+      "forceRls": false,
+      "name": "artifacts",
+      "owner": "postgres",
+      "rls": true
+    },
+    {
+      "acl": "{postgres=arwdDxtm/postgres,otr_mcp_oauth_state=r/postgres}",
+      "columnAcls": null,
+      "forceRls": false,
+      "name": "connection_revocations",
+      "owner": "postgres",
+      "rls": true
+    },
+    {
+      "acl": "{postgres=arwdDxtm/postgres,otr_mcp_oauth_state=ar/postgres}",
+      "columnAcls": null,
+      "forceRls": false,
+      "name": "grant_bindings",
+      "owner": "postgres",
+      "rls": true
+    },
+    {
+      "acl": "{postgres=arwdDxtm/postgres,otr_mcp_oauth_state=ar/postgres}",
+      "columnAcls": [
+        [
+          "access_key",
+          "{otr_mcp_oauth_state=w/postgres}"
+        ],
+        [
+          "usable_until",
+          "{otr_mcp_oauth_state=w/postgres}"
+        ]
+      ],
+      "forceRls": false,
+      "name": "grant_observations",
+      "owner": "postgres",
+      "rls": true
+    }
+  ],
+  "policies": [
+    {
+      "table": "artifacts",
+      "policy": "mcp_oauth_backend_state",
+      "command": "*",
+      "allow": true,
+      "using": "true",
+      "check": "true",
+      "roles": [
+        "otr_mcp_oauth_state"
+      ]
+    },
+    {
+      "table": "connection_revocations",
+      "policy": "mcp_connection_revocation_read",
+      "command": "r",
+      "allow": true,
+      "using": "true",
+      "check": null,
+      "roles": [
+        "otr_mcp_oauth_state"
+      ]
+    },
+    {
+      "table": "grant_bindings",
+      "policy": "mcp_oauth_backend_binding_insert",
+      "command": "a",
+      "allow": true,
+      "using": null,
+      "check": "true",
+      "roles": [
+        "otr_mcp_oauth_state"
+      ]
+    },
+    {
+      "table": "grant_bindings",
+      "policy": "mcp_oauth_backend_binding_read",
+      "command": "r",
+      "allow": true,
+      "using": "true",
+      "check": null,
+      "roles": [
+        "otr_mcp_oauth_state"
+      ]
+    },
+    {
+      "table": "grant_observations",
+      "policy": "mcp_oauth_backend_observation",
+      "command": "*",
+      "allow": true,
+      "using": "true",
+      "check": "true",
+      "roles": [
+        "otr_mcp_oauth_state"
+      ]
+    }
+  ],
+  "roleFlags": [
+    [
+      "otr_candidate_oauth_runtime",
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ],
+    [
+      "otr_mcp_oauth_state",
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  ]
+}
