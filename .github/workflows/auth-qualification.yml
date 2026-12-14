@@ -42,6 +42,7 @@ on:
       - "backend/src/accountSettingsRuntime*.ts"
       - "backend/src/accountDeletion*.ts"
       - "backend/sql/accountDeletionPrivateItems*.sql"
+      - "backend/sql/accountDeletionTripCreatorRetirement*.sql"
       - "src/data/api/accountDeletionContracts.ts"
       - "src/data/repositories/ledgerExpenseConsistency.ts"
       - "src/data/repositories/ledgerExpenseRepository.ts"
@@ -284,6 +285,7 @@ jobs:
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts backend/src/tripSustainedRuntime.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
             backend/src/accountDeletion.ts backend/src/accountDeletion.test.ts backend/sql/accountDeletionRequestIntake.sql \
+            backend/sql/accountDeletionTripCreatorRetirement.sql backend/sql/accountDeletionTripCreatorRetirementRollback.sql \
             backend/sql/accountDeletionPrivateItems.sql backend/sql/accountDeletionPrivateItemsRollback.sql \
             backend/src/accountDeletionSharedPerson.sql.test.ts backend/sql/accountDeletionSharedPersonRetirement.sql backend/sql/accountDeletionLedgerBarrier.sql backend/sql/accountDeletionLedgerReceiptHolds.sql \
             backend/src/ledgerOperationRead.ts backend/src/ledgerOperationRead.test.ts \
