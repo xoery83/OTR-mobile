@@ -13,7 +13,11 @@ const publicStateReady = `
       OR (m.roleid = r.oid AND NOT (
         m.member = 'postgres'::regrole::oid AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option))
   )
-  AND to_regrole('otr_mcp_oauth_state') IS NOT NULL AND to_regrole('otr_candidate_oauth_runtime') IS NOT NULL
+  AND (SELECT count(*) FROM pg_roles AS legacy
+    WHERE legacy.rolname IN ('otr_mcp_oauth_state', 'otr_candidate_oauth_runtime')
+      AND NOT (legacy.rolsuper OR legacy.rolbypassrls OR legacy.rolinherit OR legacy.rolcreaterole
+        OR legacy.rolcreatedb OR legacy.rolreplication)
+      AND legacy.rolcanlogin = (legacy.rolname = 'otr_candidate_oauth_runtime')) = 2
   AND NOT EXISTS (
     SELECT FROM (VALUES
       ('mcp_issuer_identity_is_current(uuid,uuid)',

@@ -655,3 +655,20 @@ Resource. The three callable identity, connection snapshot and revocation
 routines must match the reviewed installed definitions and grants. The identity
 routine continues to evaluate the shared Sydney Auth account and session.
 State installation and activation use their own reviewed operations.
+
+Render the dormant state install and empty-state inverse separately with
+`node deploy/mcp-issuer-candidate/render-sydney-public-beta-state.mjs install`
+and `node deploy/mcp-issuer-candidate/render-sydney-public-beta-state.mjs uninstall`.
+Both emitted transactions require session scope `SYDNEY_PUBLIC_BETA_STATE`,
+the verified direct Sydney PostgreSQL 17 target and its observed operator.
+Run reviewed SQL with `psql -v ON_ERROR_STOP=1`. The forward operation adds a
+NOLOGIN role and fences the four state tables. The exact preimages cover the
+legacy role graph, original policies, relevant grants, and routine definitions.
+Before authorizing traffic, qualify the actual candidate with independently
+provisioned credentials and run the existing OAuth and Writer checks.
+
+The inverse requires drained sessions, the dormant role, and zero public
+Issuer state and Consent rows. Once the public Issuer has issued state,
+operational rollback closes ingress, drains the runtime and disables its
+login while retaining the state and isolation policies. Record and review
+the exact SQL digests alongside the target and verified rollback.
