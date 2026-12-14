@@ -606,3 +606,20 @@ Read disk and runtime pins separately.
    qualify private health and the App, then `draft_v2.py open`. Verify
    both pins, public responses and the target monitor checks. Restore
    the monitor patch if rolled back and check two five-minute cycles.
+
+### Sydney public Beta Consent binding
+
+The exact public Issuer `https://mcp-auth.xoery.art` and Resource
+`https://mcp.xoery.art/mcp` use the existing Sydney App API and Supabase Auth
+origin. The public Consent connection uses `otr_public_beta_consent_gateway`
+and its own `sydney_public_beta_mcp_consent` policy, pinned to the exact
+Issuer. The mounted configuration includes the existing Hosted and DEV OAuth
+Client IDs, so neither registration can be reused by the public Issuer.
+The existing DEV candidate and separate isolated assembly continue to bind
+their respective existing Consent policies. A partial public URL pair, the
+DEV Consent credentials on the public assembly, and a missing public policy
+all fail readiness.
+
+This is a startup and readback binding. The dedicated SQL principal, policy,
+other Writer authority and public enablement are separately qualified before
+use. The candidate cannot enable or install these privileges.

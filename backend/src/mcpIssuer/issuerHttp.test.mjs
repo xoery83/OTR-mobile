@@ -500,7 +500,7 @@ test("mounted isolated Consent uses only the pinned TTL and checks the database 
       return await work({
         async query(sql, args) {
           if (sql.includes("pg_policy")) {
-            assert.deepEqual(args, [issuer]);
+            assert.deepEqual(args, [issuer, "otr_candidate_consent_gateway", "isolated_mcp_consent"]);
             return { rows: [{ ready }] };
           }
           return { rows: [] };
