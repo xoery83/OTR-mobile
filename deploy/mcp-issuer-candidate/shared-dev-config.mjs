@@ -7,6 +7,18 @@ const publicBetaResource = "https://mcp.xoery.art/mcp";
 const publicBetaHosts = new Set([publicBetaIssuer, publicBetaResource].map((url) => new URL(url).hostname));
 const businessRoles = ["core", "trip", "metadata", "expense", "approval"];
 
+export async function checkSharedDevCurrencyRecovery(send = fetch) {
+  try {
+    const response = await send(sharedDevAppApi + "/health", {
+      redirect: "error", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(2500),
+    });
+    await response.body?.cancel();
+    return response.status === 200 && response.headers.get("X-OTR-MCP-Currency-Recovery") === "ready";
+  } catch {
+    return false;
+  }
+}
+
 function exactHttps(value, path = "") {
   const url = new URL(value);
   if (url.protocol !== "https:" || value !== url.origin + path ||
@@ -98,9 +110,18 @@ export async function assembleSharedDevCandidate(api, input) {
       issuer, clients: clients.map((client) => client.client_id),
       policyId: pin.policy.id, policyVersion: pin.policy.version, policyHash: pin.policyHash,
     });
+    const publicCurrency = target.publicBeta && input.options.resourcePorts?.journeyCurrency === true;
     async function selectIssuer(lease) {
       await lease.query("SELECT set_config('otr.mcp_candidate.selector', $1, true)", [selector]);
     }
+    async function selectJourneyCurrencyScope(lease) {
+      await lease.query(
+        `SELECT set_config('otr.mcp_candidate.selector', $1, true),
+          set_config('otr.mcp_beta.resource', $2, true), set_config('otr.mcp_beta.risk_enabled', 'on', true)`,
+        [selector, publicBetaResource],
+      );
+    }
+    if (publicCurrency) target.checkCurrencyRecovery = checkSharedDevCurrencyRecovery;
     const tripMetadataV2Port = api.createTripMetadataV2PgStorage(metadataConnection, {
       managedAdmissionUsesWriterTransaction: true,
       readWithTripMembership: true,
@@ -109,6 +130,7 @@ export async function assembleSharedDevCandidate(api, input) {
     options = {
       ...input.options,
       selectIssuer,
+      ...(publicCurrency && { selectJourneyCurrencyScope }),
       approval: { ...input.options.approval, connection: approvalConnection },
       resourcePorts: {
         ...input.options.resourcePorts,

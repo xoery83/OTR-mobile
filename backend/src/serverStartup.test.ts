@@ -10,6 +10,7 @@ const fixtures = vi.hoisted(() => ({
   validateAccessToken: vi.fn(),
   canReadTrip: vi.fn(),
   createGateway: vi.fn(),
+  scannerCreate: vi.fn(),
   scannerStart: vi.fn(),
   scannerStop: vi.fn(),
   mcpRuntime: vi.fn(),
@@ -25,11 +26,10 @@ vi.mock("./flightLiveHost", () => ({
   initializeDevFlightLiveHost: async () => ({ status: "CLOSED" }),
 }));
 vi.mock("./rateDemandScanner", () => ({
-  createRateDemandScanner: () => ({
-    start: fixtures.scannerStart,
-    stop: fixtures.scannerStop,
-    wake: vi.fn(),
-  }),
+  createRateDemandScanner: (scan: unknown, log: unknown) => {
+    fixtures.scannerCreate(scan, log);
+    return { start: fixtures.scannerStart, stop: fixtures.scannerStop, wake: vi.fn() };
+  },
 }));
 vi.mock("node:http", async () => {
   const actual = await vi.importActual<typeof import("node:http")>("node:http");
@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.stubEnv("OTR_DEV_BACKEND_NETWORK_MODE", "bridge");
   vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", undefined);
   vi.stubEnv("OTR_DEV_BACKEND_PORT", "8787");
+  vi.stubEnv("OTR_DEV_MCP_CURRENCY_RECOVERY", undefined);
   fixtures.validateAccessToken.mockImplementation(async (token: string) =>
     token === "valid" ? { id: actor, accountClass: "NORMAL_ACCOUNT" as const } : null,
   );
@@ -302,11 +303,39 @@ it("normal no-options startup keeps optional ports CLOSED and health unchanged",
   expect(
     (await fetch(`${url}/v2/trips/${input.tripId}/core/collection`, { headers })).status,
   ).toBe(503);
-  expect(await (await fetch(`${url}/health`)).json()).toEqual({
+  const health = await fetch(`${url}/health`);
+  expect(health.headers.get("X-OTR-MCP-Currency-Recovery")).toBeNull();
+  expect(await health.json()).toEqual({
     status: "ok",
     environment: "development",
   });
 });
+it("only advertises a recent successful recovery sweep on the opted-in Native backend", async () => {
+  vi.stubEnv("OTR_DEV_MCP_CURRENCY_RECOVERY", "1");
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const { startDevBackend } = await import("./serverStartup");
+  const url = await address(startDevBackend());
+  expect(fixtures.createGateway).toHaveBeenCalledWith(expect.objectContaining({
+    recoverMcpJourneyCurrencyFollowup: true,
+  }));
+  expect(fixtures.scannerStart).toHaveBeenCalledOnce();
+  const reportSweep = fixtures.scannerCreate.mock.calls[0][1] as (event: unknown) => void;
+  const health = () => fetch(`${url}/health`);
+  expect((await health()).headers.get("X-OTR-MCP-Currency-Recovery")).toBeNull();
+  reportSweep({ journeyCurrencyFollowupWork: 0, failureClass: null });
+  const ready = await health();
+  expect(ready.headers.get("X-OTR-MCP-Currency-Recovery")).toBe("ready");
+  expect(ready.headers.get("Cache-Control")).toBe("no-store");
+  expect(await ready.json()).toEqual({ status: "ok", environment: "development" });
+  clock.mockReturnValue(now + 360_000);
+  expect((await health()).headers.get("X-OTR-MCP-Currency-Recovery")).toBeNull();
+  reportSweep({ journeyCurrencyFollowupWork: 1, failureClass: null });
+  expect((await health()).headers.get("X-OTR-MCP-Currency-Recovery")).toBe("ready");
+  reportSweep({ failureClass: "Error" });
+  expect((await health()).headers.get("X-OTR-MCP-Currency-Recovery")).toBeNull();
+});
+
 it("signals a queued Core collection read when its HTTP client disconnects", async () => {
   const { startDevBackend } = await import("./serverStartup");
   let reached!: () => void, canceled!: () => void;

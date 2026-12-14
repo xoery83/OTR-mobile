@@ -691,3 +691,17 @@ original actor, Trip, request and operation ID, and approval lookup also
 binds the Resource and destructive capability. After public use keep the
 Writer authorities and receipts in place while closing public ingress,
 draining sessions and disabling the public logins.
+
+For Sydney public Journey Currency, first qualify the currency database
+objects and opt in the existing Native backend via
+`OTR_DEV_MCP_CURRENCY_RECOVERY=1`. Its existing Rate Demand scanner owns
+follow-up on committed receipts and remains active when public ingress is
+closed. A recent successful recovery sweep is observable on the existing
+App `/health` response as `X-OTR-MCP-Currency-Recovery: ready`. The header
+is omitted after failure or after six minutes without a successful sweep.
+
+The public candidate checks that witness before opening its listeners and
+before starting a currency write. It uses transaction-local Writer settings
+for the fixed public Resource without starting a second scanner. Keep
+Native recovery enabled through public rollback while currency follow-ups
+remain pending. The isolated candidate keeps its existing local scanner.

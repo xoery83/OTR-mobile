@@ -211,6 +211,9 @@ export type SupabaseDevConfig = {
   rateSnapshotProvider?: RateSnapshotProvider;
   onRateDemand?: () => void;
   recoverMcpJourneyCurrencyFollowup?: boolean;
+  atomicLedgerReview?: boolean;
+  executeMcpJourneyCurrency?: boolean;
+  mcpCurrencyRecoveryReady?: () => Promise<boolean>;
   onMyLedgerRead?: (event: MyLedgerReadEvent | MyLedgerSummaryEvent) => void;
   useLegacyMyLedgerRead?: boolean;
 };
@@ -652,7 +655,7 @@ function createSupabaseMcpGateway(config: SupabaseDevConfig, fetchImplementation
         const { data, error } = await service.from("trips").select("id").limit(0)
           .retry(false).abortSignal(signal);
         if (signal.aborted || error || !Array.isArray(data) || data.length !== 0) return false;
-        if (!config.recoverMcpJourneyCurrencyFollowup) return true;
+        if (!config.recoverMcpJourneyCurrencyFollowup && !config.executeMcpJourneyCurrency) return true;
         const followup = await service.from("ledger_journey_currency_changes")
           .select("id,mcp_followup_pending").limit(0).retry(false).abortSignal(signal);
         return !signal.aborted && !followup.error && Array.isArray(followup.data) && followup.data.length === 0;
@@ -1137,7 +1140,7 @@ function createSupabaseGateway(
       return readLedgerReviewData(service, tripId, userId);
     },
 
-    async refreshLedgerReview(userId, tripId) {
+    async refreshLedgerReview(userId, tripId, mode) {
       await evaluateLedgerReviewV2(service, tripId);
       const expenseRows = await readAllJourneyExpenses(service, tripId);
       if (expenseRows.error) throw new Error("Supabase Dev Review expense read failed.");
@@ -1178,7 +1181,7 @@ function createSupabaseGateway(
         ruleset_version: item.rulesetVersion,
         entity_revision: item.entityRevision,
       }));
-      if (config.recoverMcpJourneyCurrencyFollowup) {
+      if (mode === "CURRENCY_FOLLOWUP" || config.atomicLedgerReview) {
         const reconciled = await service.rpc("reconcile_ledger_deterministic_review", {
           p_journey_id: tripId,
           p_expense_revisions: Object.fromEntries((expenseRows.data ?? [])
@@ -1483,8 +1486,10 @@ function createSupabaseGateway(
       return committed;
     },
 
-    ...(config.recoverMcpJourneyCurrencyFollowup && {
+    ...(config.executeMcpJourneyCurrency && {
       async executeCandidateJourneyCurrency(actor, tripId, operationId, input, execute) {
+        if (config.mcpCurrencyRecoveryReady && !await config.mcpCurrencyRecoveryReady())
+          throw new BackendError(503, "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL", "Query the original operation.");
         const result = await execute(actor, tripId, operationId, input);
         if (result.error) {
           if (result.error.code === "42501")
@@ -1545,7 +1550,7 @@ function createSupabaseGateway(
             // A delayed audit row must never apply the historical currency again.
             const actor = owner.data.user_id;
             await ensureJourneyPersonalPaymentFx(service, actor, change.journey_id, null);
-            await this.refreshLedgerReview(actor, change.journey_id);
+            await this.refreshLedgerReview(actor, change.journey_id, "CURRENCY_FOLLOWUP");
             const result = await service.rpc("ledger_acknowledge_mcp_currency_followup", {
               p_change: change.id,
               p_current_owner: actor,

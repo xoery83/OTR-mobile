@@ -24,6 +24,8 @@ import { loadDevPublicationCatalog } from "./tripPublicationCatalogRuntime";
 import type { PublicationCatalogConnection } from "./tripPublicationCatalogRead";
 import { createRateDemandScanner } from "./rateDemandScanner";
 
+const currencyRecoveryHealthMaxAgeMs = 360_000;
+
 const environmentSchema = z
   .object({
     OTR_DEV_BACKEND_NETWORK_MODE: z.enum(["bridge", "host"]).default("bridge"),
@@ -33,6 +35,7 @@ const environmentSchema = z
     OTR_DEV_SUPABASE_SECRET_KEY: z.string().min(1),
     OTR_DEV_BACKEND_PORT: z.coerce.number().int().positive().default(8787),
     OTR_DEV_RECEIPT_OCR_ACCEPTANCE_FIXTURE: z.enum(["0", "1"]).default("0"),
+    OTR_DEV_MCP_CURRENCY_RECOVERY: z.enum(["0", "1"]).default("0"),
   })
   .superRefine((environment, context) => {
     const hostMode = environment.OTR_DEV_BACKEND_NETWORK_MODE === "host";
@@ -108,6 +111,8 @@ export function startDevBackend(
     );
   });
   let scanner: ReturnType<typeof createRateDemandScanner> | null = null;
+  const currencyRecovery = environment.OTR_DEV_MCP_CURRENCY_RECOVERY === "1";
+  let lastCurrencyRecoveryScan: number | undefined;
   const publicationCatalogConnection =
     startOptions.publicationCatalogConnection ??
     loadDevPublicationCatalog(
@@ -123,6 +128,7 @@ export function startDevBackend(
       environment.OTR_DEV_RECEIPT_OCR_ACCEPTANCE_FIXTURE === "1",
     ),
     onRateDemand: () => scanner?.wake(),
+    ...(currencyRecovery && { recoverMcpJourneyCurrencyFollowup: true }),
     onMyLedgerRead: (event) =>
       console.info(
         JSON.stringify({
@@ -134,10 +140,14 @@ export function startDevBackend(
   });
   scanner = createRateDemandScanner(
     () => gateway.acquirePendingRateQuotes!(),
-    (event) =>
+    (event) => {
+      if (currencyRecovery)
+        lastCurrencyRecoveryScan = event.failureClass || event.journeyCurrencyFollowupWork === undefined
+          ? undefined : Date.now();
       console.info(
         JSON.stringify({ level: event.failureClass ? "error" : "info", ...event }),
-      ),
+      );
+    },
   );
   const dependencies: BackendDependencies = {
     gateway,
@@ -405,6 +415,12 @@ export function startDevBackend(
 
       outgoing.statusCode = response.status;
       response.headers.forEach((value, key) => outgoing.setHeader(key, value));
+      const currencyRecoveryAge = lastCurrencyRecoveryScan === undefined ? -1 : Date.now() - lastCurrencyRecoveryScan;
+      if (incoming.method === "GET" && incoming.url === "/health" && response.status === 200 &&
+          currencyRecoveryAge >= 0 && currencyRecoveryAge < currencyRecoveryHealthMaxAgeMs) {
+        outgoing.setHeader("X-OTR-MCP-Currency-Recovery", "ready");
+        outgoing.setHeader("Cache-Control", "no-store");
+      }
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     } finally {
       outgoing.off("close", onClose);

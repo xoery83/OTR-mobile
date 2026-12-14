@@ -71,12 +71,14 @@ export async function assertMcpIssuerExpenseWriterReady(
   database: string,
   observesPlacement: (probe: ExpenseWriterPlacement, signal: AbortSignal) => Promise<boolean>,
   journeyCurrency = false,
+  selectCurrencyScope?: (lease: CorePgLease) => Promise<void>,
 ): Promise<void> {
   const signal = AbortSignal.timeout(5000);
   try {
     await connection.withLease(async (lease) => {
       try {
         await lease.query("BEGIN READ ONLY");
+        if (selectCurrencyScope) await selectCurrencyScope(lease);
         const { rows } = await lease.query(
           `SELECT session_user = 'otr_mcp_expense_writer_gateway'
             AND current_user = session_user
@@ -275,9 +277,11 @@ export function bindMcpIssuerJourneyCurrencyWriter(
   connection: CorePgConnection,
   consent: Readonly<{ sessionId: string; clientId: string }>,
   context: WriterContext,
+  selectCurrencyScope?: (lease: CorePgLease) => Promise<void>,
 ): PreparedJourneyCurrencyExecutor {
   return (actor, tripId, operationId, input) =>
     runLockedWriter(connection, context, actor, tripId, operationId, async (lease) => {
+      if (selectCurrencyScope) await selectCurrencyScope(lease);
       const result = await lease.query(
         `SELECT mcp_oauth_state.mcp_issuer_commit_approved_journey_currency(
           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::jsonb
