@@ -1411,6 +1411,9 @@ export function createBetaMcpHandler(
                 ? projectPublicTripResult(responseAlias, rawBody, {
                   accountId: requestContext().auth.accountId,
                   tripId: call.pathParams.tripId,
+                  itemId: call.pathParams.itemId,
+                  itemFamily: c.family,
+                  accountReference: options.publicCoreAccountReference,
                   operationId: operation ?? call.pathParams.operationId,
                   submitted: downstream.body,
                 })

@@ -1,10 +1,12 @@
+import { buildCoreActorCollection } from "../backend/src/tripCoreV2Collection";
+import { buildTripItemSnapshot } from "../backend/src/tripItemsRead";
 import { tripCreateBoundary } from "../backend/src/tripCreate";
 import { tripMetadataV2Boundary } from "../backend/src/tripMetadataV2";
 import { tripBetaCapabilitiesBoundary } from "../backend/src/tripBetaCapabilities";
 import { coreHttpBoundary, type CoreHttpConnection } from "../backend/src/tripCoreV2Http";
 import type { CoreCommandTransaction } from "../backend/src/tripCoreV2Commands";
 import { coreReceiptStatus } from "../backend/src/tripCoreV2Commands";
-import { emptyCoreGraph } from "../src/domain/trip/tripCoreV2Mutation";
+import { applyCoreCommand, emptyCoreGraph } from "../src/domain/trip/tripCoreV2Mutation";
 import { validateCoreReceipt, type CoreReceiptProjection } from "../src/domain/trip/tripCoreV2Receipt";
 import { prepareCreate } from "./mutation";
 import type { Pool } from "pg";
@@ -429,6 +431,62 @@ it("treats invalid success bodies and thrown transport errors as unavailable rea
   expect(JSON.stringify(brokenTransport)).not.toContain("private diagnostic");
 });
 
+it.each([resource, publicMcpResource])("keeps the authoritative item edit base on %s", async (url) => {
+  const scopedReference = randomUUID();
+  const reference = vi.fn(() => scopedReference);
+  const f = fixture(true, url, { publicCoreAccountReference: reference });
+  const tripId = randomUUID(), personId = randomUUID();
+  const actor = {
+    accountId: f.auth.accountId, tripId, personId, personIds: [personId],
+    active: true, canManageShared: true,
+  };
+  const plan = prepareCreate(actor.accountId, {
+    request_id: randomUUID(), trip_id: tripId,
+    item: { family: "P2", title: "Synthetic flight", flight_number: "QA2027", dates: { start_date: "2027-02-08" } },
+  });
+  if (plan.kind !== "ITEM") throw Error("Expected an Item command");
+  const itemId = plan.command.target.id;
+  const observedAt = "2026-12-14T00:00:00Z";
+  const graph = applyCoreCommand(emptyCoreGraph(), plan.command, actor, observedAt).graph;
+  const collection = await buildCoreActorCollection(
+    graph, actor, { epoch: randomUUID(), revision: 1, accessRevision: 1, generatedAt: observedAt }, [],
+    async (bytes) => createHash("sha256").update(bytes).digest("hex"),
+  );
+  const snapshot = buildTripItemSnapshot(graph, actor, collection, itemId, {}, true);
+  const args = { call: {
+    capabilityId: "otr.p2.get", toolName: "get_trip_item", pathParams: { tripId, itemId }, query: {}, request: {},
+  } };
+  f.backend.mockResolvedValueOnce(Response.json(snapshot));
+  const result = await f.tool("get_trip_item", args);
+  const { actorAccountId: _account, ...editBase } = snapshot;
+  if (url === publicMcpResource) {
+    expect(reference).toHaveBeenCalledWith(tripId, actor.accountId, actor.accountId);
+    expect(result.structuredContent.result).toEqual({
+      ...editBase,
+      record: { ...snapshot.record, body: { ...(snapshot.record.body as object), owner_account_id: scopedReference } },
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toContain(actor.accountId);
+    const missingReference = fixture(true, url);
+    missingReference.auth.accountId = actor.accountId;
+    missingReference.backend.mockResolvedValueOnce(Response.json(snapshot));
+    const unavailable = await missingReference.tool("get_trip_item", args);
+    expect(unavailable.isError).toBe(true);
+    expect(unavailable.structuredContent.result).toBeUndefined();
+    f.backend.mockResolvedValueOnce(Response.json({ ...snapshot, actorAccountId: randomUUID() }));
+    const refused = await f.tool("get_trip_item", args);
+    expect(refused.isError).toBe(true);
+    expect(refused.structuredContent).toMatchObject({ error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+    expect(refused.structuredContent.result).toBeUndefined();
+    f.backend.mockResolvedValueOnce(Response.json(snapshot));
+    const wrongFamily = await f.tool("get_trip_item", { call: { ...args.call, capabilityId: "otr.p3.get" } });
+    expect(wrongFamily.isError).toBe(true);
+    expect(wrongFamily.structuredContent).toMatchObject({ error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+  } else {
+    expect(reference).not.toHaveBeenCalled();
+    expect(result.structuredContent.result).toEqual(snapshot);
+  }
+});
+
 it("keeps payment receipt identity while projecting private fields on the public Resource", async () => {
   const tripId = randomUUID();
   const operationId = randomUUID();
@@ -471,8 +529,7 @@ it("keeps payment receipt identity while projecting private fields on the public
         idempotentReplay: false,
       },
     };
-    f.backend.mockResolvedValueOnce(Response.json(original));
-    const reply = await f.tool("get_ledger_operation", {
+    const args = {
       call: {
         capabilityId: "otr.ledger.operation.get",
         toolName: "get_ledger_operation",
@@ -480,10 +537,13 @@ it("keeps payment receipt identity while projecting private fields on the public
         query: { kind: "EXPENSE_PAYMENT_RECORD" },
         request: {},
       },
-    });
+    };
+    f.backend.mockResolvedValueOnce(Response.json(original));
+    const reply = await f.tool("get_ledger_operation", args);
     expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+    const { actorAccountId: _account, ...publicOperation } = original;
     expect(reply.structuredContent.result).toEqual(publicOutput ? {
-      ...original,
+      ...publicOperation,
       receipt: {
         ...original.receipt,
         entity: {
@@ -494,6 +554,19 @@ it("keeps payment receipt identity while projecting private fields on the public
         },
       },
     } : original);
+    if (publicOutput) {
+      for (const wrong of [
+        { actorAccountId: randomUUID() },
+        { tripId: randomUUID() },
+        { operationId: randomUUID() },
+      ]) {
+        f.backend.mockResolvedValueOnce(Response.json({ ...original, ...wrong }));
+        const refused = await f.tool("get_ledger_operation", args);
+        expect(refused.isError).toBe(true);
+        expect(refused.structuredContent).toMatchObject({ error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+        expect(refused.structuredContent.result).toBeUndefined();
+      }
+    }
   }
 });
 
