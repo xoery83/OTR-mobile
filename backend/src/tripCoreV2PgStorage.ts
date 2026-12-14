@@ -182,6 +182,14 @@ export async function probeCorePgGraphShape(lease: CorePgLease): Promise<void> {
   await lease.query(coreGraphReadSql(coreGraphTables(false), 0), [null], "graph_read");
 }
 
+const erasedItineraryOwner = "00000000-0000-0000-0000-000000000000";
+
+export function projectCorePgItemOwner(row: CoreRow): CoreRow {
+  return row.owner_account_id === null
+    ? { ...row, owner_account_id: erasedItineraryOwner }
+    : row;
+}
+
 export async function readCorePgGraph(
   lease: CorePgLease,
   trip: string,
@@ -197,15 +205,22 @@ export async function readCorePgGraph(
   for (const row of rows) {
     const table = row.core_table as (typeof tables)[number];
     if (!tables.includes(table)) throw new Error("CORE_READ_TABLE_MISMATCH");
+    const fact = normalized(row.fact as CoreRow);
     graph[table].push(
-      coreTableSchemas[table].parse(normalized(row.fact as CoreRow)) as CoreRow,
+      coreTableSchemas[table].parse(
+        table === "itinerary_events" ? projectCorePgItemOwner(fact) : fact,
+      ) as CoreRow,
     );
   }
   return validateCoreGraph(graph, trip);
 }
 export function assertBoundCorePgActor(row: CoreActor | undefined, actor: string, trip: string): CoreActor {
-  if (!row || row.accountId !== actor || row.tripId !== trip)
-    throw new Error("CORE_PERSON_BINDING_INVALID");
+  if (
+    !row ||
+    actor === erasedItineraryOwner ||
+    row.accountId !== actor ||
+    row.tripId !== trip
+  ) throw new Error("CORE_PERSON_BINDING_INVALID");
   return row;
 }
 
@@ -261,6 +276,11 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
     for (const [key, row] of current) {
       const previous = old.get(key);
       if (previous && json(previous) === json(row)) continue;
+      const erasedOwner =
+        table === "itinerary_events" &&
+        row.owner_account_id === erasedItineraryOwner;
+      if (erasedOwner && previous?.owner_account_id !== erasedItineraryOwner)
+        throw new Error("CORE_ERASED_OWNER_IMMUTABLE");
       if (table === "trip_item_participants" && !previous) {
         newParticipants.push(row);
         continue;
@@ -293,7 +313,8 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
           `UPDATE public.${quoted(table)} SET ${updates.map((k, i) => `${quoted(k)}=$${i + 1}`).join(",")} WHERE ${keys.map((k, i) => `${quoted(k)}=$${updates.length + i + 1}`).join(" AND ")} AND trip_id=$${updates.length + keys.length + 1}::uuid`,
           [
             ...updates.map((k) => {
-              const v = row[k] ?? null;
+              const v =
+                erasedOwner && k === "owner_account_id" ? null : row[k] ?? null;
               return v !== null && typeof v === "object" ? json(v) : v;
             }),
             ...keys.map((k) => previous[k]),

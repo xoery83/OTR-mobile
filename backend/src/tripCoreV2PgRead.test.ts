@@ -546,6 +546,48 @@ function memberReadFixture() {
   return { ...f, reader, scope };
 }
 
+it("keeps a retained itinerary item in the collection without assigning an owner", async () => {
+  const f = memberReadFixture();
+  const previous = { ...f.actor, accountId: randomUUID(), canManageShared: true };
+  for (const visibility of ["GROUP", "SELECTED_PERSONS", "PRIVATE"] as const) {
+    const id = randomUUID();
+    const result = applyCoreCommand(
+      f.graph,
+      {
+        contractVersion: 2,
+        intentVersion: 2,
+        operationId: randomUUID(),
+        tripId: previous.tripId,
+        command: "CREATE_ITEM",
+        target: { kind: "ITEM", id },
+        baseVector: [{ kind: "ITEM", id, revision: null }],
+        admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+        payload: {
+          family: "P1",
+          core: { title: visibility },
+          schedule: { start: coreDateBoundary("2026-12-14") },
+          ...coreDefaults("organizer"),
+          acl: { visibility, people: visibility === "SELECTED_PERSONS" ? f.actor.personIds : [] },
+        },
+      },
+      previous,
+      "2026-12-14T00:00:00Z",
+    );
+    Object.assign(f.graph, result.graph);
+  }
+  for (const row of f.graph.itinerary_events) row.owner_account_id = null;
+  const collection = await f.reader.collection(f.actor.accountId, f.actor.tripId);
+  const verified = await validateCoreReadCollection(
+    collection.manifest, collection.pages, f.actor.accountId, f.actor.tripId,
+    async (bytes) => createHash("sha256").update(bytes).digest("hex"),
+  );
+  expect(verified.graph.itinerary_events).toHaveLength(2);
+  expect(verified.graph.itinerary_events).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: "GROUP", owner_account_id: "00000000-0000-0000-0000-000000000000" }),
+    expect.objectContaining({ title: "SELECTED_PERSONS", owner_account_id: "00000000-0000-0000-0000-000000000000" }),
+  ]));
+});
+
 it.each(["valid", "final scope denied", "foreign expense relation"] as const)(
   "reads sustained Beta metadata through one gateway round trip (%s)",
   async (scenario) => {
@@ -785,7 +827,7 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
   const row = {
     id: itemId,
     trip_id: f.actor.tripId,
-    owner_account_id: other,
+    owner_account_id: other as string | null,
     visibility: "SELECTED_PERSONS",
     participation_mode: "WHOLE_GROUP",
     experience_family: "P2",
@@ -830,6 +872,8 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
     /activation_gate|capabilities|SET LOCAL ROLE|UNION ALL/,
   );
 
+  row.owner_account_id = null;
+  await expect(check(itemId)).resolves.toEqual({ item: { family: "P2", revision: 3 } });
   row.visibility = "PRIVATE";
   await expect(check(itemId)).resolves.toEqual({ item: null });
   row.visibility = "SELECTED_PERSONS";

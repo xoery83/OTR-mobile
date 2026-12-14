@@ -38,6 +38,7 @@ import { buildCoreActorCollection } from "./tripCoreV2Collection";
 import {
   assertBoundCorePgActor,
   lockCorePgActor,
+  projectCorePgItemOwner,
   readCorePgGraph,
   type CorePgConnection,
   type CorePgLease,
@@ -363,7 +364,7 @@ export function createCorePgReader(
               ).rows[0];
               if (row) {
                 const { selected, ...columns } = row;
-                const item = advisoryItemSchema.parse(columns);
+                const item = advisoryItemSchema.parse(projectCorePgItemOwner(columns));
                 const graph = emptyCoreGraph();
                 if (selected === true && actor.personId)
                   graph.trip_item_visibility_people.push({ item_id: itemId, person_id: actor.personId });
