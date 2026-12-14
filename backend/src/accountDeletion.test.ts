@@ -133,9 +133,9 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
     const other = "20000000-0000-4000-8000-000000000004";
     const expired = "20000000-0000-4000-8000-000000000005";
     const provider = "20000000-0000-4000-8000-000000000006";
-    const rpc = async (sub: string, session_id: string, submit: boolean, client_id?: string) => {
+    const rpc = async (sub: string, session_id: string, submit: boolean, client_id?: string, email?: string) => {
       await db.query("SELECT set_config('request.jwt.claims', $1, false)", [
-        JSON.stringify({ role: "authenticated", sub, session_id, ...(client_id && { client_id }) }),
+        JSON.stringify({ role: "authenticated", sub, session_id, email, ...(client_id && { client_id }) }),
       ]);
       const { rows } = await db.query("SELECT public.otr_account_deletion_request($1) AS receipt", [submit]);
       return rows[0].receipt;
@@ -264,19 +264,43 @@ describe.runIf(Boolean(engine))("account deletion isolated PostgreSQL", () => {
       await db.exec(release);
       await db.exec("SET ROLE authenticated");
       await expect(rpc(second, other, false)).resolves.toBeNull();
-      await expect(rpc(second, other, true)).rejects.toMatchObject({
-        code: "PT403", message: "ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED",
-      });
       await expect(rpc(second, other, true, oauth)).rejects.toMatchObject({ code: "PT403" });
       await expect(rpc(first, other, false)).rejects.toMatchObject({ code: "PT403" });
       await expect(db.query("SELECT * FROM public.otr_account_deletion_requests"))
         .rejects.toMatchObject({ code: "42501" });
       await db.exec("RESET ROLE");
-      await db.query(`UPDATE auth.identities SET provider='google',
-        identity_data='{"email":"second@example.invalid","email_verified":true}'
-        WHERE user_id=$1`, [second]);
+
+      const submitWithRole = async (email = "second@example.invalid") => {
+        await db.exec("SET ROLE authenticated");
+        try {
+          return await rpc(second, other, true, undefined, email);
+        } finally {
+          await db.exec("RESET ROLE");
+        }
+      };
+      const wrongEmail = 'ACCOUNT_DELETION_VERIFIED_EMAIL_REQUIRED';
+      await expect(submitWithRole("prior@example.invalid")).rejects.toMatchObject({ code: "PT403", message: wrongEmail });
+      await db.query("UPDATE auth.users SET email_confirmed_at=NULL WHERE id=$1", [second]);
+      await expect(submitWithRole()).rejects.toMatchObject({ code: "PT403", message: wrongEmail });
+      await db.query("UPDATE auth.users SET email_confirmed_at=now(), email='other@example.invalid' WHERE id=$1", [second]);
+      await expect(submitWithRole()).rejects.toMatchObject({ code: "PT403", message: wrongEmail });
+      await db.query("UPDATE auth.users SET email='second@example.invalid' WHERE id=$1", [second]);
+      await db.query(`INSERT INTO auth.identities VALUES ($1, 'google',
+        '{"email":"second@example.invalid","email_verified":true}')`, [second]);
+      await expect(submitWithRole()).rejects.toMatchObject({ code: "PT403", message: wrongEmail });
+      await db.query("DELETE FROM auth.identities WHERE user_id=$1 AND provider='google'", [second]);
+      await db.query("UPDATE auth.mfa_amr_claims SET authentication_method='password' WHERE session_id=$1", [other]);
+      await expect(submitWithRole()).rejects.toMatchObject({
+        code: "PT403", message: "ACCOUNT_DELETION_FRESH_SIGN_IN_REQUIRED",
+      });
+      await db.query("UPDATE auth.mfa_amr_claims SET authentication_method='otp' WHERE session_id=$1", [other]);
+      await db.query("UPDATE auth.sessions SET created_at=now()-interval '20 minutes' WHERE id=$1", [other]);
+      await expect(submitWithRole()).rejects.toMatchObject({
+        code: "PT403", message: "ACCOUNT_DELETION_FRESH_SIGN_IN_REQUIRED",
+      });
+      await db.query("UPDATE auth.sessions SET created_at=now() WHERE id=$1", [other]);
       await db.exec("SET ROLE authenticated");
-      const betaReceipt = await rpc(second, other, true);
+      const betaReceipt = await rpc(second, other, true, undefined, "SECOND@example.invalid");
       expect(betaReceipt).toMatchObject({ accountId: second, status: "RECEIVED" });
       await expect(rpc(second, other, true)).resolves.toEqual(betaReceipt);
       await db.exec("RESET ROLE");

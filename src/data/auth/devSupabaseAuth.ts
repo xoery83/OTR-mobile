@@ -353,7 +353,8 @@ const emailConnectionUserSchema = identityUserSchema.extend({
   new_email: z.email().nullable().optional(),
 });
 
-const verifiedIdentityEmail = z.object({ email: z.email(), email_verified: z.literal(true) });
+const identityEmail = z.object({ email: z.email() });
+const verifiedIdentityEmail = identityEmail.extend({ email_verified: z.literal(true) });
 
 function verifiedProviderEmail(identities: z.infer<typeof identityUserSchema>["identities"], provider: AccountSignInMethod) {
   const matches = identities.filter((identity) => identity.provider === provider);
@@ -404,6 +405,13 @@ export async function readSupabaseDevDeletionEmail(
       user.identities.some((identity) => identity.provider === "phone"))
     return null;
   const currentEmail = user.email?.toLowerCase() ?? null;
+  const [identity] = user.identities;
+  if (identity?.provider === "email" && user.identities.length === 1) {
+    // Some confirmed Email-only accounts predate the identity-level verification flag.
+    // The original address still requires a fresh OTP before the server accepts a request.
+    const address = identityEmail.safeParse(identity.identity_data);
+    return address.success && address.data.email.toLowerCase() === currentEmail ? currentEmail : null;
+  }
   const email = emailIdentityStatus(user.identities, currentEmail);
   if (email.hasEmailIdentity || !currentEmail) return email.verifiedEmail;
   // This address only receives a fresh OTP for the existing Account.

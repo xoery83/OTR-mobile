@@ -3,7 +3,11 @@
 The request starts in Manage Account. The current Account verifies through
 Email OTP sent only to the existing Auth-confirmed login address. The device
 cannot enter a different address, sign into providers, or open a new account
-from this flow. The user confirms and receives an opaque reference and due
+from this flow. For a legacy Email-only identity, the Beta candidate uses the
+existing confirmed address only when it matches the sole Email identity.
+The request still requires a fresh same-account email OTP and the normal
+first-party session. Apple and Google continue to require a verified provider
+email for provider-only accounts. The user confirms and receives an opaque reference and due
 date. Accounts without a matching verified Auth identity or a working inbox
 are outside this candidate. Phone-capable accounts are also outside scope
 because GoTrue does not distinguish email and SMS in its server OTP AMR claim.
