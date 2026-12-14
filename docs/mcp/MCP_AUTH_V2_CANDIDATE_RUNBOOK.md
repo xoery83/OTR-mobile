@@ -623,3 +623,23 @@ all fail readiness.
 This is a startup and readback binding. The dedicated SQL principal, policy,
 other Writer authority and public enablement are separately qualified before
 use. The candidate cannot enable or install these privileges.
+
+For the Sydney rollout, use the following separately reviewed
+artifacts with `psql -v ON_ERROR_STOP=1` after verifying the pinned direct
+database, owner, current Consent policies and rollback preconditions:
+
+- `deploy/mcp-issuer-candidate/sydney-public-beta-consent-install.sql`
+  adds the dedicated NOLOGIN role, exact column privileges and scoped policy.
+  It requires session scope `SYDNEY_PUBLIC_BETA_CONSENT` and a vacant public
+  Issuer on the existing Shared DEV table. Recheck grants and project identity
+  through the existing deployment procedure before any separate activation.
+  Recheck ambient PUBLIC grants, including public schema CREATE, direct and
+  column-level table privileges, and access to SECURITY DEFINER routines.
+  Use the same transaction lock, `hashtextextended('otr.mcp.shared-dev.install', 0)`,
+  for role activation, retirement and membership changes before changing a role.
+- `deploy/mcp-issuer-candidate/sydney-public-beta-consent-uninstall.sql`
+  reverses that dormant installation while the role has no login, no live
+  database sessions, no public Issuer Consent rows and no memberships beyond PostgreSQL's automatic
+  non-inheriting ADMIN edge to the verified operator. For runtime rollback, close
+  ingress, drain the candidate and disable its dedicated login. Preserve
+  previously issued Consent and audit data.
