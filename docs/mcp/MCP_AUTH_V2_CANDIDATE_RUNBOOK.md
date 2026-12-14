@@ -643,3 +643,15 @@ database, owner, current Consent policies and rollback preconditions:
   non-inheriting ADMIN edge to the verified operator. For runtime rollback, close
   ingress, drain the candidate and disable its dedicated login. Preserve
   previously issued Consent and audit data.
+
+The public profile uses `otr_public_beta_oauth_runtime` on both the state and
+authority pools, a pinned database CA, and an OAuth credential distinct from
+the Consent credential. Startup verifies the actual PostgreSQL session role,
+absence of role inheritance, and the exact positive and restrictive policies
+on the four state tables. The policies are `sydney_public_beta_state` for the
+public role and `sydney_dev_exclude_public_state` for the existing state group.
+Grant bindings and revocation records additionally bind the exact public
+Resource. The three callable identity, connection snapshot and revocation
+routines must match the reviewed installed definitions and grants. The identity
+routine continues to evaluate the shared Sydney Auth account and session.
+State installation and activation use their own reviewed operations.

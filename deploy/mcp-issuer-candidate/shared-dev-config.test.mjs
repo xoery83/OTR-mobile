@@ -18,7 +18,12 @@ function fixture(publicBeta = false) {
   const mountedIssuer = publicBeta ? publicIssuer : issuer;
   const mountedResource = publicBeta ? publicResource : resource;
   const db = { host: "db." + new URL(origin).hostname, port: 5432, database: "postgres" };
-  const pool = { ...db, user: "otr_candidate_oauth_runtime", password: "fixture", ssl: true };
+  const pool = {
+    ...db,
+    user: publicBeta ? "otr_public_beta_oauth_runtime" : "otr_candidate_oauth_runtime",
+    password: "fixture",
+    ssl: publicBeta ? { ca: "fixture-ca" } : true,
+  };
   return {
     sharedDevTarget: {
       issuer: mountedIssuer, resource: mountedResource, hostedClientIds: [hosted], appApi: "https://api-dev.xoery.art",
@@ -73,6 +78,10 @@ test("public Beta pins both public URLs and excludes existing Client registratio
     (input) => { input.options.clients[0].client_id = devClient; },
     (input) => { input.options.clients[0].client_id = hosted; },
     (input) => { delete input.managedConsent.database.ca; },
+    (input) => { input.databases.state.user = "otr_candidate_oauth_runtime"; },
+    (input) => { input.databases.authority.user = "otr_candidate_oauth_runtime"; },
+    (input) => { input.databases.state.ssl = true; },
+    (input) => { input.databases.authority.password = input.managedConsent.database.password; },
   ]) {
     const input = fixture(true);
     update(input);
@@ -104,6 +113,8 @@ async function assertScopedConsentAssembly(publicBeta) {
   input.supabaseGateway.config.recoverMcpJourneyCurrencyFollowup = true;
   const events = [];
   let consentReady = true;
+  let stateReady = true;
+  let stateChecks = 0;
   const opened = [];
   const closed = [];
   function connection(role) {
@@ -164,9 +175,16 @@ async function assertScopedConsentAssembly(publicBeta) {
       assert.equal(options.issuer, mountedIssuer);
       return { connection, policy };
     },
-    createMcpIssuerDeploymentPorts() {
+    createMcpIssuerDeploymentPorts(options) {
+      assert.equal(options.publicBeta, publicBeta ? true : undefined);
+      assert.equal(options.state, input.databases.state);
+      assert.equal(options.authority, input.databases.authority);
       return {
-        readiness: async () => true,
+        readiness: async () => {
+          stateChecks += 1;
+          if (stateReady instanceof Error) throw stateReady;
+          return stateReady;
+        },
         close: async () => { events.push("ports-close"); },
       };
     },
@@ -177,6 +195,7 @@ async function assertScopedConsentAssembly(publicBeta) {
     },
   };
   const mounted = await assembleSharedDevCandidate(api, input);
+  assert.equal(stateChecks, publicBeta ? 1 : 0);
   let selection;
   await mounted.options.selectIssuer({ query: async (sql, args) => {
     assert.equal(sql, "SELECT set_config('otr.mcp_candidate.selector', $1, true)");
@@ -202,6 +221,18 @@ async function assertScopedConsentAssembly(publicBeta) {
   events.length = 0;
   await assert.rejects(() => assembleSharedDevCandidate(api, input), /MCP_CANDIDATE_CONSENT_STORE_NOT_READY/);
   assert.deepEqual(new Set(events), new Set(["consent-close", "business-close"]));
+  if (publicBeta) {
+    consentReady = true;
+    for (const readiness of [false, new Error("synthetic state probe failure")]) {
+      stateReady = readiness;
+      events.length = 0;
+      await assert.rejects(
+        () => assembleSharedDevCandidate(api, input),
+        readiness instanceof Error ? readiness : /MCP_PUBLIC_BETA_STATE_NOT_READY/,
+      );
+      assert.deepEqual(new Set(events), new Set(["ports-close", "consent-close", "business-close"]));
+    }
+  }
 }
 
 test("Shared DEV uses its scoped Consent, existing Writer and canonical Auth transport", () =>

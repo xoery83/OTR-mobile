@@ -48,11 +48,14 @@ export function validateSharedDevTarget(config, authOrigin) {
     if (db?.host !== host || (db.port ?? 5432) !== 5432 || db.database !== "postgres")
       throw new TypeError("Shared DEV requires the canonical direct database endpoint");
   }
-  for (const pool of [databases.state, databases.authority]) {
-    if (pool.user !== "otr_candidate_oauth_runtime" || !pool.password || !pool.ssl)
-      throw new TypeError("Shared DEV requires the scoped OAuth runtime and verified database TLS");
-  }
+  const runtime = publicIssuer ? "otr_public_beta_oauth_runtime" : "otr_candidate_oauth_runtime";
   const consent = config.managedConsent?.database;
+  for (const pool of [databases.state, databases.authority]) {
+    if (pool.user !== runtime || !pool.password || !pool.ssl)
+      throw new TypeError("Shared DEV requires the scoped OAuth runtime and verified database TLS");
+    if (publicIssuer && (!pool.ssl.ca || pool.password === consent?.password))
+      throw new TypeError("Shared DEV public Beta requires a dedicated OAuth credential and pinned database CA");
+  }
   if (publicIssuer && (!consent?.password || !consent.ca))
     throw new TypeError("Shared DEV public Beta requires a Consent credential and pinned database CA");
   return { authIssuer, publicBeta: publicIssuer };
