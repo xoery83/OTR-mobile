@@ -90,6 +90,24 @@ describe("Explicit Email login connection", () => {
       fixture(Response.json({ ...eligible, id: "different-account" })).options)).rejects.toThrow("ACCOUNT_DELETION_IDENTITY_MISMATCH");
   });
 
+  it("uses the matching confirmed address for a fresh OTP on a legacy Email-only account", async () => {
+    const email = { provider: "email", identity_data: { email: oldEmail, email_verified: false } };
+    const active = { ...user, email_confirmed_at: "2026-12-13T10:00:00Z", identities: [email] };
+    const f = fixture(Response.json(active));
+    await expect(readSupabaseDevDeletionEmail(originalToken, accountId, f.options)).resolves.toBe(oldEmail);
+    expect(f.calls.map((request) => request.method)).toEqual(["GET"]);
+    expect(f.persistSession).not.toHaveBeenCalled();
+    for (const denied of [
+      { ...active, email_confirmed_at: null },
+      { ...active, email: newEmail },
+      { ...active, identities: [email, email] },
+      { ...active, identities: [email, { provider: "apple", identity_data: { email: oldEmail, email_verified: true } }] },
+    ]) {
+      await expect(readSupabaseDevDeletionEmail(originalToken, accountId,
+        fixture(Response.json(denied)).options)).resolves.toBeNull();
+    }
+  });
+
   it.each(["apple", "google"])("uses the confirmed primary address of a %s-only account for deletion OTP", async (provider) => {
     const link = { provider, identity_data: { email: oldEmail.toUpperCase(), email_verified: true } };
     const active = { ...user, email_confirmed_at: "2026-12-13T10:00:00Z", identities: [link] };

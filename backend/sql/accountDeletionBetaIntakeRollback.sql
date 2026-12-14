@@ -18,6 +18,14 @@ DECLARE
   END IF;
 
 $gate$;
+  old_email_proof constant text := $proof$AND i.identity_data->'email_verified' = 'true'::jsonb$proof$;
+  beta_email_proof constant text := $proof$AND (i.identity_data->'email_verified' = 'true'::jsonb OR (
+              i.provider = 'email' AND lower(auth.jwt()->>'email') = lower(u.email)
+              AND NOT EXISTS (
+                SELECT 1 FROM auth.identities other
+                WHERE other.user_id = actor AND other.provider IS DISTINCT FROM 'email'
+              )
+            ))$proof$;
 BEGIN
   SELECT pg_get_functiondef(p.oid) INTO STRICT definition FROM pg_proc p
   WHERE p.oid = intake AND p.proowner = 'postgres'::regrole AND p.prosecdef
@@ -25,11 +33,12 @@ BEGIN
     AND p.proacl @> ARRAY['postgres=X/postgres','authenticated=X/postgres']::aclitem[]
     AND cardinality(p.proacl) = 2
     AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') =
-      'e78b441daed27bc1ea1cce1f2a61f07855335cea826ba1125d872a976fe1eab6';
+      '1a9310d5842d1361ece3ddc1140a274ef47132ff9353acb7c9863b4a3a156f13';
   IF cardinality(string_to_array(definition, anchor)) <> 2
+    OR cardinality(string_to_array(definition, beta_email_proof)) <> 2
   THEN RAISE EXCEPTION 'ACCOUNT_DELETION_BETA_INTAKE_INVERSE_PREIMAGE' USING ERRCODE = '55000'; END IF;
 
-  EXECUTE replace(definition, anchor, rehearsal || anchor);
+  EXECUTE replace(replace(definition, anchor, rehearsal || anchor), beta_email_proof, old_email_proof);
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = intake
     AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') =
       'f796717f85da34b536083ebbdfc23d3d50bdab82bd97938e0e89620b694a0b58')

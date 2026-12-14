@@ -18,6 +18,14 @@ DECLARE
   END IF;
 
 $gate$;
+  old_email_proof constant text := $proof$AND i.identity_data->'email_verified' = 'true'::jsonb$proof$;
+  beta_email_proof constant text := $proof$AND (i.identity_data->'email_verified' = 'true'::jsonb OR (
+              i.provider = 'email' AND lower(auth.jwt()->>'email') = lower(u.email)
+              AND NOT EXISTS (
+                SELECT 1 FROM auth.identities other
+                WHERE other.user_id = actor AND other.provider IS DISTINCT FROM 'email'
+              )
+            ))$proof$;
 BEGIN
   SELECT pg_get_functiondef(p.oid) INTO STRICT definition FROM pg_proc p
   WHERE p.oid = intake AND p.proowner = 'postgres'::regrole AND p.prosecdef
@@ -26,16 +34,17 @@ BEGIN
     AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') =
       'f796717f85da34b536083ebbdfc23d3d50bdab82bd97938e0e89620b694a0b58';
   IF cardinality(string_to_array(definition, rehearsal)) <> 2
+    OR cardinality(string_to_array(definition, old_email_proof)) <> 2
     OR EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname IN ('anon','authenticated','service_role')
       AND (has_function_privilege(r.rolname, intake, 'EXECUTE')
         OR has_table_privilege(r.rolname, 'public.otr_account_deletion_requests', 'SELECT,INSERT,UPDATE,DELETE')
         OR has_table_privilege(r.rolname, 'public.otr_account_deletion_rehearsal', 'SELECT,INSERT,UPDATE,DELETE')))
   THEN RAISE EXCEPTION 'ACCOUNT_DELETION_BETA_INTAKE_PREIMAGE' USING ERRCODE = '55000'; END IF;
 
-  EXECUTE replace(definition, rehearsal, '');
+  EXECUTE replace(replace(definition, rehearsal, ''), old_email_proof, beta_email_proof);
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = intake
     AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') =
-      'e78b441daed27bc1ea1cce1f2a61f07855335cea826ba1125d872a976fe1eab6')
+      '1a9310d5842d1361ece3ddc1140a274ef47132ff9353acb7c9863b4a3a156f13')
   THEN RAISE EXCEPTION 'ACCOUNT_DELETION_BETA_INTAKE_POSTIMAGE' USING ERRCODE = '55000'; END IF;
 END
 $release$;
