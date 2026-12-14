@@ -61,17 +61,25 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
           db.database !== state.database || !policy || !policyHash ||
           !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())
         throw new TypeError("Candidate Consent requires the pinned policy and isolated database endpoint");
-      consent = api.createMcpCandidateConsentPgConnection(db);
+      const publicBeta = sharedDev?.publicBeta === true;
+      const consentRole = publicBeta ? "otr_public_beta_consent_gateway" : "otr_candidate_consent_gateway";
+      const consentPolicy = sharedDev
+        ? (publicBeta ? "sydney_public_beta_mcp_consent" : "shared_dev_mcp_candidate_consent")
+        : "isolated_mcp_consent";
+      consent = api.createMcpCandidateConsentPgConnection(db, publicBeta);
       await consent.withLease(async (lease) => {
         await lease.query("BEGIN READ ONLY");
         try {
           const { rows } = await lease.query(
-            `SELECT session_user = 'otr_candidate_consent_gateway' AND current_user = session_user
+            `SELECT session_user = $2 AND current_user = session_user
                 AND c.relowner = 'postgres'::regrole AND c.relrowsecurity
                 AND NOT role.rolsuper AND NOT role.rolbypassrls
                 AND has_table_privilege(c.oid, 'SELECT')
                 AND has_column_privilege(c.oid, 'oauth_session', 'INSERT')
                 AND has_column_privilege(c.oid, 'state', 'UPDATE')
+                ${publicBeta ? `AND has_column_privilege(c.oid, 'decided_at', 'UPDATE')
+                AND has_column_privilege(c.oid, 'revoked_at', 'UPDATE')
+                AND has_column_privilege(c.oid, 'consent_expires_at', 'UPDATE')` : ""}
                 AND NOT has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
                 AND NOT EXISTS (
                   SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
@@ -91,7 +99,7 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
               JOIN pg_policy p ON p.polrelid = c.oid
               JOIN pg_roles role ON role.oid = current_user::regrole
               WHERE c.oid = to_regclass('public.otr_mcp_managed_consents')
-                AND p.polname = '${sharedDev ? "shared_dev_mcp_candidate_consent" : "isolated_mcp_consent"}'
+                AND p.polname = $3
                 AND p.polcmd = '*' AND p.polpermissive
                 AND NOT EXISTS (
                   SELECT 1 FROM pg_policy other
@@ -104,7 +112,7 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
                 AND p.polroles = ARRAY[current_user::regrole::oid]
                 AND pg_get_expr(p.polqual, c.oid) = format('((oauth_session ->> %L::text) = %L::text)', 'issuer', $1::text)
                 AND pg_get_expr(p.polwithcheck, c.oid) = pg_get_expr(p.polqual, c.oid)`,
-            [options.issuer],
+            [options.issuer, consentRole, consentPolicy],
           );
           if (rows.length !== 1 || rows[0].ready !== true)
             throw Error("MCP_CANDIDATE_CONSENT_STORE_NOT_READY");

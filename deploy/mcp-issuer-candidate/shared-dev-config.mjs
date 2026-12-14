@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { assembleMountedCandidate, readOwningConfig } from "./config.mjs";
 
 export const sharedDevAppApi = "https://api-dev.xoery.art";
+const publicBetaIssuer = "https://mcp-auth.xoery.art";
+const publicBetaResource = "https://mcp.xoery.art/mcp";
+const publicBetaHosts = new Set([publicBetaIssuer, publicBetaResource].map((url) => new URL(url).hostname));
 const businessRoles = ["core", "trip", "metadata", "expense", "approval"];
 
 function exactHttps(value, path = "") {
@@ -17,6 +20,10 @@ export function validateSharedDevTarget(config, authOrigin) {
   const issuer = exactHttps(sharedDevTarget?.issuer);
   const resourceOrigin = exactHttps(sharedDevTarget?.resource, "/mcp");
   const authIssuer = authOrigin + "/auth/v1";
+  const publicIssuer = issuer === publicBetaIssuer;
+  const usesPublicHost = [issuer, resourceOrigin].some((url) => publicBetaHosts.has(new URL(url).hostname));
+  if (usesPublicHost && (!publicIssuer || sharedDevTarget.resource !== publicBetaResource))
+    throw new TypeError("Shared DEV public Beta requires the exact public issuer and resource pair");
   if (sharedDevTarget.appApi !== sharedDevAppApi ||
       issuer === sharedDevAppApi || issuer === authOrigin || issuer === resourceOrigin || resourceOrigin === authOrigin ||
       issuerEndpoint?.url !== issuer || resourceEndpoint?.url !== sharedDevTarget.resource ||
@@ -28,11 +35,12 @@ export function validateSharedDevTarget(config, authOrigin) {
       options.browserUi.publishableKey !== supabaseGateway.config.publishableKey)
     throw new TypeError("Shared DEV target must match the pinned issuer, resource, and canonical Auth");
   const hosted = sharedDevTarget.hostedClientIds;
+  const dev = publicIssuer ? sharedDevTarget.devClientIds : [];
   const clients = options.clients?.map((client) => client.client_id);
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-  if (!Array.isArray(hosted) || !hosted.length || !clients?.length ||
-      [...hosted, ...clients].some((id) => typeof id !== "string" || !uuid.test(id)) ||
-      new Set([...hosted, ...clients]).size !== hosted.length + clients.length)
+  if (!Array.isArray(hosted) || !hosted.length || !Array.isArray(dev) || (publicIssuer && !dev.length) ||
+      !clients?.length || [...hosted, ...dev, ...clients].some((id) => typeof id !== "string" || !uuid.test(id)) ||
+      new Set([...hosted, ...dev, ...clients]).size !== hosted.length + dev.length + clients.length)
     throw new TypeError("Shared DEV requires distinct Hosted and candidate client registrations");
   const host = "db." + new URL(authOrigin).hostname;
   const business = businessRoles.map((name) => config.sharedDevBusinessDatabases?.[name]);
@@ -44,7 +52,10 @@ export function validateSharedDevTarget(config, authOrigin) {
     if (pool.user !== "otr_candidate_oauth_runtime" || !pool.password || !pool.ssl)
       throw new TypeError("Shared DEV requires the scoped OAuth runtime and verified database TLS");
   }
-  return { authIssuer };
+  const consent = config.managedConsent?.database;
+  if (publicIssuer && (!consent?.password || !consent.ca))
+    throw new TypeError("Shared DEV public Beta requires a Consent credential and pinned database CA");
+  return { authIssuer, publicBeta: publicIssuer };
 }
 
 export default async function createMountedSharedDevCandidate(api) {

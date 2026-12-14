@@ -10,30 +10,41 @@ const resource = "https://tools.example.invalid/mcp";
 const hosted = "11111111-1111-4111-8111-111111111111";
 const candidate = "22222222-2222-4222-8222-222222222222";
 const authIssuer = origin + "/auth/v1";
+const publicIssuer = "https://mcp-auth.xoery.art";
+const publicResource = "https://mcp.xoery.art/mcp";
+const devClient = "33333333-3333-4333-8333-333333333333";
 
-function fixture() {
+function fixture(publicBeta = false) {
+  const mountedIssuer = publicBeta ? publicIssuer : issuer;
+  const mountedResource = publicBeta ? publicResource : resource;
   const db = { host: "db." + new URL(origin).hostname, port: 5432, database: "postgres" };
   const pool = { ...db, user: "otr_candidate_oauth_runtime", password: "fixture", ssl: true };
   return {
-    sharedDevTarget: { issuer, resource, hostedClientIds: [hosted], appApi: "https://api-dev.xoery.art" },
-    issuerEndpoint: { url: issuer },
-    resourceEndpoint: { url: resource },
+    sharedDevTarget: {
+      issuer: mountedIssuer, resource: mountedResource, hostedClientIds: [hosted], appApi: "https://api-dev.xoery.art",
+      ...(publicBeta && { devClientIds: [devClient] }),
+    },
+    issuerEndpoint: { url: mountedIssuer },
+    resourceEndpoint: { url: mountedResource },
     options: {
-      issuer, authIssuer, clients: [{ client_id: candidate }],
+      issuer: mountedIssuer, authIssuer, clients: [{ client_id: candidate }],
       readiness: async () => true,
-      pin: { policy: { resource, id: "test", version: "v1" }, policyHash: "fixture" },
+      pin: { policy: { resource: mountedResource, id: "test", version: "v1" }, policyHash: "fixture" },
       browserUi: { authOrigin: origin, publishableKey: "fixture" },
       resourcePorts: { dependencies: {}, expenseConnection: "owning-writer" },
     },
     databases: { state: { ...pool }, authority: { ...pool } },
     sharedDevBusinessDatabases: { core: db, trip: db, metadata: db, expense: db, approval: db },
-    managedConsent: { database: db, expiresAt: Date.now() + 60_000 },
+    managedConsent: {
+      database: publicBeta ? { ...db, password: "public-consent-fixture", ca: "fixture-ca" } : db,
+      expiresAt: Date.now() + 60_000,
+    },
     supabaseGateway: { config: { url: origin, publishableKey: "fixture" } },
   };
 }
 
 test("Shared DEV pins the canonical environment, exact URI and scoped runtime", () => {
-  assert.deepEqual(validateSharedDevTarget(fixture(), origin), { authIssuer });
+  assert.deepEqual(validateSharedDevTarget(fixture(), origin), { authIssuer, publicBeta: false });
   for (const update of [
     (input) => { delete input.sharedDevTarget.hostedClientIds; },
     (input) => { input.options.clients[0].client_id = hosted; },
@@ -53,8 +64,43 @@ test("Shared DEV pins the canonical environment, exact URI and scoped runtime", 
   }
 });
 
-test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport", async () => {
-  const input = fixture();
+test("public Beta pins both public URLs and excludes existing Client registrations", () => {
+  assert.deepEqual(validateSharedDevTarget(fixture(true), origin), { authIssuer, publicBeta: true });
+  for (const update of [
+    (input) => { input.sharedDevTarget.resource = resource; },
+    (input) => { input.sharedDevTarget.issuer = issuer; },
+    (input) => { delete input.sharedDevTarget.devClientIds; },
+    (input) => { input.options.clients[0].client_id = devClient; },
+    (input) => { input.options.clients[0].client_id = hosted; },
+    (input) => { delete input.managedConsent.database.ca; },
+  ]) {
+    const input = fixture(true);
+    update(input);
+    assert.throws(() => validateSharedDevTarget(input, origin), /Shared DEV/);
+  }
+});
+
+test("invalid public Beta binding fails before acquiring any database connection", async () => {
+  for (const [issuer, resource] of [
+    ["https://mcp.xoery.art", "https://mcp-auth.xoery.art/mcp"],
+    ["https://mcp-auth.xoery.art:8443", "https://mcp.xoery.art:8443/mcp"],
+  ]) {
+    const input = fixture(true);
+    Object.assign(input.sharedDevTarget, { issuer, resource });
+    input.issuerEndpoint.url = input.options.issuer = issuer;
+    input.resourceEndpoint.url = input.options.pin.policy.resource = resource;
+    await assert.rejects(assembleSharedDevCandidate({
+      sharedDevMcpAuthOrigin: origin,
+      createCorePgConnection() { assert.fail("database opened for invalid public binding"); },
+    }, input), /requires the exact public issuer and resource pair/);
+  }
+});
+
+async function assertScopedConsentAssembly(publicBeta) {
+  const input = fixture(publicBeta);
+  const mountedIssuer = input.options.issuer;
+  const expectedRole = publicBeta ? "otr_public_beta_consent_gateway" : "otr_candidate_consent_gateway";
+  const expectedPolicy = publicBeta ? "sydney_public_beta_mcp_consent" : "shared_dev_mcp_candidate_consent";
   input.supabaseGateway.config.recoverMcpJourneyCurrencyFollowup = true;
   const events = [];
   let consentReady = true;
@@ -93,16 +139,21 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
       return { tripReadReady: async () => true };
     },
     createSharedDevMcpAccountProfileBootstrapPort() { return { ensure() {} }; },
-    createMcpCandidateConsentPgConnection() {
+    createMcpCandidateConsentPgConnection(db, mode) {
+      assert.equal(db, input.managedConsent.database);
+      assert.equal(mode, publicBeta);
       return {
         close: async () => { events.push("consent-close"); },
         async withLease(work) {
           return work({
             async query(sql, values) {
               if (!sql.includes("FROM pg_class")) return { rows: [] };
-              assert.deepEqual(values, [issuer]);
-              assert.match(sql, /shared_dev_mcp_candidate_consent/);
+              assert.deepEqual(values, [mountedIssuer, expectedRole, expectedPolicy]);
+              assert.match(sql, /session_user = \$2/);
+              assert.match(sql, /p.polname = \$3/);
               assert.match(sql, /pg_has_role/);
+              for (const column of ["decided_at", "revoked_at", "consent_expires_at"])
+                assert.equal(sql.includes(`has_column_privilege(c.oid, '${column}', 'UPDATE')`), publicBeta);
               return { rows: [{ ready: consentReady }] };
             },
           });
@@ -110,7 +161,7 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
       };
     },
     createManagedOAuthConsent(connection, policy, options) {
-      assert.equal(options.issuer, issuer);
+      assert.equal(options.issuer, mountedIssuer);
       return { connection, policy };
     },
     createMcpIssuerDeploymentPorts() {
@@ -132,7 +183,7 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
     selection = JSON.parse(args[0]);
   } });
   assert.deepEqual(selection, {
-    issuer, clients: [candidate], policyId: "test", policyVersion: "v1", policyHash: "fixture",
+    issuer: mountedIssuer, clients: [candidate], policyId: "test", policyVersion: "v1", policyHash: "fixture",
   });
   assert.deepEqual(opened, ["core", "trip", "metadata", "expense", "approval"]);
   assert.equal(mounted.options.approval.connection.role, "approval");
@@ -151,7 +202,12 @@ test("Shared DEV uses scoped Consent, existing Writer and its own Auth transport
   events.length = 0;
   await assert.rejects(() => assembleSharedDevCandidate(api, input), /MCP_CANDIDATE_CONSENT_STORE_NOT_READY/);
   assert.deepEqual(new Set(events), new Set(["consent-close", "business-close"]));
-});
+}
+
+test("Shared DEV uses its scoped Consent, existing Writer and canonical Auth transport", () =>
+  assertScopedConsentAssembly(false));
+test("public Beta uses its scoped Consent, existing Writer and canonical Auth transport", () =>
+  assertScopedConsentAssembly(true));
 
 test("only the exact Shared DEV probe can use the staged ordinary App route", async () => {
   const config = {

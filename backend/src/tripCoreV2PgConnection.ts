@@ -95,8 +95,9 @@ export function createAccountContactEmailPgConnection(input: CorePgConfig) {
 export function createMcpOperationApprovalPgConnection(input: CorePgConfig) {
   return createOwningPgConnection(input, "otr_mcp_operation_approval_gateway");
 }
-export function createMcpCandidateConsentPgConnection(input: CorePgConfig) {
-  const owned = createOwningPgConnection(input, "otr_candidate_consent_gateway");
+export function createMcpCandidateConsentPgConnection(input: CorePgConfig, publicBeta = false) {
+  const role = publicBeta ? "otr_public_beta_consent_gateway" : "otr_candidate_consent_gateway";
+  const owned = createOwningPgConnection(input, role);
   return {
     close: () => owned.close(),
     withLease: ((work, options) => owned.withLease(work, { ...options, queuedAdmission: true })) satisfies CorePgConnection["withLease"],
@@ -138,6 +139,7 @@ function createOwningPgConnection(
     | "otr_trip_create_gateway"
     | "otr_trip_metadata_gateway"
     | "otr_candidate_consent_gateway"
+    | "otr_public_beta_consent_gateway"
     | "otr_mcp_operation_approval_gateway"
     | "otr_mcp_expense_writer_gateway"
     | "otr_external_integration_call_gateway",
