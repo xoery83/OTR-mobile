@@ -156,7 +156,10 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
       maxIdentityLifetimeMs: databases.maxIdentityLifetimeMs,
       state: databases.state,
       authority: databases.authority,
+      ...(sharedDev?.publicBeta && { publicBeta: true }),
     });
+    if (sharedDev?.publicBeta && !await ports.readiness())
+      throw new Error("MCP_PUBLIC_BETA_STATE_NOT_READY");
     await api.assertMcpIssuerExpenseWriterReady(
       options.resourcePorts?.expenseConnection,
       databases.state.database,
