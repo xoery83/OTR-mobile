@@ -741,10 +741,12 @@ async function applyJourney(
       revision: number | null;
       displayName: string;
       updatedAt: string;
+      role: string | null;
+      status: string | null;
     }>(
       `SELECT journey_id AS journeyId, participation_active AS active,
         participation_revision AS revision, display_name AS displayName,
-        updated_at AS updatedAt FROM ledger_members WHERE id = ?`,
+        updated_at AS updatedAt, role, status FROM ledger_members WHERE id = ?`,
       member.id,
     );
     if (existing && existing.journeyId !== response.journey.id)
@@ -779,10 +781,14 @@ async function applyJourney(
         revision = member.participationRevision;
       }
     }
-    const newerName = existing &&
-      personTimestampMicros(existing.updatedAt) > personTimestampMicros(member.updatedAt)
-      ? existing
-      : member;
+    // A removed Person is terminal. Keep the role and label from the same observation.
+    const terminal = existing?.status === "removed" ? existing : null;
+    const newerName = terminal ?? (
+      member.status !== "removed" && existing &&
+        personTimestampMicros(existing.updatedAt) > personTimestampMicros(member.updatedAt)
+        ? existing
+        : member
+    );
     await database.runAsync(
       `INSERT INTO ledger_members (
         id, journey_id, display_name, role, status, updated_at,
@@ -795,8 +801,8 @@ async function applyJourney(
       member.id,
       response.journey.id,
       newerName.displayName,
-      member.role,
-      member.status,
+      terminal ? terminal.role : member.role,
+      terminal ? terminal.status : member.status,
       newerName.updatedAt,
       active,
       revision,
@@ -903,7 +909,7 @@ async function applyExpenseChange(
           local.id,
         )
       : null;
-    const accepted = await storeExpenseCanonical(
+    const { accepted } = await storeExpenseCanonical(
       database,
       userId,
       local?.id ?? change.entityId,
@@ -1023,7 +1029,7 @@ async function applyBootstrapExpense(
         local.id,
       )
     : null;
-  const accepted = await storeExpenseCanonical(
+  const { accepted } = await storeExpenseCanonical(
     database,
     userId,
     local?.id ?? expense.id,

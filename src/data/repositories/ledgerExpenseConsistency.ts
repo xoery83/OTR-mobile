@@ -35,6 +35,37 @@ export type ExpenseCommandRow = {
   receiptJson: string | null;
 };
 
+type ExpenseParticipantSnapshot = LedgerExpenseDto["participants"][number];
+
+export async function readConfirmedRetiredParticipantLabels(
+  database: LedgerExpenseDatabase,
+  journeyId: string,
+  snapshots: readonly ExpenseParticipantSnapshot[],
+) {
+  if (snapshots.length === 0) return new Map<string, string>();
+  // The server roster and expense snapshot must agree on the retired Person.
+  const confirmed = await database.getAllAsync<{ id: string; displayName: string }>(
+    `SELECT DISTINCT m.id, m.display_name AS displayName
+     FROM json_each(?) snapshot
+     JOIN ledger_members m ON m.id = json_extract(snapshot.value, '$.memberId')
+       AND m.display_name = json_extract(snapshot.value, '$.displayNameSnapshot')
+     WHERE m.journey_id = ? AND m.status = 'removed'`,
+    JSON.stringify(snapshots),
+    journeyId,
+  );
+  return new Map(confirmed.map(({ id, displayName }) => [id, displayName]));
+}
+
+export function applyRetiredParticipantLabel(
+  confirmed: ReadonlyMap<string, string>,
+  participant: ExpenseParticipantSnapshot,
+): ExpenseParticipantSnapshot {
+  const displayNameSnapshot = confirmed.get(participant.memberId);
+  return displayNameSnapshot === undefined || displayNameSnapshot === participant.displayNameSnapshot
+    ? participant
+    : { ...participant, displayNameSnapshot };
+}
+
 export async function storeExpenseCanonical(
   database: LedgerExpenseDatabase,
   accountId: string,
@@ -45,6 +76,14 @@ export async function storeExpenseCanonical(
   const known = await readExpenseCanonical(database, accountId, expenseId);
   const previous = known?.id === incoming.id ? known : null;
   const stale = Math.max(known?.revision ?? 0, minimumRevision) > incoming.revision;
+  const confirmedLabels = await readConfirmedRetiredParticipantLabels(
+    database,
+    incoming.journeyId,
+    [...(previous?.participants ?? []), ...incoming.participants],
+  );
+  const useConfirmedLabel = (participant: LedgerExpenseDto["participants"][number]) =>
+    applyRetiredParticipantLabel(confirmedLabels, participant);
+
   // Audit Account attribution can disappear without an Expense revision change.
   // Preserve this observation even when a later snapshot omits the event.
   let previousAudit = previous?.auditEvents ?? [];
@@ -107,6 +146,7 @@ export async function storeExpenseCanonical(
     };
   }
   if (canonical) {
+    canonical = { ...canonical, participants: canonical.participants.map(useConfirmedLabel) };
     await database.runAsync(
       `INSERT INTO ledger_expense_canonical_baselines (account_id, expense_id, server_id, revision, canonical_json)
        VALUES (?, ?, ?, ?, ?) ON CONFLICT (account_id, expense_id) DO UPDATE
@@ -129,7 +169,33 @@ export async function storeExpenseCanonical(
       JSON.stringify([...anonymousEventIds]),
     );
   }
-  return stale || !canonical ? null : { ...observed, auditEvents: canonical.auditEvents };
+  if (confirmedLabels.size) {
+    await database.runAsync(
+      `WITH labels AS (
+         SELECT key AS member_id, value AS display_name FROM json_each(?)
+       )
+       UPDATE ledger_expense_participants
+       SET display_name_snapshot = (SELECT display_name FROM labels WHERE labels.member_id = ledger_expense_participants.member_id)
+       WHERE expense_id = ? AND member_id IN (SELECT member_id FROM labels)
+         AND EXISTS (
+           SELECT 1 FROM ledger_expenses WHERE id = ? AND journey_id = ? AND (id = ? OR server_id = ?)
+         )`,
+      JSON.stringify(Object.fromEntries(confirmedLabels)),
+      expenseId,
+      expenseId,
+      incoming.journeyId,
+      incoming.id,
+      incoming.id,
+    );
+  }
+  const accepted = stale || !canonical
+    ? null
+    : {
+        ...observed,
+        participants: observed.participants.map(useConfirmedLabel),
+        auditEvents: canonical.auditEvents,
+      };
+  return { accepted, confirmedLabels };
 }
 
 export async function readExpenseCanonical(
