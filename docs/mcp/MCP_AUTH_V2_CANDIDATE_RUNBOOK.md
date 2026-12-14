@@ -723,8 +723,9 @@ original receipt lookup. The audited service role retains effective write
 access to the original audit columns. The recovery marker defaults to false.
 The approved owning commit sets it and the checked Native recovery function
 acknowledges it. While a row is pending, raw service operations cannot delete
-it, change its recovery identity or truncate the table. The trusted table
-owner and existing Trip foreign-key cascade retain their administrative
+it, change its recovery identity or truncate the table. The service role can
+truncate only at READ COMMITTED so the guard sees any recently committed
+marker. The trusted table owner and existing Trip foreign-key cascade retain their administrative
 behavior.
 
 Both directions require dormant, drained public roles and fail without

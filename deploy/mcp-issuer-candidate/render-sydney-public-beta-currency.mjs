@@ -42,6 +42,10 @@ const guardBody = `
 BEGIN
   IF current_user <> 'postgres' THEN
     IF TG_OP = 'TRUNCATE' THEN
+      -- TRUNCATE can erase rows missing from an older MVCC snapshot.
+      IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'MCP_CURRENCY_TRUNCATE_SNAPSHOT_UNSAFE' USING ERRCODE = '55000';
+      END IF;
       IF EXISTS (SELECT FROM public.ledger_journey_currency_changes WHERE mcp_followup_pending)
       THEN RAISE EXCEPTION 'MCP_CURRENCY_FOLLOWUP_PENDING' USING ERRCODE = '55000'; END IF;
     ELSIF TG_OP = 'DELETE' OR NEW.id IS DISTINCT FROM OLD.id
