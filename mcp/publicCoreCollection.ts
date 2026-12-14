@@ -4,6 +4,7 @@ import {
   coreHashValue,
   coreReadManifestSchema,
   coreReadPageSchema,
+  type CoreReadRecord,
   makeCoreReadCollection,
   validateCoreReadCollection,
 } from "../src/domain/trip/tripCoreV2Read";
@@ -23,6 +24,27 @@ const collectionSchema = z.strictObject({
 const hash: ImportHash = async (bytes) => createHash("sha256").update(bytes).digest("hex");
 const accountFields = ["account_id", "owner_account_id", "linked_by", "created_by"] as const;
 
+export function projectPublicCoreRecord(
+  record: CoreReadRecord,
+  accountReference: (id: string) => string,
+): CoreReadRecord {
+  const projectRow = (row: Record<string, unknown>) => {
+    const projected = { ...row };
+    for (const field of accountFields) {
+      const value = row[field];
+      if (typeof value === "string") projected[field] = accountReference(value);
+    }
+    return projected;
+  };
+  const body = record.body as Record<string, unknown>;
+  return {
+    ...record,
+    body: record.kind === "RELATION"
+      ? { ...body, row: projectRow(body.row as Record<string, unknown>) }
+      : projectRow(body),
+  };
+}
+
 export async function projectPublicCoreCollection(
   raw: unknown,
   readerAccountId: string,
@@ -34,23 +56,7 @@ export async function projectPublicCoreCollection(
 
   const accountReference = (id: string) => reference(tripId, readerAccountId, id);
   const readerReference = accountReference(readerAccountId);
-  const projectRow = (row: Record<string, unknown>) => {
-    const projected = { ...row };
-    for (const field of accountFields) {
-      const value = row[field];
-      if (typeof value === "string") projected[field] = accountReference(value);
-    }
-    return projected;
-  };
-  const records = source.records.map((record) => {
-    const body = record.body as Record<string, unknown>;
-    return {
-      ...record,
-      body: record.kind === "RELATION"
-        ? { ...body, row: projectRow(body.row as Record<string, unknown>) }
-        : projectRow(body),
-    };
-  });
+  const records = source.records.map((record) => projectPublicCoreRecord(record, accountReference));
   const callerBindings = source.bindings
     .filter((binding) => binding.account_id === readerAccountId)
     .map((binding) => ({ ...binding, account_id: readerReference }));

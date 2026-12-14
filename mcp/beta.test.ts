@@ -432,7 +432,9 @@ it("treats invalid success bodies and thrown transport errors as unavailable rea
 });
 
 it.each([resource, publicMcpResource])("keeps the authoritative item edit base on %s", async (url) => {
-  const f = fixture(true, url);
+  const scopedReference = randomUUID();
+  const reference = vi.fn(() => scopedReference);
+  const f = fixture(true, url, { publicCoreAccountReference: reference });
   const tripId = randomUUID(), personId = randomUUID();
   const actor = {
     accountId: f.auth.accountId, tripId, personId, personIds: [personId],
@@ -457,8 +459,19 @@ it.each([resource, publicMcpResource])("keeps the authoritative item edit base o
   f.backend.mockResolvedValueOnce(Response.json(snapshot));
   const result = await f.tool("get_trip_item", args);
   const { actorAccountId: _account, ...editBase } = snapshot;
-  expect(result.structuredContent.result).toEqual(url === publicMcpResource ? editBase : snapshot);
   if (url === publicMcpResource) {
+    expect(reference).toHaveBeenCalledWith(tripId, actor.accountId, actor.accountId);
+    expect(result.structuredContent.result).toEqual({
+      ...editBase,
+      record: { ...snapshot.record, body: { ...(snapshot.record.body as object), owner_account_id: scopedReference } },
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toContain(actor.accountId);
+    const missingReference = fixture(true, url);
+    missingReference.auth.accountId = actor.accountId;
+    missingReference.backend.mockResolvedValueOnce(Response.json(snapshot));
+    const unavailable = await missingReference.tool("get_trip_item", args);
+    expect(unavailable.isError).toBe(true);
+    expect(unavailable.structuredContent.result).toBeUndefined();
     f.backend.mockResolvedValueOnce(Response.json({ ...snapshot, actorAccountId: randomUUID() }));
     const refused = await f.tool("get_trip_item", args);
     expect(refused.isError).toBe(true);
@@ -468,6 +481,9 @@ it.each([resource, publicMcpResource])("keeps the authoritative item edit base o
     const wrongFamily = await f.tool("get_trip_item", { call: { ...args.call, capabilityId: "otr.p3.get" } });
     expect(wrongFamily.isError).toBe(true);
     expect(wrongFamily.structuredContent).toMatchObject({ error_code: "MCP_INVALID_BACKEND_RESPONSE" });
+  } else {
+    expect(reference).not.toHaveBeenCalled();
+    expect(result.structuredContent.result).toEqual(snapshot);
   }
 });
 

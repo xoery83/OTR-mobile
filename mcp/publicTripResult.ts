@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { projectPublicCoreRecord, type PublicCoreAccountReference } from "./publicCoreCollection";
+import type { CoreReadRecord } from "../src/domain/trip/tripCoreV2Read";
 import { ledgerOperationStatusSchema } from "../backend/src/ledgerOperationRead";
 import { projectPublicMcpLedgerResult } from "../backend/src/mcpPublicPaymentProjection";
 import { tripItemSnapshotSchema } from "../backend/src/tripItemsRead";
@@ -55,6 +57,7 @@ type TripResultScope = {
   tripId: unknown;
   itemId?: unknown;
   itemFamily?: string | null;
+  accountReference?: PublicCoreAccountReference;
   operationId: unknown;
   submitted: unknown;
 };
@@ -67,7 +70,20 @@ export function projectPublicTripResult(alias: string, raw: unknown, scope: Trip
         snapshot.record.id !== scope.itemId ||
         snapshot.record.revision !== snapshot.item.itemRevision)
       throw Error("MCP_TRIP_RESULT_SCOPE_MISMATCH");
-    return publicItemSnapshot.parse(snapshot);
+    const { accountReference } = scope;
+    if (!accountReference) throw Error("MCP_PUBLIC_CORE_REFERENCE_UNAVAILABLE");
+    const projectRecord = (record: CoreReadRecord) => projectPublicCoreRecord(
+      record, (accountId) => accountReference(snapshot.item.tripId, scope.accountId, accountId),
+    );
+    return publicItemSnapshot.parse({
+      ...snapshot,
+      record: projectRecord(snapshot.record),
+      relations: {
+        participation: snapshot.relations.participation.map(projectRecord),
+        visibility: snapshot.relations.visibility.map(projectRecord),
+        expenseLinks: snapshot.relations.expenseLinks.map(projectRecord),
+      },
+    });
   }
   if (alias === "LedgerOperationStatus") {
     const { actorAccountId, ...status } = ledgerOperationStatusSchema.parse(raw);
