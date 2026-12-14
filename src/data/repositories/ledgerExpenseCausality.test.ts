@@ -1951,3 +1951,84 @@ it.each(["bound first request", "claim at compaction boundary"] as const)(
     } finally { sqlite.close(); }
   },
 );
+
+it.each([false, true])("preserves a bound typed Expense while refreshing a retired Person label (already absent from the latest revision=%s)", async (removedFromLatest) => {
+  const { sqlite, api } = database();
+  try {
+    const repo = createLedgerExpenseRepository(api, async () => userId);
+    const reads = createLedgerReadRepository(api, async () => userId);
+    const queue = createSyncOperationRepository(api, async () => userId);
+    const retiredId = "30000000-0000-4000-8000-000000000004";
+    const retired = { memberId: retiredId, displayNameSnapshot: "Original participant", householdIdSnapshot: null };
+    const base = serverExpense("Shared expense", 1);
+    const splits = [
+      {...base.splits[0], originalMinor:50, settlementMinor:50},
+      {...base.splits[0], memberId:retiredId, originalMinor:50, settlementMinor:50},
+    ];
+    const original = {...base, participants:[base.participants[0],retired], splits};
+    const caps = {
+      canRead: true, canCreateExpense: true, canEditOwnExpense: true,
+      canCorrectAnyExpense: true, canSuggestCorrection: true, canResolveOwnExpenseConflict: true,
+      canAddOwnPaymentEvidence: true, canManageExpenseValuation: true, canManageLedgerValuationPolicy: true,
+    };
+    const bootstrap = (value: LedgerExpenseDto, inactive = false) => reads.applyBootstrap({
+      journey: {id:journeyId,title:"Shared trip",startDate:null,endDate:null,
+        settlementCurrency:"NZD",settlementScale:2,valuationPolicy:"REFERENCE_RATE",updatedAt:base.updatedAt},
+      expenses:[value],
+      members:[
+        {id:memberId,displayName:"Active participant",role:"owner",status:"linked",capabilities:caps,updatedAt:base.updatedAt},
+        {id:retiredId,displayName:inactive?"Deleted member":retired.displayNameSnapshot,role:"group_member",status:inactive?"removed":"linked",
+          capabilities:caps,updatedAt:inactive?"2026-09-24T10:01:00Z":base.updatedAt},
+      ],
+      households:[],corrections:[],rateQuotes:[],actor:{memberId,role:"owner",capabilities:caps},
+      cursor:inactive?"after-retirement":"before-retirement",serverTime:base.updatedAt,
+    });
+    await bootstrap(original);
+    const edited = await repo.updateExpense(original.id, {
+      ...command("Pending edit"),participants:original.participants,
+      splits:[{...splits[0],method:"EXACT",originalMinor:45,settlementMinor:45},
+        {...splits[1],method:"EXACT",originalMinor:55,settlementMinor:55}],
+    },"edit");
+    const queued=(await queue.listPending()).find(row=>row.id===edited.operationResult?.operationId)!;
+    const bound=await repo.bindOperation(queued,true);
+    const readCommand=()=>sqlite.prepare(
+      "SELECT c.intent_json,c.bound_request_json,s.idempotency_key FROM ledger_expense_commands c JOIN sync_operations s ON s.id=c.operation_id WHERE c.operation_id=?"
+    ).get(queued.id);
+    const before=readCommand();
+    expect(bound.payloadJson).toContain(retired.displayNameSnapshot);
+    if (removedFromLatest) {
+      await bootstrap({ ...base, revision: 2 });
+    }
+    await bootstrap({...original,participants:[base.participants[0],{...retired,displayNameSnapshot:"Deleted member"}]},true);
+    const current = await repo.getExpense(original.id);
+    expect(current).toMatchObject({title:"Pending edit",serverRevision:removedFromLatest?2:1,syncStatus:"PENDING_UPDATE",original:{minor:100}});
+    expect(current?.participants.find(p=>p.memberId===retiredId)?.displayNameSnapshot).toBe("Deleted member");
+    expect(current?.splits.find(split=>split.memberId===retiredId)?.originalMinor).toBe(55);
+    expect(readCommand()).toEqual(before);
+    await bootstrap(original);
+    expect((await repo.getExpense(original.id))?.participants.find(p=>p.memberId===retiredId)?.displayNameSnapshot).toBe("Deleted member");
+    expect(readCommand()).toEqual(before);
+    const staleEditor = await repo.updateExpense(original.id, {
+      ...command("Saved after refresh"),
+      participants: original.participants,
+      splits: [{...splits[0],method:"EXACT",originalMinor:45,settlementMinor:45},
+        {...splits[1],method:"EXACT",originalMinor:55,settlementMinor:55}],
+    }, "edit after refresh");
+    expect(staleEditor.title).toBe("Saved after refresh");
+    expect(staleEditor.participants.find((p) => p.memberId === retiredId)?.displayNameSnapshot).toBe("Deleted member");
+    const latestAudit = sqlite.prepare(
+      "SELECT after_json FROM ledger_expense_audit_events WHERE expense_id=? AND server_id IS NULL ORDER BY rowid DESC LIMIT 1",
+    ).get(original.id) as { after_json: string };
+    expect(latestAudit.after_json).not.toContain(retired.displayNameSnapshot);
+    const freshCommand = sqlite.prepare(
+      "SELECT intent_json,projection_json FROM ledger_expense_commands WHERE operation_id=?",
+    ).get(staleEditor.operationResult?.operationId ?? "") as { intent_json: string; projection_json: string };
+    expect(freshCommand.intent_json).not.toContain(retired.displayNameSnapshot);
+    expect(freshCommand.projection_json).not.toContain(retired.displayNameSnapshot);
+    const persisted = await repo.getExpense(original.id);
+    expect(persisted?.participants.find(p => p.memberId === retiredId)?.displayNameSnapshot).toBe("Deleted member");
+    expect(readCommand()).toEqual(before);
+  } finally {
+    sqlite.close();
+  }
+});

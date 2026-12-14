@@ -295,3 +295,88 @@ describe("Ledger canonical mirror convergence", () => {
     ).toEqual({ count: 1 });
   });
 });
+
+it("refreshes the retired participant label without overwriting a pending legacy edit", async () => {
+  const { sqlite, repository } = fixture();
+  const first = bootstrap();
+  await repository.applyBootstrap({
+    ...first,
+    members: [{ ...first.members[0], updatedAt: "2026-09-11T01:30:00.000Z" }],
+  });
+  strandEqualMirror(sqlite, "Unsynced local title");
+  const sent = sqlite.prepare("SELECT idempotency_key,payload_json,status FROM sync_operations WHERE id='failed-update'");
+  const originalSent = sent.get();
+  const incoming = bootstrap({
+    ...expense,
+    participants: [{ ...expense.participants[0], displayNameSnapshot: "Deleted member" }],
+  });
+  const response = {
+    ...incoming,
+    cursor: "after-account-erasure",
+    members: [{ ...incoming.members[0], displayName: "Deleted member", status: "removed",
+      updatedAt: "2026-09-11T01:00:00.000Z" }],
+  };
+  await repository.applyBootstrap(response);
+  expect(await repository.getCursor(journeyId)).toEqual({ cursor: "after-account-erasure" });
+  expect(sqlite.prepare("SELECT status,display_name FROM ledger_members WHERE id=?").get(memberId))
+    .toEqual({status:"removed",display_name:"Deleted member"});
+  expect(sqlite.prepare("SELECT title,server_revision,original_amount_minor FROM ledger_expenses WHERE id=?").get(expenseId))
+    .toMatchObject({title:"Unsynced local title",server_revision:1,original_amount_minor:1200});
+  expect(sqlite.prepare("SELECT display_name_snapshot FROM ledger_expense_participants WHERE expense_id=? AND member_id=?").get(expenseId,memberId))
+    .toEqual({display_name_snapshot:"Deleted member"});
+  const snapshot = sqlite.prepare("SELECT canonical_json FROM ledger_expense_canonical_baselines WHERE account_id=? AND expense_id=?")
+    .get(userId,expenseId) as {canonical_json:string};
+  expect(JSON.parse(snapshot.canonical_json).participants[0].displayNameSnapshot).toBe("Deleted member");
+  expect(sent.get()).toEqual(originalSent);
+  for (const updatedAt of ["2026-09-11T01:00:00.000Z", "2026-09-11T01:01:00.000Z"]) {
+    const stale = bootstrap();
+    await repository.applyBootstrap({
+      ...stale,
+      cursor: "late-pre-erasure-snapshot",
+      members: [{ ...stale.members[0], updatedAt }],
+    });
+    expect(sqlite.prepare("SELECT status, display_name FROM ledger_members WHERE id=?").get(memberId))
+      .toEqual({ status: "removed", display_name: "Deleted member" });
+  }
+  expect(sqlite.prepare("SELECT display_name_snapshot FROM ledger_expense_participants WHERE expense_id=? AND member_id=?").get(expenseId,memberId))
+    .toEqual({display_name_snapshot:"Deleted member"});
+  expect(JSON.parse((sqlite.prepare("SELECT canonical_json FROM ledger_expense_canonical_baselines WHERE account_id=? AND expense_id=?")
+    .get(userId,expenseId) as {canonical_json:string}).canonical_json).participants[0].displayNameSnapshot).toBe("Deleted member");
+  expect(sent.get()).toEqual(originalSent);
+});
+
+it("does not infer retirement from a label alone or redact a second member with the same name", async () => {
+  const { sqlite, repository } = fixture();
+  const roster = bootstrap().members[0];
+  const secondId = "30000000-0000-4000-8000-000000000004";
+  const combined = bootstrap({
+    ...expense,
+    participants: [...expense.participants, {...expense.participants[0],memberId:secondId}],
+    splits: [{...expense.splits[0],originalMinor:600,settlementMinor:600},
+      {...expense.splits[0],memberId:secondId,originalMinor:600,settlementMinor:600}],
+  });
+  combined.members.push({...roster,id:secondId});
+  await repository.applyBootstrap(combined);
+  strandEqualMirror(sqlite,"Unsynced title");
+  const read = () => sqlite.prepare(
+    "SELECT member_id,display_name_snapshot FROM ledger_expense_participants WHERE expense_id=? ORDER BY member_id"
+  ).all(expenseId);
+  const amended = {...combined.expenses[0],participants:[
+    {...combined.expenses[0].participants[0],displayNameSnapshot:"Deleted member"},
+    combined.expenses[0].participants[1],
+  ]};
+  await repository.applyBootstrap({...combined,expenses:[amended],cursor:"unconfirmed-label"});
+  expect(read()).toEqual([
+    {member_id:memberId,display_name_snapshot:"Leon"},
+    {member_id:secondId,display_name_snapshot:"Leon"},
+  ]);
+  await repository.applyBootstrap({...combined,expenses:[amended],cursor:"verified-retirement",
+    members:[{...roster,status:"removed",displayName:"Deleted member",updatedAt:"2026-09-11T01:00:00.000Z"},combined.members[1]],
+  });
+  expect(read()).toEqual([
+    {member_id:memberId,display_name_snapshot:"Deleted member"},
+    {member_id:secondId,display_name_snapshot:"Leon"},
+  ]);
+  expect(sqlite.prepare("SELECT member_id,original_amount_minor FROM ledger_expense_splits WHERE expense_id=? ORDER BY member_id")
+    .all(expenseId)).toEqual([{member_id:memberId,original_amount_minor:600},{member_id:secondId,original_amount_minor:600}]);
+});

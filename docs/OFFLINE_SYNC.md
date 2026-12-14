@@ -505,6 +505,13 @@ proof or regress those times. Business fields and pending intent overlays remain
 protected. Closed chains, including legacy equivalent UPDATE, converge through the
 formal API without local-only repair or a second mutation.
 
+For a retired Person, the local Expense mirror uses a participant label that
+the server roster and a matching canonical Expense snapshot both confirm in
+the same Journey. This can refresh the visible participant label and local
+canonical baseline at the same financial revision. When pending edits are
+projected, the confirmed label still applies. Original queued request bytes,
+receipt evidence, amounts and splits keep their existing contracts.
+
 ## Trip Person completeness certificate — A1-I2B2
 
 SQLite migration 43 extends the existing Account/Trip Ledger cursor row with the

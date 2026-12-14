@@ -22,6 +22,8 @@ import {
   localExpenseIntent,
   storeExpenseCanonical,
   readExpenseCanonical,
+  applyRetiredParticipantLabel,
+  readConfirmedRetiredParticipantLabels,
   readExpenseCommands,
   storeExpenseReceipt,
   projectExpenseIntent,
@@ -510,20 +512,8 @@ export function createLedgerExpenseRepository(
           syncStatus: "PENDING_UPDATE",
         },
       );
-      assertCommand(expense);
-      const userPatch = buildExpenseUserPatch(
-        toOperationSnapshot(current),
-        toOperationSnapshot(expense),
-      );
-      const valuationOrStatusChanged =
-        current.status !== expense.status ||
-        !sameExpenseValue(
-          toOperationSnapshot(current).valuation,
-          toOperationSnapshot(expense).valuation,
-        );
-      if (!userPatch.financial && !userPatch.participantSplit && valuationOrStatusChanged)
-        throw new Error("Valuation changes require an explicit valuation command.");
-      const businessChanged = !isEmptyExpensePatch(userPatch) || valuationOrStatusChanged;
+      let savedExpense = current;
+      let businessChanged = false;
       let savedOperationId: string | null = null;
       await database.withTransactionAsync(async () => {
         const latestBeforeWrite = await requireExpense(database, id, userId);
@@ -541,6 +531,25 @@ export function createLedgerExpenseRepository(
         );
         if (command.journeyId !== current.journeyId)
           throw new Error("Expense cannot move to another Journey.");
+        const labels = await readConfirmedRetiredParticipantLabels(
+          database,
+          latestBeforeWrite.journeyId,
+          latestBeforeWrite.participants,
+        );
+        expense.participants = expense.participants.map((participant) =>
+          applyRetiredParticipantLabel(labels, participant),
+        );
+        assertCommand(expense);
+        const previousSnapshot = toOperationSnapshot(latestBeforeWrite);
+        const submittedSnapshot = toOperationSnapshot(expense);
+        const userPatch = buildExpenseUserPatch(previousSnapshot, submittedSnapshot);
+        const valuationOrStatusChanged =
+          latestBeforeWrite.status !== expense.status ||
+          !sameExpenseValue(previousSnapshot.valuation, submittedSnapshot.valuation);
+        if (!userPatch.financial && !userPatch.participantSplit && valuationOrStatusChanged)
+          throw new Error("Valuation changes require an explicit valuation command.");
+        businessChanged = !isEmptyExpensePatch(userPatch) || valuationOrStatusChanged;
+        savedExpense = businessChanged ? expense : latestBeforeWrite;
         if (attachments) {
           const latest = await requireExpense(database, id, userId);
           if (latest.revision !== attachments.expectedRevision)
@@ -600,7 +609,7 @@ export function createLedgerExpenseRepository(
           savedOperationId = await enqueueOrCompactDependentUpdate(
             database,
             expense,
-            current,
+            latestBeforeWrite,
             reason,
             userId,
             causalCreate.id,
@@ -614,12 +623,12 @@ export function createLedgerExpenseRepository(
             reason,
             userId,
             expense,
-            current,
+            latestBeforeWrite,
           );
         }
       });
       return {
-        ...(businessChanged ? expense : current),
+        ...savedExpense,
         operationResult: businessChanged
           ? ((savedOperationId
               ? await this.getOperationResult(savedOperationId)
@@ -1244,7 +1253,9 @@ export function createLedgerExpenseRepository(
         throw new Error("Canonical Expense identity does not match local operation.");
       // Pull may discover the remote row before CREATE's acknowledgement maps its local ID.
       const discovered = await readExpenseCanonical(database, userId, incoming.id);
-      if (discovered) await storeExpenseCanonical(database, userId, id, discovered);
+      const discoveredLabels = discovered
+        ? (await storeExpenseCanonical(database, userId, id, discovered)).confirmedLabels
+        : undefined;
       const duplicate = await database.getFirstAsync<{ id: string }>(
         `SELECT id FROM ledger_expenses WHERE journey_id = ? AND (id = ? OR server_id = ?)
          AND id <> ? AND sync_status = 'SYNCED' AND local_owner_user_id IS NULL
@@ -1301,7 +1312,7 @@ export function createLedgerExpenseRepository(
           receipt,
         );
       }
-      await storeExpenseCanonical(database, userId, id, incoming);
+      const { confirmedLabels } = await storeExpenseCanonical(database, userId, id, incoming);
       const canonical = (await readExpenseCanonical(database, userId, id)) ?? incoming;
       if (canonical.revision < current.serverRevision) return;
       const active = commands.filter(
@@ -1367,9 +1378,12 @@ export function createLedgerExpenseRepository(
                   : "PENDING_UPDATE";
         }
       }
+      // A pending operation can still carry the historical display label.
+      // Keep the original operation, but show the confirmed retired Person label.
+      const labels = new Map([...(discoveredLabels ?? []), ...confirmedLabels]);
       if (generation !== getAccountGeneration() || userId !== (await getActiveUserId()))
         throw new Error("Account changed during Expense reconciliation.");
-      await replaceExpenseData(database, expense, userId);
+      await replaceExpenseData(database, expense, userId, labels);
       for (const event of canonical.auditEvents) {
         await database.runAsync(
           `INSERT OR IGNORE INTO ledger_expense_audit_events (
@@ -1982,7 +1996,20 @@ async function replaceExpenseData(
   database: LedgerExpenseDatabase,
   expense: LedgerExpense,
   userId: string,
+  confirmedLabels?: ReadonlyMap<string, string>,
 ) {
+  const cached = await database.getAllAsync<{ memberId: string; displayName: string }>(
+    `SELECT p.member_id AS memberId, p.display_name_snapshot AS displayName
+     FROM ledger_expense_participants p
+     JOIN ledger_members m ON m.id = p.member_id AND m.display_name = p.display_name_snapshot
+     WHERE p.expense_id = ? AND m.journey_id = ? AND m.status = 'removed'`,
+    expense.id,
+    expense.journeyId,
+  );
+  const labels = new Map([
+    ...cached.map(({ memberId, displayName }) => [memberId, displayName] as const),
+    ...(confirmedLabels ?? []),
+  ]);
   await database.runAsync(
     `UPDATE ledger_expenses SET
       journey_id = ?, creator_member_id = ?, payer_member_id = ?, title = ?, description = ?,
@@ -2026,7 +2053,12 @@ async function replaceExpenseData(
     "UPDATE ledger_valuation_snapshots SET is_active = 0 WHERE expense_id = ?",
     expense.id,
   );
-  await insertExpenseChildren(database, expense);
+  await insertExpenseChildren(
+    database,
+    labels.size
+      ? { ...expense, participants: expense.participants.map((p) => applyRetiredParticipantLabel(labels, p)) }
+      : expense,
+  );
 }
 
 async function insertExpenseChildren(
