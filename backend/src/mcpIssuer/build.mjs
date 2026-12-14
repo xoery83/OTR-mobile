@@ -64,7 +64,7 @@ await build({
   target: "node24",
   format: "esm",
   alias: { "@": "./src", "expo-crypto": "./backend/src/headlessExpoCrypto.ts" },
-  external: ["react-native", "expo-*", "oidc-provider"],
+  external: ["react-native", "expo-*", "expo/fetch", "oidc-provider"],
   loader: { ".png": "dataurl" },
   banner: {
     js: 'import { createRequire as makeRequire } from "node:module";const require=makeRequire(import.meta.url);',

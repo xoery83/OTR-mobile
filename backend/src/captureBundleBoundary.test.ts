@@ -18,8 +18,9 @@ it.each([
       platform: "node",
       target: "node24",
       format: "esm",
+      loader: { ".png": "dataurl" },
       alias: { "@": "./src", "expo-crypto": "./backend/src/headlessExpoCrypto.ts" },
-      external: ["./src/data/auth/guestLocalWorkspace.ts", "./src/data/db/database.ts", "./src/data/operations/nativeDirectedInvitePorts.ts", "react-native", "expo-*"],
+      external: ["./src/data/auth/guestLocalWorkspace.ts", "./src/data/db/database.ts", "./src/data/operations/nativeDirectedInvitePorts.ts", "react-native", "expo-*", "expo/fetch"],
       write: false,
       metafile: true,
     });
@@ -29,7 +30,7 @@ it.each([
         .filter(
           (i) =>
             i.path === "expo-crypto" ||
-            (i.kind === "import-statement" && /^(?:expo-|react-native)/.test(i.path)),
+            (i.kind === "import-statement" && /^(?:expo(?:-|\/)|react-native)/.test(i.path)),
         ),
     ).toEqual([]);
     if (entry === "serverCapture") {
