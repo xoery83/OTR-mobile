@@ -705,3 +705,32 @@ before starting a currency write. It uses transaction-local Writer settings
 for the fixed public Resource without starting a second scanner. Keep
 Native recovery enabled through public rollback while currency follow-ups
 remain pending. The isolated candidate keeps its existing local scanner.
+
+After the shared Writer overlay passes its readback, render the dormant
+Sydney currency install and pre-use inverse with:
+
+```sh
+node deploy/mcp-issuer-candidate/render-sydney-public-beta-currency.mjs install
+node deploy/mcp-issuer-candidate/render-sydney-public-beta-currency.mjs uninstall
+```
+
+Use the verified direct Sydney PostgreSQL 17 target, session scope
+`SYDNEY_PUBLIC_BETA_CURRENCY` and `psql -v ON_ERROR_STOP=1`. Record the exact
+rendered digests and qualify both directions before touching Sydney. The
+package binds the installed Writer fingerprints and the original Ledger
+commit, table and grants. It serializes the owning settings lock with the
+original receipt lookup. The audited service role retains effective write
+access to the original audit columns. The recovery marker defaults to false.
+The approved owning commit sets it and the checked Native recovery function
+acknowledges it. While a row is pending, raw service operations cannot delete
+it, change its recovery identity or truncate the table. The trusted table
+owner and existing Trip foreign-key cascade retain their administrative
+behavior.
+
+Both directions require dormant, drained public roles and fail without
+waiting if the required table locks are busy. Before the pre-use inverse,
+stop Native Currency Recovery and verify it is stopped before setting
+`otr.mcp_candidate.native_currency_recovery_stopped=on` for that session.
+The inverse refuses any formal Currency approval context or pending marker.
+After use, close public ingress, drain the runtime and disable its login.
+Keep the database routines, original receipts and Native recovery available.
