@@ -18,6 +18,85 @@ BEGIN
     public.trip_directed_invite_targets,public.trip_member_claim_receipts IN SHARE ROW EXCLUSIVE MODE;
 END;
 $preimage$;
+DO $triggers$
+DECLARE pin record;
+BEGIN
+  FOR pin IN SELECT * FROM (VALUES
+    ('public.journey_invites','directed_invite_legacy_guard','3a61ee840586297a62ad121a0596c830b538c907497afc8a1ed3dd54c0c04c4f'),
+    ('public.journey_invites','targeted_member_link_invite_guard','e4c207fbc6e6447954d11da119d7ff063063e632faa639ba4d1dab071e547efe'),
+    ('public.trip_member_claim_receipts','immutable','84b4af28c9eef0f36a7e9f80b4a8768a9622fc8c9cd6f28beb8688ab876f2fae')
+  ) AS pins(relation_name,trigger_name,definition_sha)
+  LOOP
+    IF NOT EXISTS (
+      SELECT FROM pg_trigger t WHERE t.tgrelid=to_regclass(pin.relation_name)
+        AND t.tgname=pin.trigger_name AND t.tgenabled='O' AND NOT t.tgisinternal
+        AND encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')=pin.definition_sha
+    ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_INVITE_TRIGGER: %',pin.trigger_name USING ERRCODE='55000'; END IF;
+  END LOOP;
+END;
+$triggers$;
+DO $identity_fk$
+DECLARE pin record;
+BEGIN
+  FOR pin IN SELECT * FROM (VALUES
+    ('public.trip_targeted_member_links','issuer_account_id','FOREIGN KEY (issuer_account_id) REFERENCES auth.users(id)','false'),
+    ('public.trip_directed_invite_targets','approved_by','FOREIGN KEY (approved_by) REFERENCES auth.users(id)','false'),
+    ('public.trip_member_claim_receipts','actor_account_id','FOREIGN KEY (actor_account_id) REFERENCES auth.users(id)','false'),
+    ('public.journey_invites','created_by','FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL','false')
+  ) AS pins(relation_name,field_name,definition,mandatory)
+  LOOP
+    IF NOT EXISTS (
+      SELECT FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+      WHERE c.conrelid=to_regclass(pin.relation_name) AND a.attname=pin.field_name
+        AND a.attnotnull=pin.mandatory::boolean AND NOT a.attisdropped
+        AND c.contype='f' AND c.convalidated AND pg_get_constraintdef(c.oid)=pin.definition
+    ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_INVITE_FOREIGN_KEY: %',pin.field_name USING ERRCODE='55000'; END IF;
+  END LOOP;
+END;
+$identity_fk$;
+DO $triggers$
+DECLARE pin record;
+BEGIN
+  FOR pin IN SELECT * FROM (VALUES
+    ('public.trip_directed_invite_targets','account_deletion_owner_directed_actor_guard','9df7bb94c5178af6faf6f09a5b2ce48461f3c1b9c7d95158872ee65b92ea2c35'),
+    ('public.trip_member_claim_receipts','account_deletion_owner_issued_actor_guard','0fdb998f4bc2bccdb7e056bbbf6c29e2d7b5e28ac375bc1a0e6f0bbbc2927cf1'),
+    ('public.trip_targeted_member_links','account_deletion_owner_link_actor_guard','8bb395b8168afc2102fe9813621a41a8533482f900fd9e323a5ba7573af743d3'),
+    ('public.otr_account_deletion_owner_invite_detachments','account_deletion_verify_owner_invite_postimage','f62be831052759d16939e2abee4df7bc2682c746adc608fc53f5281b851b2fe9')
+  ) AS pins(relation_name,trigger_name,definition_sha)
+  LOOP
+    IF NOT EXISTS (
+      SELECT FROM pg_trigger t WHERE t.tgrelid=to_regclass(pin.relation_name)
+        AND t.tgname=pin.trigger_name AND t.tgenabled='O' AND NOT t.tgisinternal
+        AND encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')=pin.definition_sha
+    ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_INVITE_TRIGGER: %',pin.trigger_name USING ERRCODE='55000'; END IF;
+  END LOOP;
+END;
+$triggers$;
+DO $operator$
+DECLARE pin record;
+BEGIN
+  FOR pin IN SELECT * FROM (VALUES
+    ('public.otr_account_deletion_detach_owner_invite(uuid,uuid,uuid,uuid,uuid)','39dbc8a6a0c7b3db56c46888cff4cacdd3a6903736019a5797107fbdd1f5fcbc'),
+    ('public.otr_account_deletion_guard_invite_actor_update()','5dcdbacd2b19904014511178bc64842bdcb3b7dabca2509b2ca3885f095abc03'),
+    ('public.otr_account_deletion_owner_invite_commit_guard()','3c96c6b91259ce9183834ee8363e9edce9bd2782fd44b9a93c3f14c77cd44f94'),
+    ('public.otr_account_deletion_owner_invite_patch_allowed(text,jsonb,jsonb)','4a37d1dc652c0ed8b91bba762931b7593be1bfb6d144a69ee6f9853d9f615b1b')
+  ) AS pins(function_name,definition_sha)
+  LOOP
+    IF NOT EXISTS (
+      SELECT FROM pg_proc p WHERE p.oid=to_regprocedure(pin.function_name)
+        AND p.proowner='postgres'::regrole AND p.proacl=ARRAY['postgres=X/postgres'::aclitem]
+        AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')=pin.definition_sha
+    ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_INVITE_OPERATOR: %',pin.function_name USING ERRCODE='55000'; END IF;
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT FROM pg_class c WHERE c.oid='public.otr_account_deletion_owner_invite_detachments'::regclass
+      AND c.relowner='postgres'::regrole AND c.relrowsecurity
+      AND NOT EXISTS (
+        SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>c.relowner
+      )
+  ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_INVITE_ACL' USING ERRCODE='55000'; END IF;
+END;
+$operator$;
 
 DO $rollback$
 BEGIN
@@ -105,11 +184,11 @@ $patch$],ARRAY[$patch$   UPDATE public.journey_invites SET is_active=false WHERE
    OR EXISTS(SELECT 1 FROM public.journey_removed_users WHERE trip_id=trip AND user_id=actor)
    OR EXISTS(SELECT 1 FROM public.journey_members WHERE trip_id=trip AND user_id=actor AND status='linked')
 $patch$]),
-('public.otr_account_deletion_forget_terminal_claim(uuid,uuid,uuid,uuid,uuid)','eb65f0e15f81e1a2e194138904ce6224b6651e93519b6daf6d023519c3aaa493','02db7457b1de1af933d3b9543ad562032443b98f44649a0884965aca9a3edc5b',false,ARRAY['postgres=X/postgres'::aclitem],ARRAY['search_path=pg_catalog','lock_timeout=3s'],ARRAY[$patch$    OR EXISTS (
+('public.otr_account_deletion_forget_terminal_claim(uuid,uuid,uuid,uuid,uuid)','197b207b391c055a853925fbe7ea545abf0315afbf3029f9e1948267851ccf3c','02db7457b1de1af933d3b9543ad562032443b98f44649a0884965aca9a3edc5b',false,ARRAY['postgres=X/postgres'::aclitem],ARRAY['search_path=pg_catalog','lock_timeout=3s'],ARRAY[$patch$    OR EXISTS (
       SELECT 1 FROM public.trip_targeted_member_links l WHERE l.invite_id = invitation
         AND NOT (l.trip_id = target_trip AND l.person_id = target_person AND l.status = 'CLAIMED'
           AND l.delivery_token IS NULL AND (
-            l.issuer_account_id <> subject OR (l.issuer_account_id IS NULL AND EXISTS (
+            (l.issuer_account_id IS NOT NULL AND l.issuer_account_id <> subject) OR (l.issuer_account_id IS NULL AND EXISTS (
               SELECT FROM public.otr_account_deletion_owner_invite_detachments w
               WHERE (w.invite_id,w.trip_id,w.issue_operation_id)=(l.invite_id,l.trip_id,l.issue_operation_id)
             ))
@@ -127,7 +206,7 @@ $patch$,$patch$      SELECT 1 FROM public.trip_member_claim_receipts c
         AND NOT (c.request_id IS NULL AND c.invite_id = invitation AND c.receipt_version = 1
           AND c.outcome = 'ISSUED' AND c.receipt_body IS NULL
           AND (
-            c.actor_account_id <> subject OR (c.actor_account_id IS NULL AND EXISTS (
+            (c.actor_account_id IS NOT NULL AND c.actor_account_id <> subject) OR (c.actor_account_id IS NULL AND EXISTS (
               SELECT FROM public.otr_account_deletion_owner_invite_detachments w
               WHERE (w.invite_id,w.trip_id,w.issue_operation_id)=(c.invite_id,c.trip_id,c.operation_id)
             ))
