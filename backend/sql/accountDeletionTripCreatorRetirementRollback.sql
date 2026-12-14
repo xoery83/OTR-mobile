@@ -27,6 +27,8 @@ BEGIN
 END;
 $preimage$;
 
+DROP TRIGGER account_deletion_prevent_creator_reattachment ON public.trips;
+DROP FUNCTION public.otr_account_deletion_prevent_creator_reattachment();
 DROP TRIGGER account_deletion_verify_creator_pair ON public.trip_create_receipts;
 DROP TRIGGER account_deletion_guard_creator_receipt ON public.trip_create_receipts;
 DROP TRIGGER account_deletion_guard_creator_receipt_truncate ON public.trip_create_receipts;

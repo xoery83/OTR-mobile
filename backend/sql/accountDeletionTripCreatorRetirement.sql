@@ -105,8 +105,48 @@ ALTER TABLE public.trip_create_receipts
 
 CREATE FUNCTION public.otr_account_deletion_creator_retirement_proven(
   target_request uuid,target_trip uuid,subject uuid
-) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $proof$
-  SELECT session_user='postgres' AND current_user='postgres' AND EXISTS (
+) RETURNS boolean LANGUAGE plpgsql
+SET search_path=pg_catalog SET lock_timeout='2s' AS $proof$
+BEGIN
+  IF session_user<>'postgres' OR current_user<>'postgres'
+    OR current_setting('transaction_isolation')<>'read committed' THEN RETURN false; END IF;
+
+  PERFORM FROM public.otr_account_deletion_requests r
+  JOIN public.otr_account_deletion_rehearsal a ON a.account_id=r.account_id
+  WHERE r.request_id=target_request AND r.account_id=subject
+    AND r.processing_at IS NOT NULL AND r.erasure_verified_at IS NULL
+  FOR UPDATE OF r FOR SHARE OF a;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  PERFORM FROM auth.users WHERE id=subject AND is_anonymous IS FALSE FOR UPDATE;
+  IF NOT FOUND OR EXISTS (SELECT FROM auth.sessions WHERE user_id=subject) THEN
+    RETURN false;
+  END IF;
+
+  PERFORM FROM public.trips
+  WHERE id=target_trip AND lifecycle_state='ACTIVE'
+    AND (created_by=subject OR created_by IS NULL)
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  PERFORM FROM public.journey_members m
+  JOIN auth.users other ON other.id=m.user_id
+  WHERE m.trip_id=target_trip AND m.user_id<>subject AND m.status='linked'
+    AND other.is_anonymous IS FALSE AND other.deleted_at IS NULL
+    AND (other.banned_until IS NULL OR other.banned_until<=statement_timestamp())
+    AND NOT EXISTS (
+      SELECT FROM public.journey_removed_users d
+      WHERE d.trip_id=target_trip AND d.user_id=m.user_id
+    )
+  ORDER BY m.id LIMIT 1 FOR SHARE OF m,other;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  RETURN NOT EXISTS (
+    SELECT FROM public.journey_members
+    WHERE trip_id=target_trip AND status='linked' AND (user_id=subject OR role='owner')
+  ) AND NOT EXISTS (
+    SELECT FROM public.trip_members WHERE trip_id=target_trip AND user_id=subject
+  ) AND EXISTS (
     SELECT FROM public.otr_account_deletion_person_retirements p
     JOIN public.otr_account_deletion_requests r USING (request_id)
     JOIN public.otr_account_deletion_rehearsal a ON a.account_id=r.account_id
@@ -117,6 +157,7 @@ CREATE FUNCTION public.otr_account_deletion_creator_retirement_proven(
     WHERE p.request_id=target_request AND p.trip_id=target_trip AND r.account_id=subject
       AND r.processing_at IS NOT NULL AND r.erasure_verified_at IS NULL
   );
+END;
 $proof$;
 
 CREATE FUNCTION public.otr_account_deletion_guard_creator_receipt() RETURNS trigger
@@ -143,9 +184,14 @@ BEGIN
       OR NEW.retirement_request_id IS NULL OR OLD.actor_account_id IS NULL
       OR (to_jsonb(OLD)-ARRAY['actor_account_id','retirement_request_id']) IS DISTINCT FROM
          (to_jsonb(NEW)-ARRAY['actor_account_id','retirement_request_id'])
+      OR OLD.request_payload->'formatVersion' IS DISTINCT FROM '2'::jsonb
+      OR OLD.request_payload->>'tripId' IS DISTINCT FROM OLD.trip_id::text
       OR NOT public.otr_account_deletion_creator_retirement_proven(
            NEW.retirement_request_id,OLD.trip_id,OLD.actor_account_id
          )
+      OR NOT EXISTS (
+        SELECT FROM public.trips WHERE id=OLD.trip_id AND created_by=OLD.actor_account_id
+      )
     THEN RAISE EXCEPTION 'ACCOUNT_DELETION_CREATOR_RECEIPT_IMMUTABLE' USING ERRCODE='42501'; END IF;
   END IF;
   RETURN NEW;
@@ -157,6 +203,25 @@ FOR EACH ROW EXECUTE FUNCTION public.otr_account_deletion_guard_creator_receipt(
 CREATE TRIGGER account_deletion_guard_creator_receipt_truncate
 BEFORE TRUNCATE ON public.trip_create_receipts
 FOR EACH STATEMENT EXECUTE FUNCTION public.otr_account_deletion_guard_creator_receipt();
+
+CREATE FUNCTION public.otr_account_deletion_prevent_creator_reattachment() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $reattachment$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.trip_create_receipts
+    WHERE trip_id=OLD.id AND retirement_request_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'ACCOUNT_DELETION_CREATOR_RECEIPT_IMMUTABLE' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$reattachment$;
+REVOKE ALL ON FUNCTION public.otr_account_deletion_prevent_creator_reattachment()
+  FROM PUBLIC,anon,authenticated,service_role,otr_trip_create_gateway,otr_trip_core_v2_gateway,otr_trip_core_v2_writer;
+CREATE TRIGGER account_deletion_prevent_creator_reattachment
+BEFORE UPDATE ON public.trips
+FOR EACH ROW WHEN (OLD.created_by IS NULL AND NEW.created_by IS NOT NULL)
+EXECUTE FUNCTION public.otr_account_deletion_prevent_creator_reattachment();
 
 CREATE FUNCTION public.otr_account_deletion_verify_creator_pair() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog AS $pair$
@@ -208,7 +273,7 @@ BEGIN
     RAISE EXCEPTION 'ACCOUNT_DELETION_CREATOR_FORBIDDEN' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO root FROM public.trips WHERE id = target_trip FOR UPDATE;
-  IF NOT FOUND OR root.lifecycle_state <> 'ACTIVE' THEN
+  IF NOT FOUND OR root.lifecycle_state IS DISTINCT FROM 'ACTIVE' THEN
     RAISE EXCEPTION 'ACCOUNT_DELETION_CREATOR_FORBIDDEN' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO receipt FROM public.trip_create_receipts
@@ -218,23 +283,7 @@ BEGIN
     RAISE EXCEPTION 'ACCOUNT_DELETION_CREATOR_FORBIDDEN' USING ERRCODE = '42501';
   END IF;
 
-  IF NOT public.otr_account_deletion_creator_retirement_proven(target_request,target_trip,subject) OR EXISTS (
-    SELECT FROM public.journey_members
-    WHERE trip_id = target_trip AND status = 'linked'
-      AND (user_id = subject OR role = 'owner')
-  ) OR EXISTS (
-    SELECT FROM public.trip_members WHERE trip_id = target_trip AND user_id = subject
-  ) OR NOT EXISTS (
-    SELECT FROM public.journey_members m
-    JOIN auth.users other ON other.id = m.user_id
-    WHERE m.trip_id = target_trip AND m.user_id <> subject AND m.status = 'linked'
-      AND other.is_anonymous IS FALSE AND other.deleted_at IS NULL
-      AND (other.banned_until IS NULL OR other.banned_until <= statement_timestamp())
-      AND NOT EXISTS (
-        SELECT FROM public.journey_removed_users d
-        WHERE d.trip_id = target_trip AND d.user_id = m.user_id
-      )
-  ) THEN
+  IF NOT public.otr_account_deletion_creator_retirement_proven(target_request,target_trip,subject) THEN
     RAISE EXCEPTION 'ACCOUNT_DELETION_CREATOR_MEMBER_SCOPE' USING ERRCODE = '42501';
   END IF;
 
@@ -274,10 +323,14 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog AS $fingerprint$
         'public.otr_account_deletion_creator_retirement_proven(uuid,uuid,uuid)'::regprocedure,
         'public.otr_account_deletion_guard_creator_receipt()'::regprocedure,
         'public.otr_account_deletion_verify_creator_pair()'::regprocedure,
+        'public.otr_account_deletion_prevent_creator_reattachment()'::regprocedure,
         'public.otr_account_deletion_detach_trip_creator(uuid,uuid,uuid)'::regprocedure
       )),
     'triggers',(SELECT jsonb_agg(jsonb_build_array(t.tgenabled,pg_get_triggerdef(t.oid)) ORDER BY t.tgname)
-      FROM pg_trigger t WHERE t.tgrelid='public.trip_create_receipts'::regclass AND NOT t.tgisinternal),
+      FROM pg_trigger t WHERE NOT t.tgisinternal AND (
+        t.tgrelid='public.trip_create_receipts'::regclass OR
+        (t.tgrelid='public.trips'::regclass AND t.tgname='account_deletion_prevent_creator_reattachment')
+      )),
     'columns',(SELECT jsonb_agg(jsonb_build_array(a.attname,a.atttypid::regtype::text,a.attnotnull,a.attacl)
        ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid='public.trip_create_receipts'::regclass AND a.attnum>0 AND NOT a.attisdropped),
     'constraints',(SELECT jsonb_agg(jsonb_build_array(c.conname,c.convalidated,pg_get_constraintdef(c.oid))
@@ -304,9 +357,10 @@ BEGIN
       'public.otr_account_deletion_creator_retirement_proven(uuid,uuid,uuid)'::regprocedure,
       'public.otr_account_deletion_guard_creator_receipt()'::regprocedure,
       'public.otr_account_deletion_verify_creator_pair()'::regprocedure,
+      'public.otr_account_deletion_prevent_creator_reattachment()'::regprocedure,
       'public.otr_account_deletion_detach_trip_creator(uuid,uuid,uuid)'::regprocedure,
       'public.otr_account_deletion_creator_retirement_fingerprint()'::regprocedure
-    ) AND p.proowner='postgres'::regrole AND p.proacl=ARRAY['postgres=X/postgres'::aclitem])<>5
+    ) AND p.proowner='postgres'::regrole AND p.proacl=ARRAY['postgres=X/postgres'::aclitem])<>6
     OR EXISTS (
       SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
       WHERE c.oid='public.otr_account_deletion_creator_install_state'::regclass AND a.grantee<>'postgres'::regrole::oid
