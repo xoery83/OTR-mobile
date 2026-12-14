@@ -116,6 +116,18 @@ The client uses GET to recover an uncertain response. Guest/anonymous sessions,
 OAuth clients and other Accounts have no authority. The endpoint exposes no
 operator commands or private email. Both operations are private/no-store.
 
+## Retained Core itinerary items after account erasure
+
+A retained, authorized Core itinerary item whose account ownership was erased
+uses the reserved all-zero UUID in the existing response field
+`owner_account_id`. The owning PostgreSQL row stores NULL for that attribution.
+The reserved value is used only for response projection. Existing actor, Trip,
+and object permissions determine access. Collection, item permission
+preflight, and authorized edits agree on the same attribution. Updating another field preserves the stored NULL. Trip,
+item, expense links, operation identities and the Native collection schema are
+unchanged. The compatibility reader/writer must be deployed before any
+separately reviewed database erasure can produce these rows.
+
 ## Restricted historical Ledger receipts
 
 Once a reviewed erasure restricts a specific journal receipt, the ordinary

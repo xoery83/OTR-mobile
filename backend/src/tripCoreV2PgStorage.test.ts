@@ -2,6 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { it, expect, vi } from "vitest";
 import {
   CoreCommandLockRolledBackError,
+  assertBoundCorePgActor,
   createCorePgStorage,
   withCorePgStorageTransaction,
   type CorePgConnection,
@@ -1238,6 +1239,98 @@ it("Slice 3 contract: ordinary Core PG rejects AUTO_SOURCE despite valid ordinar
   ).rejects.toThrow("CORE_CAPABILITY_CLOSED");
   expect(f.queries.some((q) => /^(INSERT|UPDATE|DELETE)/.test(q.sql))).toBe(false);
 });
+it("keeps the database author NULL when committing a permitted edit to a retained item", async () => {
+  const f = fixture();
+  const account = {
+    accountId: actor,
+    tripId: trip,
+    active: true,
+    canManageShared: true,
+    personId: null,
+    personIds: [],
+  };
+  const created = validateCoreCommand({
+    ...command(),
+    command: "CREATE_ITEM",
+    payload: {
+      family: "P1",
+      core: { title: "Shared route" },
+      schedule: { start: coreDateBoundary("2026-12-14") },
+      ...coreDefaults("organizer"),
+    },
+  });
+  const edit = validateCoreCommand({
+    ...command(),
+    command: "SET_ITEM_TEXT",
+    payload: { title: "Edited shared route" },
+    baseVector: [{ kind: "ITEM", id, revision: 1 }],
+  });
+  const prior = applyCoreCommand(emptyCoreGraph(), created, account, "2026-12-14T00:00:00Z").graph;
+  const sqlItem = { ...prior.itinerary_events[0], owner_account_id: null };
+  const query = f.lease.query;
+  f.lease.query = async (sql, params) => {
+    if (sql.includes("trip_core_lock_actor_scope")) {
+      return { rows: [{
+        principal: "otr_trip_core_v2_gateway",
+        role: "otr_trip_core_v2_gateway",
+        allowed: true,
+        actor: account,
+      }] };
+    }
+    if (sql.includes("to_jsonb(facts)")) {
+      return { rows: [{ core_table: "itinerary_events", fact: sqlItem }] };
+    }
+    return query(sql, params);
+  };
+  const noOwner = "00000000-0000-0000-0000-000000000000";
+  expect(() => assertBoundCorePgActor({ ...account, accountId: noOwner }, noOwner, trip))
+    .toThrow("CORE_PERSON_BINDING_INVALID");
+  await f.storage.withLockedCommand(
+    { actorAccountId: actor, tripId: trip, operationId: edit.operationId, baseVector: edit.baseVector },
+    async (tx) => {
+      const graph = await tx.readLockedGraph(edit);
+      expect(graph.itinerary_events[0]?.owner_account_id).toBe(noOwner);
+      const committedAt = "2026-12-14T01:00:00Z";
+      const mutation = applyCoreCommand(graph, edit, tx.actor, committedAt);
+      const body = {
+        receiptVersion: 2,
+        commandVersion: 2,
+        intentVersion: 2,
+        actorAccountId: actor,
+        tripId: trip,
+        operationId: edit.operationId,
+        command: edit.command,
+        intentSha256: await coreHashValue("otr-trip-core-intent-v2", edit, hash),
+        targetVector: mutation.changed,
+        outcome: "APPLIED",
+        result: {
+          created: [],
+          changed: [{ kind: "ITEM", id }],
+          retiredEdges: [],
+          replacement: null,
+          custodyGrantId: null,
+        },
+        errorCode: null,
+        committedAt,
+        audit: { before: [], after: [], evidenceRefs: [], authorizationRefs: [] },
+      };
+      const receipt = coreReceiptSchema.parse({
+        ...body,
+        receiptSha256: await coreHashValue("otr-trip-core-receipt-v2", body, hash),
+      });
+      await tx.commit(mutation, receipt, JSON.stringify(edit));
+    },
+  );
+  const update = f.queries.find((q) => q.sql.startsWith('UPDATE public."itinerary_events"'));
+  expect(update).toBeDefined();
+  const bind = (column: string) =>
+    Number(update?.sql.match(new RegExp('"' + column + '"=\\$(\\d+)'))?.[1]) - 1;
+  expect(update?.params[bind("title")]).toBe("Edited shared route");
+  expect(update?.params[bind("owner_account_id")]).toBeNull();
+  expect(update?.params).not.toContain(noOwner);
+  expect(f.queries.at(-1)?.sql).toBe("COMMIT");
+});
+
 it("notifies a fresh APPLIED command only after COMMIT and lease release, with IDs only", async () => {
   const f = await manualSparseFixture();
   let held = false;
