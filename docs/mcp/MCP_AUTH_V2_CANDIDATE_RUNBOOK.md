@@ -672,3 +672,22 @@ Issuer state and Consent rows. Once the public Issuer has issued state,
 operational rollback closes ingress, drains the runtime and disables its
 login while retaining the state and isolation policies. Record and review
 the exact SQL digests alongside the target and verified rollback.
+
+After the dormant State and Consent installs have passed their reviewed
+readbacks, render the shared Writer overlay with
+`node deploy/mcp-issuer-candidate/render-sydney-public-beta-writer.mjs install`.
+Render its pre-use inverse with the same command and `uninstall`. Both SQL
+directions require session scope `SYDNEY_PUBLIC_BETA_WRITER`, the pinned
+Sydney target and `psql -v ON_ERROR_STOP=1`. They verify the original
+routine metadata and grants, the approved isolation policies, and the
+absence of public state before replacing any function. The existing
+approval and Metadata roles keep their original grants.
+
+A common 15-minute destructive-operation budget applies per actor across
+the DEV and public Resources. Hosted operations already use the DEV
+Resource and continue to count through it. Plans remain subject to the
+existing confirmation rules. Approval and receipt recovery still bind the
+original actor, Trip, request and operation ID, and approval lookup also
+binds the Resource and destructive capability. After public use keep the
+Writer authorities and receipts in place while closing public ingress,
+draining sessions and disabling the public logins.

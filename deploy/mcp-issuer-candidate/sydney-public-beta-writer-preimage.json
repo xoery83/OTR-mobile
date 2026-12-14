@@ -1,0 +1,287 @@
+[
+  {
+    "acl": "{postgres=X/postgres}",
+    "argumentNames": [
+      "p_actor",
+      "p_client",
+      "p_evidence"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 0,
+    "definer": true,
+    "digest": "75e71a7a07d264755fa0873f6f13adf9c33432c5c43632e2a6253379d84e524b",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_assert_managed_consent",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "void",
+    "rows": 0,
+    "set": false,
+    "signature": "public.mcp_assert_managed_consent(uuid,uuid,jsonb)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "3a26f078ae5b39c808ae54e51a99b6d42d3a7bdb1ff1a511a5f54b8f1520465e",
+    "patches": [
+      [
+        "WHERE b.issuer='https://mcp-issuer-dev.xoery.art' AND b.issuer=selector->>'issuer'\n      AND b.resource='https://api-dev.xoery.art/mcp'",
+        "WHERE b.issuer=selector->>'issuer'\n      AND ((b.issuer='https://mcp-issuer-dev.xoery.art' AND b.resource='https://api-dev.xoery.art/mcp')\n        OR (b.issuer='https://mcp-auth.xoery.art' AND b.resource='https://mcp.xoery.art/mcp'))"
+      ]
+    ]
+  },
+  {
+    "acl": "{postgres=X/postgres,otr_trip_metadata_gateway=X/postgres}",
+    "argumentNames": [
+      "p_actor",
+      "p_client",
+      "p_resource",
+      "p_operation",
+      "p_request",
+      "p_managed_consent"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 0,
+    "definer": true,
+    "digest": "c329bc31ccbe9862bd6bebbdcbca9fcc038bbd2dfdeb592d0d22ef13fb9bea65",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_managed_l3_assert_lifecycle",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "boolean",
+    "rows": 0,
+    "set": false,
+    "signature": "public.mcp_managed_l3_assert_lifecycle(uuid,uuid,text,uuid,jsonb,jsonb)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "cf1660642bc00f79791caa1767e2a2b23334c1ade1012baf216895c843489cd3",
+    "patches": [
+      [
+        "p_resource IS DISTINCT FROM 'https://api-dev.xoery.art/mcp'",
+        "p_resource IS DISTINCT FROM (CASE WHEN nullif(current_setting('otr.mcp_candidate.selector',true),'')::jsonb->>'issuer' = 'https://mcp-auth.xoery.art' THEN 'https://mcp.xoery.art/mcp' ELSE 'https://api-dev.xoery.art/mcp' END)"
+      ],
+      [
+        "WHERE operation_id=p_operation ORDER BY",
+        "WHERE operation_id=p_operation AND actor_id=p_actor AND resource=p_resource AND context#>>'{call,capabilityId}'='otr.trip.delete' ORDER BY"
+      ]
+    ]
+  },
+  {
+    "acl": "{postgres=X/postgres,otr_mcp_operation_approval_gateway=X/postgres}",
+    "argumentNames": [
+      "p_action",
+      "p_actor",
+      "p_id",
+      "p_context",
+      "p_decision",
+      "p_session"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 4,
+    "definer": true,
+    "digest": "10cc79c47dfb7056620557e4398aa23466b10f0ba71f4a07c547007201c053a1",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_managed_l3_trip_delete_approval",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "jsonb",
+    "rows": 0,
+    "set": false,
+    "signature": "public.mcp_managed_l3_trip_delete_approval(text,uuid,uuid,jsonb,boolean,uuid)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "a912ee7fc04152ec9630715f3101475fd69b1e38fcd742df08d4ae68cc0716b2",
+    "patches": [
+      [
+        "p_context->>'resource' IS DISTINCT FROM 'https://api-dev.xoery.art/mcp'",
+        "p_context->>'resource' IS DISTINCT FROM (CASE WHEN nullif(current_setting('otr.mcp_candidate.selector',true),'')::jsonb->>'issuer' = 'https://mcp-auth.xoery.art' THEN 'https://mcp.xoery.art/mcp' ELSE 'https://api-dev.xoery.art/mcp' END)"
+      ],
+      [
+        "a.resource IS DISTINCT FROM 'https://api-dev.xoery.art/mcp'",
+        "a.resource IS DISTINCT FROM (CASE WHEN nullif(current_setting('otr.mcp_candidate.selector',true),'')::jsonb->>'issuer' = 'https://mcp-auth.xoery.art' THEN 'https://mcp.xoery.art/mcp' ELSE 'https://api-dev.xoery.art/mcp' END)"
+      ],
+      [
+        "WHERE operation_id=(request->>'operationId')::uuid ORDER BY",
+        "WHERE operation_id=(request->>'operationId')::uuid AND actor_id=p_actor AND resource=(p_context->>'resource') AND context#>>'{call,capabilityId}'='otr.trip.delete' ORDER BY"
+      ]
+    ]
+  },
+  {
+    "acl": "{postgres=X/postgres,otr_mcp_operation_approval_gateway=X/postgres}",
+    "argumentNames": [
+      "p_mode",
+      "p_actor",
+      "p_context"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 0,
+    "definer": true,
+    "digest": "afd0d816e2d640ec4d5b9b909e9ae10aabf3f57d7670bd1cbd9fa5bc4a46350d",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_managed_risk_admission",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "jsonb",
+    "rows": 0,
+    "set": false,
+    "signature": "public.mcp_managed_risk_admission(text,uuid,jsonb)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "b37f013beef08e6aadbfa328828b522031e4e1539ac55b13961730d8f770b1bd",
+    "patches": [
+      [
+        "p_context->>'resource' IS DISTINCT FROM 'https://api-dev.xoery.art/mcp'",
+        "p_context->>'resource' IS DISTINCT FROM (CASE WHEN nullif(current_setting('otr.mcp_candidate.selector',true),'')::jsonb->>'issuer' = 'https://mcp-auth.xoery.art' THEN 'https://mcp.xoery.art/mcp' ELSE 'https://api-dev.xoery.art/mcp' END)"
+      ],
+      [
+        "hashtextextended(p_actor::text||':'||(p_context->>'resource'),20)",
+        "hashtextextended(p_actor::text||':https://api-dev.xoery.art/mcp',20)"
+      ],
+      [
+        "f.resource=p_context->>'resource'",
+        "f.resource IN ('https://api-dev.xoery.art/mcp','https://mcp.xoery.art/mcp')"
+      ],
+      [
+        "r.resource=p_context->>'resource'",
+        "r.resource IN ('https://api-dev.xoery.art/mcp','https://mcp.xoery.art/mcp')"
+      ]
+    ]
+  },
+  {
+    "acl": "{postgres=X/postgres,otr_mcp_operation_approval_gateway=X/postgres}",
+    "argumentNames": [
+      "p_actor",
+      "p_context"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 0,
+    "definer": true,
+    "digest": "c0971c1ba5a2600fb0f1a0fc8f1ae9e1e13ff15632fa94cde3bed0d7d204e11d",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_managed_risk_plan_fence",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "jsonb",
+    "rows": 0,
+    "set": false,
+    "signature": "public.mcp_managed_risk_plan_fence(uuid,jsonb)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "581e29e5b1c91dfc63817349579490ef27c3f0cabb4a65ef44c67f8740df14e7",
+    "patches": [
+      [
+        "p_context->>'resource' IS DISTINCT FROM 'https://api-dev.xoery.art/mcp'",
+        "p_context->>'resource' IS DISTINCT FROM (CASE WHEN nullif(current_setting('otr.mcp_candidate.selector',true),'')::jsonb->>'issuer' = 'https://mcp-auth.xoery.art' THEN 'https://mcp.xoery.art/mcp' ELSE 'https://api-dev.xoery.art/mcp' END)"
+      ],
+      [
+        "hashtextextended(p_actor::text||':'||(p_context->>'resource'),20)",
+        "hashtextextended(p_actor::text||':https://api-dev.xoery.art/mcp',20)"
+      ]
+    ]
+  },
+  {
+    "acl": "{postgres=X/postgres,otr_mcp_expense_writer_gateway=X/postgres,otr_trip_core_v2_gateway=X/postgres,otr_trip_create_gateway=X/postgres,otr_trip_metadata_gateway=X/postgres,otr_mcp_operation_approval_gateway=X/postgres}",
+    "argumentNames": [
+      "p_issuer",
+      "p_grant_key",
+      "p_actor",
+      "p_client",
+      "p_resource",
+      "p_session",
+      "p_auth_issuer",
+      "p_auth_session",
+      "p_evidence",
+      "p_policy_hash",
+      "p_scope",
+      "p_authenticated_at",
+      "p_login_expires_at",
+      "p_identity_expires_at",
+      "p_expires_at"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 0,
+    "definer": true,
+    "digest": "162307fb56a9d6e5c9f1b40dff3616e70e49bd41a859109bfc1bd7673a4eda05",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_issuer_lock_write_binding",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "boolean",
+    "rows": 0,
+    "set": false,
+    "signature": "mcp_oauth_state.mcp_issuer_lock_write_binding(text,text,uuid,text,text,uuid,text,uuid,uuid,text,text,bigint,bigint,bigint,bigint)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "162307fb56a9d6e5c9f1b40dff3616e70e49bd41a859109bfc1bd7673a4eda05",
+    "patches": []
+  },
+  {
+    "acl": "{postgres=X/postgres,otr_mcp_expense_writer_gateway=X/postgres,otr_trip_core_v2_gateway=X/postgres,otr_trip_create_gateway=X/postgres,otr_trip_metadata_gateway=X/postgres,otr_mcp_operation_approval_gateway=X/postgres}",
+    "argumentNames": [
+      "p_issuer",
+      "p_account",
+      "p_client",
+      "p_session",
+      "p_evidence",
+      "p_policy_id",
+      "p_policy_version",
+      "p_policy_hash"
+    ],
+    "config": [
+      "search_path=pg_catalog"
+    ],
+    "cost": 100,
+    "defaultCount": 0,
+    "definer": true,
+    "digest": "87da2757d94f29e95dafa5fc6da454e07c09a71a103701a87022efbde667d300",
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "name": "mcp_issuer_lock_write_consent",
+    "owner": "postgres",
+    "parallel": "u",
+    "result": "boolean",
+    "rows": 0,
+    "set": false,
+    "signature": "mcp_oauth_state.mcp_issuer_lock_write_consent(text,uuid,text,uuid,uuid,text,text,text)",
+    "strict": false,
+    "support": "0",
+    "volatility": "v",
+    "after": "87da2757d94f29e95dafa5fc6da454e07c09a71a103701a87022efbde667d300",
+    "patches": []
+  }
+]
