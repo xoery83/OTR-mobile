@@ -36,6 +36,7 @@ BEGIN
       AND t.tgrelid='public.otr_account_deletion_person_retirements'::regclass
       AND t.tgname='account_deletion_ledger_attribution_commit_guard'
       AND t.tgdeferrable AND t.tginitdeferred AND t.tgenabled='O'
+      AND encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')='a98a05f77e76ea3c0eeefc2608c36ab3618f0a9117d906492394c424c247ee14'
       AND p.proowner='postgres'::regrole AND p.proacl=ARRAY['postgres=X/postgres'::aclitem]
       AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='ada0c97e6b211283445ad13a98651affd0b37578bdf946570a9508f87106d90d'
   ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_ATTRIBUTION_DEPENDENCY' USING ERRCODE='55000'; END IF;
@@ -61,7 +62,8 @@ BEGIN
     AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='ec88d5ad7fdf64022e05c860c0953bf42ae1aefdf74dbf80a428e6db2abf1c27'
     AND t.tgrelid='public.otr_account_deletion_person_retirements'::regclass
     AND t.tgname='account_deletion_keep_retired_claim_ids' AND t.tgenabled='O'
-    AND NOT t.tgisinternal AND t.tgtype=27 AND t.tgqual IS NULL AND t.tgnargs=0;
+    AND NOT t.tgisinternal AND t.tgtype=27 AND t.tgqual IS NULL AND t.tgnargs=0
+    AND encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')='1964575d719bd97501f604645c83a6479eafae0fa070efcecbfc9aa47940e70f';
   IF definition IS NULL OR cardinality(string_to_array(definition,$old$    AND session_user = 'postgres' AND current_user = 'postgres'
     AND (
       OLD.retired_invite_id IS NOT NULL OR EXISTS (
