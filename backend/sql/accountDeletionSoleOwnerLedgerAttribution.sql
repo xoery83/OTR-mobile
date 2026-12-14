@@ -48,6 +48,31 @@ BEGIN
       AND p.proacl=ARRAY['postgres=X/postgres'::aclitem] AND p.proconfig=ARRAY['search_path=pg_catalog']
       AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7d48338d3745b39959c08042da7ca1782a4cedc39f762024ba0d2225eed451ca'
   ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_ATTRIBUTION_POSTIMAGE' USING ERRCODE='55000'; END IF;
+  SELECT pg_get_functiondef(p.oid) INTO definition
+  FROM pg_proc p JOIN pg_trigger t ON t.tgfoid=p.oid
+  WHERE p.oid='public.otr_account_deletion_keep_retired_claim_ids()'::regprocedure
+    AND p.proowner='postgres'::regrole AND NOT p.prosecdef
+    AND p.proacl=ARRAY['postgres=X/postgres'::aclitem] AND p.proconfig=ARRAY['search_path=pg_catalog']
+    AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='544851de723aa110b293edbdc6c4cb2f673e588733fe805d92c48cbb4780cf81'
+    AND t.tgrelid='public.otr_account_deletion_person_retirements'::regclass
+    AND t.tgname='account_deletion_keep_retired_claim_ids' AND t.tgenabled='O'
+    AND NOT t.tgisinternal AND t.tgtype=27 AND t.tgqual IS NULL AND t.tgnargs=0;
+  IF definition IS NULL OR cardinality(string_to_array(definition,$old$    AND OLD.retired_invite_id IS NOT NULL AND session_user = 'postgres' AND current_user = 'postgres'$old$))<>2
+  THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_ATTRIBUTION_WITNESS_PREIMAGE' USING ERRCODE='55000'; END IF;
+  EXECUTE replace(definition,$old$    AND OLD.retired_invite_id IS NOT NULL AND session_user = 'postgres' AND current_user = 'postgres'$old$,$new$    AND session_user = 'postgres' AND current_user = 'postgres'
+    AND (
+      OLD.retired_invite_id IS NOT NULL OR EXISTS (
+        SELECT FROM public.otr_account_deletion_requests r
+        WHERE r.request_id=OLD.request_id
+          AND public.otr_account_deletion_owner_retirement_matches(OLD.request_id,OLD.trip_id,OLD.person_id,r.account_id)
+      )
+    )$new$);
+  IF NOT EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid='public.otr_account_deletion_keep_retired_claim_ids()'::regprocedure
+      AND p.proowner='postgres'::regrole AND NOT p.prosecdef
+      AND p.proacl=ARRAY['postgres=X/postgres'::aclitem] AND p.proconfig=ARRAY['search_path=pg_catalog']
+      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='ec88d5ad7fdf64022e05c860c0953bf42ae1aefdf74dbf80a428e6db2abf1c27'
+  ) THEN RAISE EXCEPTION 'ACCOUNT_DELETION_OWNER_ATTRIBUTION_WITNESS_POSTIMAGE' USING ERRCODE='55000'; END IF;
 END;
 $change$;
 COMMIT;
