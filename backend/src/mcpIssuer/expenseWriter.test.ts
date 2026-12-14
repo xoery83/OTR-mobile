@@ -213,13 +213,15 @@ it("uses the signed Consent session and validates the receipt before committing 
   }));
   const lease = { query, retire: vi.fn() };
   const admit = vi.fn(async () => true);
+  const selectCurrencyScope = vi.fn(async () => { await query("SET LOCAL fixture_currency_scope"); });
   const writer = bindMcpIssuerJourneyCurrencyWriter({ withLease: (work) => work(lease) }, { sessionId: "session", clientId: "client" }, {
     admit, wireBody: body, signal,
-  });
+  }, selectCurrencyScope);
   expect(await writer("account", "trip", "operation", body)).toEqual({ data: returned, error: null });
   expect(admit).toHaveBeenCalledExactlyOnceWith("account", { tripId: "trip", operationId: "operation" }, body, lease);
   expect(query.mock.calls).toEqual([
     ["BEGIN"],
+    ["SET LOCAL fixture_currency_scope"],
     [expect.stringContaining("mcp_issuer_commit_approved_journey_currency"), [
       "session", "account", "client", "trip", "operation", JSON.stringify(body),
     ]],

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assembleMountedCandidate } from "./config.mjs";
-import { assembleSharedDevCandidate, validateSharedDevTarget } from "./shared-dev-config.mjs";
+import { assembleSharedDevCandidate, checkSharedDevCurrencyRecovery, validateSharedDevTarget } from "./shared-dev-config.mjs";
 import { checkCandidateIngress, checkSharedDevIngress } from "./check-ingress.mjs";
 
 const origin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
@@ -105,12 +105,13 @@ test("invalid public Beta binding fails before acquiring any database connection
   }
 });
 
-async function assertScopedConsentAssembly(publicBeta) {
+async function assertScopedConsentAssembly(publicBeta, publicCurrency = false) {
   const input = fixture(publicBeta);
   const mountedIssuer = input.options.issuer;
   const expectedRole = publicBeta ? "otr_public_beta_consent_gateway" : "otr_candidate_consent_gateway";
   const expectedPolicy = publicBeta ? "sydney_public_beta_mcp_consent" : "shared_dev_mcp_candidate_consent";
   input.supabaseGateway.config.recoverMcpJourneyCurrencyFollowup = true;
+  input.options.resourcePorts.journeyCurrency = publicCurrency;
   const events = [];
   let consentReady = true;
   let stateReady = true;
@@ -147,8 +148,12 @@ async function assertScopedConsentAssembly(publicBeta) {
     createSupabaseMcpSharedDevGateway(config) {
       assert.equal(config.url, origin);
       assert.equal(config.recoverMcpJourneyCurrencyFollowup, false);
+      assert.equal(config.executeMcpJourneyCurrency, publicCurrency);
+      assert.equal(typeof config.mcpCurrencyRecoveryReady, publicCurrency ? "function" : "undefined");
+      assert.equal(config.onRateDemand, undefined);
       return { tripReadReady: async () => true };
     },
+    createRateDemandScanner() { assert.fail("Shared DEV created a second recovery scanner"); },
     createSharedDevMcpAccountProfileBootstrapPort() { return { ensure() {} }; },
     createMcpCandidateConsentPgConnection(db, mode) {
       assert.equal(db, input.managedConsent.database);
@@ -188,9 +193,11 @@ async function assertScopedConsentAssembly(publicBeta) {
         close: async () => { events.push("ports-close"); },
       };
     },
-    async assertMcpIssuerExpenseWriterReady(connection, database) {
+    async assertMcpIssuerExpenseWriterReady(connection, database, _witness, currency, scope) {
       assert.equal(connection.role, "expense");
       assert.equal(database, "postgres");
+      assert.equal(currency, publicCurrency);
+      assert.equal(typeof scope, publicCurrency ? "function" : "undefined");
       events.push("writer-checked");
     },
   };
@@ -199,8 +206,19 @@ async function assertScopedConsentAssembly(publicBeta) {
   let selection;
   await mounted.options.selectIssuer({ query: async (sql, args) => {
     assert.equal(sql, "SELECT set_config('otr.mcp_candidate.selector', $1, true)");
+    assert.equal(args.length, 1);
     selection = JSON.parse(args[0]);
   } });
+  if (publicCurrency) {
+    await mounted.options.selectJourneyCurrencyScope({ query: async (sql, args) => {
+      assert.match(sql, /set_config\('otr.mcp_beta.resource', \$2, true\)/);
+      assert.match(sql, /set_config\('otr.mcp_beta.risk_enabled', 'on', true\)/);
+      assert.deepEqual(JSON.parse(args[0]), selection);
+      assert.equal(args[1], publicResource);
+    } });
+  } else {
+    assert.equal(mounted.options.selectJourneyCurrencyScope, undefined);
+  }
   assert.deepEqual(selection, {
     issuer: mountedIssuer, clients: [candidate], policyId: "test", policyVersion: "v1", policyHash: "fixture",
   });
@@ -239,6 +257,27 @@ test("Shared DEV uses its scoped Consent, existing Writer and canonical Auth tra
   assertScopedConsentAssembly(false));
 test("public Beta uses its scoped Consent, existing Writer and canonical Auth transport", () =>
   assertScopedConsentAssembly(true));
+
+test("Sydney public Currency uses Native recovery and transaction-local Writer scope", async (t) => {
+  const send = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "https://api-dev.xoery.art/health");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    return new Response(null, { headers: { "X-OTR-MCP-Currency-Recovery": "ready" } });
+  });
+  await assertScopedConsentAssembly(true, true);
+  assert.equal(send.mock.calls.length, 4);
+});
+
+test("Native recovery health requires the exact active witness", async () => {
+  for (const response of [
+    () => new Response(null),
+    () => new Response(null, { status: 503, headers: { "X-OTR-MCP-Currency-Recovery": "ready" } }),
+  ]) {
+    assert.equal(await checkSharedDevCurrencyRecovery(async () => response()), false);
+  }
+  assert.equal(await checkSharedDevCurrencyRecovery(async () => { throw Error("fetch failure"); }), false);
+});
 
 test("only the exact Shared DEV probe can use the staged ordinary App route", async () => {
   const config = {

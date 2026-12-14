@@ -29,8 +29,12 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
   let consentStore = options.consentStore;
   let profileBootstrap;
   try {
-    if (journeyCurrency && (sharedDev || !nativeCompanion))
-      throw new TypeError("Journey Currency requires the isolated Native and MCP assembly");
+    const sharedCurrency = journeyCurrency && sharedDev?.publicBeta;
+    if (journeyCurrency && !sharedCurrency && (sharedDev || !nativeCompanion))
+      throw new TypeError("Journey Currency requires the isolated Native and MCP assembly or the Sydney public Beta");
+    if (sharedCurrency && (typeof sharedDev.checkCurrencyRecovery !== "function" ||
+        typeof options.selectJourneyCurrencyScope !== "function"))
+      throw new TypeError("Sydney public Journey Currency requires the owning Native recovery check and Writer scope");
     if (typeof options.readiness !== "function")
       throw new TypeError("Candidate owning readiness check is required");
     if (!supabaseGateway || (sharedDev
@@ -133,18 +137,25 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
     }
     const gatewayConfig = {
       ...supabaseGateway.config,
-      recoverMcpJourneyCurrencyFollowup: journeyCurrency,
-      ...(journeyCurrency && { onRateDemand: () => scanner?.wake() }),
+      executeMcpJourneyCurrency: journeyCurrency,
+      recoverMcpJourneyCurrencyFollowup: journeyCurrency && !sharedDev,
+      atomicLedgerReview: journeyCurrency && !sharedDev,
+      ...(sharedCurrency && { mcpCurrencyRecoveryReady: sharedDev.checkCurrencyRecovery }),
+      ...(journeyCurrency && !sharedDev && { onRateDemand: () => scanner?.wake() }),
     };
     gateway = sharedDev
       ? api.createSupabaseMcpSharedDevGateway(gatewayConfig)
       : api.createSupabaseMcpCandidateGateway(gatewayConfig, supabaseGateway.pin);
     if (journeyCurrency) {
       if (!await gateway.tripReadReady()) throw new Error("MCP_CURRENCY_FOLLOWUP_NOT_READY");
-      scanner = api.createRateDemandScanner(
-        () => gateway.acquirePendingRateQuotes(),
-        (event) => console.info(JSON.stringify({ level: event.failureClass ? "error" : "info", ...event })),
-      );
+      if (sharedCurrency) {
+        if (!await sharedDev.checkCurrencyRecovery()) throw new Error("MCP_NATIVE_CURRENCY_RECOVERY_NOT_READY");
+      } else {
+        scanner = api.createRateDemandScanner(
+          () => gateway.acquirePendingRateQuotes(),
+          (event) => console.info(JSON.stringify({ level: event.failureClass ? "error" : "info", ...event })),
+        );
+      }
     }
     const { url, publishableKey } = supabaseGateway.config;
     profileBootstrap = sharedDev
@@ -165,6 +176,7 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
       databases.state.database,
       ports.observesExpenseWriterPlacement,
       journeyCurrency,
+      sharedCurrency ? options.selectJourneyCurrencyScope : undefined,
     );
     if (nativeCompanion) {
       native = await api.createMcpIssuerNativeBackend({
@@ -206,7 +218,9 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
       identity: ports.identity,
       statusQuery: ports.statusQuery,
       async readiness() {
-        return (await ports.readiness()) && (await gateway.tripReadReady()) && (await options.readiness());
+        return (await ports.readiness()) && (await gateway.tripReadReady()) &&
+          (!journeyCurrency || !sharedDev?.publicBeta || await sharedDev.checkCurrencyRecovery()) &&
+          (await options.readiness());
       },
     },
     startDependencies: () => scanner?.start(),

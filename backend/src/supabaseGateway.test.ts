@@ -616,7 +616,7 @@ it("continues past a full batch of blocked currency follow-ups on the next scan"
   }
 });
 
-it("uses the guarded Review write for the recovery candidate and preserves the default path", async () => {
+it("uses guarded Review only for Currency follow-up or the isolated Review candidate", async () => {
   const id = "10000000-0000-4000-8000-000000000001";
   const reconciliations: unknown[] = [];
   let legacyReads = 0;
@@ -638,15 +638,37 @@ it("uses the guarded Review write for the recovery candidate and preserves the d
     await createSupabaseDevGateway(config).refreshLedgerReview(id, id);
     expect(legacyReads).toBe(1);
     expect(reconciliations).toEqual([]);
-    await createSupabaseDevGateway({ ...config, recoverMcpJourneyCurrencyFollowup: true }).refreshLedgerReview(id, id);
-    expect(legacyReads).toBe(1);
+    const ordinary = createSupabaseDevGateway({ ...config, recoverMcpJourneyCurrencyFollowup: true });
+    await ordinary.refreshLedgerReview(id, id);
+    expect(legacyReads).toBe(2);
+    expect(reconciliations).toEqual([]);
+    await ordinary.refreshLedgerReview(id, id, "CURRENCY_FOLLOWUP");
+    expect(legacyReads).toBe(2);
     expect(reconciliations).toEqual([{
       p_journey_id: id,
       p_expense_revisions: {},
       p_members: { [id]: true },
       p_findings: [],
     }]);
+    await createSupabaseDevGateway({ ...config, atomicLedgerReview: true }).refreshLedgerReview(id, id);
+    expect(legacyReads).toBe(2);
+    expect(reconciliations).toHaveLength(2);
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("does not enter the public currency writer while Native recovery is unavailable", async () => {
+  const execute = vi.fn();
+  const gateway = createSupabaseDevGateway({
+    url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+    secretKey: "dev-test-secret",
+    publishableKey: "dev-test-public",
+    executeMcpJourneyCurrency: true,
+    mcpCurrencyRecoveryReady: async () => false,
+  });
+  await expect(gateway.executeCandidateJourneyCurrency!(
+    "account", "trip", "original", { proposedCurrency: "EUR", baseSettingsRevision: 2, previewDigest: "a".repeat(64) }, execute,
+  )).rejects.toMatchObject({ status: 503, code: "MCP_WRITE_UNAVAILABLE_QUERY_ORIGINAL" });
+  expect(execute).not.toHaveBeenCalled();
 });

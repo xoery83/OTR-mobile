@@ -375,6 +375,7 @@ export type DevBackendGateway = {
   refreshLedgerReview(
     userId: string,
     tripId: string,
+    mode?: "CURRENCY_FOLLOWUP",
   ): Promise<{
     findings: LedgerReviewFindingDto[];
     actions: LedgerReviewActionDto[];

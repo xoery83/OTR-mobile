@@ -3,6 +3,7 @@ export type RateDemandScanResult = {
   personalPaymentFxWork: number;
   autoReferenceDemands: number;
   autoReferenceWork: number;
+  journeyCurrencyFollowupWork?: number;
 };
 
 type ScanEvent = {
@@ -14,6 +15,7 @@ type ScanEvent = {
   personalPaymentFxWork: number | null;
   autoReferenceDemands: number | null;
   autoReferenceWork: number | null;
+  journeyCurrencyFollowupWork?: number;
   nextIntervalMs: number | null;
   failureCount: number;
   failureClass: string | null;
@@ -93,6 +95,9 @@ export function createRateDemandScanner(
       personalPaymentFxWork: result?.personalPaymentFxWork ?? null,
       autoReferenceDemands: result?.autoReferenceDemands ?? null,
       autoReferenceWork: result?.autoReferenceWork ?? null,
+      ...(result?.journeyCurrencyFollowupWork !== undefined && {
+        journeyCurrencyFollowupWork: result.journeyCurrencyFollowupWork,
+      }),
       nextIntervalMs: started ? nextIntervalMs : null,
       failureCount,
       failureClass,

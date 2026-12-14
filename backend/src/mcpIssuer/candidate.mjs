@@ -42,6 +42,7 @@ export function createMcpIssuerCandidate({
   resourcePorts,
   approval,
   selectIssuer,
+  selectJourneyCurrencyScope,
   enabled,
   readiness,
   statusQuery,
@@ -140,7 +141,7 @@ export function createMcpIssuerCandidate({
   const currencyApprovalService = journeyCurrency
     ? createMcpOperationApprovalService(
       { kind: "TRIP_CURRENCY_STANDING", accountId: null, resource, policyHash: pin.policyHash },
-      createMcpOperationApprovalStore(approval.connection, "MANAGED_L3_TRIP_CURRENCY", verifyApproval, selectIssuer),
+      createMcpOperationApprovalStore(approval.connection, "MANAGED_L3_TRIP_CURRENCY", verifyApproval, selectJourneyCurrencyScope ?? selectIssuer),
       approval.csrfSecret,
     ) : undefined;
   const resourceOrigin = new URL(resource).origin;
@@ -224,7 +225,7 @@ export function createMcpIssuerCandidate({
       (context) => bindMcpIssuerExpenseWriter(resourcePorts.expenseConnection, context),
       (context) => bindMcpIssuerPaymentRecordWriter(resourcePorts.expenseConnection, context),
       journeyCurrency
-        ? (context) => bindMcpIssuerJourneyCurrencyWriter(resourcePorts.expenseConnection, context.consent, context)
+        ? (context) => bindMcpIssuerJourneyCurrencyWriter(resourcePorts.expenseConnection, context.consent, context, selectJourneyCurrencyScope)
         : undefined,
     ),
     observe: readback.observe,
@@ -240,7 +241,7 @@ export function createMcpIssuerCandidate({
   });
   async function journeyCurrencyReady() {
     if (!journeyCurrency) return true;
-    return approval.connection.withLease(async (lease) => {
+    const probe = async (lease) => {
       const { rows } = await lease.query(
         `SELECT session_user = 'otr_mcp_operation_approval_gateway'
           AND current_user = session_user
@@ -254,6 +255,19 @@ export function createMcpIssuerCandidate({
         [resource],
       );
       return rows[0]?.ready === true;
+    };
+    return approval.connection.withLease(async (lease) => {
+      if (!selectJourneyCurrencyScope) return probe(lease);
+      await lease.query("BEGIN READ ONLY");
+      try {
+        await selectJourneyCurrencyScope(lease);
+        const ready = await probe(lease);
+        await lease.query("COMMIT");
+        return ready;
+      } catch (error) {
+        await lease.query("ROLLBACK").catch(() => lease.retire());
+        throw error;
+      }
     }, { signal: AbortSignal.timeout(2500) });
   }
   return {
