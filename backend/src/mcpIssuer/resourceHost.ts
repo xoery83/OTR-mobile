@@ -5,6 +5,7 @@ import {
   mcpConnectionProvider,
   mcpConnectionsPath,
   mcpConnectionsSchema,
+  type McpConnectionSnapshot,
 } from "../../../src/data/auth/mcpConnectionStatus";
 import { getBearerToken } from "../app";
 import type { createSupabaseMcpIdentity } from "./identity";
@@ -14,6 +15,22 @@ import { z } from "zod";
 type BetaOptions = Parameters<typeof createBetaMcpHandler>[0];
 const revokeRequest = z.strictObject({ provider: mcpConnectionProvider });
 type Provider = z.infer<typeof revokeRequest>["provider"];
+type PublicChatGptConnection = (input: {
+  bearer: string;
+  method: "GET" | "POST";
+  signal: AbortSignal;
+}) => Promise<unknown>;
+
+function combineChatGptStatus(
+  local: McpConnectionSnapshot["providers"]["chatgpt"],
+  peer: McpConnectionSnapshot["providers"]["chatgpt"],
+) {
+  if (local === "CONNECTED" || peer === "CONNECTED") return "CONNECTED";
+  if (local === "UNKNOWN" || peer === "UNKNOWN" || peer === "UNAVAILABLE") return "UNKNOWN";
+  if (local === "REVOKED" || peer === "REVOKED") return "REVOKED";
+  if (local === "EXPIRED" || peer === "EXPIRED") return "EXPIRED";
+  return peer;
+}
 
 export function createMcpIssuerResourceHost(options: {
   issuer: string;
@@ -28,6 +45,7 @@ export function createMcpIssuerResourceHost(options: {
     clients: Readonly<Partial<Record<Provider, string>>>;
     revoke(accountId: string, clientId: string, signal: AbortSignal): Promise<void>;
   };
+  publicChatGptConnection?: PublicChatGptConnection;
   publicCoreAccountReference?: BetaOptions["publicCoreAccountReference"];
   operationApproval: NonNullable<BetaOptions["operationApproval"]>;
   currencyOperationApproval?: BetaOptions["currencyOperationApproval"];
@@ -38,6 +56,9 @@ export function createMcpIssuerResourceHost(options: {
 }) {
   const { issuer, resource } = options;
   const revocation = options.connectionRevocation;
+  const peer = options.publicChatGptConnection;
+  if (peer && !revocation?.clients.chatgpt)
+    throw new Error("Legacy ChatGPT connection is required for public coexistence");
   const revocableProviders = revocation && mcpConnectionProvider.options.filter(
     (provider) => Boolean(revocation.clients[provider]),
   );
@@ -88,8 +109,16 @@ export function createMcpIssuerResourceHost(options: {
     }
     let startedRevocation = false;
     try {
-      const account = await options.identity.bindLogin(getBearerToken(request), request.signal);
+      const bearer = getBearerToken(request);
+      const account = await options.identity.bindLogin(bearer, request.signal);
       if (!account) return new Response(null, { status: 401, headers });
+      const readPublicChatGpt = async (method: "GET" | "POST") => {
+        if (!peer || !bearer) throw new Error("MCP_PUBLIC_CONNECTION_UNAVAILABLE");
+        const snapshot = mcpConnectionsSchema.parse(await peer({ bearer, method, signal: request.signal }));
+        if (snapshot.accountId !== account.accountId) throw new Error("MCP_CONNECTION_ACCOUNT_MISMATCH");
+        return snapshot.providers.chatgpt;
+      };
+      let peerStatus: McpConnectionSnapshot["providers"]["chatgpt"] | undefined;
       if (request.method === "POST" && revocation) {
         if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json")
           return new Response(null, { status: 415, headers });
@@ -106,15 +135,32 @@ export function createMcpIssuerResourceHost(options: {
         const clientId = revocation.clients[input.provider];
         if (!clientId) return new Response(null, { status: 400, headers });
         startedRevocation = true;
-        await revocation.revoke(account.accountId, clientId, request.signal);
+        if (peer && input.provider === "chatgpt") {
+          const [local, formal] = await Promise.allSettled([
+            revocation.revoke(account.accountId, clientId, request.signal),
+            readPublicChatGpt("POST"),
+          ]);
+          if (local.status === "rejected" || formal.status === "rejected")
+            throw new Error("MCP_CONNECTION_REVOKE_OUTCOME_UNKNOWN");
+          peerStatus = formal.value;
+        } else {
+          await revocation.revoke(account.accountId, clientId, request.signal);
+        }
       }
-      const connections = await options.readConnections(account.accountId, request.signal);
+      const [connections, publicStatus] = await Promise.all([
+        options.readConnections(account.accountId, request.signal),
+        peer ? peerStatus ?? readPublicChatGpt("GET").catch(() => "UNKNOWN" as const) : undefined,
+      ]);
       if (connections.accountId !== account.accountId) throw Error("MCP_CONNECTION_ACCOUNT_MISMATCH");
+      request.signal.throwIfAborted();
       const reportCapabilities = request.method === "POST" ||
         request.headers.get("x-trip-xo-mcp-connection-capabilities") === "1";
       return Response.json(mcpConnectionsSchema.parse({
         accountId: account.accountId,
-        providers: connections.providers,
+        providers: publicStatus ? {
+          ...connections.providers,
+          chatgpt: combineChatGptStatus(connections.providers.chatgpt, publicStatus),
+        } : connections.providers,
         ...(reportCapabilities && revocableProviders && { revocableProviders }),
       }), {
         headers,

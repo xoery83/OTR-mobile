@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { assembleMountedCandidate } from "./config.mjs";
-import { assembleSharedDevCandidate, checkSharedDevCurrencyRecovery, validateSharedDevTarget } from "./shared-dev-config.mjs";
+import { assembleSharedDevCandidate, checkSharedDevCurrencyRecovery, configurePublicChatGptPeer, validateSharedDevTarget } from "./shared-dev-config.mjs";
 import { checkCandidateIngress, checkSharedDevIngress } from "./check-ingress.mjs";
 
 const origin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
@@ -13,6 +19,62 @@ const authIssuer = origin + "/auth/v1";
 const publicIssuer = "https://mcp-auth.xoery.art";
 const publicResource = "https://mcp.xoery.art/mcp";
 const devClient = "33333333-3333-4333-8333-333333333333";
+
+test("Native ChatGPT uses only the authenticated public loopback resource and rejects untrusted TLS", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "otr-native-public-connection-"));
+  const certificate = async (name) => {
+    const keyfile = join(directory, name + ".key");
+    const certfile = join(directory, name + ".crt");
+    execFileSync("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+      "-subj", "/CN=" + name, "-addext", "subjectAltName=DNS:" + name,
+      "-keyout", keyfile, "-out", certfile,
+    ], { stdio: "ignore" });
+    return { key: await readFile(keyfile), cert: await readFile(certfile, "utf8") };
+  };
+  const observed = [];
+  const tls = await certificate("mcp.xoery.art");
+  const wrong = await certificate("other.example.invalid");
+  const server = createServer(tls, async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    observed.push({
+      method: request.method, url: request.url, host: request.headers.host,
+      bearer: request.headers.authorization, body: Buffer.concat(chunks).toString("utf8"),
+    });
+    if (observed.length === 3) {
+      response.writeHead(302, { Location: "https://other.example.invalid/" }).end();
+    } else {
+      response.writeHead(200, { "Content-Type": "application/json" }).end('{"fixture":true}');
+    }
+  });
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const input = {
+    sharedDevTarget: { issuer: "https://mcp-issuer-dev.xoery.art", resource: "https://api-dev.xoery.art/mcp" },
+    resourceEndpoint: { port: 28242 },
+    issuerEndpoint: { port: 28241 },
+    options: { nativeClients: { chatgpt: devClient } },
+    nativePublicChatGptPeer: { port: server.address().port, ca: tls.cert },
+  };
+  assert.throws(() => configurePublicChatGptPeer(input, { publicBeta: true }), /separate pinned listener/);
+  const peer = configurePublicChatGptPeer(input, { publicBeta: false });
+  const call = (method) => ({ method, bearer: "synthetic-native-token", signal: new AbortController().signal });
+  assert.deepEqual(await peer(call("GET")), { fixture: true });
+  assert.deepEqual(await peer(call("POST")), { fixture: true });
+  await assert.rejects(peer(call("GET")), /UNAVAILABLE/);
+  assert.deepEqual(observed.slice(0, 2), ["GET", "POST"].map((method) => ({
+    method, url: "/mcp/connections", host: "mcp.xoery.art", bearer: "Bearer synthetic-native-token",
+    body: method === "POST" ? '{"provider":"chatgpt"}' : "",
+  })));
+  input.nativePublicChatGptPeer.ca = wrong.cert;
+  await assert.rejects(configurePublicChatGptPeer(input, { publicBeta: false })(call("POST")));
+  assert.equal(observed.length, 3);
+});
 
 function fixture(publicBeta = false) {
   const mountedIssuer = publicBeta ? publicIssuer : issuer;
