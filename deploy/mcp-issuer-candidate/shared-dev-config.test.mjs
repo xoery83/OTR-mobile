@@ -95,6 +95,7 @@ function fixture(publicBeta = false) {
     resourceEndpoint: { url: mountedResource },
     options: {
       issuer: mountedIssuer, authIssuer, clients: [{ client_id: candidate }],
+      signing: { jwks: { keys: [{ alg: "ES256", kty: "EC", crv: "P-256" }] } },
       readiness: async () => true,
       pin: { policy: { resource: mountedResource, id: "test", version: "v1" }, policyHash: "fixture" },
       browserUi: { authOrigin: origin, publishableKey: "fixture" },
@@ -240,6 +241,7 @@ async function assertScopedConsentAssembly(publicBeta, publicCurrency = false) {
     },
     createManagedOAuthConsent(connection, policy, options) {
       assert.equal(options.issuer, mountedIssuer);
+      assert.equal(options.abortQueuedReads, publicBeta ? true : undefined);
       return { connection, policy };
     },
     createMcpIssuerDeploymentPorts(options) {
@@ -264,6 +266,7 @@ async function assertScopedConsentAssembly(publicBeta, publicCurrency = false) {
     },
   };
   const mounted = await assembleSharedDevCandidate(api, input);
+  assert.equal(mounted.options.clients[0].id_token_signed_response_alg, publicBeta ? "ES256" : undefined);
   assert.equal(stateChecks, publicBeta ? 1 : 0);
   let selection;
   await mounted.options.selectIssuer({ query: async (sql, args) => {

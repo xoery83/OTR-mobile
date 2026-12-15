@@ -223,7 +223,8 @@ function createOwningPgConnection(
         !(queuedAdmission &&
           (principal === "otr_trip_create_gateway" || principal === "otr_trip_metadata_gateway" ||
            principal === "otr_external_integration_call_gateway" ||
-           principal === "otr_candidate_consent_gateway"))) ||
+           principal === "otr_candidate_consent_gateway" ||
+           principal === "otr_public_beta_consent_gateway"))) ||
       waiters.size >= (budget.capacity?.waiters ?? 4)
     ) throw annotate(new Error("CORE_CONNECTION_BUSY"), started);
     const holder = currentHolder();

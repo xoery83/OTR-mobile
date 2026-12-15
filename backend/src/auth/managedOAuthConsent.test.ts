@@ -332,7 +332,7 @@ it("reads only the exact Account, OAuth client, issuer grant and current policy 
   ]);
 });
 
-it("cancels the optional status observer while it is waiting for its gateway lease", async () => {
+it.each([false, true])("cancels a queued Consent lease (public read: %s)", async (publicRead) => {
   const signal = new AbortController();
   const waiting = vi.fn();
   const adapter = createManagedOAuthConsent({
@@ -345,17 +345,21 @@ it("cancels the optional status observer while it is waiting for its gateway lea
         }, { once: true });
       });
     },
-  }, () => ({ policyId: "unit", policyVersion: "1", policyHash: "a".repeat(64), expiresAt: Date.now() + 120_000 }));
+  }, () => ({ policyId: "unit", policyVersion: "1", policyHash: "a".repeat(64), expiresAt: Date.now() + 120_000 }),
+  publicRead ? { issuer: "https://mcp-auth.xoery.art", abortQueuedReads: true } : undefined);
   const session = {
-    issuer: "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1" as const,
+    issuer: publicRead ? "https://mcp-auth.xoery.art" : "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1",
     accountId: "11111111-1111-4111-8111-111111111111",
     clientId: "22222222-2222-4222-8222-222222222222",
     sessionId: "33333333-3333-4333-8333-333333333333",
     expiresAt: Date.now() + 120_000,
   };
-  const observing = adapter.observeConnectionBearer(session, createManagedConsentRequest().id, signal.signal);
+  const observing = publicRead
+    ? adapter.readBinding(session, signal.signal)
+    : adapter.observeConnectionBearer(session, createManagedConsentRequest().id, signal.signal);
   signal.abort();
-  await expect(observing).rejects.toThrow("MANAGED_CONSENT_UNAVAILABLE");
+  await expect(observing).rejects.toThrow(publicRead
+    ? "MCP_CONSENT_STORE_UNAVAILABLE" : "MANAGED_CONSENT_UNAVAILABLE");
   expect(waiting).toHaveBeenCalledTimes(1);
 });
 
