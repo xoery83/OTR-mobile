@@ -133,7 +133,7 @@ export async function assembleMountedCandidate(api, input, sharedDev) {
         policyHash,
         expiresAt,
         grantTtlSeconds: policy.grant_ttl_seconds,
-      }), { issuer: options.issuer });
+      }), { issuer: options.issuer, ...(publicBeta && { abortQueuedReads: true }) });
     }
     const gatewayConfig = {
       ...supabaseGateway.config,

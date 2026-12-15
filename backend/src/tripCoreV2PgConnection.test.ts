@@ -15,6 +15,7 @@ import {
   createTripMetadataPgConnection,
   createPersonPgConnection,
   createModelTaskPgConnection,
+  createMcpCandidateConsentPgConnection,
 } from "./tripCoreV2PgConnection";
 const f = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
@@ -283,9 +284,13 @@ it("advertises Person v3 only from a completed read-only capability transaction"
   await expect(additive!.available()).resolves.toBe(true);
 });
 
-it("serves concurrent Core requests FIFO through fresh isolated sessions", async () => {
-  const connection = createCorePgConnection(config),
-    order: string[] = [];
+it.each([
+  ["Core", "otr_trip_core_v2_gateway", () => createCorePgConnection(config)],
+  ["public Consent", "otr_public_beta_consent_gateway", () => createMcpCandidateConsentPgConnection(config, true)],
+] as const)("serves concurrent %s requests FIFO through fresh isolated sessions", async (_name, principal, createConnection) => {
+  f.principal = principal;
+  const connection = createConnection();
+  const order: string[] = [];
   let release!: () => void, started!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;

@@ -83,9 +83,10 @@ function readFailureDiagnostic(error: unknown) {
 export function createManagedOAuthConsent(
   connection: ManagedConsentConnection,
   currentPolicy: () => ManagedConsentPolicy,
-  options?: Readonly<{ issuer: string }>,
+  options?: Readonly<{ issuer: string; abortQueuedReads?: boolean }>,
 ) {
   const issuer = options?.issuer ?? hostedIssuer;
+  const abortQueuedReads = options?.abortQueuedReads === true;
   const issuerUrl = new URL(issuer);
   if (issuerUrl.protocol !== "https:" || issuerUrl.username || issuerUrl.password ||
       issuerUrl.search || issuerUrl.hash || (options && issuer === hostedIssuer)) {
@@ -143,7 +144,7 @@ export function createManagedOAuthConsent(
           await lease.query("ROLLBACK", []).catch(() => lease.retire());
           throw error;
         }
-      }, options?.statusObservation ? { signal } : undefined);
+      }, options?.statusObservation || (abortQueuedReads && options?.readOnly) ? { signal } : undefined);
     } catch (error) {
       const leaseBusy =
         stage === "lease" && (error as { code?: string } | null)?.code === "53300";

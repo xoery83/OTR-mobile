@@ -183,8 +183,19 @@ export async function assembleSharedDevCandidate(api, input) {
       readWithTripMembership: true,
       selectIssuer,
     });
+    const signingKeys = input.options.signing?.jwks?.keys;
+    const signingKey = signingKeys?.[0];
+    const publicEs256 = target.publicBeta && signingKeys?.length === 1 &&
+      signingKey.alg === "ES256" && signingKey.kty === "EC" && signingKey.crv === "P-256";
     options = {
       ...input.options,
+      ...(publicEs256 && {
+        // oidc-provider otherwise defaults a client to RS256, which this issuer cannot sign.
+        clients: input.options.clients.map((client) =>
+          client.id_token_signed_response_alg === undefined
+            ? { ...client, id_token_signed_response_alg: "ES256" }
+            : client),
+      }),
       publicChatGptConnection,
       selectIssuer,
       ...(publicCurrency && { selectJourneyCurrencyScope }),
