@@ -56,6 +56,75 @@ async function fixture() {
 }
 
 describe("MCP issuer Supabase identity continuity", () => {
+  it("checks both ChatGPT connections and reconciles a partial Native revoke without resending it", async () => {
+    const f = await fixture();
+    const resource = "https://resource.example.invalid/mcp";
+    const devChatGpt = "595cdee9-4693-4f97-9528-02439793ff01";
+    const devClaude = "47d09408-cb7b-4666-8d0d-ce78379974b2";
+    let localState: "CONNECTED" | "REVOKED" = "CONNECTED";
+    const revoke = vi.fn(async (_account: string, clientId: string) => {
+      if (clientId === devChatGpt) localState = "REVOKED";
+    });
+    const formalConnection = vi.fn(async ({ method }: { method: "GET" | "POST" }) => ({
+      accountId,
+      providers: { chatgpt: method === "GET" ? "CONNECTED" : "REVOKED", claude: "UNAVAILABLE" },
+    }));
+    const host = createMcpIssuerResourceHost({
+      issuer: "https://issuer.example.invalid",
+      resource,
+      identity: f.identity,
+      authorizer: Object.assign(vi.fn(), { observeSuccessfulRead: vi.fn() }),
+      operationApproval: { prepare: vi.fn(), check: vi.fn() },
+      riskAdmission: vi.fn(),
+      enabled: () => true,
+      readConnections: async (accountId) => ({
+        accountId, providers: { chatgpt: localState, claude: "CONNECTED" },
+      }),
+      connectionRevocation: { clients: { chatgpt: devChatGpt, claude: devClaude }, revoke },
+      publicChatGptConnection: formalConnection,
+    });
+    const bearer = await f.token();
+    const call = (provider?: "chatgpt" | "claude", token = bearer) =>
+      host(new Request(resource + "/connections", {
+        method: provider ? "POST" : "GET",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        ...(provider && { body: JSON.stringify({ provider }) }),
+      }));
+
+    expect((await call("chatgpt", "opaque-token"))?.status).toBe(401);
+    expect(formalConnection).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(await (await call())?.json()).toEqual({
+      accountId, providers: { chatgpt: "CONNECTED", claude: "CONNECTED" },
+    });
+
+    formalConnection.mockRejectedValueOnce(Error("reply lost"));
+    expect((await call("chatgpt"))?.status).toBe(503);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(accountId, devChatGpt, expect.any(AbortSignal));
+    expect(formalConnection).toHaveBeenLastCalledWith({ bearer, method: "POST", signal: expect.any(AbortSignal) });
+    expect(await (await call())?.json()).toEqual({
+      accountId, providers: { chatgpt: "CONNECTED", claude: "CONNECTED" },
+    });
+    expect(formalConnection.mock.calls.filter(([input]) => input.method === "POST")).toHaveLength(1);
+    expect(revoke).toHaveBeenCalledTimes(1);
+
+    formalConnection.mockResolvedValueOnce({
+      accountId: otherAccount, providers: { chatgpt: "CONNECTED", claude: "UNAVAILABLE" },
+    });
+    expect(await (await call())?.json()).toEqual({
+      accountId, providers: { chatgpt: "UNKNOWN", claude: "CONNECTED" },
+    });
+
+    expect(await (await call("chatgpt"))?.json()).toEqual({
+      accountId,
+      providers: { chatgpt: "REVOKED", claude: "CONNECTED" },
+      revocableProviders: ["chatgpt", "claude"],
+    });
+    expect((await call("claude"))?.status).toBe(200);
+    expect(revoke).toHaveBeenLastCalledWith(accountId, devClaude, expect.any(AbortSignal));
+    expect(formalConnection.mock.calls.filter(([input]) => input.method === "POST")).toHaveLength(2);
+  });
+
   it("revokes only the registered provider of the verified first-party Account", async () => {
     const f = await fixture();
     const resource = "https://resource.example.invalid/mcp";

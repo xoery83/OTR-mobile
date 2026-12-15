@@ -34,6 +34,7 @@ export function createMcpIssuerCandidate({
   persistence,
   clients,
   nativeClients,
+  publicChatGptConnection,
   signing,
   identity,
   consentStore,
@@ -301,6 +302,7 @@ export function createMcpIssuerCandidate({
       approvalPage: browserAssets.approvalPage(resourceOrigin),
       enabled,
       readConnections: readback.readConnections,
+      publicChatGptConnection,
       connectionRevocation: {
         clients: nativeClients,
         revoke: (accountId, clientId, signal) => store.revokeConnection({

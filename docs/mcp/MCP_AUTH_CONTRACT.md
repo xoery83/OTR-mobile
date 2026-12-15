@@ -54,6 +54,26 @@ failure and retry, concurrent exchange and refresh, and peer isolation.
 Separately verify what the real platform sends when the user disconnects
 inside that platform.
 
+### Sydney public and Shared DEV coexistence
+
+The existing Native endpoint can include the formal ChatGPT connection while
+the Shared DEV connections are still active. The DEV resource host keeps
+owning the Native route and sends only the already validated first-party
+bearer and the fixed ChatGPT provider operation to the formal resource listener
+over authenticated loopback TLS. Each Issuer verifies that bearer and owns its
+Client registration, readback and revocation transaction. A peer response
+must identify the same Trip.XO Account. Claude and ordinary Native routes
+continue to use their existing owners.
+
+Native still shows one row per provider. It reports ChatGPT as connected if
+either Issuer confirms current access, and as unknown if no Issuer confirms
+access and the formal peer cannot be verified. A deliberate ChatGPT revoke
+addresses both registered connections, including pending authorizations.
+Each Issuer preserves its own atomic revoke. If either operation has an
+uncertain result, return 503 without automatically repeating either write.
+Use the existing GET readback to reconcile the result. Existing callers and
+deployments without the peer keep the single-Issuer contract.
+
 ### Positive status reader
 
 For a configured client, validate the issuer's exact, unique active grant

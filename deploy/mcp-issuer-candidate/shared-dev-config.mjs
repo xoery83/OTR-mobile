@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
+import { request as requestHttps } from "node:https";
 import { assembleMountedCandidate, readOwningConfig } from "./config.mjs";
 
 export const sharedDevAppApi = "https://api-dev.xoery.art";
 const publicBetaIssuer = "https://mcp-auth.xoery.art";
 const publicBetaResource = "https://mcp.xoery.art/mcp";
 const publicBetaHosts = new Set([publicBetaIssuer, publicBetaResource].map((url) => new URL(url).hostname));
+const publicBetaResourceHost = new URL(publicBetaResource).hostname;
+const legacySydIssuer = "https://mcp-issuer-dev.xoery.art";
 const businessRoles = ["core", "trip", "metadata", "expense", "approval"];
 
 export async function checkSharedDevCurrencyRecovery(send = fetch) {
@@ -17,6 +20,58 @@ export async function checkSharedDevCurrencyRecovery(send = fetch) {
   } catch {
     return false;
   }
+}
+
+export function configurePublicChatGptPeer(config, target) {
+  const peer = config.nativePublicChatGptPeer;
+  if (peer === undefined) return undefined;
+  if (target.publicBeta || config.sharedDevTarget.issuer !== legacySydIssuer ||
+      config.sharedDevTarget.resource !== sharedDevAppApi + "/mcp" ||
+      !config.options.nativeClients?.chatgpt || !peer || !Number.isInteger(peer.port) ||
+      peer.port < 1024 || peer.port > 65535 || peer.port === config.resourceEndpoint.port ||
+      peer.port === config.issuerEndpoint.port || typeof peer.ca !== "string" ||
+      !peer.ca.includes("-----BEGIN CERTIFICATE-----"))
+    throw new TypeError("Native public ChatGPT peer requires the Sydney DEV resource and a separate pinned listener");
+  const { port, ca } = peer;
+  return ({ bearer, method, signal }) => new Promise((resolve, reject) => {
+    const body = method === "POST" ? '{"provider":"chatgpt"}' : undefined;
+    const request = requestHttps({
+      hostname: "127.0.0.1",
+      port,
+      servername: publicBetaResourceHost,
+      path: "/mcp/connections",
+      method,
+      ca,
+      rejectUnauthorized: true,
+      agent: false,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+      headers: {
+        Host: publicBetaResourceHost,
+        Authorization: "Bearer " + bearer,
+        Accept: "application/json",
+        ...(body && { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }),
+      },
+    }, async (response) => {
+      try {
+        if (response.statusCode !== 200) {
+          response.destroy();
+          throw new Error("MCP_PUBLIC_CONNECTION_UNAVAILABLE");
+        }
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of response) {
+          size += chunk.length;
+          if (size > 2048) throw new Error("MCP_PUBLIC_CONNECTION_RESPONSE_TOO_LARGE");
+          chunks.push(chunk);
+        }
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    request.once("error", reject);
+    request.end(body);
+  });
 }
 
 function exactHttps(value, path = "") {
@@ -91,6 +146,7 @@ export async function assembleSharedDevCandidate(api, input) {
   let options;
   try {
     target = validateSharedDevTarget(input, api.sharedDevMcpAuthOrigin);
+    const publicChatGptConnection = configurePublicChatGptPeer(input, target);
     const db = input.sharedDevBusinessDatabases;
     const core = api.createCorePgConnection(db.core);
     owningConnections.push(core);
@@ -129,6 +185,7 @@ export async function assembleSharedDevCandidate(api, input) {
     });
     options = {
       ...input.options,
+      publicChatGptConnection,
       selectIssuer,
       ...(publicCurrency && { selectJourneyCurrencyScope }),
       approval: { ...input.options.approval, connection: approvalConnection },
