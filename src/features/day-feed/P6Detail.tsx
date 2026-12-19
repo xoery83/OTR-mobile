@@ -13,7 +13,7 @@ import {
   getAccountGeneration,
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
-import { readTripDayFeed } from "@/data/repositories/tripDayFeedRepository";
+import { readLocalTripPrincipal, readTripDayFeed } from "@/data/auth/localTripAccess";
 import { createDefaultManualActivityRepository } from "@/data/repositories/manualActivityRepository";
 import { loadP6Detail, type P6DetailState } from "./p6DetailRead";
 import { UiText } from "@/ui/controls";
@@ -51,6 +51,7 @@ export function P6Detail() {
   const { reportManualOutcome } = useTripView();
   const openHostedEdit = useHostedDetailItineraryEdit("P6", tripId, itemId, generation);
   const [state, setState] = useState<P6DetailState | null>(null);
+  const [localOnly, setLocalOnly] = useState(false);
   const [revision, setRevision] = useState(0);
   const documentLinks = useItemDocumentLinks(tripId, itemId, generation, revision, () =>
     setRevision((value) => value + 1),
@@ -71,7 +72,17 @@ export function P6Detail() {
           generation,
         },
         {
-          read: async (id) => (await readTripDayFeed()).trip(id),
+          read: async (id) => {
+            const principal = await readLocalTripPrincipal();
+            const read = await (await readTripDayFeed()).trip(id);
+            if (active && generation === getAccountGeneration())
+              setLocalOnly(
+                principal?.kind === "GUEST" &&
+                  principal.localId === read.scope.accountId &&
+                  read.scope.generation === generation,
+              );
+            return read;
+          },
           repository: createDefaultManualActivityRepository,
           generation: getAccountGeneration,
           onReadable: (next) => {
@@ -132,7 +143,7 @@ export function P6Detail() {
   const facts = visible
     ? {
         ...visible.presentation.facts,
-        pending: visible.presentation.pending,
+        pending: !localOnly && visible.presentation.pending,
         onAddExpense: () =>
           router.push(
             tripItemExpenseDestination(
