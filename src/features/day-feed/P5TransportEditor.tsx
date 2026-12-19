@@ -382,7 +382,6 @@ export function P5TransportEditor({
     const snapshot = fieldsRef.current;
     if (!snapshot || !source || !current() || busyRef.current || frozenRef.current)
       return;
-    Keyboard.dismiss();
     const ticket = ++placeRequest.current;
     setPlaceError(false);
     try {
@@ -395,6 +394,7 @@ export function P5TransportEditor({
         !busyRef.current &&
         !frozenRef.current;
       if (!isCurrent()) return;
+      Keyboard.dismiss();
       setPlaceSearch({
         target,
         query: snapshot[target] ?? "",
