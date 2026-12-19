@@ -81,18 +81,21 @@ export function useTripHomeMembersWidget({
     ).catch(() => {});
     return () => { active = false; };
   }, [accountId, canManageInvitations, generation, hasInviteTargets, past, tripId]));
-  const needsProfileNames = showInvitation &&
-    roster?.people.some(person => person.isCurrentActor && person.connection === "CONNECTED" && !person.localState) &&
-    roster.people.some(person => !person.isCurrentActor && person.connection === "CONNECTED" &&
-      !person.localState && !person.displayName.trim());
+  const linkedViewer = showInvitation && roster?.people.find(person =>
+    person.isCurrentActor && person.connection === "CONNECTED" && !person.localState);
+  const unnamedPeerIds = roster?.people.filter(person => !person.isCurrentActor &&
+    person.connection === "CONNECTED" && !person.localState && !person.displayName.trim())
+    .map(person => person.personId).sort();
+  const profileScope = scope && linkedViewer && unnamedPeerIds?.length
+    ? JSON.stringify([scope, linkedViewer.personId, unnamedPeerIds]) : null;
   useFocusEffect(useCallback(() => {
-    if (!needsProfileNames || !scope || !tripId || !accountId) return;
+    if (!profileScope || !tripId || !accountId) return;
     let active = true;
     void readTripMemberProfileDisplayNames({ accountId, tripId, generation }).then(names => {
-      if (active && generation === getAccountGeneration()) setProfileNames({ scope, names });
+      if (active && generation === getAccountGeneration()) setProfileNames({ scope: profileScope, names });
     }).catch(() => {});
     return () => { active = false; };
-  }, [accountId, generation, needsProfileNames, scope, tripId]));
+  }, [accountId, generation, profileScope, tripId]));
   const canReview = canManageInvitations;
   useEffect(() => {
     if (!canReview || !context) return;
@@ -164,7 +167,7 @@ export function useTripHomeMembersWidget({
     content: (
       <>
         <TripHomeMembersContent roster={roster} guest={!showInvitation} past={past} now={now}
-          profileDisplayNames={needsProfileNames && profileNames?.scope === scope ? profileNames.names : undefined}
+          profileDisplayNames={profileScope && profileNames?.scope === profileScope ? profileNames.names : undefined}
           invitations={invitations} reviewCount={reviews.length}
           onOpenReview={reviews.length ? () => openReview(reviews[0].requestId) : undefined}
           onOpenMembers={() => open("members")}

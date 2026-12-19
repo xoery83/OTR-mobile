@@ -455,6 +455,36 @@ it("uses joined Profile display names in the Traveler Members widget without rep
   expect(state.profileNames).not.toHaveBeenCalled();
 });
 
+it("re-reads the focused Members widget when a different joined Person needs a fallback", async () => {
+  const input = props();
+  const withUnnamedMembers = (...ids: string[]) => ({
+    ...input,
+    setup: { ...input.setup, members: { ...input.setup.members, people: input.setup.members.people.map(person =>
+      ids.includes(person.personId) ? { ...person, displayName: "" } : person,
+    ) } },
+  });
+  let completeFirst!: (names: Map<string, string>) => void;
+  state.profileNames.mockReturnValueOnce(new Promise(resolve => { completeFirst = resolve; }));
+  state.profileNames.mockResolvedValueOnce(new Map([["joined0", "First profile"], ["joined1", "Newly needed profile"]]));
+  render(withUnnamedMembers("joined0"));
+  const cleanup = state.focusEffects.map(effect => effect());
+  expect(state.profileNames).toHaveBeenCalledTimes(1);
+
+  const changed = withUnnamedMembers("joined0", "joined1");
+  cleanup.forEach(stop => stop?.());
+  render(changed);
+  state.focusEffects.forEach(effect => effect());
+  await vi.waitFor(() => expect(render(changed).html).toContain('aria-label="Newly needed profile"'));
+
+  completeFirst(new Map([["joined0", "Stale earlier profile"]]));
+  await Promise.resolve();
+  const refreshed = render(changed).html;
+  expect(refreshed).toContain('aria-label="First profile"');
+  expect(refreshed).not.toContain("Stale earlier profile");
+  expect(state.profileNames).toHaveBeenCalledTimes(2);
+  expect(render(withUnnamedMembers("joined0", "joined1", "joined2")).html).not.toContain("First profile");
+});
+
 it("does not infer an uninvited Person from an Organizer's partial invitation read", () => {
   const input = props();
   publishObservedOutgoingPersonInvitations(input.setup.context, []);
