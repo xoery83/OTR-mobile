@@ -196,6 +196,20 @@ it("keeps confirmed rows and a read-only Retry after a later read fails", () => 
   expect(result).toContain("Couldn’t check import results");
   expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
+it("shows a reopened Guest batch as saved locally and keeps the original available", () => {
+  mock.readback = null;
+  const options = {
+    ...props,
+    model: { ...props.model, allInputsAccepted: true },
+    localOnly: true,
+  };
+  const result = render(options);
+  expect(result).toMatch(/<span>Saved locally<\/span><span>Original time<\/span>/);
+  expect(result).not.toContain("Waiting to analyze");
+  expect(result).toContain("Submitted text");
+  expect(mock.buttons.has("Check status")).toBe(false);
+});
+
 it("shows Waiting and Processing distinctly and can check the original uncertain batch", () => {
   mock.readback = { state: "WAITING_INPUT", items: [] };
   expect(render()).toContain("Waiting to analyze");

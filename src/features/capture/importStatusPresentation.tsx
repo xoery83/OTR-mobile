@@ -6,7 +6,7 @@ import { useUiTheme } from "@/ui/theme";
 
 const presentation = {
   waiting: ["capture.activityStatus.waiting", "clock", "neutral"],
-  local: ["capture.activityStatus.waiting", "clock", "neutral"],
+  local: ["capture.accepted", "checkmark.circle", "neutral"],
   analyzing: ["capture.importStatus.analyzing", "clock", "active"],
   uncertain: ["capture.importStatus.pending", "clock", "warning"],
   checking: ["capture.importStatus.pending", "clock", "warning"],

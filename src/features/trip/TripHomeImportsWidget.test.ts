@@ -95,6 +95,8 @@ describe("Trip Home Imports", () => {
 
 it("uses the same status semantics for active, review, partial and terminal import summaries", async () => {
   const { importStatusPresentation } = await import("@/features/capture/importStatusPresentation");
+  expect(importStatusPresentation("local", { compact: true }).title).toBe("Saved locally");
+  expect(importStatusPresentation("waiting", { compact: true }).title).toBe("Waiting to analyze");
   expect(importStatusPresentation("analyzing", { compact: true }).tone).toBe("active");
   expect(importStatusPresentation("review", { review: 3, compact: true }).title).toBe("3 plans to review");
   expect(importStatusPresentation("uncertain", { added: 1, compact: true }).state).toBe("partial");

@@ -210,7 +210,7 @@ export function HistoricalImportBatchDetail({
   else if (explicitFailure || readback?.state === "NEEDS_ACTION") state = "attention";
   else if (checking || awaitingConfirmation || (readback?.state === "UNAVAILABLE" && analysisAction?.kind !== "analyze"))
     state = "checking";
-  else if (model.allInputsAccepted) state = "local";
+  else if (localOnly && model.allInputsAccepted) state = "local";
   const status = importStatusPresentation(state, { added: items.length, failed: explicitFailure });
   const { foreground, background } = useImportStatusColors(status.tone);
   const analysisMounted = renderAnalysis && !!readback && !items.length &&
