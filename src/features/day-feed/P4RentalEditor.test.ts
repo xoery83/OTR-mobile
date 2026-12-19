@@ -1,6 +1,8 @@
 import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
+import { Keyboard } from "react-native";
+import { captureAccountScope } from "@/data/auth/accountRequestContext";
 import type { ManualRentalFields } from "@/data/repositories/manualRentalRepository";
 import { P4RentalEditor } from "./P4RentalEditor";
 
@@ -417,6 +419,21 @@ it("opens independent full-screen endpoint searches without renaming the rental"
   oldSelection({ kind: "MANUAL", text: "Wrong account address" });
   render(p);
   expect(node("tripCreate.rentalReturnPlace").value).toBe("");
+});
+
+it("keeps the pickup field focused for manual entry when account search is unavailable", async () => {
+  const p = props();
+  await open(p, {
+    createDraft: vi.fn(async () => ({ mode: "CREATE", itemId: "guest-rental", fields: fields() })),
+  });
+  vi.mocked(Keyboard.dismiss).mockClear();
+  vi.mocked(captureAccountScope).mockRejectedValueOnce(new Error("No active account"));
+  await node("tripCreate.rentalPickupPlace").onFocus();
+  expect(Keyboard.dismiss).not.toHaveBeenCalled();
+  render(p);
+  node("tripCreate.rentalPickupPlace").onChangeText("Sample depot");
+  render(p);
+  expect(node("tripCreate.rentalPickupPlace").value).toBe("Sample depot");
 });
 
 it("ignores a pending place selection after the editor changes Trip", async () => {

@@ -1,6 +1,8 @@
 import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
+import { Keyboard } from "react-native";
+import { captureAccountScope } from "@/data/auth/accountRequestContext";
 import { P5TransportEditor } from "./P5TransportEditor";
 
 const state = vi.hoisted(() => ({
@@ -396,6 +398,23 @@ it("keeps place search actor-bound and stale results cannot overwrite the form",
   expect(node("tripCreate.departurePlace").value).toBe("Updated station");
 });
 
+
+it("keeps the departure field focused for manual entry when account search is unavailable", async () => {
+  const p = props();
+  await open(p, {
+    createDraft: vi.fn(async () => ({
+      mode: "CREATE", itemId: "guest-transport", fields: fields(), participantOptions: [],
+    })),
+  });
+  vi.mocked(Keyboard.dismiss).mockClear();
+  vi.mocked(captureAccountScope).mockRejectedValueOnce(new Error("No active account"));
+  await node("tripCreate.departurePlace").onFocus();
+  expect(Keyboard.dismiss).not.toHaveBeenCalled();
+  render(p);
+  node("tripCreate.departurePlace").onChangeText("Sample station");
+  render(p);
+  expect(node("tripCreate.departurePlace").value).toBe("Sample station");
+});
 
 it("ignores a retained Save callback after a terminal conflict", async () => {
   const p = props();

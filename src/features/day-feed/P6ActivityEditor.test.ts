@@ -1,6 +1,8 @@
 import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
+import { Keyboard } from "react-native";
+import { captureAccountScope } from "@/data/auth/accountRequestContext";
 import { P6ActivityEditor } from "./P6ActivityEditor";
 
 const state = vi.hoisted(() => ({
@@ -300,6 +302,23 @@ it("entry-place selection stays separate from the venue and ignores stale result
   render(p);
   expect(node("p6.form.entryLocation").value).toBe("North entrance");
   expect(node("p6.form.venue").value).toBe("Venue");
+});
+
+it("keeps the venue field focused for manual entry when account search is unavailable", async () => {
+  const p = props();
+  await open(p, {
+    createDraft: vi.fn(async () => ({
+      mode: "CREATE", itemId: "guest-activity", fields: fields(), participantOptions: [],
+    })),
+  });
+  vi.mocked(Keyboard.dismiss).mockClear();
+  vi.mocked(captureAccountScope).mockRejectedValueOnce(new Error("No active account"));
+  await node("p6.form.venue").onFocus();
+  expect(Keyboard.dismiss).not.toHaveBeenCalled();
+  render(p);
+  node("p6.form.venue").onChangeText("Sample venue");
+  render(p);
+  expect(node("p6.form.venue").value).toBe("Sample venue");
 });
 
 it("invalid start/end date range cannot freeze the draft by attempting Save", async () => {
