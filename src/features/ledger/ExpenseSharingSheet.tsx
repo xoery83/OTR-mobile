@@ -24,7 +24,7 @@ import {
   type DraftMember,
   shouldShowGroupSettlement,
 } from "./expenseDraft";
-import { exactSharingAllocation } from "./expenseEntryPresentation";
+import { exactSharingAllocation, expenseSharingMemberLabel } from "./expenseEntryPresentation";
 
 export type ExpenseSharingDraft = {
   payerId: string;
@@ -71,6 +71,7 @@ export function ExpenseSharingSheet({
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 2;
   const [sharingEdit, setSharingDraft] = useState(initial);
+  const memberLabel = (member: DraftMember) => expenseSharingMemberLabel(member.id, actorId, member.displayName);
   const sharingMembers = members.filter((member) =>
     sharingEdit.participantIds.includes(member.id),
   );
@@ -94,7 +95,7 @@ export function ExpenseSharingSheet({
         {members.map((member) => (
           <ChoiceChip
             key={`payer-${member.id}`}
-            label={member.id === actorId ? t("ui.you") : member.displayName}
+            label={memberLabel(member)}
             selected={sharingEdit.payerId === member.id}
             onPress={() => setSharingDraft({ ...sharingEdit, payerId: member.id })}
           />
@@ -107,7 +108,7 @@ export function ExpenseSharingSheet({
           return (
             <ChoiceChip
               key={`participant-${member.id}`}
-              label={member.id === actorId ? t("ui.you") : member.displayName}
+              label={memberLabel(member)}
               selected={selected}
               onPress={() => {
                 const ids = selected
@@ -184,12 +185,11 @@ export function ExpenseSharingSheet({
                       style={[styles.customRow, largeText && styles.customRowLargeText]}
                     >
                       <Text style={styles.rowLabel}>
-                        {member.id === actorId ? t("ui.you") : member.displayName}
+                        {memberLabel(member)}
                       </Text>
                       <TextInput
                         accessibilityLabel={t("entry.memberAmount", {
-                          name:
-                            member.id === actorId ? t("common.you") : member.displayName,
+                          name: memberLabel(member),
                         })}
                         keyboardType={scale === 0 ? "number-pad" : "decimal-pad"}
                         onChangeText={(value) =>

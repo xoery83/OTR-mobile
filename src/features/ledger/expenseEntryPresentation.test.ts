@@ -122,6 +122,19 @@ describe("New Expense compact presentation", () => {
     expect(GROUP_SETTLEMENT_EXPLANATION).toMatch(/who owes whom/);
   });
 
+  it("shows the localized fallback for an unnamed payer and participant", () => {
+    const unnamed = { ...members[1], displayName: "" };
+    const whitespace = { ...members[2], displayName: "  " };
+    const scopedMembers = [members[0], unnamed, whitespace];
+    expect(expenseSharingSummary(
+      { ...base, payerId: unnamed.id, participantIds: [whitespace.id] },
+      scopedMembers,
+      "me",
+    )).toEqual(["Traveller paid · Traveller"]);
+    expect(unnamed.displayName).toBe("");
+    expect(whitespace.displayName).toBe("  ");
+  });
+
   it("applies staged Sharing only on Done and preserves unrelated Expense fields", () => {
     const draft = {
       ...base,

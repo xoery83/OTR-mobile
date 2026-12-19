@@ -46,6 +46,15 @@ export function compactExpenseDate(key: string, today = new Date()): string {
   }).format(new Date(year, month - 1, day));
 }
 
+export function expenseSharingMemberLabel(
+  memberId: string,
+  actorId: string,
+  displayName?: string,
+) {
+  if (memberId === actorId) return t("common.you");
+  return displayName?.trim() ? displayName : t("common.traveller");
+}
+
 export function expenseSharingSummary(
   draft: {
     payerId: string;
@@ -57,10 +66,7 @@ export function expenseSharingSummary(
   actorId: string,
 ): string[] {
   const name = (id: string) =>
-    id === actorId
-      ? t("common.you")
-      : (members.find((member) => member.id === id)?.displayName ??
-        t("common.traveller"));
+    expenseSharingMemberLabel(id, actorId, members.find(member => member.id === id)?.displayName);
   const participants = draft.participantIds;
   if (
     participants.length === 1 &&
