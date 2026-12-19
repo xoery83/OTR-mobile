@@ -22,6 +22,7 @@ import {
   type ManualFlightDraft,
 } from "@/data/repositories/localManualFlightRepository";
 import { readTripPreparationSetupRepository } from "@/data/repositories/tripPreparationSetupRepository";
+import { readLocalTripPrincipal } from "@/data/auth/localTripAccess";
 import type { ParticipantPickerProps } from "./participantPickerHandoff";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -56,6 +57,7 @@ export function P2Detail() {
   );
   const [state, setState] = useState<{
     item: ManualFlightRead;
+    localOnly: boolean;
     editable: boolean;
     generation: number;
     participants?: {
@@ -86,6 +88,8 @@ export function P2Detail() {
       setFailed(false);
       void (async () => {
         try {
+          const localOnly = (await readLocalTripPrincipal())?.kind === "GUEST";
+          if (!active || generation !== getAccountGeneration()) return;
           const repository = await readLocalManualFlightRepository();
           const item = await repository.readForForm(tripId, itemId);
           if (!active || generation !== getAccountGeneration()) return;
@@ -93,7 +97,7 @@ export function P2Detail() {
             ? null
             : await repository.readJourney(tripId, itemId).catch(() => null);
           if (!active || generation !== getAccountGeneration()) return;
-          setState({ item, editable: false, generation, journey: journey ? { ...journey, editable: false } : journey });
+          setState({ item, localOnly, editable: false, generation, journey: journey ? { ...journey, editable: false } : journey });
           let draft: ManualFlightDraft | undefined;
           try {
             draft = await repository.createDraft(tripId, itemId, Number(item.itemRevision));
@@ -101,7 +105,7 @@ export function P2Detail() {
             /* The owning repository can withhold edit access while the item remains readable. */
           }
           if (!active || generation !== getAccountGeneration()) return;
-          const detail = { item, editable: !!draft, generation, journey };
+          const detail = { item, localOnly, editable: !!draft, generation, journey };
           setState(detail);
           if (draft?.persistence !== "FORMAL_MANUAL" || journey) return;
           try {
@@ -262,7 +266,7 @@ export function P2Detail() {
                     key={flight.itemId}
                     segment={flightSegmentFromRead(flight)}
                     index={index}
-                    status={flight.localState === "PENDING" ? "PENDING" : undefined}
+                    status={!visible.localOnly && flight.localState === "PENDING" ? "PENDING" : undefined}
                     onPress={() => {
                       if (openingSegment.current || !navigation.isFocused() || generation !== getAccountGeneration()) return;
                       openingSegment.current = true;
@@ -287,7 +291,7 @@ export function P2Detail() {
                       navigate: () => openFlightAirport(flightAirportTargets({ authored: segment })!.navigate),
                     }
                   : {}),
-                pending: visible.item.localState === "PENDING",
+                pending: !visible.localOnly && visible.item.localState === "PENDING",
               }}
               facts={{
                 participation,
