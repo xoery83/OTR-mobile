@@ -304,7 +304,7 @@ export function LocalManualDayRows({
           return (
             <TicketedActivityContent
               key={focusKey}
-              facts={facts}
+              facts={{ ...facts, pending: !localOnly && facts.pending }}
               depth={p1Focus === focusKey ? "F" : "B"}
               context={context}
               ending={role === "END"}
@@ -326,7 +326,7 @@ export function LocalManualDayRows({
           return (
             <ScheduledTransportContent
               key={focusKey}
-              facts={facts}
+              facts={{ ...facts, pending: !localOnly && facts.pending }}
               depth={p1Focus === focusKey ? "F" : "B"}
               context={context}
               arrival={role === "DESTINATION"}

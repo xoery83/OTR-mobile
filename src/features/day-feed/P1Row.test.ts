@@ -15,7 +15,12 @@ vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ fontScale: state.scale }),
   StyleSheet: { create: (s: any) => s, hairlineWidth: 1 },
 }));
-vi.mock("./ScheduledTransportRow", () => ({ ScheduledTransportContent: () => null }));
+vi.mock("./ScheduledTransportRow", () => ({
+  ScheduledTransportContent: ({ facts }: { facts: { pending: boolean } }) => {
+    state.pending("P5", facts.pending);
+    return null;
+  },
+}));
 vi.mock("./RentalRow", () => ({
   RentalContent: ({ pending }: { pending: boolean }) => {
     state.pending("P4", pending);
@@ -25,6 +30,12 @@ vi.mock("./RentalRow", () => ({
 vi.mock("./FlightJourneyView", () => ({
   FlightLegRow: ({ pending }: { pending: boolean }) => {
     state.pending("P2", pending);
+    return null;
+  },
+}));
+vi.mock("./TicketedActivityRow", () => ({
+  TicketedActivityContent: ({ facts }: { facts: { pending: boolean } }) => {
+    state.pending("P6", facts.pending);
     return null;
   },
 }));
@@ -76,6 +87,10 @@ it.each([
   { family: "P2", projectionRole: "ORIGIN", localOnly: false },
   { family: "P4", projectionRole: "PICKUP", localOnly: true },
   { family: "P4", projectionRole: "PICKUP", localOnly: false },
+  { family: "P5", projectionRole: "ORIGIN", localOnly: true },
+  { family: "P5", projectionRole: "ORIGIN", localOnly: false },
+  { family: "P6", projectionRole: "START", localOnly: true },
+  { family: "P6", projectionRole: "START", localOnly: false },
 ] as const)("local Day $family uses the pending indicator only for Account work (localOnly=$localOnly)", ({ family, projectionRole, localOnly }) => {
   const date = "2026-12-22";
   const itemId = "trip-item";
@@ -93,8 +108,12 @@ it.each([
     hidden: false,
     localState: "PENDING",
     details: { flightNumberLiteral: "QA2203" },
+    bookingSummaries: [],
     participation: { mode: "WHOLE_GROUP" },
-    schedule: { start: { localDate: date } },
+    schedule: {
+      start: { localDate: date },
+      origin: { time: { localDate: date } },
+    },
   };
   renderToStaticMarkup(createElement(LocalManualDayRows, {
     read: { items: [item], rows: () => [row] } as any,
