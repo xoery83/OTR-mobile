@@ -215,6 +215,7 @@ export function switchWorkingTrip(
 export type TripQuickActions = {
   editTrip?: () => void;
   members?: () => void;
+  addTraveler?: { available(): boolean; open(): void };
   backToTrips?: () => void;
   chooseDay?: () => void;
   tripName: string;

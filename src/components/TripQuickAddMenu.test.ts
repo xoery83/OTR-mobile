@@ -124,6 +124,9 @@ const itinerary = vi.fn(),
 let initialDate: string | undefined;
 let useManual = false;
 let useCapture = false;
+let showDate = true;
+let addTraveler: { available(): boolean; open(): void } | undefined;
+let closeHosted: ((open: () => void) => void) | undefined;
 const manualSaved = vi.fn();
 function render(mode: "fallback" | "hosted" | "entry" = "fallback") {
   state.cursor = 0;
@@ -134,8 +137,10 @@ function render(mode: "fallback" | "hosted" | "entry" = "fallback") {
       hosted: mode === "hosted",
       tripId: "a",
       date: initialDate,
-      showDate: true,
+      showDate,
       itinerary,
+      addTraveler,
+      closeHosted,
       onManualSaved: useManual ? manualSaved : undefined,
       expense,
       photos,
@@ -159,6 +164,9 @@ beforeEach(() => {
   state.generation = 1;
   useManual = false;
   useCapture = false;
+  showDate = true;
+  addTraveler = undefined;
+  closeHosted = undefined;
   state.localTrip.mockReset();
   capture.mockReset();
   state.manualProps = null;
@@ -437,4 +445,55 @@ it("hosts date completion in the trailing toolbar and keeps Back non-committing"
   state.hostedHeader.action.onPress();
   render("hosted");
   expect(button("quickAdd.selectedDay").accessibilityValue.text).toBe("2027-02-09");
+});
+
+it("opens the same qualified Add traveler form after closing Quick Add", async () => {
+  showDate = false;
+  let afterClose: (() => void) | undefined;
+  const open = vi.fn();
+  closeHosted = action => { afterClose = action; };
+  addTraveler = { available: () => true, open };
+  state.runHostedEffect = true;
+  try {
+    render("hosted");
+  } finally {
+    state.runHostedEffect = false;
+  }
+  await flush();
+  render("hosted");
+
+  const member = button("quickAdd.member");
+  expect(member.disabled).toBe(false);
+  expect(member.value).toBe("");
+  member.onPress();
+  expect(open).not.toHaveBeenCalled();
+  expect(afterClose).toBeTypeOf("function");
+  afterClose?.();
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("denies stale member actions when roster authority changes during close", async () => {
+  showDate = false;
+  let authorized = true;
+  let afterClose: (() => void) | undefined;
+  const open = vi.fn();
+  closeHosted = action => { afterClose = action; };
+  addTraveler = { available: () => authorized, open };
+  state.runHostedEffect = true;
+  try {
+    render("hosted");
+  } finally {
+    state.runHostedEffect = false;
+  }
+  await flush();
+  render("hosted");
+
+  button("quickAdd.member").onPress();
+  expect(afterClose).toBeTypeOf("function");
+  authorized = false;
+  afterClose?.();
+  expect(open).not.toHaveBeenCalled();
+  render("hosted");
+  expect(button("quickAdd.member").disabled).toBe(true);
+  expect(button("quickAdd.member").value).toBe("quickAdd.membersHint");
 });

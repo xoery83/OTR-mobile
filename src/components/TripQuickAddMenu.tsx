@@ -59,6 +59,7 @@ export type TripQuickAddProps = {
   itinerary?: (date: string | null) => void;
   onManualSaved?: (itemId: string) => void;
   photos?: () => void;
+  addTraveler?: { available(): boolean; open(): void };
   expense: (date: string | null) => void;
   capture?: () => void;
   canOpenCapture?: () => boolean;
@@ -86,7 +87,7 @@ export function TripQuickAddMenu(props: TripQuickAddProps) {
 
 // Only menu-local weak context; no Feed, Focus, bookmark or Capture fact mutation.
 export function TripQuickAddPanel({
-  tripId, date, showDate, itinerary, onManualSaved, photos, expense, capture, canOpenCapture, isCurrentOwner, triggerStyle,
+  tripId, date, showDate, itinerary, onManualSaved, photos, addTraveler, expense, capture, canOpenCapture, isCurrentOwner, triggerStyle,
   hosted = false, closeHosted,
 }: TripQuickAddProps & { hosted?: boolean; closeHosted?(action: () => void): void }) {
   useUiLocale();
@@ -210,6 +211,7 @@ export function TripQuickAddPanel({
       });
     }
   };
+  const canAddTraveler = addTraveler?.available() === true;
   const commitPicker = () => {
     setSuggested([
       pickerValue.getFullYear(),
@@ -398,19 +400,25 @@ export function TripQuickAddPanel({
             variant="action"
             compact
             singleLineHint
-            value={t("quickAdd.membersHint")}
+            value={canAddTraveler ? "" : t("quickAdd.membersHint")}
             label={t("quickAdd.member")}
             leading={
               <View style={styles.icon}>
                 <AppIcon
                   name="person.badge.plus"
                   size={22}
-                  color={colors.textSecondary}
+                  color={canAddTraveler ? colors.accent : colors.textSecondary}
                 />
               </View>
             }
-            disabled
-            onPress={() => {}}
+            disabled={!canAddTraveler}
+            onPress={() => {
+              if (addTraveler?.available()) {
+                run(() => {
+                  if (addTraveler.available()) addTraveler.open();
+                });
+              }
+            }}
           />
         </View>
         <View style={styles.tile}>
