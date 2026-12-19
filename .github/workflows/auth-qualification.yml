@@ -22,6 +22,7 @@ on:
       - "src/features/day-feed/TripMemberNameRoute.test.ts"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
+      - "backend/src/tripPersonSelfNickname*.ts"
       - "backend/src/tripMetadataRuntime*.ts"
       - "backend/src/tripCreatePgStorage.ts"
       - "backend/src/tripCreatePgStorage.test.ts"
@@ -114,6 +115,9 @@ on:
       - "src/features/auth/**"
       - "src/features/capture/CaptureConnections.tsx"
       - "src/features/capture/CaptureComposer.test.ts"
+      - "src/features/capture/HistoricalImportBatchDetail*"
+      - "src/features/capture/importStatusPresentation.tsx"
+      - "src/features/trip/TripHomeImportsWidget*"
       - "src/ui/**"
       - "test-runtime-setup.ts"
       - "tsconfig.json"
@@ -285,7 +289,8 @@ jobs:
             backend/sql/tripPersonSelfNickname.sql backend/sql/tripMemberProfileDisplayNames.sql \
             backend/sql/tripPersonSelfNicknameReadState.sql backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripPersonSelfNicknameBeta.sql.test.ts backend/src/tripMemberProfileDisplayNames.sql.test.ts \
-            backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts backend/src/tripSustainedRuntime.ts backend/src/tripSustainedRuntime.test.ts \
+            backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPersonSelfNicknamePg.test.ts \
+            backend/src/tripPeopleRead.ts backend/src/tripSustainedRuntime.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
             backend/src/accountDeletion.ts backend/src/accountDeletion.test.ts backend/sql/accountDeletionRequestIntake.sql \
             backend/sql/accountDeletionOwnerInviteAttribution.sql backend/sql/accountDeletionOwnerInviteAttributionRollback.sql \
@@ -343,6 +348,16 @@ jobs:
       # This fixture launches isolated Node processes with an existing 30-second child deadline.
       - name: Guest Capture adoption recovery
         run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts --testTimeout=30000
+      - name: Guest Import saved status
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            src/features/capture/HistoricalImportBatchDetail.tsx src/features/capture/HistoricalImportBatchDetail.test.ts \
+            src/features/capture/importStatusPresentation.tsx src/features/trip/TripHomeImportsWidget.tsx \
+            src/features/trip/TripHomeImportsWidget.test.ts; then
+            exit 0
+          fi
+          npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
+            src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts
       - name: Auth, Profile and Contact Email tests
         run: |
           npm test -- $AUTH_TEST_PATHS --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts

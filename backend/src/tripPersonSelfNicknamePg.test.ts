@@ -6,6 +6,9 @@ import {
 } from "../../src/domain/trip/tripPersonSelfNickname";
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ctx = { accountId: id(1), tripId: id(2), personId: id(3) };
+const boundReadIdentity = {
+  rows: [{ principal: "otr_trip_core_v2_gateway", role: "otr_trip_core_v2_gateway" }],
+};
 const intent: SelfNicknameIntent = {
   contractVersion: 1,
   command: "SET_SELF_TRIP_NICKNAME",
@@ -47,6 +50,7 @@ function fixture(initial: unknown) {
     if (sql === "COMMIT" && commitFailure) throw new Error("private uncertain COMMIT");
     if (sql === "ROLLBACK" && rollbackFailure)
       throw new Error("private rollback failure");
+    if (sql.includes("bound_compat")) return boundReadIdentity;
     return { rows: [] };
   });
   const retire = vi.fn();
@@ -72,11 +76,11 @@ describe("Self nickname Core PG adapter (no runtime mounting)", () => {
     });
     expect(f.query.mock.calls.map((x) => x[0])).toEqual([
       "BEGIN",
-      "SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true)",
+      expect.stringContaining("set_config('otr.core.manual_compat','READ',true)"),
       "SELECT public.trip_person_self_nickname($1::uuid,$2::uuid,$3::uuid,$4::text,$5::jsonb) AS result",
       "COMMIT",
     ]);
-    expect(f.query.mock.calls[1][1]).toEqual([ctx.accountId, ctx.tripId]);
+    expect(f.query.mock.calls[1][1]).toEqual([ctx.accountId, ctx.tripId, true, null]);
   });
   it("reads current state independently of historical receipt", async () => {
     const read = {
@@ -88,6 +92,7 @@ describe("Self nickname Core PG adapter (no runtime mounting)", () => {
     };
     const f = fixture(read);
     expect(await f.port.read(ctx)).toEqual(read);
+    expect(f.query.mock.calls[1][1]).toEqual([ctx.accountId, ctx.tripId, true, null]);
   });
   it("recovers exact original receipt without mutation or replay flag", async () => {
     const f = fixture({ kind: "EXACT_RECEIPT", receipt });
@@ -180,6 +185,7 @@ it("a selected nickname port refuses a queued lease after its provider closes wi
 it("provider closure before COMMIT rolls back and cannot return accepted nickname data", async () => {
   let open = true;
   const query = vi.fn(async (sql: string) => {
+    if (sql.includes("bound_compat")) return boundReadIdentity;
     if (sql.includes("trip_person_self_nickname(")) {
       open = false;
       return {
@@ -223,6 +229,7 @@ it.each([
   async (boundary, method) => {
     let open = true;
     const query = vi.fn(async (sql: string, params?: readonly unknown[]) => {
+      if (sql.includes("bound_compat")) return boundReadIdentity;
       if (sql.includes("trip_person_self_nickname(")) {
         const selected = params?.[3];
         return {

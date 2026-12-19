@@ -12,6 +12,7 @@ import {
   type SelfNicknameContext,
 } from "../../src/domain/trip/tripPersonSelfNickname";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
+import { setCoreReadIdentity } from "./tripCoreV2PgRead";
 
 /** Source-only connector; no HTTP route, identity selection or runtime mounting. */
 export class SelfNicknamePgError extends Error {
@@ -57,10 +58,9 @@ export function createTripPersonSelfNicknamePgPort(
         await lease.query("BEGIN");
         try {
           checkOpen();
-          await lease.query(
-            "SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true)",
-            [context.accountId, context.tripId],
-          );
+          // Authorize the ordinary joined-member scope without relying on the
+          // historical creator. The RPC still owns the exact self link and write gate.
+          await setCoreReadIdentity(lease, context.accountId, context.tripId, true);
           checkOpen();
           const result = await lease.query(
             "SELECT public.trip_person_self_nickname($1::uuid,$2::uuid,$3::uuid,$4::text,$5::jsonb) AS result",
