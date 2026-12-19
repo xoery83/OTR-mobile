@@ -252,7 +252,7 @@ export function LocalManualDayRows({
                   : {}),
               }}
               focused={p1Focus === focusKey}
-              pending={item.localState === "PENDING"}
+              pending={!localOnly && item.localState === "PENDING"}
               context={context}
               onInsert={
                 onInsert ? (side) => onInsert(row.itemRef, role, date, side) : undefined
@@ -285,7 +285,7 @@ export function LocalManualDayRows({
               facts={facts}
               depth={p1Focus === focusKey ? "F" : "B"}
               context={rentalContext}
-              pending={item.localState === "PENDING"}
+              pending={!localOnly && item.localState === "PENDING"}
               onInsert={
                 onInsert ? (side) => onInsert(row.itemRef, role, date, side) : undefined
               }

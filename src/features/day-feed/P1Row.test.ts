@@ -5,7 +5,7 @@ import { P1Row } from "./P1Row";
 import { LocalManualDayRows } from "./LocalManualDayFeed";
 import { place, boundary } from "@/features/day-feed-lab/fixtureFacts";
 import { lightPalette } from "@/ui/palette";
-const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1,  }));
+const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1, pending: vi.fn() }));
 vi.mock("react-native", () => ({
   View: (p: any) => createElement("div", null, p.children),
   Pressable: (p: any) => {
@@ -16,8 +16,18 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (s: any) => s, hairlineWidth: 1 },
 }));
 vi.mock("./ScheduledTransportRow", () => ({ ScheduledTransportContent: () => null }));
-vi.mock("./RentalRow", () => ({ RentalContent: () => null }));
-vi.mock("./FlightJourneyView", () => ({ FlightLegRow: () => null }));
+vi.mock("./RentalRow", () => ({
+  RentalContent: ({ pending }: { pending: boolean }) => {
+    state.pending("P4", pending);
+    return null;
+  },
+}));
+vi.mock("./FlightJourneyView", () => ({
+  FlightLegRow: ({ pending }: { pending: boolean }) => {
+    state.pending("P2", pending);
+    return null;
+  },
+}));
 vi.mock("./StayReadView", () => ({ StayReadRow: () => null }));
 vi.mock("./WindowedDayList", () => ({ WindowedDayList: () => null }));
 vi.mock("./TripCalendarField", () => ({ calendarDate: () => "2026-10-28" }));
@@ -58,6 +68,41 @@ const node = (label: string) => state.nodes.find((n) => n.accessibilityLabel ===
 beforeEach(() => {
   state.nodes = [];
   state.scale = 1;
+  state.pending.mockClear();
+});
+
+it.each([
+  { family: "P2", projectionRole: "ORIGIN", localOnly: true },
+  { family: "P2", projectionRole: "ORIGIN", localOnly: false },
+  { family: "P4", projectionRole: "PICKUP", localOnly: true },
+  { family: "P4", projectionRole: "PICKUP", localOnly: false },
+] as const)("local Day $family uses the pending indicator only for Account work (localOnly=$localOnly)", ({ family, projectionRole, localOnly }) => {
+  const date = "2026-12-22";
+  const itemId = "trip-item";
+  const row = {
+    itemRef: itemId,
+    rowKey: { itemId, projectionRole, localDate: date },
+    family,
+    position: "TNS",
+  };
+  const item = {
+    itemId,
+    family,
+    title: "Synthetic booking",
+    status: "planned",
+    hidden: false,
+    localState: "PENDING",
+    details: { flightNumberLiteral: "QA2203" },
+    participation: { mode: "WHOLE_GROUP" },
+    schedule: { start: { localDate: date } },
+  };
+  renderToStaticMarkup(createElement(LocalManualDayRows, {
+    read: { items: [item], rows: () => [row] } as any,
+    onlyRow: row as any,
+    localOnly,
+    date,
+  }));
+  expect(state.pending.mock.calls).toEqual([[family, !localOnly]]);
 });
 it.each(["FUTURE", "TODAY", "PAST"] as const)(
   "P1 %s Focus uses only the approved context facts/actions",
