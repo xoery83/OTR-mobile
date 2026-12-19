@@ -122,6 +122,7 @@ on:
       - "src/features/day-feed/P5TransportEditor*"
       - "src/features/day-feed/P6ActivityEditor*"
       - "src/features/day-feed/P1Detail.test.ts"
+      - "src/features/day-feed/P2Detail*"
       - "src/features/day-feed/P4Detail.tsx"
       - "src/features/day-feed/P5Detail.tsx"
       - "src/features/day-feed/P6Detail.tsx"
@@ -380,10 +381,12 @@ jobs:
       - name: Guest itinerary details and account scope
         run: |
           if git diff --quiet HEAD^1 HEAD -- src/features/day-feed/P1Detail.test.ts \
-            'src/features/day-feed/P[456]Detail.tsx' 'src/features/day-feed/p[456]DetailRead*'; then
+            'src/features/day-feed/P2Detail*' 'src/features/day-feed/P[456]Detail.tsx' \
+            'src/features/day-feed/p[456]DetailRead*'; then
             exit 0
           fi
-          npm test -- src/features/day-feed/P1Detail.test.ts src/features/day-feed/p4DetailRead.test.ts \
+          npm test -- src/features/day-feed/P1Detail.test.ts src/features/day-feed/P2Detail.test.ts \
+            src/features/day-feed/p4DetailRead.test.ts \
             src/features/day-feed/p5DetailRead.test.ts src/features/day-feed/p6DetailRead.test.ts
       - name: Auth, Profile and Contact Email tests
         run: |

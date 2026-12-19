@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   draft: vi.fn(),
   journey: vi.fn(),
+  principal: vi.fn(),
   flightOnly: undefined as string | undefined,
   outcome: vi.fn(),
   push: vi.fn(),
@@ -115,6 +116,9 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: () => () => {},
 }));
+vi.mock("@/data/auth/localTripAccess", () => ({
+  readLocalTripPrincipal: () => state.principal(),
+}));
 vi.mock("@/data/repositories/localManualFlightRepository", () => ({
   readLocalManualFlightRepository: async () => ({
     readForForm: state.read,
@@ -130,7 +134,7 @@ vi.mock("./TripViewContext", () => ({
 }));
 vi.mock("./FlightFidelityGrid", () => ({
   FlightFidelityGrid: (p: any) =>
-    createElement("span", null, p.flight.authored.flightNumberLiteral),
+    createElement("span", null, p.flight.authored.flightNumberLiteral, p.pending && "●"),
 }));
 vi.mock("./ManualFlightForm", () => ({
   ManualFlightEditor: (p: any) => {
@@ -177,6 +181,21 @@ beforeEach(() => {
   state.read.mockResolvedValue(item());
   state.draft.mockResolvedValue({});
   state.journey.mockResolvedValue(null);
+  state.principal.mockResolvedValue({ kind: "ACCOUNT", accountId: "account" });
+});
+it("keeps the saved Guest flight visible without an Account sync marker", async () => {
+  state.principal.mockResolvedValue({ kind: "GUEST", localId: "guest" });
+  render();
+  state.effects.shift()();
+  await settle();
+  expect(render()).toContain("NZ99");
+  expect(render()).not.toContain("●");
+});
+it("retains the sync marker for an Account flight pending publication", async () => {
+  render();
+  state.effects.shift()();
+  await settle();
+  expect(render()).toContain("●");
 });
 it("loads the same Item, gates native Edit through the Repository, then rereads after Save", async () => {
   render();
