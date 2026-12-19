@@ -119,6 +119,8 @@ on:
       - "src/features/capture/importStatusPresentation.tsx"
       - "src/features/trip/TripHomeImportsWidget*"
       - "src/features/trip/TripHomeMembersWidget*"
+      - "src/components/TripQuickAddMenu*"
+      - "src/components/ExperienceBottomShell*"
       - "src/features/day-feed/P4RentalEditor*"
       - "src/features/day-feed/P5TransportEditor*"
       - "src/features/day-feed/P6ActivityEditor*"
@@ -319,6 +321,8 @@ jobs:
             src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
             'src/features/trip/TripHomeMembersWidget*' \
+            src/components/TripQuickAddMenu.tsx src/components/TripQuickAddMenu.test.ts \
+            src/components/ExperienceBottomShell.tsx src/components/ExperienceBottomShell.test.ts \
             src/features/day-feed/TripMembersSheet.tsx src/features/day-feed/hostedTripMembers.ts src/features/day-feed/hostedTripMembers.test.ts; then
             exit 0
           fi
@@ -335,6 +339,7 @@ jobs:
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
             backend/src/serverCapture.settledStartup.test.ts \
             src/features/trip/TripHomeMembersWidget.test.ts \
+            src/components/TripQuickAddMenu.test.ts src/components/ExperienceBottomShell.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
             src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts src/features/day-feed/hostedTripMembers.test.ts
       - name: Native Ledger audit cache qualification

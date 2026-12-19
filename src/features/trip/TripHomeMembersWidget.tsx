@@ -57,7 +57,7 @@ function invitationFor(personId: string, invites: readonly OutgoingPersonInvite[
 
 export function useTripHomeMembersWidget({
   tripId, tripName, generation, eligible, past = false, setup, setupReady, showInvitation, now, recentAddAt, onSetup, onAddTraveler,
-}: Props): TripHomeWidget | null | undefined {
+}: Props): (TripHomeWidget & { openAddTraveler?: () => void }) | null | undefined {
   useUiLocale();
   const navigation = useNavigation();
   const withinScope = eligible && tripId !== null && generation === getAccountGeneration();
@@ -148,6 +148,7 @@ export function useTripHomeMembersWidget({
         !readTripInvitationReviews(context).some(row => row.requestId === requestId && row.expiresAt > Date.now())) return;
     router.push({ pathname: "/trip-invitations/resolve", params: { tripId, requestId } });
   };
+  const openAddTraveler = !past && frame.onAddTraveler ? () => open("add") : undefined;
   const visible = opened?.scope === scope;
   const signals: NonNullable<TripHomeWidget["signals"]>[number][] = past ? [] : reviews.map(review => ({ priority: 0, at: null, expiresAt: review.expiresAt }));
   for (const at of past ? [] : [recentAddAt, cachedInvitation?.issuedAt]) {
@@ -160,6 +161,7 @@ export function useTripHomeMembersWidget({
   }));
   return {
     id: "members",
+    openAddTraveler,
     title: t("tripHome.members.title"),
     ...(reviews.length ? { badge: reviews.length } : {}),
     ...(signals.length ? { signals } : {}),
@@ -171,7 +173,7 @@ export function useTripHomeMembersWidget({
           invitations={invitations} reviewCount={reviews.length}
           onOpenReview={reviews.length ? () => openReview(reviews[0].requestId) : undefined}
           onOpenMembers={() => open("members")}
-          onOpenAdd={!past && frame.onAddTraveler ? () => open("add") : undefined}
+          onOpenAdd={openAddTraveler}
           onOpenInvitation={!past && (!showInvitation || frame.canOpenInvitation) ? openInvitation : undefined}
           onInvitePerson={canManageInvitations && !past ? invitePerson : undefined} />
         <TripMembersSheet visible={visible} tripId={tripId} tripName={tripName} members={visible ? roster : null}

@@ -588,6 +588,12 @@ export function ExperienceBottomShell({
                     }
                   : undefined
               }
+              addTraveler={!isDay && activeQuickActions?.addTraveler ? {
+                available: () => isQuickAddOwnerCurrent() && activeQuickActions.addTraveler?.available() === true,
+                open: () => {
+                  if (isQuickAddOwnerCurrent()) activeQuickActions.addTraveler?.open();
+                },
+              } : undefined}
               canOpenCapture={isQuickAddOwnerCurrent}
               isCurrentOwner={isQuickAddOwnerCurrent}
               capture={() => {

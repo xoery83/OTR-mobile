@@ -368,6 +368,7 @@ function LocalTripContent({
   const [photosReady, setPhotosReady] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const photoAdd = useRef<(() => void) | null>(null);
+  const quickAddTraveler = useRef<{ tripId: string; generation: number; open(): void } | null>(null);
   const registerPhotos = useCallback((add: (() => void) | null) => {
     photoAdd.current = add;
     setPhotosReady(Boolean(add));
@@ -1363,6 +1364,20 @@ function LocalTripContent({
   }, []));
   useFocusEffect(
     useCallback(() => {
+      const readAddTraveler = () => {
+        const action = quickAddTraveler.current;
+        return action?.tripId === tripId && action?.generation === generation &&
+          generation === getAccountGeneration() ? action : null;
+      };
+      const addTravelerAction = {
+        available: () => Boolean(readAddTraveler()),
+        open: () => {
+          const action = readAddTraveler();
+          if (!action) return;
+          retireMetadataOpen();
+          action.open();
+        },
+      };
       if (!selected && remoteSelected && remoteMetadataQualified && status === "READY") {
         const owner = remoteSelected.id;
         publishQuickActions(
@@ -1373,6 +1388,7 @@ function LocalTripContent({
             owner: quickActionsOwner,
             backToTrips: leaveHome,
             editTrip: () => void openTripEditor(),
+            addTraveler: addTravelerAction,
           },
           owner,
           generation,
@@ -1389,6 +1405,7 @@ function LocalTripContent({
           generation,
           owner: quickActionsOwner,
           backToTrips: leaveHome,
+          addTraveler: addTravelerAction,
           ...(metadataEditable
             ? {
                 editTrip: () => {
@@ -1620,6 +1637,12 @@ function LocalTripContent({
     showInvitation: guest === false, onSetup: receiveSetup, onAddTraveler: addTraveler,
     recentAddAt: recentTraveler?.scope === widgetScope ? recentTraveler.at : undefined, now,
   });
+  useLayoutEffect(() => {
+    quickAddTraveler.current = widgetTripId && members?.openAddTraveler
+      ? { tripId: widgetTripId, generation, open: members.openAddTraveler }
+      : null;
+    return () => { quickAddTraveler.current = null; };
+  }, [generation, members?.openAddTraveler, widgetTripId]);
   const pages = lifecycle && metadata && imports !== undefined && members !== undefined && finance !== undefined &&
     (lifecycle !== "Past" || homeSnapshotRead)
     ? rankTripHomeWidgets(lifecycle, [
