@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   self: true,
   focused: true,
   closing: false,
+  onPeopleChanged: vi.fn(),
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ invocation: "1", personId: "member", openerKey: "roster" }),
@@ -22,7 +23,7 @@ vi.mock("react", async original => ({
 vi.mock("@/features/day-feed/hostedTripMembers", () => ({
   tripMembersInvocations: {
     subscribe: vi.fn(),
-    read: () => ({ tripId: "trip", members: { state: "AVAILABLE",
+    read: () => ({ tripId: "trip", onPeopleChanged: state.onPeopleChanged, members: { state: "AVAILABLE",
       people: [{ personId: "member", isCurrentActor: state.self, connection: "CONNECTED" }],
     } }),
   },
@@ -35,6 +36,7 @@ vi.mock("@/components/SheetHost", () => ({
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
 
 beforeEach(() => {
+  state.onPeopleChanged.mockClear();
   Object.assign(state, { opener: "roster", openerName: "trip-members-sheet", self: true, focused: true, closing: false });
 });
 
@@ -42,6 +44,8 @@ it("binds edits to the current member of the retained roster and disables saving
   const editor = TripMemberNameSheetRoute();
   expect(editor.type).toBe("OwnTripNameSheet");
   expect(editor.props.isCurrent()).toBe(true);
+  editor.props.onPeopleChanged();
+  expect(state.onPeopleChanged).toHaveBeenCalledExactlyOnceWith(true);
   state.closing = true;
   expect(editor.props.isCurrent()).toBe(false);
   state.closing = false;

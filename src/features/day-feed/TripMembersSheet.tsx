@@ -30,7 +30,7 @@ export function TripMembersSheet({
 }) {
   const { tripId, visible } = props;
   const generation = getAccountGeneration();
-  const refreshLocal = useRef<() => void>(() => undefined);
+  const refreshPeople = useRef<(refreshTravelerAuthority?: true) => void>(() => undefined);
   useLayoutEffect(() => {
     if (!visible || !accountId || !tripId || !onSetup) return;
     let active = true;
@@ -45,7 +45,7 @@ export function TripMembersSheet({
               setup.context.generation === generation) onSetup(setup);
         }).catch(() => undefined);
     };
-    refreshLocal.current = () => refresh(false);
+    refreshPeople.current = (refreshTravelerAuthority) => refresh(refreshTravelerAuthority === true);
     refresh();
     const stop = subscribeLedgerOperationalSyncCompletion(event => {
       if (event.accountId === accountId && event.generation === generation &&
@@ -53,7 +53,7 @@ export function TripMembersSheet({
     });
     return () => {
       active = false;
-      refreshLocal.current = () => undefined;
+      refreshPeople.current = () => undefined;
       stop();
     };
   }, [accountId, generation, onSetup, tripId, visible]);
@@ -62,7 +62,7 @@ export function TripMembersSheet({
     ...props,
     accountId,
     memberManagement: Boolean(props.onInvitePerson),
-    onPeopleChanged: () => refreshLocal.current(),
+    onPeopleChanged: (refreshTravelerAuthority?: true) => refreshPeople.current(refreshTravelerAuthority),
     onInvitePerson: props.members?.state === "AVAILABLE" && props.members.canManageTravelers
       ? props.onInvitePerson
       : undefined,

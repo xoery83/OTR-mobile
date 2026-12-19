@@ -37,5 +37,5 @@ export default function TripMemberNameSheetRoute() {
     onClose={requestClose}
     onBusyChange={busy => tripMembersInvocations.setNameEditorBusy(invocation, busy)}
     onConfirmed={name => tripMembersInvocations.rememberOwnName(invocation, person.personId, name)}
-    onPeopleChanged={() => read()?.onPeopleChanged?.()} />;
+    onPeopleChanged={() => read()?.onPeopleChanged?.(true)} />;
 }
