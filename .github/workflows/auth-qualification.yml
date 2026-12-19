@@ -118,6 +118,9 @@ on:
       - "src/features/capture/HistoricalImportBatchDetail*"
       - "src/features/capture/importStatusPresentation.tsx"
       - "src/features/trip/TripHomeImportsWidget*"
+      - "src/features/day-feed/P4RentalEditor*"
+      - "src/features/day-feed/P5TransportEditor*"
+      - "src/features/day-feed/P6ActivityEditor*"
       - "src/ui/**"
       - "test-runtime-setup.ts"
       - "tsconfig.json"
@@ -358,6 +361,15 @@ jobs:
           fi
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts
+      - name: Manual place entry without account search
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            'src/features/day-feed/P4RentalEditor*' 'src/features/day-feed/P5TransportEditor*' \
+            'src/features/day-feed/P6ActivityEditor*'; then
+            exit 0
+          fi
+          npm test -- src/features/day-feed/P4RentalEditor.test.ts \
+            src/features/day-feed/P5TransportEditor.test.ts src/features/day-feed/P6ActivityEditor.test.ts
       - name: Auth, Profile and Contact Email tests
         run: |
           npm test -- $AUTH_TEST_PATHS --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts
