@@ -587,7 +587,7 @@ it("updates open People actions from current Core management authority without g
       options.onRosterRoles([{ personId: self!.personId, role: "traveler" }]);
       return null;
     });
-  TripMembersSheet({ visible: true, tripId, accountId, members: before.members, onSetup, onClose: vi.fn() });
+  const sheet = TripMembersSheet({ visible: true, tripId, accountId, members: before.members, onSetup, onClose: vi.fn() });
   await vi.waitFor(() => expect(onSetup).toHaveBeenCalledOnce());
   const organizer = onSetup.mock.calls[0][0] as TripPreparationSetup;
   expect(organizer.members).toHaveProperty("canManageTravelers", true);
@@ -597,4 +597,16 @@ it("updates open People actions from current Core management authority without g
   await vi.waitFor(() => expect(onSetup).toHaveBeenCalledTimes(2));
   expect(onSetup.mock.calls[1][0].members).not.toHaveProperty("canManageTravelers");
   expect(onSetup.mock.calls[1][0].members).toMatchObject({ people: expect.arrayContaining([{ ...self, role: "traveler" }]) });
+
+  // The confirmed-name callback can run after an operational sync refresh.
+  sync.readTravelerAuthority.mockClear();
+  sync.readTravelerAuthority.mockImplementationOnce(async (_database, _scope, _account, options) => {
+    options.onRosterRoles([{ personId: self!.personId, role: "traveler" }]);
+    return null;
+  });
+  sheet?.props.onPeopleChanged(true);
+  await vi.waitFor(() => expect(onSetup).toHaveBeenCalledTimes(3));
+  expect(sync.readTravelerAuthority).toHaveBeenCalledOnce();
+  expect(onSetup.mock.calls[2][0].members).toMatchObject({ people: expect.arrayContaining([{ ...self, role: "traveler" }]) });
+  expect(onSetup.mock.calls[2][0].members).not.toHaveProperty("canManageTravelers");
 });
