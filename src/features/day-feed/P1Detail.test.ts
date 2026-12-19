@@ -2,6 +2,9 @@ import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { P1Detail } from "./P1Detail";
+import { P4Detail } from "./P4Detail";
+import { P5Detail } from "./P5Detail";
+import { P6Detail } from "./P6Detail";
 import { lightPalette } from "@/ui/palette";
 import { t } from "@/ui/locale";
 
@@ -75,6 +78,35 @@ vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 vi.mock("@/components/SheetHeader", () => ({ SheetHeader: () => null }));
 vi.mock("./ImmersiveActions", () => ({ ImmersiveActions: () => null }));
 vi.mock("./P1PlanEditor", () => ({ P1PlanEditor: () => null }));
+vi.mock("./P4RentalEditor", () => ({ P4RentalEditor: () => null }));
+vi.mock("./P5TransportEditor", () => ({ P5TransportEditor: () => null }));
+vi.mock("./P6ActivityEditor", () => ({ P6ActivityEditor: () => null }));
+vi.mock("./DayReadSkeleton", () => ({ DayReadSkeleton: () => null }));
+vi.mock("./TripCalendarField", () => ({ calendarDate: () => "2026-11-05" }));
+vi.mock("./useMinuteClock", () => ({
+  useMinuteClock: () => ({ instant: Date.parse("2026-11-05T08:00:00Z") }),
+}));
+vi.mock("./RentalRow", () => ({
+  RentalContent: ({ pending }: { pending: boolean }) =>
+    createElement("span", null, pending ? "detail-sync-pending" : "detail-ready"),
+}));
+vi.mock("./ScheduledTransportRow", () => ({
+  ScheduledTransportContent: ({ facts }: { facts: { pending: boolean } }) =>
+    createElement("span", null, facts.pending ? "detail-sync-pending" : "detail-ready"),
+}));
+vi.mock("./TicketedActivityRow", () => ({
+  TicketedActivityContent: ({ facts }: { facts: { pending: boolean } }) =>
+    createElement("span", null, facts.pending ? "detail-sync-pending" : "detail-ready"),
+}));
+vi.mock("@/data/repositories/manualRentalRepository", () => ({
+  createDefaultManualRentalRepository: () => state.repository(),
+}));
+vi.mock("@/data/repositories/manualTransportRepository", () => ({
+  createDefaultManualTransportRepository: () => state.repository(),
+}));
+vi.mock("@/data/repositories/manualActivityRepository", () => ({
+  createDefaultManualActivityRepository: () => state.repository(),
+}));
 vi.mock("./P1DocumentLinkPicker", () => ({
   useItemDocumentLinks: () => ({ open: undefined, pending: null, dialog: null }),
 }));
@@ -95,6 +127,7 @@ vi.mock("@/data/auth/localTripAccess", () => ({
 }));
 vi.mock("@/data/repositories/tripDayFeedRepository", () => ({
   readCertifiedPlanAfterJournalMismatch: vi.fn(),
+  readTripDayFeed: () => { throw new Error("The account reader does not own the Guest partition"); },
 }));
 vi.mock("@/ui/controls", () => ({
   UiSection: (p: any) => p.children,
@@ -109,9 +142,9 @@ vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup(node: ReactNode): string;
 };
-function render() {
+function render(Detail = P1Detail) {
   state.cursor = 0;
-  return renderToStaticMarkup(createElement(P1Detail));
+  return renderToStaticMarkup(createElement(Detail));
 }
 async function settle() {
   for (let i = 0; i < 16; i++) await Promise.resolve();
@@ -172,6 +205,33 @@ it("normal Guest P1 detail renders retained pending facts without a cloud-waitin
   expect(html).not.toContain("●");
   expect(JSON.stringify(source)).toBe(before);
   expect(source.localManual.items[0].localState).toBe("PENDING");
+});
+it.each([
+  { family: "P4", Detail: P4Detail },
+  { family: "P5", Detail: P5Detail },
+  { family: "P6", Detail: P6Detail },
+])("$family reads the current local partition and shows pending only for the Account", async ({ family, Detail }) => {
+  const scope = { accountId: "account", tripId, generation: 5 };
+  const time = record().schedule.start;
+  const schedule = family === "P5"
+    ? { origin: { time }, destination: { time } }
+    : { start: time, end: time };
+  state.read.mockResolvedValue({
+    scope,
+    observed: null,
+    localManual: { scope, items: [{ ...record(), family, schedule, details: {}, bookingSummaries: [] }] },
+  });
+  state.principal.mockResolvedValue({ kind: "GUEST", localId: scope.accountId });
+  render(Detail);
+  state.focus!();
+  await settle();
+  expect(state.read).toHaveBeenCalledWith(tripId);
+  expect(render(Detail)).toContain("detail-ready");
+
+  state.principal.mockResolvedValue({ kind: "ACCOUNT", accountId: scope.accountId });
+  state.focus!();
+  await settle();
+  expect(render(Detail)).toContain("detail-sync-pending");
 });
 it.each(["ACCOUNT", "UNKNOWN", "OTHER_GUEST"])(
   "%s principal never receives Guest-only pending suppression",

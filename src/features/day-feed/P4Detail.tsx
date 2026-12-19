@@ -14,7 +14,7 @@ import {
   getAccountGeneration,
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
-import { readTripDayFeed } from "@/data/repositories/tripDayFeedRepository";
+import { readLocalTripPrincipal, readTripDayFeed } from "@/data/auth/localTripAccess";
 import { createDefaultManualRentalRepository } from "@/data/repositories/manualRentalRepository";
 import { loadP4Detail, type P4DetailState } from "./p4DetailRead";
 import { UiText } from "@/ui/controls";
@@ -52,6 +52,7 @@ export function P4Detail() {
   const { reportManualOutcome } = useTripView();
   const openHostedEdit = useHostedDetailItineraryEdit("P4", tripId, itemId, generation);
   const [state, setState] = useState<P4DetailState | null>(null);
+  const [localOnly, setLocalOnly] = useState(false);
   const [revision, setRevision] = useState(0);
   const documentLinks = useItemDocumentLinks(tripId, itemId, generation, revision, () =>
     setRevision((value) => value + 1),
@@ -73,7 +74,17 @@ export function P4Detail() {
           occurrence: params.occurrence === "RETURN" ? "RETURN" : "PICKUP",
         },
         {
-          read: async (id) => (await readTripDayFeed()).trip(id),
+          read: async (id) => {
+            const principal = await readLocalTripPrincipal();
+            const read = await (await readTripDayFeed()).trip(id);
+            if (active && generation === getAccountGeneration())
+              setLocalOnly(
+                principal?.kind === "GUEST" &&
+                  principal.localId === read.scope.accountId &&
+                  read.scope.generation === generation,
+              );
+            return read;
+          },
           repository: createDefaultManualRentalRepository,
           generation: getAccountGeneration,
           onReadable: (next) => {
@@ -196,7 +207,7 @@ export function P4Detail() {
               pickup={role === "PICKUP"}
               back={role === "RETURN"}
               facts={facts!}
-              pending={visible.presentation.pending}
+              pending={!localOnly && visible.presentation.pending}
               note={visible.presentation.note}
               nativeNavigation
               depth="I"
