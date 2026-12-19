@@ -3,6 +3,7 @@ import { router, useFocusEffect, useNavigation } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { readTripMemberProfileDisplayNames } from "@/data/repositories/tripMemberProfileDisplayNameRepository";
 import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
 import type { AddTravelerInput } from "@/features/people/AddTravelerSheet";
@@ -67,6 +68,7 @@ export function useTripHomeMembersWidget({
   const cachedInvitation = useCachedTripInvitationState(cacheTripId, true);
   const scope = roster ? JSON.stringify([tripId, context?.accountId, generation]) : null;
   const [opened, setOpened] = useState<{ scope: string; section: Section } | null>(null);
+  const [profileNames, setProfileNames] = useState<{ scope: string; names: ReadonlyMap<string, string> }>();
   const canManageInvitations = showInvitation && roster?.canManageTravelers === true;
   const accountId = context?.accountId;
   const hasInviteTargets = !!roster?.people.some(canInvitePerson);
@@ -79,6 +81,18 @@ export function useTripHomeMembersWidget({
     ).catch(() => {});
     return () => { active = false; };
   }, [accountId, canManageInvitations, generation, hasInviteTargets, past, tripId]));
+  const needsProfileNames = showInvitation &&
+    roster?.people.some(person => person.isCurrentActor && person.connection === "CONNECTED" && !person.localState) &&
+    roster.people.some(person => !person.isCurrentActor && person.connection === "CONNECTED" &&
+      !person.localState && !person.displayName.trim());
+  useFocusEffect(useCallback(() => {
+    if (!needsProfileNames || !scope || !tripId || !accountId) return;
+    let active = true;
+    void readTripMemberProfileDisplayNames({ accountId, tripId, generation }).then(names => {
+      if (active && generation === getAccountGeneration()) setProfileNames({ scope, names });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [accountId, generation, needsProfileNames, scope, tripId]));
   const canReview = canManageInvitations;
   useEffect(() => {
     if (!canReview || !context) return;
@@ -150,6 +164,7 @@ export function useTripHomeMembersWidget({
     content: (
       <>
         <TripHomeMembersContent roster={roster} guest={!showInvitation} past={past} now={now}
+          profileDisplayNames={needsProfileNames && profileNames?.scope === scope ? profileNames.names : undefined}
           invitations={invitations} reviewCount={reviews.length}
           onOpenReview={reviews.length ? () => openReview(reviews[0].requestId) : undefined}
           onOpenMembers={() => open("members")}
@@ -172,13 +187,14 @@ export function useTripHomeMembersWidget({
 }
 
 function TripHomeMembersContent({
-  roster, guest, past, now, invitations, reviewCount, onOpenReview, onOpenMembers, onOpenAdd,
+  roster, guest, past, now, profileDisplayNames, invitations, reviewCount, onOpenReview, onOpenMembers, onOpenAdd,
   onOpenInvitation, onInvitePerson,
 }: {
   roster: Roster;
   guest: boolean;
   past: boolean;
   now: number;
+  profileDisplayNames?: ReadonlyMap<string, string>;
   invitations?: readonly OutgoingPersonInvite[];
   reviewCount: number;
   onOpenReview?(): void;
@@ -199,8 +215,11 @@ function TripHomeMembersContent({
   const everyone = people.length > 1 && joined === people.length;
   const title = selfOnly ? "tripHome.members.together" : past || traveler || guest
     ? "tripHome.members.companions" : "tripHome.members.title";
-  const name = (person: Person) => person.displayName.trim() ||
-    (person.isCurrentActor ? roster.selfDisplayName?.trim() : undefined) || t(person.isCurrentActor ? "ui.you" : "common.traveller");
+  const name = (person: Person) => {
+    const fallback = person.isCurrentActor ? roster.selfDisplayName
+      : person.connection === "CONNECTED" && !person.localState ? profileDisplayNames?.get(person.personId) : undefined;
+    return person.displayName.trim() || fallback?.trim() || t(person.isCurrentActor ? "ui.you" : "common.traveller");
+  };
   const avatars = self ? [self, ...people.filter(person => !person.isCurrentActor)] : people;
   const inviteRows = !selfOnly && !onOpenReview && onInvitePerson && invitations
     ? people.filter(canInvitePerson).flatMap(person => {

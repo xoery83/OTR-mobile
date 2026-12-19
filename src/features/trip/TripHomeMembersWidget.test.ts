@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   predecessor: "people-route-key",
   focusEffects: [] as (() => (() => void) | undefined)[],
   outgoing: vi.fn(),
+  profileNames: vi.fn(),
   issuedAt: undefined as number | undefined,
   executeInvite: vi.fn(async () => {}),
 }));
@@ -84,6 +85,9 @@ vi.mock("@/data/auth/authRepository", () => ({
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: (fn: () => void) => { state.generationChanged = fn; },
+}));
+vi.mock("@/data/repositories/tripMemberProfileDisplayNameRepository", () => ({
+  readTripMemberProfileDisplayNames: state.profileNames,
 }));
 vi.mock("@/features/day-feed/TripMembersSheet", () => ({
   TripMembersRoster: "TripMembersRoster",
@@ -150,6 +154,8 @@ beforeEach(() => {
   state.executeInvite.mockClear();
   state.outgoing.mockReset();
   state.outgoing.mockResolvedValue({ invitations: [] });
+  state.profileNames.mockReset();
+  state.profileNames.mockResolvedValue(new Map());
 });
 
 it("loads the directed invite only within the owning focused roster and derives Trip from that roster", () => {
@@ -409,6 +415,44 @@ it("shows legal Travelers and historical Trips without proactive management or i
   expect(state.buttons.has("View all")).toBe(true);
   expect(state.buttons.has("Invite people")).toBe(false);
   expect(state.buttons.has("Add people")).toBe(false);
+});
+
+it("uses joined Profile display names in the Traveler Members widget without replacing explicit or unlinked names", async () => {
+  const input = props();
+  const members = {
+    ...input.setup.members,
+    canManageTravelers: undefined,
+    canManageLinkedMembers: undefined,
+    people: [
+      ...input.setup.members.people.filter(person => person.personId === "unlinked0"),
+      ...input.setup.members.people.filter(person => person.personId !== "unlinked0"),
+    ].map(person => {
+      if (person.personId === "joined0") return { ...person, role: "owner" as const, displayName: " " };
+      if (person.personId === "joined1") return { ...person, role: "organizer" as const };
+      if (person.personId === "unlinked0") return { ...person, displayName: "" };
+      return person;
+    }),
+  };
+  const traveler = { ...input, setup: { ...input.setup, members } };
+  state.profileNames.mockResolvedValue(new Map([
+    ["joined0", "Owner profile"], ["joined1", "Do not override"], ["unlinked0", "Do not disclose"],
+  ]));
+  render(traveler);
+  state.focusEffects.forEach(effect => effect());
+  await vi.waitFor(() => expect(render(traveler).html).toContain("Owner profile"));
+  expect(state.profileNames).toHaveBeenCalledExactlyOnceWith(input.setup.context);
+  expect(render(traveler).html).toContain("Joined1");
+  expect(render(traveler).html).not.toMatch(/Do not override|Do not disclose/);
+
+  state.generation += 1;
+  const next = { ...traveler, generation: state.generation,
+    setup: { ...traveler.setup, context: { ...input.setup.context, generation: state.generation } } };
+  expect(render(next).html).not.toContain("Owner profile");
+
+  state.profileNames.mockClear();
+  expect(render({ ...next, showInvitation: false }).html).not.toContain("Owner profile");
+  state.focusEffects.forEach(effect => effect());
+  expect(state.profileNames).not.toHaveBeenCalled();
 });
 
 it("does not infer an uninvited Person from an Organizer's partial invitation read", () => {
