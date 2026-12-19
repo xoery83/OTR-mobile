@@ -1637,12 +1637,6 @@ function LocalTripContent({
     showInvitation: guest === false, onSetup: receiveSetup, onAddTraveler: addTraveler,
     recentAddAt: recentTraveler?.scope === widgetScope ? recentTraveler.at : undefined, now,
   });
-  useLayoutEffect(() => {
-    quickAddTraveler.current = widgetTripId && members?.openAddTraveler
-      ? { tripId: widgetTripId, generation, open: members.openAddTraveler }
-      : null;
-    return () => { quickAddTraveler.current = null; };
-  }, [generation, members?.openAddTraveler, widgetTripId]);
   const pages = lifecycle && metadata && imports !== undefined && members !== undefined && finance !== undefined &&
     (lifecycle !== "Past" || homeSnapshotRead)
     ? rankTripHomeWidgets(lifecycle, [
@@ -1650,6 +1644,13 @@ function LocalTripContent({
         ...[preparation, finance, imports, members].flatMap(widget => widget ?? []),
       ], now)
     : [];
+  const openQuickAddTraveler = pages.some(page => page.id === "members") ? members?.openAddTraveler : undefined;
+  useLayoutEffect(() => {
+    quickAddTraveler.current = widgetTripId && openQuickAddTraveler
+      ? { tripId: widgetTripId, generation, open: openQuickAddTraveler }
+      : null;
+    return () => { quickAddTraveler.current = null; };
+  }, [generation, openQuickAddTraveler, widgetTripId]);
   const expiries = [imports, members].flatMap(widget => [
     widget?.presentationExpiresAt, ...(widget?.signals ?? []).map(signal => signal.expiresAt),
   ]);
