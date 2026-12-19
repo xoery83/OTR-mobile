@@ -121,6 +121,8 @@ on:
       - "src/features/trip/TripHomeMembersWidget*"
       - "src/components/TripQuickAddMenu*"
       - "src/components/ExperienceBottomShell*"
+      - "src/features/ledger/ExpenseSharingSheet.tsx"
+      - "src/features/ledger/expenseEntryPresentation*"
       - "src/features/day-feed/P4RentalEditor*"
       - "src/features/day-feed/P5TransportEditor*"
       - "src/features/day-feed/P6ActivityEditor*"
@@ -342,14 +344,16 @@ jobs:
             src/components/TripQuickAddMenu.test.ts src/components/ExperienceBottomShell.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
             src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts src/features/day-feed/hostedTripMembers.test.ts
-      - name: Native Ledger audit cache qualification
+      - name: Native Ledger qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \
             src/data/repositories/ledgerExpenseConsistency.ts src/data/repositories/ledgerExpenseRepository.ts src/data/repositories/ledgerExpenseCausality.test.ts \
-            src/data/repositories/ledgerReadRepository.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts; then
+            src/data/repositories/ledgerReadRepository.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
+            src/features/ledger/ExpenseSharingSheet.tsx 'src/features/ledger/expenseEntryPresentation*'; then
             exit 0
           fi
-          npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts
+          npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
+            src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \
