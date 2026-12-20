@@ -3615,6 +3615,80 @@ it("keeps structured Trip pending until current independent readback and authore
   ).toBe("Newer edit");
 });
 
+it("keeps an accepted structured Trip cover private and rolls back a combined edit on cover conflict", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-structured-cover-"));
+  folders.push(folder);
+  const path = join(folder, "trip.sqlite");
+  const f = local(path);
+  const create = {
+    ...input(),
+    syncFormatVersion: 2 as const,
+    destination: null,
+    destinations: [{
+      destinationId: randomUUID(),
+      displayLabel: "Nelson",
+      source: "MANUAL" as const,
+    }],
+  };
+  const trip = await f.repo.createTrip(create);
+  const metadata = {
+    name: trip.name,
+    destination: null,
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    destinations: create.destinations,
+  };
+  await f.repo.acceptCreate({
+    ...metadata,
+    operationId: create.operationId,
+    tripId: trip.id,
+    formatVersion: 2,
+    actorAccountId: accountA,
+    ownerPersonId: randomUUID(),
+    coreEpoch: randomUUID(),
+    coreRevision: 1,
+    coreAccessRevision: 1,
+    metadataRevision: 0,
+  });
+  const coverOnly = {
+    formatVersion: 3 as const,
+    operationId: randomUUID(),
+    tripId: trip.id,
+    expectedMetadataRevision: 0,
+    before: metadata,
+    after: metadata,
+  };
+  await f.repo.updateMetadata(coverOnly, { before: null, after: "coast" });
+  await f.repo.updateMetadata(coverOnly, { before: null, after: "coast" });
+  expect(f.sql.prepare("SELECT operation_type,status FROM sync_operations WHERE id=?").get(coverOnly.operationId))
+    .toEqual({ operation_type: "TRIP_COVER_LOCAL_SAVE", status: "COMPLETED" });
+
+  const both = {
+    ...coverOnly,
+    operationId: randomUUID(),
+    after: { ...metadata, name: "Updated" },
+  };
+  await expect(f.repo.updateMetadata(both, { before: null, after: "city" }))
+    .rejects.toThrow("TRIP_COVER_LOCAL_CONFLICT");
+  expect(await f.repo.getTrip(trip.id)).toMatchObject({ name: trip.name, selectedCoverAssetIdRaw: "coast" });
+  expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(both.operationId))
+    .toBeUndefined();
+
+  await f.repo.updateMetadata(both, { before: "coast", after: "city" });
+  await f.repo.updateMetadata(both, { before: "coast", after: "city" });
+  const row = f.sql.prepare("SELECT operation_type,payload_json FROM sync_operations WHERE id=?").get(both.operationId);
+  expect(row?.operation_type).toBe("UPDATE_TRIP_METADATA");
+  expect(JSON.parse(String(row?.payload_json))).toEqual(both);
+  const cold = local(path, false);
+  expect(await cold.repo.getTrip(trip.id)).toMatchObject({
+    name: "Updated",
+    selectedCoverAssetIdRaw: "city",
+    destinations: [{ ...create.destinations[0], ordinal: 0 }],
+  });
+  expect(cold.sql.prepare("SELECT selected_cover_asset_id FROM account_trip_cover_preferences WHERE trip_id=?").get(trip.id))
+    .toEqual({ selected_cover_asset_id: "city" });
+});
+
 it("explicit rollout enrolls only never-dispatched V1 Trip, preserving Trip/operation/Item and destination identities", async () => {
   const f = local();
   const create = {

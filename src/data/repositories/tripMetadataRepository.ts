@@ -404,9 +404,12 @@ export function createTripMetadataRepository(
       adoptedDraftSlot?: AdoptedEditorDraftSlot,
     ) {
       const request = tripMetadataWireUpdateSchema.parse(input);
+      // V3 local creators can stage the private cover in the same transaction.
+      // Only the structured metadata request is eligible for transport.
       if (
         "formatVersion" in request &&
-        (cover !== undefined || destinationInput !== undefined)
+        (destinationInput !== undefined ||
+          (request.formatVersion === 2 && cover !== undefined))
       )
         throw new Error("TRIP_METADATA_V2_LOCAL_PREFERENCE_UNSUPPORTED");
       const destinations = destinationInput
