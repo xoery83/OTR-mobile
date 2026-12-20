@@ -351,8 +351,9 @@ export function projectImportActivityRow(
     ),
   ];
   let status: "PROCESSING" | "WAITING" | "REVIEW" | "COMPLETED" | "FAILED" = "WAITING";
-  let phase: ReturnType<typeof projectUniversalV3Activity>["state"] | "failed" =
-    job.allInputsAccepted ? "uncertain" : "waiting";
+  // Accepted originals are known before the Activity reader resolves the save outcome.
+  let phase: ReturnType<typeof projectUniversalV3Activity>["state"] | "failed" | "local" =
+    job.allInputsAccepted ? "local" : "waiting";
   if (progress) {
     phase = progress.state;
     if (progress.failedCount) {
