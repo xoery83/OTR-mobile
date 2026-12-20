@@ -15,7 +15,10 @@ export function settlementExpenseSearchParams(
   const selected = selectedMemberId ?? "";
   return shares
     ? { memberId: actorMemberId ?? "", selectedMemberId: selected, shareOnly: "1" }
-    : { memberId: selected, paidMemberId: selected, authoritative: "1" };
+    : {
+        memberId: selected, paidMemberId: selected, authoritative: "1",
+        ...(actorMemberId === selected ? { paidBySelf: "1" } : {}),
+      };
 }
 
 export function expenseSearchView(params: {
