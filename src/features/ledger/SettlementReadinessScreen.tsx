@@ -37,6 +37,7 @@ import { getDefaultLedgerPersonalPaymentRepository } from "@/data/repositories/d
 
 import { formatLedgerDate, formatLedgerMoney } from "./format";
 import { formatExpenseCount } from "./searchFilters";
+import { settlementExpenseSearchParams } from "./expenseSearchModel";
 import { settlementPositionLabel, shortMemberName } from "./dashboardPresentation";
 import { PersonalPaymentSection } from "./PersonalPaymentSection";
 import {
@@ -1033,11 +1034,8 @@ function ExpenseSection({
       pathname: "/expenses/search",
       params: {
         journeyId,
-        memberId: memberId ?? "",
         ...(category ? { category } : {}),
-        ...(shares
-          ? { selectedMemberId: memberId ?? "", shareOnly: "1" }
-          : { paidMemberId: memberId ?? "", authoritative: "1" }),
+        ...settlementExpenseSearchParams(actorMemberId, memberId, shares),
         ...(historicalSnapshot ? { origin: t("extra.copy16") } : {}),
       },
     } as never);

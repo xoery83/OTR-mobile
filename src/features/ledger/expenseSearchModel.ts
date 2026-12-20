@@ -7,6 +7,17 @@ export type ExpenseSearchView =
   | { type: "person"; memberId: string }
   | { type: "group"; memberId: string; paidMemberId?: string };
 
+export function settlementExpenseSearchParams(
+  actorMemberId: string | null,
+  selectedMemberId: string | null,
+  shares: boolean,
+) {
+  const selected = selectedMemberId ?? "";
+  return shares
+    ? { memberId: actorMemberId ?? "", selectedMemberId: selected, shareOnly: "1" }
+    : { memberId: selected, paidMemberId: selected, authoritative: "1" };
+}
+
 export function expenseSearchView(params: {
   memberId?: string;
   selectedMemberId?: string;
