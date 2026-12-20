@@ -1,3 +1,12 @@
+## Imports Widget and history — Nelson N26-D020
+
+A recognized import with an unconfirmed original save uses the existing
+original-operation status in Home and Import Details. Analysis pending is
+reserved for an unconfirmed analysis. The Home read uses the existing scoped
+activity observations and locally retained confirmation, and does not dispatch
+analysis or change business operations. Nelson F25 remains a separate original
+save recovery on operation 50a8951e-e798-8959-91ef-ddf387ab1407.
+
 ## Universal Import lodging clocks — Nelson N26-D019
 
 Import preview and new admission use the same P3 clock projection. A public

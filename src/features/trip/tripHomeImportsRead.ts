@@ -27,22 +27,29 @@ export type TripHomeImportActivity = {
 async function readActivityProgress(job: CaptureJobReadModel, generation: number): Promise<V3ActivityProgress | undefined> {
   const cached = retainedImportActivity(job, generation);
   if (!cached) return undefined;
-  const { progress, candidates } = cached;
-  if (progress.state !== "attention" && progress.state !== "confirmation") return progress;
-  if (!candidates.length || !progress.reviewableCount)
-    return { ...progress, state: "checking" as const };
+  const { candidates } = cached;
+  const { saveOutcomeUnknown: previouslyUnknown, ...progress } = cached.progress;
+  if (!previouslyUnknown && progress.state !== "attention" && progress.state !== "confirmation")
+    return progress;
+  if (!candidates.length || (!previouslyUnknown && !progress.reviewableCount))
+    return previouslyUnknown ? cached.progress : { ...progress, state: "checking" as const };
   const retained = await readRetainedUniversalV3Results(job, candidates).catch(() => null);
-  if (!retained) return { ...progress, state: "checking" as const };
+  if (!retained) return previouslyUnknown ? cached.progress : { ...progress, state: "checking" as const };
   const { operations, observations, snapshot } = retained;
   const states = candidates.map(({ candidateId }) => observations[candidateId]);
   const facts = projectV3ActivityFacts(snapshot, operations, observations);
-  const reviewable = states.filter(state => state === "UNCONFIRMED" ||
-    state === "REVIEW_REQUIRED" || state === "ITEM_VERIFIED_RELATION_REVIEW").length;
-  if (reviewable) return { ...progress, ...facts, reviewableCount: Math.min(reviewable, progress.reviewableCount) };
+  const reviewable = states.filter(state => state === "REVIEW_REQUIRED" ||
+    state === "ITEM_VERIFIED_RELATION_REVIEW" || (!previouslyUnknown && state === "UNCONFIRMED")).length;
+  const saveOutcomeUnknown = states.includes("OUTCOME_UNKNOWN");
+  if (reviewable && !saveOutcomeUnknown)
+    return { ...progress, ...facts, ...(previouslyUnknown && { state: "attention" as const }),
+      reviewableCount: previouslyUnknown ? reviewable : Math.min(reviewable, progress.reviewableCount ?? 0) };
   const state = states.every(value => value === "VERIFIED") ? "complete"
-    : states.includes("OUTCOME_UNKNOWN") ? "uncertain"
-    : states.includes("ITEM_VERIFIED_RELATION_PENDING") ? "association" : "applying";
-  return { ...progress, ...facts, state, reviewableCount: 0 };
+    : saveOutcomeUnknown ? "uncertain"
+    : states.includes("ITEM_VERIFIED_RELATION_PENDING") ? "association"
+    : states.includes("PENDING") ? "applying" : "checking";
+  return { ...progress, ...facts, state, reviewableCount: 0,
+    ...(saveOutcomeUnknown && { saveOutcomeUnknown: true }) };
 }
 export type TripHomeImportRead = {
   accountId: string;

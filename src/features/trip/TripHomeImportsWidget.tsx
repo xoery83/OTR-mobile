@@ -44,10 +44,12 @@ function activityRow(
     job.availableActions.reacquireInputIds.length > 0;
   let state: ImportPresentationState;
   if (canRecover || progress?.failedCount) state = "attention";
+  else if (progress?.saveOutcomeUnknown) state = "saveUnconfirmed";
   else if (progress?.state === "attention" || progress?.state === "confirmation")
     state = progress.reviewableCount ? "review" : "checking";
   else if (progress) state = progress.state;
   else if (submission?.analysisTask?.state === "PROCESSING") state = "analyzing";
+  else if (submission?.confirmed && submission.analysisTask?.state === "REVIEW_READY") state = "checkingSave";
   else if (submission?.analysisTask || (!localOnly && job.allInputsAccepted)) state = "uncertain";
   else state = job.allInputsAccepted ? "local" : "waiting";
 
@@ -269,7 +271,8 @@ function FeaturedImport({ batch, onPress }: {
     batch.at === null ? null : formatImportTime(batch.at),
   ].filter(Boolean).join(" · ");
   const next = batch.state === "review" ? "capture.results.reviewPlans"
-    : batch.state === "uncertain" || batch.state === "attention" ? "capture.importStatus.check" : null;
+    : batch.state === "uncertain" || batch.state === "saveUnconfirmed" || batch.state === "checkingSave" || batch.state === "attention"
+      ? "capture.importStatus.check" : null;
   return (
     <Pressable accessibilityRole="button" onPress={onPress}
       style={{ padding: visual.space.card, gap: visual.space.heading, backgroundColor: background, borderRadius: visual.radius.card }}>

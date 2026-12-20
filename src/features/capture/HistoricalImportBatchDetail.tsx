@@ -186,8 +186,9 @@ export function HistoricalImportBatchDetail({
       !rejectedCandidates.has(id) && (state === "REVIEW_REQUIRED" || state === "ITEM_VERIFIED_RELATION_REVIEW"),
     ).length;
   const recognized = readback?.recognizedCount;
-  const uncertain = (analysis?.state ?? readback?.state) === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN") ||
+  const saveOutcomeUnknown = observations.includes("OUTCOME_UNKNOWN") ||
     items.some(({ state }) => state === "unknown");
+  const uncertain = (analysis?.state ?? readback?.state) === "OUTCOME_UNKNOWN" || saveOutcomeUnknown;
   const applying = observations.includes("PENDING") || observations.includes("ITEM_VERIFIED_RELATION_PENDING") ||
     items.some(({ state }) => state === "saving" || state === "association");
   const allVerified = items.length > 0 && request === "loaded" &&
@@ -201,7 +202,9 @@ export function HistoricalImportBatchDetail({
     (request === "failed" || uncertain || awaitingConfirmation || readback?.state === "NEEDS_ACTION");
   const explicitFailure = !!(notAdded || activity.counts.failed);
   let state: ImportPresentationState = "waiting";
-  if (request === "failed" || uncertain) state = "uncertain";
+  if (request === "failed") state = "uncertain";
+  else if (saveOutcomeUnknown) state = "saveUnconfirmed";
+  else if (uncertain) state = "uncertain";
   else if (allVerified) state = "complete";
   else if (canReview) state = "review";
   else if (applying) state = "applying";
@@ -219,6 +222,7 @@ export function HistoricalImportBatchDetail({
   const summary = request === "failed" ? "capture.history.resultsUnavailable"
     : checking && analysisProgress === "suggestions" ? "capture.importStatus.reviewing"
     : uncertain && items.length ? "capture.history.someUnknown"
+    : saveOutcomeUnknown ? "capture.results.unknown"
     : status.state === "partial" ? "capture.importStatus.partialHint"
     : state === "complete" ? "capture.importStatus.completeHint"
     : state === "review" ? "capture.importStatus.reviewHint"
