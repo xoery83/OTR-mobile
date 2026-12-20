@@ -20,6 +20,7 @@ const run = vi.hoisted(() => ({
   dismissTo: vi.fn(),
 }));
 vi.mock("react", () => ({
+  useCallback: (callback: unknown) => callback,
   useState: (value: unknown) => {
     const i = run.cursor++;
     if (!(i in run.hooks)) run.hooks[i] = value;
@@ -48,6 +49,10 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => run.params,
 }));
 vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => run.focused }));
+vi.mock("@/components/AccountManagementScreen", () => ({ AccountManagementScreen: "AccountManagementScreen" }));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
+vi.mock("./PersonRow", () => ({ PersonAvatar: "PersonAvatar" }));
+vi.mock("@/features/trip-cover/tripCoverSources", () => ({ tripCoverSources: {} }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("react-native", () => ({
   View: "View",
@@ -191,16 +196,16 @@ it("preserves only the original reference during Guest sign-in and requalifies t
   run.session.mockResolvedValueOnce(null);
   render();
   await effects();
-  const signIn = render().find(node => node.props.label === "people.pendingClaim.signIn");
+  const signIn = render().find(node => node.props.label === "people.joinTrip.signIn");
   expect(signIn).toBeDefined();
   expect(run.create).not.toHaveBeenCalled();
   signIn.props.onPress();
-  expect(run.push).toHaveBeenCalledExactlyOnceWith({
-    pathname: "/account",
-    params: { returnTo: `/trip-invitations/request?tripId=${tripId}&inviteId=${inviteId}`, mode: "invite-sign-in" },
-  });
+  expect(run.push).not.toHaveBeenCalled();
+  const accountScreen = render().find(node => node.type === "AccountManagementScreen");
+  expect(accountScreen).toBeDefined();
   run.generation++;
   run.accountId = randomUUID();
+  accountScreen.props.finishEmbeddedSignIn();
   render();
   await effects();
   expect(run.create).toHaveBeenCalledExactlyOnceWith(
@@ -211,15 +216,21 @@ it("preserves only the original reference during Guest sign-in and requalifies t
   });
 });
 
-it("routes to the exact Trip Home only after the Native controller verified joined membership", async () => {
+it.each(["JOINED", "ALREADY_JOINED"])("routes to the exact Trip Home after Native verifies membership (%s)", async phase => {
   const tripId = randomUUID(), inviteId = randomUUID();
-  run.params = { tripId, inviteId };
+  if (phase === "ALREADY_JOINED") {
+    run.params = { tripId, inviteId, generalRequestId: randomUUID() };
+    run.ports.mockReturnValueOnce({
+      ...run.ports(),
+      generalClaimIntake: { reference: vi.fn(), verify: vi.fn(), assertRequestWithinGate: vi.fn() },
+    });
+  } else run.params = { tripId, inviteId };
   render();
   await effects();
   const props = render().find(node => node.type === "ResolutionScreen").props;
   props.onJoined();
   expect(run.dismissTo).not.toHaveBeenCalled();
-  props.controller.getSnapshot.mockReturnValue({ phase: "JOINED" });
+  props.controller.getSnapshot.mockReturnValue({ phase });
   props.onJoined();
   expect(run.dismissTo).toHaveBeenCalledExactlyOnceWith({
     pathname: "/trip-home", params: { tripId, view: "home" },

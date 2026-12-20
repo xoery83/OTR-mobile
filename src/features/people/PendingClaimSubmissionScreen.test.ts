@@ -115,6 +115,21 @@ it("a changed navigation callback does not refresh a recorded Claim again", () =
   expect(run.refresh).toHaveBeenCalledExactlyOnceWith(3);
 });
 
+it("offers already connected members an explicit Open trip action", () => {
+  const { c } = setup("ALREADY_JOINED");
+  const onJoined = vi.fn();
+  const tree = nodes(PendingClaimSubmissionScreen({ controller: c as never, onJoined }));
+  expect(onJoined).not.toHaveBeenCalled();
+  expect(tree.some(n => n.props.label === "people.pendingClaim.submit")).toBe(false);
+  const openTrip = tree.find(n => n.props.label === "people.claimResolution.openTrip");
+  openTrip.props.onPress();
+  expect(onJoined).toHaveBeenCalledOnce();
+  run.generation++;
+  openTrip.props.onPress();
+  expect(onJoined).toHaveBeenCalledOnce();
+  expect(c.submit).not.toHaveBeenCalled();
+});
+
 it.each(["generation", "snapshot", "unmount"])(
   "old callback cannot dispatch after %s",
   (change) => {
