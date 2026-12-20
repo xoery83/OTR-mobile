@@ -31,6 +31,7 @@ export type V3ActivityProgress = ReturnType<typeof projectUniversalV3Activity> &
   reviewableCount?: number;
   confirmationPending?: boolean;
   confirmationCandidateGroups?: string[][];
+  verificationRepresentatives?: string[];
   failedCount?: number;
   updatedAt?: string;
   unavailable?: boolean;
@@ -354,15 +355,18 @@ export async function readDefaultUniversalActivities(
               ? pendingUniversalV3ConfirmationGroups(plan, observations, submission) : [];
             const confirmationPending = confirmationCandidateGroups.length > 0;
             const active = plan.filter((row) => row.disposition !== "ABSTAIN");
+            const representatives = new Map(active.map(({ candidate }) => [candidate.candidateId, candidate]));
             const verificationIds = new Set(active.flatMap(({ members }) => members));
-            verificationCandidates.set(job.batch.batchId, result.candidates
-              .filter(({ candidateId }) => verificationIds.has(candidateId))
-              .map(({ candidateId, documentIds }) => ({ candidateId, documentIds })));
+            verificationCandidates.set(job.batch.batchId, result.candidates.flatMap((original) => {
+              const { candidateId, documentIds } = representatives.get(original.candidateId) ?? original;
+              return verificationIds.has(candidateId) ? [{ candidateId, documentIds }] : [];
+            }));
             resultFacts.set(job.batch.batchId, {
               ...progress,
               state: progress.state === "confirmation" && !confirmationPending ? "checking" : progress.state,
               confirmationPending,
               confirmationCandidateGroups,
+              verificationRepresentatives: [...representatives.keys()],
               reviewableCount: active.filter(({ candidate, disposition }) => {
                 const state = observations[candidate.candidateId];
                 return state === "REVIEW_REQUIRED" || state === "ITEM_VERIFIED_RELATION_REVIEW" ||

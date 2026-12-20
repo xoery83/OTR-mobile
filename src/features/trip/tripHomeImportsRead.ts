@@ -30,7 +30,7 @@ async function readActivityProgress(job: CaptureJobReadModel, generation: number
   const { candidates } = cached;
   const {
     saveOutcomeUnknown: previouslyUnknown, confirmationPending: wasPendingConfirmation,
-    confirmationCandidateGroups = [], ...progress
+    confirmationCandidateGroups = [], verificationRepresentatives, ...progress
   } = cached.progress;
   if (!previouslyUnknown && progress.state !== "attention" && progress.state !== "confirmation")
     return progress;
@@ -40,8 +40,9 @@ async function readActivityProgress(job: CaptureJobReadModel, generation: number
   if (!retained) return previouslyUnknown ? cached.progress : { ...progress, state: "checking" as const };
   const { operations, observations, snapshot } = retained;
   const states = candidates.map(({ candidateId }) => observations[candidateId]);
+  const representativeStates = verificationRepresentatives?.map((id) => observations[id]) ?? states;
   const facts = projectV3ActivityFacts(snapshot, operations, observations);
-  const reviewable = states.filter(state => state === "REVIEW_REQUIRED" ||
+  const reviewable = representativeStates.filter(state => state === "REVIEW_REQUIRED" ||
     state === "ITEM_VERIFIED_RELATION_REVIEW" || (!previouslyUnknown && state === "UNCONFIRMED")).length;
   const saveOutcomeUnknown = states.includes("OUTCOME_UNKNOWN");
   const submission = wasPendingConfirmation ? await readImportSubmission(job).catch(() => null) : null;
@@ -52,10 +53,10 @@ async function readActivityProgress(job: CaptureJobReadModel, generation: number
   if ((reviewableCount || confirmationPending) && !saveOutcomeUnknown)
     return { ...progress, ...facts, state: reviewableCount ? "attention" : "confirmation",
       reviewableCount, confirmationPending };
-  const state = states.every(value => value === "VERIFIED") ? "complete"
-    : saveOutcomeUnknown ? "uncertain"
+  const state = saveOutcomeUnknown ? "uncertain"
     : states.includes("ITEM_VERIFIED_RELATION_PENDING") ? "association"
-    : states.includes("PENDING") ? "applying" : "checking";
+    : states.includes("PENDING") ? "applying"
+    : representativeStates.length && representativeStates.every(value => value === "VERIFIED") ? "complete" : "checking";
   return { ...progress, ...facts, state, reviewableCount: 0,
     ...(saveOutcomeUnknown && { saveOutcomeUnknown: true }) };
 }

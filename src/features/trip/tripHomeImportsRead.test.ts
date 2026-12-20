@@ -133,14 +133,18 @@ it("keeps a separately qualified confirmation visible only until the original ba
 it("hides cached confirmation if any member of its original grouped plan is pending or unknown", async () => {
   qa.retained.mockReturnValue({
     progress: { state: "confirmation", saved: 0, confirmationPending: true, reviewableCount: 0,
-      confirmationCandidateGroups: [["a", "b"]] },
+      confirmationCandidateGroups: [["a", "b"]], verificationRepresentatives: ["a"] },
     candidates: ["a", "b"].map(candidateId => ({ candidateId, documentIds: [] })),
   });
   qa.submission.mockResolvedValue({ confirmBeforeSave: true, confirmed: false });
   qa.exact.mockResolvedValueOnce({ observations: { a: "UNCONFIRMED", b: "PENDING" }, operations: [], snapshot: {} })
-    .mockResolvedValueOnce({ observations: { a: "UNCONFIRMED", b: "OUTCOME_UNKNOWN" }, operations: [], snapshot: {} });
+    .mockResolvedValueOnce({ observations: { a: "VERIFIED", b: "OUTCOME_UNKNOWN" }, operations: [], snapshot: {} })
+    .mockResolvedValueOnce({ observations: { a: "VERIFIED", b: "UNCONFIRMED" }, operations: [], snapshot: {} });
   qa.localFacts.mockReturnValue({ resultCount: 0 });
   const read = async () => (await readTripHomeImports(qa.tripId, 4, false, () => true))?.jobs[0].progress;
   expect(await read()).toMatchObject({ state: "applying", reviewableCount: 0 });
   expect(await read()).toMatchObject({ state: "uncertain", saveOutcomeUnknown: true, reviewableCount: 0 });
+  qa.submission.mockResolvedValue({ confirmBeforeSave: true, confirmed: true });
+  qa.localFacts.mockReturnValue({ resultCount: 1 });
+  expect(await read()).toMatchObject({ state: "complete", reviewableCount: 0, resultCount: 1 });
 });
