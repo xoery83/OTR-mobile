@@ -160,6 +160,10 @@ on:
       - "src/features/trip/tripHomeImportsRead*.ts"
       - "src/data/operations/universalV3Activity*.ts"
       - "src/features/trip/TripHomeMembersWidget*"
+      - "src/features/trip-search/TripSearchEntry*"
+      - "src/components/TripRoute.chrome.test.ts"
+      - "app/(tabs)/trip/index.tsx"
+      - "app/search-trip.tsx"
       - "src/components/TripQuickAddMenu*"
       - "src/components/ExperienceBottomShell*"
       - "src/components/TripSectionFrame.tsx"
@@ -530,6 +534,15 @@ jobs:
             src/features/day-feed/P1Row.test.ts \
             src/features/day-feed/p4DetailRead.test.ts \
             src/features/day-feed/p5DetailRead.test.ts src/features/day-feed/p6DetailRead.test.ts
+      - name: Trip Home edit affordance and search
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            '.github/workflows/auth-qualification.yml' \
+            'src/features/trip-search/TripSearchEntry*' src/components/TripRoute.chrome.test.ts \
+            'app/(tabs)/trip/index.tsx' app/search-trip.tsx; then
+            exit 0
+          fi
+          npm test -- src/features/trip-search/TripSearchEntry.test.ts src/components/TripRoute.chrome.test.ts
       - name: Local Trip metadata and private cover qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \
