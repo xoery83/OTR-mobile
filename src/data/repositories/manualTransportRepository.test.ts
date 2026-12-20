@@ -775,6 +775,23 @@ it("keeps an accepted unlinked P5 traveller and identifies the current actor", a
     .toMatchObject({ command: "SET_ITEM_PARTICIPATION", payload: { participation: { people: [personId] } } });
 });
 
+it("defaults an accepted Traveler's new P5 to the bound Person and private visibility", async () => {
+  const f = await acceptedTransportFixture(false, "MANUAL", false);
+  const context = await f.core.captureContext(f.tripId);
+  const personId = (await f.core.acceptedSnapshot(context))!.actor.personId!;
+  f.sql.prepare(
+    "INSERT INTO ledger_actor_context(user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,'group_member','{}','2026-10-20') ON CONFLICT(user_id,journey_id) DO UPDATE SET member_id=excluded.member_id, role=excluded.role",
+  ).run(context.accountId, context.tripId, personId);
+  const repo = f.repo();
+  const draft = await repo.createDraft(f.tripId);
+  const participation = { mode: "SELF", people: [], selfPersonId: personId };
+  expect(draft.fields.participation).toEqual(participation);
+  const saved = await repo.save(draft, inputFor(draft.fields));
+  expect((await f.core.pending(context)).find(({ command }) =>
+    command.operationId === saved.operationIds[0],
+  )?.command.payload).toMatchObject({ participation, acl: { visibility: "PRIVATE", people: [] } });
+});
+
 it.each([
   ["MANUAL", false], ["MANUAL", true],
   ["SOURCE", false], ["SOURCE", true], ["PROVIDER", true],

@@ -40,6 +40,10 @@ on:
       - "src/data/repositories/tripDeferredMetadataRepository*"
       - "src/data/repositories/tripRepository.test.ts"
       - "src/data/repositories/tripCoreV2Repository.test.ts"
+      - "src/data/repositories/tripLocalManualReadRepository*"
+      - "src/data/repositories/manualPlanRepository*"
+      - "src/data/repositories/manualActivityRepository*"
+      - "src/data/repositories/manualTransportRepository*"
       - "backend/src/tripCreatePgStorage.ts"
       - "backend/src/tripCreatePgStorage.test.ts"
       - "backend/src/serverCapture.ts"
@@ -531,6 +535,23 @@ jobs:
           npm test -- src/features/day-feed/P4RentalEditor.test.ts \
             src/features/day-feed/P5TransportEditor.test.ts src/features/day-feed/P6ActivityEditor.test.ts \
             src/features/day-feed/AiFormAction.test.ts src/features/day-feed/ManualCreateDrafts.test.ts
+      - name: Manual itinerary creation defaults and recovery
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            '.github/workflows/auth-qualification.yml' \
+            'src/data/repositories/tripLocalManualReadRepository*' \
+            'src/data/repositories/manualPlanRepository*' \
+            'src/data/repositories/manualActivityRepository*' \
+            'src/data/repositories/manualTransportRepository*'; then
+            exit 0
+          fi
+          npm test -- src/data/repositories/manualPlanRepository.test.ts \
+            src/data/repositories/manualActivityRepository.test.ts \
+            src/data/repositories/manualTransportRepository.test.ts \
+            src/data/repositories/manualStayRepository.test.ts \
+            src/data/repositories/tripLocalManualReadRepository.test.ts \
+            src/features/day-feed/PlanParticipantsField.test.ts \
+            src/data/sync/tripNormalCoordinator.acceptedP6.test.ts
       - name: Guest itinerary rows, details and account scope
         run: |
           if git diff --quiet HEAD^1 HEAD -- src/features/day-feed/P1Detail.test.ts \

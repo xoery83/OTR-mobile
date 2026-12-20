@@ -3,7 +3,6 @@ import { hasAcceptedItemCreate, hasFreshAcceptedItem } from "./acceptedManualCre
 import { z } from "zod";
 import { createUuid } from "@/domain/localId";
 import {
-  coreDefaults,
   coreParticipationSchema,
   corePlaceSchema,
   coreUuid,
@@ -34,6 +33,7 @@ import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repos
 import {
   localManualDraftScope,
   readLocalManualSnapshotWithinTransaction,
+  readManualCreateDefaultsWithinTransaction,
   readManualParticipantOptionsWithinTransaction,
   type ManualParticipantOption,
 } from "./tripLocalManualReadRepository";
@@ -95,6 +95,7 @@ type State = {
   fingerprint: string;
   authorization: string;
   actor: string;
+  createVisibility?: "GROUP" | "PRIVATE";
   revision: number | null;
   original: ManualTransportFields;
   ids: string[];
@@ -244,6 +245,8 @@ export function createManualTransportRepository(
           )
         )
           throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");
+        const createDefaults = itemId ? null :
+          await readManualCreateDefaultsWithinTransaction(database, snapshot.actor);
         const fields: ManualTransportFields = itemId
           ? fieldsFor(snapshot, itemId)
           : {
@@ -256,7 +259,7 @@ export function createManualTransportRepository(
               arrivalTime: null,
               arrivalLocation: null,
               description: null,
-              participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
+              participation: createDefaults!.participation,
             };
         draft = Object.freeze({
           mode: itemId ? "EDIT" : "CREATE",
@@ -272,6 +275,7 @@ export function createManualTransportRepository(
           fingerprint: snapshot.fingerprint,
           authorization: json(localManualDraftScope(snapshot)),
           actor: json(snapshot.actor),
+          createVisibility: createDefaults?.acl.visibility,
           revision: row ? (row.semantic_revision as number) : null,
           original: structuredClone(fields),
           ids: Array.from({ length: 3 }, () => newId()),
@@ -348,6 +352,11 @@ export function createManualTransportRepository(
         }
         if (row && row.semantic_revision !== state.revision)
           throw new Error("MANUAL_TRANSPORT_CONFLICT");
+        const createDefaults = draft.mode === "CREATE"
+          ? await readManualCreateDefaultsWithinTransaction(database, snapshot.actor)
+          : null;
+        if (createDefaults && createDefaults.acl.visibility !== state.createVisibility)
+          throw new Error("MANUAL_TRANSPORT_SCOPE_CHANGED");
         const unchangedDraft =
           !state.attempt &&
           json(localManualDraftScope(snapshot)) === state.authorization &&
@@ -406,7 +415,7 @@ export function createManualTransportRepository(
               codeshare_operating_key: null,
             };
         const service = { ...storedService, transport_subtype: fields.transportType };
-        if (draft.mode === "CREATE")
+        if (createDefaults)
           payloads.push({
             command: "CREATE_ITEM",
             payload: {
@@ -418,7 +427,7 @@ export function createManualTransportRepository(
               },
               service,
               participation: fields.participation,
-              acl: coreDefaults("organizer").acl,
+              acl: createDefaults.acl,
             },
           });
         else {

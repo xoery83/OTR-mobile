@@ -5,8 +5,9 @@ import {
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
 import { tripCreateWireRequestSchema as tripCreateRequestSchema } from "@/domain/trip/tripCreateWireContract";
-import { coreUuid } from "@/domain/trip/tripCoreV2";
+import { coreDefaults, coreUuid } from "@/domain/trip/tripCoreV2";
 import type { CoreActor } from "@/domain/trip/tripCoreV2Mutation";
+import { createLedgerReportingRepository } from "./ledgerReportingRepository";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { readLocalTripPersonRosterWithinTransaction } from "./localTripPersonRepository";
@@ -34,6 +35,30 @@ export type ManualParticipantOption = {
   displayName: string;
   isCurrentActor?: boolean;
 };
+
+export async function readManualCreateDefaultsWithinTransaction(
+  database: CoreDatabase,
+  actor: CoreActor,
+) {
+  // Local creator authority is already proved. On an accepted Trip use only
+  // the current Account's role for the Person in the accepted Core snapshot.
+  const connected = actor.canManageShared || !actor.personId
+    ? null
+    : await createLedgerReportingRepository(database, async () => actor.accountId)
+      .getActorContext(actor.tripId);
+  const shared = actor.canManageShared ||
+    (!!connected && connected.memberId === actor.personId &&
+      (connected.role === "owner" || connected.role === "organizer"));
+  const { participation, acl } = coreDefaults(shared ? "organizer" : "member");
+  return {
+    participation: {
+      ...participation,
+      people: [],
+      selfPersonId: shared ? null : actor.personId,
+    },
+    acl,
+  };
+}
 
 // Eligibility comes from the accepted Core roster or the proved local creator snapshot.
 export async function readManualParticipantOptionsWithinTransaction(
