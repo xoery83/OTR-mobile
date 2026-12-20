@@ -232,7 +232,9 @@ export function ImportActivityList({
           const phase = localOnly && job.allInputsAccepted && fact.phase === "uncertain"
             ? "local"
             : fact.phase;
-          const state = t(phase === "failed" ? "activity.failed" : `capture.activityStatus.${phase}`);
+          const state = t(phase === "failed" ? "activity.failed"
+            : phase === "confirmation" ? "capture.importStatus.confirmation"
+            : `capture.activityStatus.${phase}`);
           return (
             <Pressable
               key={fact.batchId}

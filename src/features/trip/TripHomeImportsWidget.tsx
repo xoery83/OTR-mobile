@@ -46,7 +46,7 @@ function activityRow(
   if (canRecover || progress?.failedCount) state = "attention";
   else if (progress?.saveOutcomeUnknown) state = "saveUnconfirmed";
   else if (progress?.state === "attention" || progress?.state === "confirmation")
-    state = progress.reviewableCount ? "review" : "checking";
+    state = progress.reviewableCount ? "review" : progress.confirmationPending ? "confirmation" : "checking";
   else if (progress) state = progress.state;
   else if (submission?.analysisTask?.state === "PROCESSING") state = "analyzing";
   else if (submission?.confirmed && submission.analysisTask?.state === "REVIEW_READY") state = "checkingSave";
@@ -55,7 +55,7 @@ function activityRow(
 
   const submittedAt = time(job.batch.createdAt);
   const at = state === "complete" ? time(progress?.updatedAt) ?? submittedAt : submittedAt;
-  const urgent = state === "review" || (state === "attention" && canRecover);
+  const urgent = state === "review" || state === "confirmation" || (state === "attention" && canRecover);
   const priorityAt = state === "complete" ? time(progress?.updatedAt)
     : submittedAt;
   const expiresAt = priorityAt === null ? null
@@ -271,6 +271,7 @@ function FeaturedImport({ batch, onPress }: {
     batch.at === null ? null : formatImportTime(batch.at),
   ].filter(Boolean).join(" · ");
   const next = batch.state === "review" ? "capture.results.reviewPlans"
+    : batch.state === "confirmation" ? "capture.importStatus.reviewBeforeAdding"
     : batch.state === "uncertain" || batch.state === "saveUnconfirmed" || batch.state === "checkingSave" || batch.state === "attention"
       ? "capture.importStatus.check" : null;
   return (

@@ -1,5 +1,6 @@
-import { projectUniversalV3Results, type V3ResultOperation } from "./universalV3Activity";
+import { pendingUniversalV3ConfirmationGroups, projectUniversalV3Results, type V3ResultOperation } from "./universalV3Activity";
 import { emptyCoreGraph } from "../../domain/trip/tripCoreV2Mutation";
+import type { ImportSubmission } from "../repositories/importSubmissionRepository";
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 import { expect, it, vi } from "vitest";
 import { projectUniversalV3Activity as project , projectImportActivityRow , projectPlannedV3Activity, projectV3ActivityFacts } from "./universalV3Activity";
@@ -439,4 +440,17 @@ it("discards local results when the captured Account generation becomes stale", 
   const f = await retainedFixture();
   q.assert.mockResolvedValueOnce(undefined).mockRejectedValue(Error("STALE_ACCOUNT"));
   await expect(f.read()).rejects.toThrow("STALE_ACCOUNT");
+});
+
+it("qualifies only eligible rows in an unconfirmed original development batch", () => {
+  const row = { candidate: ready.candidates[0], members: ["a", "b"] };
+  const plan = [{ ...row, disposition: "NEW", decision: { action: "NEW" } }] as const;
+  const submission = { confirmBeforeSave: true, confirmed: false, resolutions: {} } as ImportSubmission;
+  const pending = { a: "UNCONFIRMED", b: "UNCONFIRMED" } as const;
+  expect(pendingUniversalV3ConfirmationGroups(plan, pending, submission)).toEqual([["a", "b"]]);
+  expect(pendingUniversalV3ConfirmationGroups(plan, pending, { ...submission, confirmed: true })).toEqual([]);
+  expect(pendingUniversalV3ConfirmationGroups(plan, pending)).toEqual([]);
+  expect(pendingUniversalV3ConfirmationGroups(plan, { ...pending, b: "OUTCOME_UNKNOWN" }, submission)).toEqual([]);
+  expect(pendingUniversalV3ConfirmationGroups([{ ...row, disposition: "REVIEW" }], pending, submission)).toEqual([]);
+  expect(pendingUniversalV3ConfirmationGroups([{ ...row, disposition: "ABSTAIN" }], pending, submission)).toEqual([]);
 });

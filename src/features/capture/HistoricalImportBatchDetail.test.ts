@@ -332,3 +332,63 @@ it("distinguishes an explicit empty analysis from applying a recognized plan", (
   expect(applying).not.toContain("Not added");
   expect(applying).not.toContain("No plans recognized");
 });
+
+it("resumes the original batch when eligible plans still need explicit confirmation", () => {
+  mock.readback = {
+    state: "REVIEW_READY", recognizedCount: 3, items: [],
+    planned: { needsReview: 0, needsConfirmation: true },
+    observations: { a: "UNCONFIRMED", b: "UNCONFIRMED", c: "UNCONFIRMED" },
+  };
+  const result = render();
+  expect(result).toContain("Ready to add");
+  expect(result).not.toContain("Analysis pending");
+  expect([...mock.buttons.keys()]).toEqual(["Review before adding"]);
+  expect(props.onReview).not.toHaveBeenCalled();
+  mock.buttons.get("Review before adding")?.();
+  expect(props.onReview).toHaveBeenCalledExactlyOnceWith("original-job");
+});
+
+it("keeps confirmation unavailable when the original save outcome or route is unavailable", () => {
+  mock.readback = {
+    state: "REVIEW_READY", recognizedCount: 2, items: [],
+    planned: { needsReview: 0, needsConfirmation: true },
+    observations: { a: "UNCONFIRMED", b: "OUTCOME_UNKNOWN" },
+  };
+  render();
+  expect(mock.buttons.has("Review before adding")).toBe(false);
+  expect(mock.buttons.has("Check status")).toBe(true);
+  mock.buttons.clear();
+  mock.readback = { ...mock.readback as object, observations: { a: "UNCONFIRMED" } };
+  render({ ...props, onReview: undefined });
+  expect(mock.buttons.has("Review before adding")).toBe(false);
+  expect(props.onReview).not.toHaveBeenCalled();
+});
+
+it("checks the current hosted authorization before reopening the original confirmation", () => {
+  mock.readback = {
+    state: "REVIEW_READY", recognizedCount: 1, items: [],
+    planned: { needsReview: 0, needsConfirmation: true },
+    observations: { a: "UNCONFIRMED" },
+  };
+  let authorized = true;
+  render({ ...props, isCurrent: () => authorized });
+  const reopen = mock.buttons.get("Review before adding");
+  expect(reopen).toBeDefined();
+  authorized = false;
+  reopen?.();
+  expect(props.onReview).not.toHaveBeenCalled();
+});
+
+it("shows a verified grouped save once while keeping any unsettled original member visible", () => {
+  const grouped = {
+    state: "REVIEW_READY", items: [saved], verificationRepresentatives: ["representative"],
+    planned: { abstained: 0, needsReview: 0, needsConfirmation: false },
+  };
+  mock.readback = { ...grouped, observations: { representative: "VERIFIED", sibling: "UNCONFIRMED" } };
+  expect(render()).toContain("Import complete");
+  expect(mock.buttons.has("Check status")).toBe(false);
+  mock.buttons.clear();
+  mock.readback = { ...grouped, observations: { representative: "VERIFIED", sibling: "OUTCOME_UNKNOWN" } };
+  expect(render()).not.toContain("Import complete");
+  expect(mock.buttons.has("Check status")).toBe(true);
+});

@@ -55,6 +55,7 @@ export function HistoricalImportBatchDetail({
   localOnly = false,
   originalPreview,
   readResults = true,
+  focused = true,
   retryIntake,
   recoverInput,
   openRelatedJob,
@@ -72,6 +73,7 @@ export function HistoricalImportBatchDetail({
   localOnly?: boolean;
   originalPreview?(captureId: string): ReactNode;
   readResults?: boolean;
+  focused?: boolean;
   retryIntake?: () => void;
   recoverInput?(inputId: string): void;
   openRelatedJob?(jobId: string): void;
@@ -87,6 +89,7 @@ export function HistoricalImportBatchDetail({
     tripId && readResults && !localOnly ? "loading" : "loaded",
   );
   const checking = request === "loading";
+  const canReadProgress = focused && isCurrent();
   const [analysisProgress, setAnalysisProgress] = useState<"checking" | "suggestions">("checking");
   const [analysis, setAnalysis] = useState<HistoricalAnalysisStatus>();
   const onAnalysisStatus = useCallback((status: HistoricalAnalysisStatus | null) => setAnalysis(status ?? undefined), []);
@@ -123,7 +126,7 @@ export function HistoricalImportBatchDetail({
   }, [tripId, tripName, localOnly, activeGeneration, generation]);
 
   useEffect(() => {
-    if (!tripId || !readResults || localOnly || activeGeneration !== generation) return;
+    if (!tripId || !readResults || !canReadProgress || localOnly || activeGeneration !== generation) return;
     let active = true;
     const current = () =>
       active && currentRef.current() && generation === getAccountGeneration();
@@ -171,10 +174,11 @@ export function HistoricalImportBatchDetail({
     return () => {
       active = false;
     };
-  }, [model, revision, refreshedAnalysis, tripId, readResults, localOnly, activeGeneration, generation]);
+  }, [model, revision, refreshedAnalysis, tripId, readResults, canReadProgress, localOnly, activeGeneration, generation]);
 
   const items = (readback?.items ?? []).filter(({ action }) => !!action);
   const observations = Object.values(readback?.observations ?? {});
+  const representativeStates = readback?.verificationRepresentatives?.map((id) => readback.observations?.[id]) ?? observations;
   const addedIds = new Set(items.map(({ itemId }) => itemId));
   const rejected = (readback?.operations ?? []).filter(({ command, receipt }) =>
     command?.target.kind === "ITEM" && receipt?.outcome === "REJECTED" && !addedIds.has(command.target.id),
@@ -192,12 +196,14 @@ export function HistoricalImportBatchDetail({
   const applying = observations.includes("PENDING") || observations.includes("ITEM_VERIFIED_RELATION_PENDING") ||
     items.some(({ state }) => state === "saving" || state === "association");
   const allVerified = items.length > 0 && request === "loaded" &&
-    observations.length > 0 && observations.every((outcome) => outcome === "VERIFIED") &&
+    representativeStates.length > 0 && representativeStates.every((outcome) => outcome === "VERIFIED") &&
     !reviewCount && !applying && !uncertain && !notAdded;
   const canReview = request === "loaded" && reviewCount > 0 && !!onReview;
+  const canConfirm = request === "loaded" && !!readback?.planned?.needsConfirmation &&
+    !uncertain && !applying && !!onReview;
   const reviewCandidates = (readback?.reviewCandidates ?? []).filter(({ candidateId }) => !rejectedCandidates.has(candidateId));
   const awaitingConfirmation = readback?.state === "REVIEW_READY" &&
-    !allVerified && !canReview && !applying && recognized !== 0 && !notAdded;
+    !allVerified && !canReview && !canConfirm && !applying && recognized !== 0 && !notAdded;
   const canCheck = !!tripId && !localOnly && !checking &&
     (request === "failed" || uncertain || awaitingConfirmation || readback?.state === "NEEDS_ACTION");
   const explicitFailure = !!(notAdded || activity.counts.failed);
@@ -207,6 +213,7 @@ export function HistoricalImportBatchDetail({
   else if (uncertain) state = "uncertain";
   else if (allVerified) state = "complete";
   else if (canReview) state = "review";
+  else if (canConfirm) state = "confirmation";
   else if (applying) state = "applying";
   else if ((analysis?.state ?? readback?.state) === "PROCESSING") state = "analyzing";
   else if (recognized === 0 && readback?.state === "REVIEW_READY") state = "empty";
@@ -226,6 +233,7 @@ export function HistoricalImportBatchDetail({
     : status.state === "partial" ? "capture.importStatus.partialHint"
     : state === "complete" ? "capture.importStatus.completeHint"
     : state === "review" ? "capture.importStatus.reviewHint"
+    : state === "confirmation" ? "capture.admission.confirmationHint"
     : state === "applying" ? "capture.importStatus.hasPending"
     : state === "analyzing" ? "capture.activityHint.analyzing"
     : state === "empty" ? "capture.importStatus.emptyHint"
@@ -238,7 +246,12 @@ export function HistoricalImportBatchDetail({
   };
   const primary = checking ? null
     : retryIntake ? { label: t("capture.progress.retryIntake"), press: retryIntake }
-    : canReview && !uncertain ? { label: t("capture.results.reviewPlans"), press: () => onReview?.(model.batch.jobId) }
+    : (canReview || canConfirm) && !uncertain ? {
+      label: t(canReview ? "capture.results.reviewPlans" : "capture.importStatus.reviewBeforeAdding"),
+      press: () => {
+        if (focused && currentRef.current() && generation === getAccountGeneration()) onReview?.(model.batch.jobId);
+      },
+    }
     : analysisMounted && analysisAction ? {
       label: t(analysisAction.kind === "analyze" ? "capture.ai.process" : "capture.importStatus.check"),
       press: analysisAction.onPress,

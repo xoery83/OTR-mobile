@@ -398,9 +398,9 @@ export async function localItemImportOriginals(
       }
       const hasSuggestions = execution.candidates.length > 0;
       if (hasSuggestions) onSuggestions?.();
-      const retainedResults = import("./universalV3Activity").then(
-        ({ readRetainedUniversalV3Results }) =>
-          readRetainedUniversalV3Results(model, execution.candidates),
+      const activity = import("./universalV3Activity");
+      const retainedResults = activity.then(({ readRetainedUniversalV3Results }) =>
+        readRetainedUniversalV3Results(model, execution.candidates),
       );
       const reviewInputs = hasSuggestions
         ? Promise.all([
@@ -425,28 +425,45 @@ export async function localItemImportOriginals(
             })
             .catch(() => null)
         : null;
-      const retained = await retainedResults;
-      let planned: { abstained: number; needsReview: number } | undefined;
+      const initialReadback = await retainedResults;
+      let retained = initialReadback;
+      let verificationRepresentatives: string[] | undefined;
+      let planned: { abstained: number; needsReview: number; needsConfirmation: boolean } | undefined;
       let reviewCandidates: typeof execution.candidates = [];
-      if (retained && execution.candidates.some(
-        ({ candidateId }) => retained.observations[candidateId] === "UNCONFIRMED",
+      if (initialReadback && execution.candidates.some(
+        ({ candidateId }) => initialReadback.observations[candidateId] === "UNCONFIRMED",
       )) {
         try {
           const inputs = await reviewInputs;
           if (inputs) {
-            const rows = inputs.planUniversalV3Batch({
+            const plan = inputs.planUniversalV3Batch({
               model,
               candidates: execution.candidates,
               itemIdentity: inputs.submission?.version === 2 ? "CANDIDATE" : undefined,
-              snapshot: retained.snapshot,
+              snapshot: initialReadback.snapshot,
               capabilities: inputs.capabilities,
-            }).filter(({ members }) => members.every(
-              (id) => retained.observations[id] === "UNCONFIRMED",
+            });
+            const rows = plan.filter(({ members }) => members.every(
+              (id) => initialReadback.observations[id] === "UNCONFIRMED",
             ));
+            if (submission?.confirmed && plan.some(({ members }) => members.length > 1)) {
+              const active = plan.filter(({ disposition }) => disposition !== "ABSTAIN");
+              const representatives = new Map(active.map(({ candidate }) => [candidate.candidateId, candidate]));
+              const verified = await (await activity).readRetainedUniversalV3Results(
+                model, execution.candidates.map((candidate) => representatives.get(candidate.candidateId) ?? candidate),
+              );
+              if (verified) {
+                retained = verified;
+                verificationRepresentatives = [...representatives.keys()];
+              }
+            }
             reviewCandidates = rows.filter(({ disposition }) => disposition === "REVIEW").map(({ candidate }) => candidate);
             planned = {
               abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
               needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
+              needsConfirmation: (await activity).pendingUniversalV3ConfirmationGroups(
+                rows, initialReadback.observations, inputs.submission,
+              ).length > 0,
             };
           }
         } catch {
@@ -466,6 +483,7 @@ export async function localItemImportOriginals(
         items: retained?.results ?? [],
         planned,
         observations: retained?.observations,
+        verificationRepresentatives,
         taskId: execution.taskId,
         operations: retained?.operations,
       };

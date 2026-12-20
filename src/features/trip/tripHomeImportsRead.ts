@@ -28,26 +28,35 @@ async function readActivityProgress(job: CaptureJobReadModel, generation: number
   const cached = retainedImportActivity(job, generation);
   if (!cached) return undefined;
   const { candidates } = cached;
-  const { saveOutcomeUnknown: previouslyUnknown, ...progress } = cached.progress;
+  const {
+    saveOutcomeUnknown: previouslyUnknown, confirmationPending: wasPendingConfirmation,
+    confirmationCandidateGroups = [], verificationRepresentatives, ...progress
+  } = cached.progress;
   if (!previouslyUnknown && progress.state !== "attention" && progress.state !== "confirmation")
     return progress;
-  if (!candidates.length || (!previouslyUnknown && !progress.reviewableCount))
+  if (!candidates.length || (!previouslyUnknown && !progress.reviewableCount && !wasPendingConfirmation))
     return previouslyUnknown ? cached.progress : { ...progress, state: "checking" as const };
   const retained = await readRetainedUniversalV3Results(job, candidates).catch(() => null);
   if (!retained) return previouslyUnknown ? cached.progress : { ...progress, state: "checking" as const };
   const { operations, observations, snapshot } = retained;
   const states = candidates.map(({ candidateId }) => observations[candidateId]);
+  const representativeStates = verificationRepresentatives?.map((id) => observations[id]) ?? states;
   const facts = projectV3ActivityFacts(snapshot, operations, observations);
-  const reviewable = states.filter(state => state === "REVIEW_REQUIRED" ||
+  const reviewable = representativeStates.filter(state => state === "REVIEW_REQUIRED" ||
     state === "ITEM_VERIFIED_RELATION_REVIEW" || (!previouslyUnknown && state === "UNCONFIRMED")).length;
   const saveOutcomeUnknown = states.includes("OUTCOME_UNKNOWN");
-  if (reviewable && !saveOutcomeUnknown)
-    return { ...progress, ...facts, ...(previouslyUnknown && { state: "attention" as const }),
-      reviewableCount: previouslyUnknown ? reviewable : Math.min(reviewable, progress.reviewableCount ?? 0) };
-  const state = states.every(value => value === "VERIFIED") ? "complete"
-    : saveOutcomeUnknown ? "uncertain"
+  const submission = wasPendingConfirmation ? await readImportSubmission(job).catch(() => null) : null;
+  const confirmationPending = !!submission?.confirmBeforeSave && !submission.confirmed &&
+    confirmationCandidateGroups.some((group) => group.every((id) => observations[id] === "UNCONFIRMED")) &&
+    !states.some((state) => state === "PENDING" || state === "ITEM_VERIFIED_RELATION_PENDING");
+  const reviewableCount = previouslyUnknown ? reviewable : Math.min(reviewable, progress.reviewableCount ?? 0);
+  if ((reviewableCount || confirmationPending) && !saveOutcomeUnknown)
+    return { ...progress, ...facts, state: reviewableCount ? "attention" : "confirmation",
+      reviewableCount, confirmationPending };
+  const state = saveOutcomeUnknown ? "uncertain"
     : states.includes("ITEM_VERIFIED_RELATION_PENDING") ? "association"
-    : states.includes("PENDING") ? "applying" : "checking";
+    : states.includes("PENDING") ? "applying"
+    : representativeStates.length && representativeStates.every(value => value === "VERIFIED") ? "complete" : "checking";
   return { ...progress, ...facts, state, reviewableCount: 0,
     ...(saveOutcomeUnknown && { saveOutcomeUnknown: true }) };
 }

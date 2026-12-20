@@ -1,3 +1,11 @@
+## Import confirmation after reopening — Nelson N26-D027
+
+An original import awaiting explicit DEV confirmation stays ready to add in
+Import Activity, the Trip Home widget, and Import Details. Details opens the
+existing scoped review sheet for the original job, where adding requires the
+existing explicit confirmation. Exception review and unknown outcomes retain
+their own states. No Backend or schema change.
+
 ## Import Details original rejection — Nelson N26-D026
 
 Import Details reads the recorded reason for a rejected original and displays
