@@ -393,6 +393,9 @@ export function HistoricalImportBatchDetail({
                 } : undefined}
               />
               {captureId ? originalPreview?.(captureId) : null}
+              {input.state === "FAILED" && input.failureCode ? (
+                <UiText style={styles.meta}>{t(`capture.failure.${input.failureCode}`)}</UiText>
+              ) : null}
               {recoverInput && activity.recoveryInputIds.includes(input.id) ? (
                 <UiButton variant="text" label={t(input.contentSha256 ? "capture.recoverPinned"
                   : input.acquisitionSource === "photos" ? "capture.continueMissingPhoto" : "capture.continueMissing")}

@@ -1,3 +1,9 @@
+## Import Details original rejection — Nelson N26-D026
+
+Import Details reads the recorded reason for a rejected original and displays
+the same localized explanation as Import Progress. The failed input retains
+its original recovery action.
+
 ## Import local intake status — Nelson N26-D024
 
 Import progress marks a settled intake with rejected originals as Needs
