@@ -1,9 +1,10 @@
-import { router, useLocalSearchParams, useRootNavigationState } from "expo-router";
+import { router, useLocalSearchParams, useNavigation, useRootNavigationState } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
+import { DocumentsRootRouteKey } from "@/features/documents/documentFileInfoReadback";
 import DocumentDetailScreen from "@/features/documents/DocumentDetailScreen";
 import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -19,14 +20,18 @@ export default function DocumentsSheetDetail() {
     origin?: string;
     tripId?: string;
   }>();
-  const route = useRoute();
-  const root = useRootNavigationState();
+  const { key } = useRoute();
+  const documentsKey = useContext(DocumentsRootRouteKey);
+  const navigation = useNavigation();
+  const rootNavigation = useNavigation("/");
+  const observedRoot = useRootNavigationState();
+  const root = rootNavigation.getState() ?? observedRoot;
   const foreground = root?.routes[root.index];
   const source = root?.routes[root.index - 1];
-  const stack = source?.state;
-  const sourcePage = stack?.routes[stack.index ?? stack.routes.length - 1];
-  const fileInfoKey = foreground?.name === "document-file-info" && source?.name === "documents" &&
-    sourcePage?.key === route.key ? foreground.key : undefined;
+  const stack = navigation.getState();
+  const sourcePage = stack?.routes[stack.index];
+  const fileInfoKey = foreground?.name === "document-file-info" && documentsKey &&
+    source?.key === documentsKey && sourcePage?.key === key ? foreground.key : undefined;
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
   return (
     <SheetRoutePanel title={t("documents.documentTitle")} onBack={() => {

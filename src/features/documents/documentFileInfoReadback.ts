@@ -1,6 +1,7 @@
 import { createContext } from "react";
 
 export const DocumentFileInfoRootKey = createContext<string | undefined>(undefined);
+export const DocumentsRootRouteKey = createContext<string | undefined>(undefined);
 
 const qualified = new Map<string, string>();
 const listeners = new Set<() => void>();
