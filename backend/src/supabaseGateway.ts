@@ -6934,6 +6934,8 @@ async function readHouseholdPages(
 
 export async function readLedgerHouseholds(service: SupabaseClient, tripId: string, ids?: string[]) {
   if (ids?.length === 0) return { data: [], error: null };
+  // Bootstrap fences the full snapshot. A standalone delta also needs to see one revision across all pages.
+  const initialSequence = ids ? await latestLedgerSequence(service, tripId) : null;
   const [households, memberships] = await Promise.all([
     readHouseholdPages((start, end) => {
       const query = service.from("households").select("id, name, display_order, updated_at")
@@ -6949,6 +6951,8 @@ export async function readLedgerHouseholds(service: SupabaseClient, tripId: stri
   ]);
   const error = households.error ?? memberships.error;
   if (error) return { data: null, error };
+  if (initialSequence !== null && await latestLedgerSequence(service, tripId) !== initialSequence)
+    throw new BackendError(400, "INVALID_CURSOR", "Household changes require a fresh Ledger snapshot.");
   const householdIds = new Set((households.data ?? []).map(({ id }) => String(id)));
   if (memberships.data?.some(({ household_id }) => !householdIds.has(String(household_id))))
     throw new Error("Household membership changed during read.");

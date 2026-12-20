@@ -64,8 +64,10 @@ describe("Journey bootstrap pagination", () => {
       ],
     };
     const requested: Record<string, number[]> = { households: [], household_members: [] };
+    let moveDuringRead = false;
+    let sequenceReads = 0;
     const service = {
-      from(table: keyof typeof rows) {
+      from(table: keyof typeof rows | "ledger_changes") {
         return {
           select() { return this; },
           eq(field: string, id: string) {
@@ -78,7 +80,17 @@ describe("Journey bootstrap pagination", () => {
             return this;
           },
           order() { return this; },
+          limit(count: number) {
+            expect(table).toBe("ledger_changes");
+            expect(count).toBe(1);
+            sequenceReads += 1;
+            return Promise.resolve({
+              data: [{ sequence: moveDuringRead && sequenceReads % 2 === 0 ? 5 : 4 }],
+              error: null,
+            });
+          },
           range(offset: number, end: number) {
+            if (table === "ledger_changes") throw new Error("Unexpected range call.");
             expect(end).toBe(offset + 499);
             requested[table].push(offset);
             return Promise.resolve({ data: rows[table].slice(offset, offset + 1), error: null });
@@ -90,5 +102,8 @@ describe("Journey bootstrap pagination", () => {
     expect(requested).toEqual({ households: [0, 1, 2], household_members: [0, 1, 2, 3] });
     expect(result.data?.map((household) => household.memberShares?.map(({ shareUnits }) => shareUnits)))
       .toEqual([[1000, 500], [750]]);
+    moveDuringRead = true;
+    await expect(readLedgerHouseholds(service, "trip", ["first", "second"]))
+      .rejects.toMatchObject({ code: "INVALID_CURSOR" });
   });
 });
