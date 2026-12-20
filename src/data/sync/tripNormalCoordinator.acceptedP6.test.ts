@@ -16,6 +16,7 @@ const f = vi.hoisted(() => ({
   refresh: vi.fn(),
   apply: vi.fn(),
   recordCoreDispatch: vi.fn(),
+  retainedReceipt: vi.fn(),
   accepted: vi.fn(),
   first: vi.fn(),
   trip: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
     acceptedSnapshot: f.accepted,
     refresh: f.refresh,
     recordCoreDispatch: f.recordCoreDispatch,
+    retainedReceipt: f.retainedReceipt,
     applyReceipt: async (...args: unknown[]) => {
       f.apply(...args);
       f.state = "APPLIED";
@@ -156,6 +158,36 @@ it("fresh own P6 uses normal capabilities, original operation and authorized Acc
   expect(f.refresh).toHaveBeenCalledOnce();
   expect(await f.choose!(tripId, itemId, "P6")).toBe(true);
 });
+it.each(["confirmed", "unknown", "same-base", "changed-base", "dependent", "missing-receipt"])(
+  "admits only an independent fresh Item edit after a verified earlier conflict (%s)",
+  async (variant) => {
+    f.accepted.mockResolvedValue(snapshot("P1"));
+    f.receipt.mockResolvedValue({
+      projection: "FULL",
+      domainReceiptId: operationId,
+      receipt: { outcome: "APPLIED" },
+    });
+    await run();
+    const earlier = {
+      ...f.command,
+      operationId: "10000000-0000-4000-8000-000000000009",
+      baseVector: [{ kind: "ITEM", id: itemId, revision: variant === "same-base" ? 3 : 2 }],
+    };
+    f.pendingRows = [
+      { command: earlier, state: variant === "unknown" ? "IN_FLIGHT" : "CONFLICT" },
+      {
+        command: f.command,
+        state: "BLOCKED",
+        dependency_operation_id: variant === "dependent" ? earlier.operationId : null,
+      },
+    ];
+    if (variant === "changed-base") f.accepted.mockResolvedValue(snapshot("P1", accountId, 4));
+    f.retainedReceipt.mockResolvedValue(variant === "missing-receipt"
+      ? null : { outcome: "CONFLICT", errorCode: "REVISION_CONFLICT" });
+
+    expect(await f.ready!(tripId, f.command)).toBe(variant === "confirmed");
+  },
+);
 it.each([
   "removed",
   "hidden",
