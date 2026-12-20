@@ -39,12 +39,13 @@ export default function DocumentsSheetDetail() {
   }, [documentsKey, key, navigation, rootNavigation]);
   const fileInfoKey = useSyncExternalStore(subscribeToRoot, readFileInfoKey, readFileInfoKey);
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
+  const validOrigin = origin === "CAPTURE" || (origin === "CORE" && Boolean(tripId));
   return (
     <SheetRoutePanel title={t("documents.documentTitle")} onBack={() => {
       if (!isExitPending() && router.canGoBack()) router.back();
     }} ownsScroll>
-      {documentId && origin === "CAPTURE" && !tripId && originGeneration === String(generation) ? (
-        <DocumentDetailScreen key={JSON.stringify([generation, documentId])} hosted={{ fileInfoKey }} />
+      {documentsKey && documentId && validOrigin && originGeneration === String(generation) ? (
+        <DocumentDetailScreen key={JSON.stringify([generation, tripId, origin, documentId])} hosted={{ fileInfoKey }} />
       ) : (
         <UiText style={{ padding: visual.space.page }} accessibilityRole="alert">{t("documents.denied")}</UiText>
       )}

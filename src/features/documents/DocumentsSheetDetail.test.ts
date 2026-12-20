@@ -8,13 +8,14 @@ const state = vi.hoisted(() => ({
   originGeneration: "4",
   presentedChild: "detail",
   precedingRoot: "documents-root",
+  documentsKey: "documents-root" as string | undefined,
   subscribe: vi.fn(),
 }));
 
 vi.mock("react", async (load) => ({
   ...(await load<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
-  useContext: () => "documents-root",
+  useContext: () => state.documentsKey,
   useSyncExternalStore: (subscribe: (notify: () => void) => void, read: () => unknown) => {
     subscribe(() => {});
     return read();
@@ -42,7 +43,7 @@ vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 beforeEach(() => {
   Object.assign(state, {
     origin: "CAPTURE", tripId: "", originGeneration: "4",
-    presentedChild: "detail", precedingRoot: "documents-root",
+    presentedChild: "detail", precedingRoot: "documents-root", documentsKey: "documents-root",
   });
 });
 
@@ -59,8 +60,16 @@ it("recognizes only File Information over this Documents root and current child"
 });
 
 it.each([
-  { origin: "CORE" }, { tripId: "trip" }, { originGeneration: "3" },
-])("rejects parameters outside the Personal Inbox route: %j", (invalid) => {
+  { origin: "CORE" }, { origin: "UNKNOWN", tripId: "trip" },
+  { origin: "CORE", tripId: "trip", originGeneration: "3" }, { documentsKey: undefined },
+])("rejects details without a valid source, scope, or invocation: %j", (invalid) => {
   Object.assign(state, invalid);
   expect(DocumentsSheetDetail().props.children.type).not.toBe(DocumentDetailScreen);
+});
+
+it.each(["CORE", "CAPTURE"])("keeps a scoped Trip PDF from %s in the Documents stack", (origin) => {
+  Object.assign(state, { origin, tripId: "trip" });
+  const detail = DocumentsSheetDetail().props.children;
+  expect(detail.type).toBe(DocumentDetailScreen);
+  expect(detail.props.hosted.fileInfoKey).toBe("info");
 });
