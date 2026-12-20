@@ -16,6 +16,8 @@ const runtime = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
   inputs: new Map<string, (text: string) => void>(),
   clipboardGet: vi.fn(),
+  pickAiFormOriginal: vi.fn(),
+  previewAiFormOriginal: vi.fn(),
   requestFormAdvice: vi.fn(),
   requestMeteredFormAdvice: vi.fn(),
 }));
@@ -88,6 +90,10 @@ vi.mock("./ItineraryEntryRow", () => ({
   },
 }));
 vi.mock("@/ui/forms", () => ({
+  UiFormRow: ({ label, onPress }: { label: string; onPress: () => void }) => {
+    runtime.actions.set(label, onPress);
+    return createElement("button", null, label);
+  },
   UiTextInput: ({
     accessibilityLabel,
     onChangeText,
@@ -104,6 +110,11 @@ vi.mock("@/data/operations/aiFormTransport", () => ({
 }));
 vi.mock("@/data/operations/meteredFormAdvice", () => ({
   requestMeteredFormAdvice: runtime.requestMeteredFormAdvice,
+}));
+vi.mock("@/native/aiFormMaterial", () => ({
+  aiFormFileMaterials: () => [],
+  pickAiFormOriginal: runtime.pickAiFormOriginal,
+  previewAiFormOriginal: runtime.previewAiFormOriginal,
 }));
 
 const advisory = (...titles: string[]) => ({
@@ -125,6 +136,7 @@ const fixture = (
   flight?: { flightNumber: string; departureDate: string },
   initialFields: {
     title: string; location: string; transportType?: string; departureLocation?: string;
+    rentalDetails?: { supplier: string };
   } = { title: "My stay", location: "" },
   dedicatedFlightImport = false,
   hosted = false,
@@ -162,7 +174,8 @@ const fixture = (
     runtime.inputs.clear();
     const action = AiFormAction<typeof fields>({
       tripId: "trip",
-      family: flight || dedicatedFlightImport || editFlight ? "P2" : "transportType" in fields ? "P5" : "P3",
+      family: flight || dedicatedFlightImport || editFlight ? "P2"
+        : fields.rentalDetails ? "P4" : "transportType" in fields ? "P5" : "P3",
       flight,
       dedicatedFlightImport,
       presenting,
@@ -213,6 +226,8 @@ beforeEach(() => {
   runtime.effectDeps = [];
   runtime.requestFormAdvice.mockReset();
   runtime.requestMeteredFormAdvice.mockReset();
+  runtime.pickAiFormOriginal.mockReset();
+  runtime.previewAiFormOriginal.mockReset();
 });
 
 it("starts only on click, fills blanks and presents one conflict decision with undo", async () => {
@@ -319,6 +334,52 @@ it("fills the already open form and closes the booking sheet after successful ex
   expect(manualForm).not.toContain("<h1>Import booking details</h1>");
   expect(manualForm).toContain("Undo filled values");
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
+});
+
+it("keeps the original and evidence-only observations in the rental draft after intake closes", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, {
+    title: "", location: "", rentalDetails: { supplier: "" },
+  });
+  const original = { title: "Rental confirmation.png", mediaType: "image/png", bytes: new Uint8Array([1]) };
+  runtime.pickAiFormOriginal.mockResolvedValueOnce(original);
+  press("Photos");
+  await settle();
+  editor.render();
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce({
+    state: "REVIEW_READY",
+    advice: {
+      coverage: "PARTIAL",
+      objects: [{
+        ref: "rental",
+        fields: { title: "Rental confirmation" },
+        uncertainFields: [],
+        sourceIds: ["file"],
+        observations: [{
+          label: "Security hold",
+          value: "NZD 500.00 refundable authorization",
+          sourceIds: ["file"],
+        }],
+      }],
+      sources: [{ id: "file", label: original.title }],
+    },
+  });
+  press("Extract booking details");
+  await vi.waitFor(() => expect(editor.fields().title).toBe("Rental confirmation"));
+  const form = editor.render();
+  expect(form).not.toContain("<h1>Import booking details</h1>");
+  expect(form).toContain("NZD 500.00 refundable authorization");
+  expect(editor.fields()).toEqual({ title: "Rental confirmation", location: "", rentalDetails: { supplier: "" } });
+  let finishPreview!: () => void;
+  runtime.previewAiFormOriginal.mockImplementationOnce(() => new Promise<void>((resolve) => {
+    finishPreview = resolve;
+  }));
+  press(original.title);
+  await vi.waitFor(() => expect(runtime.previewAiFormOriginal).toHaveBeenCalledOnce());
+  expect(runtime.previewAiFormOriginal.mock.calls[0][0]).toBe(original);
+  expect(runtime.previewAiFormOriginal.mock.calls[0][1]()).toBe(true);
+  expect(editor.showImport(false)).not.toContain(original.title);
+  expect(runtime.previewAiFormOriginal.mock.calls[0][1]()).toBe(false);
+  finishPreview();
 });
 
 it("keeps multiple Flight Search matches as references after a single click", async () => {

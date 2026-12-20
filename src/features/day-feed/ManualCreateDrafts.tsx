@@ -30,6 +30,7 @@ type EditorProps = {
   tripStartDate: string | null;
   tripEndDate: string | null;
   embedded: boolean;
+  draftVisible?: boolean;
   draftSlot?: ManualDraftSlot;
   draftFooter?: ReactNode;
   onClose(): void;
@@ -260,6 +261,7 @@ export function ManualCreateDrafts({
                   ...props,
                   initialDate: slot.suggestion ? null : props.initialDate,
                   embedded: true,
+                  draftVisible: id === selected && !saving,
                   onSaved: ignoreSaved,
                   draftSlot: slot,
                   draftFooter: id === selected ? (
