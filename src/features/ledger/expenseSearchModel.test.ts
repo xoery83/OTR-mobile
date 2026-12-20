@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerReportListItem } from "@/data/repositories/ledgerReportingRepository";
-import { expenseSearchAmounts, expenseSearchView } from "./expenseSearchModel";
+import { expenseSearchAmounts, expenseSearchView, settlementExpenseSearchParams } from "./expenseSearchModel";
 
 const row = {
   originalMinor: 20000,
@@ -31,6 +31,22 @@ describe("Expense Search route and amounts", () => {
       type: "group",
       memberId: "a",
       paidMemberId: "b",
+    });
+  });
+
+  it("keeps the selected settlement share separate from the viewing member", () => {
+    const historicalShares = settlementExpenseSearchParams("owner", "removed-member", true);
+    expect(expenseSearchView(historicalShares)).toEqual({
+      type: "person", memberId: "removed-member",
+    });
+    expect(historicalShares).toMatchObject({
+      memberId: "owner", selectedMemberId: "removed-member", shareOnly: "1",
+    });
+    expect(expenseSearchView(settlementExpenseSearchParams("owner", "owner", true))).toEqual({
+      type: "mine", memberId: "owner",
+    });
+    expect(settlementExpenseSearchParams("owner", "someone-else", false)).toEqual({
+      memberId: "someone-else", paidMemberId: "someone-else", authoritative: "1",
     });
   });
 
