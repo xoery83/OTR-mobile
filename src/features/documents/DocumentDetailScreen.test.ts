@@ -256,7 +256,10 @@ it("keeps the qualified Personal Inbox Detail in its owning sheet without anothe
 
 it("retains an inert hosted Detail only once its root File Information proves the same original scope", () => {
   const hosted = { fileInfoKey: "hosted-file-info" };
-  expect(DocumentDetailScreen({ hosted }).props.style).toContainEqual({ display: "none" });
+  const waiting = DocumentDetailScreen({ hosted: {} }).props;
+  expect(waiting.style).toContainEqual({ display: "none" });
+  expect(waiting.children[1].type).toBe(ImportDocumentsPanel);
+  expect(waiting.children[1].props.isCurrent()).toBe(false);
   const release = publishQualifiedFileInfo("hosted-file-info", scope("test-pdf"));
   try {
     const covered = DocumentDetailScreen({ hosted }).props;

@@ -214,7 +214,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
           headerBackVisible: true,
         }}
       /> : null}
-      {!(focused || (fileInfoKey && loadedScope)) ? null : entry?.origin === "CORE" && tripId ? (
+      {!(focused || (loadedScope && (fileInfoKey || isHosted))) ? null : entry?.origin === "CORE" && tripId ? (
         <CoreDocumentDetail
           key={`${generation}:${tripId}:${id}:${params.jobId ?? ""}`}
           entry={entry}
