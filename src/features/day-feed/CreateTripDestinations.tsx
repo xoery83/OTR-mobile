@@ -1,7 +1,7 @@
 import { createUuid } from "@/domain/localId";
 import { createTripNameQuery } from "@/data/places/createTripNameQuery";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useNetworkState } from "expo-network";
 import { readCommittedLocalPrincipal } from "@/data/auth/authRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
@@ -81,6 +81,10 @@ export function CreateTripDestinations({
     : "";
   const tags = useRef<ScrollView>(null);
   const tagPositions = useRef(new Map<string, number>());
+  const orderState = useRef({ items, disabled, choosing });
+  useLayoutEffect(() => {
+    orderState.current = { items, disabled, choosing };
+  }, [items, disabled, choosing]);
   useEffect(() => {
     currentQuery.current = searchText;
   }, [searchText]);
@@ -205,6 +209,34 @@ export function CreateTripDestinations({
       }
     }
   };
+  const offerMoveFirst = (item: TripDestinationDraftSelection) => {
+    if (!current() || disabled || choosing) return;
+    const label = t("tripForm.moveDestinationFirst", { name: item.text });
+    const moveFirst = () => {
+      const latest = orderState.current;
+      if (!current() || latest.disabled || latest.choosing) return;
+      const index = latest.items.findIndex((value) => value.localId === item.localId);
+      if (index < 1) return;
+      onChange([
+        latest.items[index],
+        ...removeTripDestination(latest.items, item.localId),
+      ]);
+      tags.current?.scrollTo({ x: 0, animated: true });
+    };
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: [t("common.cancel"), label], cancelButtonIndex: 0 },
+        (index) => {
+          if (index === 1) moveFirst();
+        },
+      );
+    } else {
+      Alert.alert(item.text, undefined, [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: label, onPress: moveFirst },
+      ]);
+    }
+  };
   return (
     <View style={styles.section}>
       <UiText style={styles.caption}>
@@ -219,7 +251,7 @@ export function CreateTripDestinations({
           contentContainerStyle={styles.tags}
           onContentSizeChange={() => tags.current?.scrollToEnd({ animated: true })}
         >
-          {items.map((item) => (
+          {items.map((item, index) => (
             <View
               key={item.localId}
               style={styles.tagTarget}
@@ -227,9 +259,25 @@ export function CreateTripDestinations({
                 tagPositions.current.set(item.localId, event.nativeEvent.layout.x)
               }
             >
-              <View style={styles.tag}>
-                <UiText style={styles.tagText}>{item.text}</UiText>
-              </View>
+              {tripId && index > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("tripForm.destinationOrderAction", {
+                    name: item.text,
+                  })}
+                  disabled={disabled || choosing}
+                  onPress={() => offerMoveFirst(item)}
+                  style={styles.orderTarget}
+                >
+                  <View style={[styles.tag, styles.orderTag]}>
+                    <UiText style={styles.tagText}>{item.text}</UiText>
+                  </View>
+                </Pressable>
+              ) : (
+                <View style={styles.tag}>
+                  <UiText style={styles.tagText}>{item.text}</UiText>
+                </View>
+              )}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("createTripV2.removeDestination", {
@@ -330,6 +378,12 @@ const createStyles = (colors: UiColors) =>
       paddingRight: 30,
     },
     tagText: { ...visual.type.feedTag, color: colors.accent },
+    orderTarget: {
+      minWidth: 88,
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    orderTag: { paddingRight: 45 },
     remove: {
       position: "absolute",
       right: 0,
