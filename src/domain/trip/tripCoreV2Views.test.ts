@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
   coreDefaults,
   corePlaceSchema,
-  itinerary_transport_servicesSchema,
 } from "./tripCoreV2";
 import {
   applyCoreCommand,
@@ -176,11 +175,6 @@ describe("Core2 supplemental read and deterministic Day, synthetic accepted fact
     const ids: string[] = [];
     for (const date of ["2026-12-16", "2026-12-19"]) {
       const service = {
-        ...Object.fromEntries(
-          Object.keys(itinerary_transport_servicesSchema.shape)
-            .filter((k) => !["trip_id", "event_id"].includes(k))
-            .map((k) => [k, null]),
-        ),
         service_key: "water.main",
         transport_subtype: "WATER_TAXI",
         attribution: "UNSPECIFIED",
@@ -190,6 +184,7 @@ describe("Core2 supplemental read and deterministic Day, synthetic accepted fact
         operator_literal: "Water Taxi",
         service_number: "1",
         service_literal: "Water Taxi 1",
+        codeshare_operating_key: null,
       };
       const next = create(graph, "P5", date, undefined, {
         endpoints: {
