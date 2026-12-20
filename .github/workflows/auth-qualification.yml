@@ -111,6 +111,7 @@ on:
       - "mcp/server.ts"
       - "src/domain/trip/tripCoreV2Mutation.ts"
       - "src/domain/trip/tripCoreV2Views.ts"
+      - "src/domain/trip/tripCoreV2Views.test.ts"
       - "backend/src/tripCoreV2Collection.ts"
       - "backend/src/tripCoreV2PgRead*.ts"
       - "backend/src/tripCoreV2Http.ts"
@@ -386,9 +387,11 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- \
             mcp/read.ts mcp/read.test.ts mcp/server.ts mcp/package.json mcp/package-lock.json \
             src/domain/trip/tripCoreV2.ts src/domain/trip/tripCoreV2Mutation.ts src/domain/trip/tripCoreV2Views.ts \
+            src/domain/trip/tripCoreV2Views.test.ts \
             backend/src/app.ts backend/src/tripCoreV2Collection.ts backend/src/tripCoreV2Http.ts; then
             exit 0
           fi
+          npm test -- src/domain/trip/tripCoreV2Views.test.ts
           npm exec vitest -- run --config mcp/vitest.config.mts --configLoader runner mcp/read.test.ts
       - name: Joined roster name qualification
         run: |
