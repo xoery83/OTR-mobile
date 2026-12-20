@@ -25,6 +25,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiFormRow, UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
+import { rentalAuthorizationImageReferenceLabel, rentalAuthorizationReferenceKey } from "@/data/api/universalV3Contracts";
 import {
   makePastedOriginal,
   planFormPopulation,
@@ -44,6 +45,16 @@ function priorValues<T extends object>(fields: T, patch: Partial<T>): Partial<T>
   ) as Partial<T>;
 }
 
+function referenceText({ label, value }: { label: string; value: string }) {
+  const referenceLabel = label === rentalAuthorizationReferenceKey ? t("aiForm.rentalAuthorization")
+    : label === rentalAuthorizationImageReferenceLabel ? t("aiForm.rentalAuthorizationImage")
+    : label;
+  return t("aiForm.observation", {
+    label: referenceLabel,
+    value,
+  });
+}
+
 export function AiDraftReferences({
   suggestion,
   rentalCreate = false,
@@ -54,9 +65,7 @@ export function AiDraftReferences({
   useUiLocale();
   const object = suggestion?.object;
   if (!object) return null;
-  const observations = object.observations.map(({ label, value }) =>
-    t("aiForm.observation", { label, value }),
-  );
+  const observations = object.observations.map(referenceText);
   const uncertain = Object.entries(object.fields).flatMap(([path, value]) =>
     typeof value === "string"
       ? object.uncertainFields.includes(path)
@@ -575,8 +584,8 @@ function AiFormDraftAction<T extends object>({
                   </UiText>
                 ) : null,
               )}
-              {object.observations.map(({ label, value }, i) => (
-                <UiText key={i}>{t("aiForm.observation", { label, value })}</UiText>
+              {object.observations.map((observation, i) => (
+                <UiText key={i}>{referenceText(observation)}</UiText>
               ))}
               {object.quotes?.map(({ field, sourceId, text }, quoteIndex) => (
                 <UiText key={`${field}:${sourceId}:${quoteIndex}`}>{text}</UiText>

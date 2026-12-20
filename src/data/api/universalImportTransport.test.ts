@@ -602,7 +602,7 @@ it.each([true, false])("reads a fresh bound Form before staging, Trip access=%s"
     const execute = vi.fn();
     const fetcher = vi.fn((url: string, init?: RequestInit) =>
       universalV3IntakeBoundary(new Request(url, init), account, scopeAllows, intake, {
-        ordinary: true, accountMetered: true, structuredIntake: true,
+        ordinary: true, accountMetered: true, structuredIntake: true, rentalEvidenceIntake: false,
         acceptsIntake: () => true,
         formAvailable: async () => allowed,
         start: execute,

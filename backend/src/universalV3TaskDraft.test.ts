@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
-import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import { rentalAuthorizationReferenceKey, universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { captureAccountRequestContext } from "../../src/data/auth/accountRequestContext";
 import { createIntelligenceContinuationRepository } from "../../src/data/repositories/intelligenceContinuationRepository";
 import { createIntelligenceWakeQueue } from "../../src/data/sync/syncOperationRepository";
@@ -17,13 +17,15 @@ import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["completed", "unknown", "structured completion"] as const)(
+it.each(["completed", "unknown", "structured completion", "rental evidence completion"] as const)(
   "binds mixed materials to one existing Wake and does not resend when %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-task-"));
     const sql = new DatabaseSync(join(root, "tasks.db"));
     try {
-      const structured = outcome === "structured completion";
+      const rentalEvidence = outcome === "rental evidence completion";
+      const structured = rentalEvidence || outcome === "structured completion";
+      const authorization = "NZD 500.00 refundable authorization";
       const db = initializeUniversalTaskDatabase(sql);
       const intake = createUniversalV3Intake(db, join(root, "spool"));
       const scope = {
@@ -32,7 +34,7 @@ it.each(["completed", "unknown", "structured completion"] as const)(
         analysisId: randomUUID(),
       };
       const originals = [
-        { mediaType: "text/plain", data: Buffer.from("Train arrival at 15:30") },
+        { mediaType: "text/plain", data: Buffer.from(rentalEvidence ? `Rental confirmation\n${authorization}` : "Train arrival at 15:30") },
         { mediaType: "application/pdf", data: Buffer.from("%PDF-synthetic") },
         {
           mediaType: "image/png",
@@ -46,7 +48,10 @@ it.each(["completed", "unknown", "structured completion"] as const)(
       const manifest = universalV3Manifest.parse({
         version: "otr.import.local-first/1",
         tripId: scope.tripId,
-        mode: "UNIVERSAL",
+        ...(rentalEvidence ? {
+          mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P4",
+          form: { family: "P4", formId: randomUUID(), draftSha256: "a".repeat(64), binding: { mode: "CREATE" } },
+        } : { mode: "UNIVERSAL" }),
         files: originals.map(({ mediaType, data }) => ({
           fileId: randomUUID(),
           documentId: randomUUID(),
@@ -55,7 +60,8 @@ it.each(["completed", "unknown", "structured completion"] as const)(
           sha256: sha(data),
         })),
       });
-      await intake.start(scope, manifest);
+      await intake.start(scope, manifest, undefined, false, rentalEvidence);
+      if (rentalEvidence) await intake.start(scope, manifest, undefined, true, false);
       for (const [i, file] of manifest.files.entries()) {
         const request = new Request("http://localhost", {
           method: "PUT",
@@ -65,7 +71,10 @@ it.each(["completed", "unknown", "structured completion"] as const)(
           },
           body: new Uint8Array(originals[i].data),
         });
-        expect(await intake.receive(scope, file.fileId, request)).toBe(204);
+        expect(await intake.receive(scope, file.fileId, request, (form) => {
+          expect(form).toEqual(manifest.form);
+          return true;
+        })).toBe(204);
       }
       const retained = await intake.load(scope);
       if (!retained) throw Error("FIXTURE_INTAKE_MISSING");
@@ -90,7 +99,7 @@ it.each(["completed", "unknown", "structured completion"] as const)(
       expect(materials[1].bytes.toString()).toBe(pdfText);
       const draft = await buildUniversalV3TaskDraft(
         scope,
-        manifest,
+        retained.manifest,
         materials,
         {
           integrationId: "fixture",
@@ -110,7 +119,7 @@ it.each(["completed", "unknown", "structured completion"] as const)(
         retained.acceptedAt,
         structured ? retained.acceptedAt : undefined,
       );
-      expect(draft.task.schema_version).toBe(structured ? 2 : 1);
+      expect(draft.task.schema_version).toBe(rentalEvidence ? 3 : structured ? 2 : 1);
       expect(draft.task.run_id).toBeNull();
       if (!draft.binding) throw Error("FIXTURE_BINDING_MISSING");
       expect(draft.binding.request.input.sha256).toBe(sha(draft.marker));
@@ -158,7 +167,12 @@ it.each(["completed", "unknown", "structured completion"] as const)(
         textFact("destination.local_date", "2026-12-14", "2026-12-14", 1),
         { path: "destination.place_label", value: "Wellington", evidence: { ...imageCitation, quote: "Wellington" } },
       ];
-      const content = structured ? {
+      const content = rentalEvidence ? {
+        items: [{ token: "rental", kind: "P4", subtype: "RENTAL_CAR",
+          fields: [textFact("title", "Rental confirmation", "Rental confirmation", 0)],
+          references: [textFact(rentalAuthorizationReferenceKey, authorization, authorization, 0)] }],
+        bookings: [], tickets: [],
+      } : structured ? {
         items: [{ token: "train", kind: "P5", subtype: "TRAIN", fields: [
           ...trainFields,
           { path: "platform", value: "4", evidence: { ...imageCitation, quote: "4", x: 1 } },
@@ -200,6 +214,7 @@ it.each(["completed", "unknown", "structured completion"] as const)(
             ),
           });
         }
+        if (rentalEvidence) expect(request.messages[0].content).toContain(rentalAuthorizationReferenceKey);
         if (outcome === "unknown")
           throw Error("fixture transport disconnected after send");
         return {
@@ -243,7 +258,7 @@ it.each(["completed", "unknown", "structured completion"] as const)(
           context,
           repository,
           wake: actualWake,
-          manifest,
+          manifest: retained.manifest,
           draft,
           provider: {
             custody: {
@@ -284,7 +299,17 @@ it.each(["completed", "unknown", "structured completion"] as const)(
         (await repository.snapshot(context, draft.task.task_id)).task.work_disposition,
       ).toBe("PUBLISHED");
       const publication = JSON.parse(retainPublication.mock.calls[0][1].toString());
-      if (structured) {
+      if (rentalEvidence) {
+        const documentId = manifest.files[0].documentId;
+        expect(publication.candidates).toEqual([{
+          candidateId: expect.any(String), kind: "P4", subtype: "RENTAL_CAR", documentIds: [documentId],
+          fields: { title: "Rental confirmation",
+            [rentalAuthorizationReferenceKey]: JSON.stringify({ documentId, quote: authorization, sourceKind: "TEXT" }) },
+        }]);
+        expect(publication.structured.items[0].fields).toEqual({ title: "Rental confirmation" });
+        expect(publication.structured.bookings).toEqual([]);
+        expect(publication.providerReceipt.outcome).toBe("SETTLED");
+      } else if (structured) {
         const fields = { "destination.local_time": "15:30", "destination.local_date": "2026-12-14",
           "destination.place_label": "Wellington" };
         const documentIds = manifest.files.slice(0, 3).map(({ documentId }) => documentId);

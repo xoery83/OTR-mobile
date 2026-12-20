@@ -118,6 +118,16 @@ export const universalV3Candidate = z.strictObject({
   documentIds: z.array(z.uuid()).min(1).max(5),
 });
 
+// Carry draft-only evidence in the existing scalar map. Older clients ignore
+// this key and continue reading the same candidate shape.
+export const rentalAuthorizationReferenceKey = "reference.rental.security_authorization";
+export const rentalAuthorizationImageReferenceLabel = "reference.rental.security_authorization.image";
+export const rentalAuthorizationReference = z.strictObject({
+  documentId: z.uuid(),
+  quote: z.string().trim().min(1).max(320),
+  sourceKind: z.enum(["TEXT", "IMAGE"]),
+});
+
 export const universalV3TaskBindingQuery = "bindTask";
 export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
   z.strictObject({

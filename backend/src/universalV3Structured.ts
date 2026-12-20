@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { imageDimensions, subtypes } from "../frozen-workbench/scripts/import-workbench/llm-first";
-import type { UniversalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import {
+  rentalAuthorizationReference,
+  rentalAuthorizationReferenceKey,
+  type UniversalV3Manifest,
+} from "../../src/data/api/universalV3Contracts";
 import { civilDate } from "../../src/domain/intelligence/flightEnrichmentContracts";
 import { localCalendarDate, nextCalendarDate } from "../../src/domain/trip/dayReadModel";
 import type { UniversalProvider } from "./universalImport";
@@ -38,6 +42,13 @@ export const universalV3StructuredSchema = z.strictObject({
   bookings: z.array(related).max(32),
   tickets: z.array(related).max(32),
 });
+const rentalReferences = z.array(fact.extend({
+  path: z.literal(rentalAuthorizationReferenceKey),
+  value: z.string().trim().min(1).max(320),
+})).max(4);
+export const universalV3RentalEvidenceSchema = universalV3StructuredSchema.extend({
+  items: z.array(itemSchema.extend({ references: rentalReferences.optional() })).max(32),
+});
 const resultEnvelope = z.strictObject({
   items: z.array(z.unknown()).max(32),
   bookings: z.array(z.unknown()).max(32),
@@ -45,6 +56,7 @@ const resultEnvelope = z.strictObject({
 });
 const rawFields = z.array(z.unknown()).max(24);
 const resultItem = itemSchema.extend({ fields: rawFields });
+const resultEvidenceItem = resultItem.extend({ references: z.array(z.unknown()).max(4).optional() });
 const resultRelated = related.extend({ fields: rawFields });
 
 function supportedEntries<T>(entries: unknown[], schema: z.ZodType<T>) {
@@ -65,6 +77,11 @@ export const universalV3StructuredInstruction = [
   universalV3FieldPrompt,
 ].join("\n");
 
+export const universalV3RentalEvidenceInstruction = [
+  universalV3StructuredInstruction,
+  "For P4 rental form assistance, an explicitly stated rental security hold or refundable authorization may be included in the item's references array. Use path reference.rental.security_authorization and copy the literal source wording as both value and evidence.quote. For TEXT quote the complete nonempty source line including the wording identifying the hold and any amount. For IMAGE cite the complete visible wording and its region for the user to verify against the original. A total, amount paid, charge, refund payment, waived authorization or estimate is not such a reference. Do not put a security hold into a Booking, payment or amount field. Omit the reference when the source is unclear.",
+].join("\n");
+
 export type UniversalV3Reference = {
   localDate: string;
   timeZone: string;
@@ -83,6 +100,8 @@ const canonicalClock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const numericClock = /^(\d{1,2}):(\d{2})(?:[\p{Zs}\t]*([ap])\.?m\.?)?$/iu;
 const clockWithPartialMarker = /^\d{1,2}:\d{2}(?:[\p{Zs}\t]*([ap]))?$/iu;
 const fullMarker = /^[ap]\.?m(?![\p{Script=Latin}\p{N}])/iu;
+const rentalAuthorizationWording = /\b(?:security hold|(?:refundable|refundable security) (?:authori[sz]ation|deposit)|pre[-\s]?authori[sz]ation)\b|预授权|預授權|可退押金|返金可能なデポジット|事前承認/iu;
+const deniedRentalAuthorization = /\b(?:no|not any|without|waived|none|n\/a|not (?:taken|required|applied|placed|held|applicable|refundable)|non[-\s]?refundable|estimat(?:e|ed|es)|approx(?:imate(?:ly)?)?)\b|不(?:可退|予退还|收取|需要)|无需|無需|没有|沒有|未收取|返金不可|不要|预计|預計|估计|估計|概算|見積/iu;
 const markerEnd = /^\.?m(?![\p{Script=Latin}\p{N}])/iu;
 
 function quotedClockText(quote: string) {
@@ -204,19 +223,26 @@ export function projectUniversalV3Structured(
   sources: Parameters<UniversalProvider["interpret"]>[0]["sources"],
   calendar?: UniversalV3Calendar,
   relativeIntentReference?: UniversalV3Reference,
+  includeRentalEvidence = false,
 ) {
   const envelope = resultEnvelope.parse(output);
   const parsed = {
-    items: supportedEntries(envelope.items, resultItem),
+    items: supportedEntries(envelope.items, includeRentalEvidence ? resultEvidenceItem : resultItem),
     bookings: supportedEntries(envelope.bookings, resultRelated),
     tickets: supportedEntries(envelope.tickets, resultRelated),
   };
-  const verify = (entries: unknown[], owner: Parameters<typeof validateUniversalV3Field>[0], subtype?: string) => {
+  const verify = (entries: unknown[], owner: Parameters<typeof validateUniversalV3Field>[0], subtype?: string, references = false) => {
     const facts = supportedEntries(entries, fact);
     return facts.filter((fact) => {
       const { evidence, path } = fact;
-      const format = universalV3FieldKind(owner, path);
-      if (!format || !validateUniversalV3Field(owner, path, fact.value, subtype) ||
+      const referenceText = references ? evidence.quote.normalize("NFKC") : "";
+      const format = references ? "text" : universalV3FieldKind(owner, path);
+      const valid = references
+        ? path === rentalAuthorizationReferenceKey && typeof fact.value === "string" && !fact.dateBasis &&
+          !/[\r\n\f]/.test(referenceText) && rentalAuthorizationWording.test(referenceText) &&
+          !deniedRentalAuthorization.test(referenceText)
+        : validateUniversalV3Field(owner, path, fact.value, subtype);
+      if (!format || !valid ||
           facts.some((other) => other !== fact && other.path === path &&
             JSON.stringify(other.value) !== JSON.stringify(fact.value))) return false;
       const source = sources[evidence.input];
@@ -232,6 +258,11 @@ export function projectUniversalV3Structured(
         const pos = text.indexOf(evidence.quote);
         if (pos < 0 || pos !== text.lastIndexOf(evidence.quote)) return false;
         const end = pos + evidence.quote.length;
+        if (references) {
+          const left = text.slice(0, pos).split(/[\r\n\f]/).at(-1);
+          const right = text.slice(end).split(/[\r\n\f]/)[0];
+          if (left?.trim() || right.trim()) return false;
+        }
         if (format === "time" && cutsClockMarker(evidence.quote, text, end)) return false;
         const next = text.slice(end, end + 2);
         // A complete Latin meridiem can end immediately before text in another script.
@@ -265,10 +296,20 @@ export function projectUniversalV3Structured(
     if ((manifest.family && item.kind !== manifest.family) || !subtypes[item.kind].includes(item.subtype) ||
         parsed.items.some((other) => other !== item && other.token === item.token)) return [];
     const evidence = rejectConflictingAliases(verify(item.fields, item.kind, item.subtype), item.kind);
-    if (!evidence.length) return [];
+    const references = includeRentalEvidence && manifest.purpose === "FORM_ASSIST" &&
+      item.kind === "P4" && "references" in item && Array.isArray(item.references)
+      ? verify(item.references, "P4", item.subtype, true)
+      : [];
+    if (!evidence.length && !references.length) return [];
+    const reference = references[0];
     return [{ token: item.token, kind: item.kind, subtype: item.subtype, evidence,
       fields: Object.fromEntries(evidence.map(({ path, value }) => [path, String(value)])),
-      documentIds: documentIds(evidence) }];
+      ...(reference && { rentalAuthorization: rentalAuthorizationReference.parse({
+        documentId: manifest.files[reference.evidence.input].documentId,
+        quote: reference.evidence.quote,
+        sourceKind: reference.evidence.kind,
+      }) }),
+      documentIds: documentIds([...evidence, ...(reference ? [reference] : [])]) }];
   });
   const tokens = new Set(items.map((item) => item.token));
   const associations = (entries: typeof parsed.bookings, owner: "BOOKING" | "TICKET", required: string[]) =>
@@ -285,4 +326,13 @@ export function projectUniversalV3Structured(
     tickets: associations(parsed.tickets, "TICKET", []).filter((item) =>
       item.evidence.some(({ path }) => path === "ticket.label" || path === "entitlement.label")),
   };
+}
+
+export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof projectUniversalV3Structured>) {
+  return result.items.map(({ kind, subtype, fields, documentIds, rentalAuthorization }) => ({
+    kind, subtype, documentIds,
+    fields: rentalAuthorization
+      ? { ...fields, [rentalAuthorizationReferenceKey]: JSON.stringify(rentalAuthorization) }
+      : fields,
+  }));
 }

@@ -252,7 +252,8 @@ export function createUniversalDeepSeekExecution(deps: {
             bytes,
             deps.priceSchedule,
             deps.allowMissingUsage,
-            deps.requestProfile === "local-first-structured",
+            deps.requestProfile === "local-first-structured" ||
+              deps.requestProfile === "local-first-rental-evidence",
           );
         await credential.assertCurrent();
         phase = "SETTLE";

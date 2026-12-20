@@ -66,5 +66,18 @@ The isolated PostgreSQL fixture exercises exact source splices, the seven
 definition hashes, late-drift rollback and metadata preservation. It does not
 replace target-specific authorization and metering checks.
 
+### Rental authorization evidence profile
+
+The optional `rentalEvidenceProfileSha256` billing pin selects profile 3 only
+for new P4 FORM_ASSIST intakes. Existing profile 1 and profile 2 selectors,
+work and receipts stay readable. Before selecting profile 3 in Shared DEV,
+apply the separate post-v2 candidate
+`backend/sql/dev-v3-rental-evidence-profile/candidate.sql` with all seven
+installed definition digests bound as `otr.maintenance.v3_rental_evidence_preimages`.
+Confirm function identifiers, owners, grants and settings stay unchanged and
+verify existing v1/v2 and new v3 metering and receipt readback. Removing the
+profile 3 pin stops new profile 3 intakes. Keep compatible Worker and SQL
+readers until all previously accepted profile 3 work and receipts are covered.
+
 - [DeepSeek JSON Output](https://api-docs.deepseek.com/guides/json_mode/)
 - [DeepSeek Function Calling](https://api-docs.deepseek.com/guides/tool_calls/)

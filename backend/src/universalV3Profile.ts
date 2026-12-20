@@ -7,7 +7,12 @@ import {
 import { persistenceDigest } from "./externalIntegrationPersistence";
 import { universalLocalFirstInstruction } from "./universalProviderRequest";
 import { universalV3OutputSchema } from "./universalV3Materials";
-import { universalV3StructuredInstruction, universalV3StructuredSchema } from "./universalV3Structured";
+import {
+  universalV3RentalEvidenceInstruction,
+  universalV3RentalEvidenceSchema,
+  universalV3StructuredInstruction,
+  universalV3StructuredSchema,
+} from "./universalV3Structured";
 
 export const universalV3Profile = Object.freeze({
   version: 1,
@@ -33,8 +38,22 @@ export const universalV3StructuredProfile = Object.freeze({
   output_schema_sha256: persistenceDigest(z.toJSONSchema(universalV3StructuredSchema)),
 });
 
-export function bindUniversalV3ModelTask(raw: ModelTaskRequest, structured = false) {
-  const profile = structured ? universalV3StructuredProfile : universalV3Profile;
+export const universalV3RentalEvidenceProfile = Object.freeze({
+  ...universalV3Profile,
+  boundary_version: "otr.import.local-first/3",
+  prompt_sha256: createHash("sha256").update(universalV3RentalEvidenceInstruction).digest("hex"),
+  output_schema_sha256: persistenceDigest(z.toJSONSchema(universalV3RentalEvidenceSchema)),
+});
+
+export function universalV3ProfileFor(schemaVersion: number) {
+  if (schemaVersion === 1) return universalV3Profile;
+  if (schemaVersion === 2) return universalV3StructuredProfile;
+  if (schemaVersion === 3) return universalV3RentalEvidenceProfile;
+  throw Error("UNIVERSAL_V3_MODEL_TASK_BINDING_INVALID");
+}
+
+export function bindUniversalV3ModelTask(raw: ModelTaskRequest, schemaVersion = 1) {
+  const profile = universalV3ProfileFor(schemaVersion);
   const request = modelTaskRequestSchema.parse(structuredClone(raw));
   const p = request.policy_snapshot;
   if (
@@ -42,7 +61,7 @@ export function bindUniversalV3ModelTask(raw: ModelTaskRequest, structured = fal
     request.consumer_version !== profile.consumer_version ||
     request.schema.id !== profile.execution_scope ||
     request.schema.dialect !== "OTR_TYPED_V1" ||
-    request.schema.version !== (structured ? 2 : 1) ||
+    request.schema.version !== schemaVersion ||
     request.schema.sha256 !== profile.output_schema_sha256 ||
     request.policy_sha256 !== persistenceDigest(p) ||
     p.privacy !== "REMOTE_ALLOWED" ||

@@ -11,7 +11,7 @@ import { universalInstruction, universalAdvisoryInstruction } from "./universalP
 import { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
 import { buildUniversalDeepSeekRequest, type UniversalRequestProfile, type UniversalStructuredContext } from "./universalProviderRequest";
 import { universalV3IntakePins, universalV3TaskId } from "./universalV3Intake";
-import { bindUniversalV3ModelTask, universalV3Profile, universalV3StructuredProfile } from "./universalV3Profile";
+import { bindUniversalV3ModelTask, universalV3Profile, universalV3ProfileFor } from "./universalV3Profile";
 import type { UniversalProvider } from "./universalImport";
 import { universalV3Reference } from "./universalV3Structured";
 
@@ -31,6 +31,7 @@ export async function buildUniversalV3TaskDraft(
   rawSelection: z.infer<typeof universalContinuousSelectionSchema> | undefined,
   acceptedAt: string,
   structuredAcceptedAt?: string,
+  schemaVersion = structuredAcceptedAt !== undefined ? manifest.interpretationProfile ?? 2 : 1,
 ) {
   const { accountId, analysisId } = scope;
   const { tripId } = manifest;
@@ -52,10 +53,13 @@ export async function buildUniversalV3TaskDraft(
     advisoryInstruction: universalAdvisoryInstruction,
     sources,
   };
-  const structured = structuredAcceptedAt !== undefined;
-  const profile = structured ? universalV3StructuredProfile : universalV3Profile;
-  const requestProfile: UniversalRequestProfile = structured ? "local-first-structured" : "local-first";
-  const structuredContext: UniversalStructuredContext | undefined = structured ? {
+  const profile = universalV3ProfileFor(schemaVersion);
+  if (schemaVersion > 1 && !structuredAcceptedAt) throw Error("UNIVERSAL_V3_MODEL_TASK_BINDING_INVALID");
+  if (schemaVersion === 3 && (manifest.purpose !== "FORM_ASSIST" || manifest.family !== "P4"))
+    throw Error("UNIVERSAL_V3_MODEL_TASK_BINDING_INVALID");
+  const requestProfile: UniversalRequestProfile = schemaVersion === 3 ? "local-first-rental-evidence"
+    : schemaVersion === 2 ? "local-first-structured" : "local-first";
+  const structuredContext: UniversalStructuredContext | undefined = structuredAcceptedAt ? {
     ...(manifest.family && { family: manifest.family }),
     ...(manifest.relativeDateInputId && { relativeDateInput: 0 }),
     ...(manifest.interpretationCalendar && { tripCalendar: manifest.interpretationCalendar }),
@@ -95,7 +99,7 @@ export async function buildUniversalV3TaskDraft(
     schema_id: profile.execution_scope,
     schema_dialect: "OTR_TYPED_V1",
     consumer_version: profile.consumer_version,
-    schema_version: structured ? 2 : 1,
+    schema_version: schemaVersion,
     schema_sha256: profile.output_schema_sha256,
     capability_requirements: ["EXTRACT"],
     policy_snapshot: policy,
@@ -166,7 +170,7 @@ export async function buildUniversalV3TaskDraft(
       },
       policy_snapshot: task.policy_snapshot,
       policy_sha256: task.policy_sha256,
-    }, structured);
+    }, schemaVersion);
   const policyAdmission = {
     version: 1,
     policy_sha256: task.policy_sha256,

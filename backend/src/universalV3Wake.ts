@@ -9,7 +9,7 @@ import type { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 import { createUniversalDeepSeekExecution } from "./universalDeepSeekProvider";
 import { universalBatchIdentity } from "./universalBatchSource";
 import { projectUniversalV3Candidates } from "./universalV3Materials";
-import { projectUniversalV3Structured } from "./universalV3Structured";
+import { projectUniversalV3Structured, publicUniversalV3StructuredCandidates } from "./universalV3Structured";
 
 type Draft = Awaited<ReturnType<typeof buildUniversalV3TaskDraft>>;
 type ProviderPorts = Parameters<typeof createUniversalDeepSeekExecution>[0];
@@ -118,11 +118,12 @@ export async function runUniversalV3Wake(input: {
   let candidates: Publication["candidates"];
   let structured: Publication["structured"];
   try {
-    if (draft.requestProfile === "local-first-structured")
+    if (draft.requestProfile === "local-first-structured" || draft.requestProfile === "local-first-rental-evidence")
       structured = projectUniversalV3Structured(settled.output, manifest, draft.providerInput.sources,
-        draft.structuredContext?.tripCalendar, draft.structuredContext?.reference);
+        draft.structuredContext?.tripCalendar, draft.structuredContext?.reference,
+        draft.requestProfile === "local-first-rental-evidence");
     const projected = structured
-      ? structured.items.map(({ kind, subtype, fields, documentIds }) => ({ kind, subtype, fields, documentIds }))
+      ? publicUniversalV3StructuredCandidates(structured)
       : projectUniversalV3Candidates(settled.output, manifest);
     candidates = projected.map(
       (candidate, index) => ({

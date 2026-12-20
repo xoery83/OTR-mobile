@@ -21,7 +21,7 @@ const calendarSchema = z.strictObject({ startDate: civilDate, endDate: civilDate
   .refine(({ startDate, endDate }) => startDate <= endDate);
 const storedManifest = universalV3Manifest.safeExtend({
   interpretationCalendar: calendarSchema.optional(),
-  interpretationProfile: z.literal(2).optional(),
+  interpretationProfile: z.union([z.literal(2), z.literal(3)]).optional(),
 });
 export type UniversalV3StoredManifest = z.infer<typeof storedManifest>;
 
@@ -251,12 +251,15 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
       input: UniversalV3Manifest,
       readCalendar?: (scope: Scope) => Promise<unknown>,
       useStructuredProfile = false,
+      useRentalEvidenceProfile = false,
     ) {
       const calendar = readCalendar && !(await row(scope)) &&
         calendarSchema.safeParse(await readCalendar(scope).catch(() => null));
+      const interpretationProfile = useRentalEvidenceProfile && input.purpose === "FORM_ASSIST" &&
+        input.family === "P4" ? 3 : useStructuredProfile ? 2 : undefined;
       const encoded = canonicalEventJson({ ...input,
         ...(calendar && calendar.success && { interpretationCalendar: calendar.data }),
-        ...(useStructuredProfile && { interpretationProfile: 2 }),
+        ...(interpretationProfile && { interpretationProfile }),
       } as Json);
       const sha = digest(encoded);
       let accepted: UniversalV3Manifest | undefined;
@@ -532,7 +535,8 @@ export async function universalV3IntakeBoundary(
   if (!parsed.success) return reply(400);
   if (parsed.data.form && !(await checkForm(parsed.data.form))) return reply(503);
   if (execution?.accountMetered && !parsed.data.form && !(await checkMeteredIntake())) return reply(503);
-  const accepted = await intake.start(scope, parsed.data, readCalendar, execution?.structuredIntake);
+  const accepted = await intake.start(scope, parsed.data, readCalendar,
+    execution?.structuredIntake, execution?.rentalEvidenceIntake);
   if (accepted && !accepted.missingFiles.length) await advance(Boolean(parsed.data.form));
   return accepted ? Response.json(accepted, { status: 202, headers }) : reply(409);
 }
