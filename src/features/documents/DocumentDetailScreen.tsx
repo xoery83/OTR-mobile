@@ -34,6 +34,7 @@ import { CoreDocumentDetail } from "./CoreDocumentDetail";
 import { ImportDocumentsPanel } from "./ImportDocumentsPanel";
 import {
   captureDocumentRow,
+  documentFormat,
   mergeDocumentRows,
   type DocumentListEntry,
 } from "./documentListPresentation";
@@ -133,8 +134,6 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
             tripId ? "TRIP" : "PERSONAL_INBOX",
             id,
           );
-          if (isHosted && (tripId || retained.declaredContentType !== "application/pdf"))
-            throw Error("DOCUMENT_ACCESS_CHANGED");
           document = {
             ...captureDocumentRow(retained, t("capture.ai.submittedText")),
             tripId: tripId || null,
@@ -157,7 +156,8 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
             }
           }
         }
-        if (!document) throw Error("DOCUMENT_ACCESS_CHANGED");
+        if (!document || (isHosted && documentFormat(document) !== "PDF"))
+          throw Error("DOCUMENT_ACCESS_CHANGED");
         if (current()) {
           setLoaded({ scope, accountId: context.accountId, entry: document });
         }
