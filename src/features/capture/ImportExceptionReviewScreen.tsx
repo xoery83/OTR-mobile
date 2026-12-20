@@ -363,6 +363,11 @@ export function ImportExceptionReviewContent({
   const resolved = rows.filter(
     (row) => row.disposition === "REVIEW" && statusFor(row) === "resolved",
   ).length;
+  const canAddPlans = !!owner && !intent?.confirmed && !!onAddPlans && rows.some((row) =>
+    statusFor(row) === "confirmation" ||
+    (row.decision && statuses[row.candidate.candidateId] === "UNCONFIRMED"),
+  );
+  const confirmationOnly = canAddPlans && !exceptions.length;
   const sourceFile = (id: string) =>
     model?.inputs.find(
       (file) =>
@@ -454,19 +459,16 @@ export function ImportExceptionReviewContent({
               {t("capture.review.addingPlans")}
             </UiText>
           ) : null}
-          {!intent?.confirmed && onAddPlans &&
-          rows.some((row) =>
-            statusFor(row) === "confirmation" ||
-            (row.decision && statuses[row.candidate.candidateId] === "UNCONFIRMED"),
-          ) ? (
+          {canAddPlans ? (
             <UiButton
               label={t("capture.admission.confirmBatch")}
               disabled={busy || adding}
-              onPress={() => void onAddPlans()}
+              onPress={() => void onAddPlans?.()}
             />
           ) : null}
         </View>
         <ScrollView
+          key={confirmationOnly ? "batch-confirmation" : "candidate-review"}
           style={styles.screen}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
