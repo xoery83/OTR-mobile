@@ -20,6 +20,12 @@ on:
       - "src/features/people/PersonRow.tsx"
       - "src/features/day-feed/hostedTripMembers*.ts"
       - "src/features/day-feed/TripMemberNameRoute.test.ts"
+      - "src/features/day-feed/CreateTripDestinations*"
+      - "src/features/day-feed/TripBasicEditor*"
+      - "src/features/day-feed/tripDestinationDraft.ts"
+      - "src/domain/trip/tripStructuredDestinationContract*"
+      - "src/data/places/tripDestinationSelection*"
+      - "src/data/sync/tripMetadataTransport*"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
       - "backend/src/tripPersonSelfNickname*.ts"
@@ -172,6 +178,18 @@ jobs:
       - run: npm ci --prefix mcp
       - run: npm run typecheck
       - run: npm run ui:guard
+      - name: Trip destination order qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            '.github/workflows/auth-qualification.yml' \
+            'src/features/day-feed/CreateTripDestinations*' 'src/features/day-feed/TripBasicEditor*' \
+            src/features/day-feed/tripDestinationDraft.ts 'src/domain/trip/tripStructuredDestinationContract*' \
+            'src/data/places/tripDestinationSelection*' 'src/data/sync/tripMetadataTransport*'; then
+            exit 0
+          fi
+          npm test -- src/features/day-feed/CreateTripDestinations.test.ts src/features/day-feed/TripBasicEditor.test.ts \
+            src/domain/trip/tripStructuredDestinationContract.test.ts \
+            src/data/places/tripDestinationSelection.test.ts src/data/sync/tripMetadataTransport.test.ts
       - name: MCP OAuth issuer candidate checks
         run: |
           if git diff --quiet HEAD^1 HEAD -- \
