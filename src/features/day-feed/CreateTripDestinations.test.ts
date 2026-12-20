@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CreateTripDestinations } from "./CreateTripDestinations";
+import { destinationInputs } from "./tripDestinationDraft";
 import type { TripDestinationDraftSelection } from "@/data/places/tripDestinationSelection";
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup(node: ReactNode): string;
@@ -11,6 +12,7 @@ const state = vi.hoisted(() => ({
   cursor: 0,
   nodes: [] as any[],
   views: [] as any[],
+  orderSheet: vi.fn(),
   scroll: vi.fn(),
   effects: [] as (() => void)[],
   generation: 1,
@@ -55,6 +57,8 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
+  ActionSheetIOS: { showActionSheetWithOptions: state.orderSheet },
+  Platform: { OS: "ios" },
   View: (p: any) => {
     state.views.push(p);
     return createElement("div", null, p.children);
@@ -145,6 +149,7 @@ const press = (label: string) =>
 beforeEach(() => {
   state.hooks = [];
   state.effects = [];
+  state.orderSheet.mockReset();
   state.generation = 1;
   state.scroll.mockReset();
   state.update.mockReset();
@@ -179,6 +184,49 @@ it("adds custom destinations explicitly, preserves selected order across name ch
   press("createTripV2.removeDestination:Nelson");
   expect(items.map((i) => i.text)).toEqual(["Tokyo"]);
   expect(dirty).toHaveBeenLastCalledWith(false);
+});
+it("moves an edited Trip destination to first without replacing any destination identity", () => {
+  const nelson = { localId: "nelson", text: "Nelson", source: "MANUAL" } as const;
+  const picton = { localId: "picton", text: "Picton", source: "MANUAL" } as const;
+  const blenheim = { localId: "blenheim", text: "Blenheim", source: "MANUAL" } as const;
+  items = [nelson, picton, blenheim];
+  render();
+  expect(state.nodes.some((node) => node.accessibilityLabel?.startsWith("tripForm.destinationOrderAction"))).toBe(false);
+
+  context = { tripId: "trip", editorId: "editor" };
+  render();
+  press("tripForm.destinationOrderAction:Blenheim");
+  expect(state.orderSheet).toHaveBeenCalledWith(
+    { options: ["common.cancel", "tripForm.moveDestinationFirst:Blenheim"], cancelButtonIndex: 0 },
+    expect.any(Function),
+  );
+  const respond = state.orderSheet.mock.lastCall?.[1];
+  expect(items).toEqual([nelson, picton, blenheim]);
+  respond(0);
+  expect(items).toEqual([nelson, picton, blenheim]);
+
+  press("tripForm.destinationOrderAction:Blenheim");
+  const newest = state.orderSheet.mock.lastCall?.[1];
+  const richmond = { localId: "richmond", text: "Richmond", source: "MANUAL" } as const;
+  items = [nelson, picton, blenheim, richmond];
+  render();
+  newest(1);
+
+  expect(items[0]).toBe(blenheim);
+  expect(items[1]).toBe(nelson);
+  expect(items[2]).toBe(picton);
+  expect(destinationInputs(items).map((item) => item.destinationId)).toEqual([
+    "blenheim", "nelson", "picton", "richmond",
+  ]);
+  expect(state.scroll).toHaveBeenCalledWith({ x: 0, animated: true });
+
+  render();
+  press("tripForm.destinationOrderAction:Nelson");
+  const stale = state.orderSheet.mock.lastCall?.[1];
+  const beforeSwitch = items;
+  state.generation = 2;
+  stale(1);
+  expect(items).toBe(beforeSwitch);
 });
 it("retains destination identities and pending query with only compact remove actions", () => {
   for (const value of ["Nelson", "Auckland", "Tokyo"]) {
