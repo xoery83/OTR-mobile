@@ -425,12 +425,13 @@ export async function localItemImportOriginals(
             })
             .catch(() => null)
         : null;
-      let retained = await retainedResults;
+      const original = await retainedResults;
+      let retained = original;
       let verificationRepresentatives: string[] | undefined;
       let planned: { abstained: number; needsReview: number; needsConfirmation: boolean } | undefined;
       let reviewCandidates: typeof execution.candidates = [];
-      if (retained && execution.candidates.some(
-        ({ candidateId }) => retained.observations[candidateId] === "UNCONFIRMED",
+      if (original && execution.candidates.some(
+        ({ candidateId }) => original.observations[candidateId] === "UNCONFIRMED",
       )) {
         try {
           const inputs = await reviewInputs;
@@ -439,10 +440,9 @@ export async function localItemImportOriginals(
               model,
               candidates: execution.candidates,
               itemIdentity: inputs.submission?.version === 2 ? "CANDIDATE" : undefined,
-              snapshot: retained.snapshot,
+              snapshot: original.snapshot,
               capabilities: inputs.capabilities,
             });
-            const original = retained;
             const rows = plan.filter(({ members }) => members.every(
               (id) => original.observations[id] === "UNCONFIRMED",
             ));
@@ -462,7 +462,7 @@ export async function localItemImportOriginals(
               abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
               needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
               needsConfirmation: (await activity).pendingUniversalV3ConfirmationGroups(
-                rows, retained.observations, inputs.submission,
+                rows, original.observations, inputs.submission,
               ).length > 0,
             };
           }
