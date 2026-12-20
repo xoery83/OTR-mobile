@@ -9,6 +9,7 @@ import { ExperienceBottomShell } from "./ExperienceBottomShell";
 import { subscribeTripHomeExpansion } from "./tripHomeExpansion";
 import { bottomBarVisible } from "./bottomBarVisibility";
 import type { UpdatesAction } from "@/features/updates/UpdatesActionContext";
+import type { LedgerExpenseTarget } from "@/features/ledger/LedgerExpenseTargetContext";
 
 // Always leave the native navigator in charge of the interactive back transition.
 export function TripSectionFrame({
@@ -17,12 +18,14 @@ export function TripSectionFrame({
   shell = true,
   expand = false,
   updatesAction,
+  ledgerExpenseTarget,
 }: {
   children: ReactNode;
   pathname?: string;
   shell?: boolean;
   expand?: boolean;
   updatesAction?: UpdatesAction | null;
+  ledgerExpenseTarget?: LedgerExpenseTarget | null;
 }) {
   const activePath = usePathname();
   const localParams = useLocalSearchParams<{ tripId?: string; view?: string }>();
@@ -70,6 +73,7 @@ export function TripSectionFrame({
               visible
               pathname={pathname}
               updatesAction={updatesAction}
+              ledgerExpenseTarget={ledgerExpenseTarget}
               routeParams={pathname === "/trip-home" || pathname === "/trip-day" ? localParams : undefined}
             />
           ) : null}

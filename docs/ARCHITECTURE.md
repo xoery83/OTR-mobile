@@ -57,7 +57,9 @@ detail and period search open after the Sheet returns to the original report.
 Ledger and Settlement share the same Journey selector. In QA the chooser uses
 the common Sheet and the existing eligible Journey sections. A successful read
 returns to the owning Ledger route. Failed or stale selections preserve the
-current Ledger context.
+current Ledger context. The Ledger Add Expense action belongs to the focused
+screen and uses its committed Journey projection for the actor check and the
+new draft. A retiring or unresolved projection cannot open a draft.
 
 Day insertion can open the shared manual itinerary chooser directly. The
 displayed date and suggested time come from the existing Day insertion

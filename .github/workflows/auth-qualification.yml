@@ -155,6 +155,10 @@ on:
       - "src/features/trip/TripHomeMembersWidget*"
       - "src/components/TripQuickAddMenu*"
       - "src/components/ExperienceBottomShell*"
+      - "src/components/TripSectionFrame.tsx"
+      - "app/expenses/_layout.tsx"
+      - "src/features/ledger/LedgerStage6*"
+      - "src/features/ledger/LedgerExpenseTargetContext.ts"
       - "src/features/ledger/ExpenseSharingSheet.tsx"
       - "src/features/ledger/expenseEntryPresentation*"
       - "src/features/day-feed/P4RentalEditor*"
@@ -402,12 +406,16 @@ jobs:
             src/data/api/ledgerReadContracts.ts src/data/db/migrations.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts \
             src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts \
             src/features/ledger/ExpenseSharingSheet.tsx src/features/ledger/LedgerExpenseEntryScreen.tsx \
-            src/features/ledger/ledgerCurrencyPickerRoute.test.ts 'src/features/ledger/expenseEntryPresentation*'; then
+            src/features/ledger/ledgerCurrencyPickerRoute.test.ts 'src/features/ledger/expenseEntryPresentation*' \
+            src/components/ExperienceBottomShell.tsx src/components/ExperienceBottomShell.test.ts src/components/TripSectionFrame.tsx \
+            app/expenses/_layout.tsx 'src/features/ledger/LedgerStage6*' src/features/ledger/LedgerExpenseTargetContext.ts; then
             exit 0
           fi
           npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
             src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts \
-            src/features/ledger/ledgerCurrencyPickerRoute.test.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts
+            src/features/ledger/ledgerCurrencyPickerRoute.test.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts \
+            src/components/ExperienceBottomShell.test.ts src/components/tripShellNavigation.test.ts \
+            src/features/ledger/LedgerStage6Context.test.ts src/features/ledger/LedgerJourneyPickerRoute.test.ts
           if ! git diff --quiet HEAD^1 HEAD -- src/data/db/migrations.ts src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts; then
             npm test -- src/data/auth/guestLocalWorkspace.test.ts
           fi

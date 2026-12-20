@@ -1,3 +1,10 @@
+## Ledger Add Expense journey — Nelson N26-D023
+
+The Ledger bottom Add Expense uses the focused screen's committed Journey.
+It releases the target when the screen or account changes, and verifies the
+same target after the existing authorization read. Expense storage, commands
+and Shared DEV contracts are unchanged.
+
 ## Ledger household share readback — Nelson N26-D022
 
 Ledger bootstrap and household changes page canonical member shares alongside
