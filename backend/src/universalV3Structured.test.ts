@@ -9,7 +9,7 @@ import { verifySourcePdfV2LinuxBytes } from "./sourcePdfV2LinuxVerifier";
 import { projectUniversalV3Structured, publicUniversalV3StructuredCandidates, universalV3Reference } from "./universalV3Structured";
 import { universalV3Profile, universalV3RentalEvidenceProfile } from "./universalV3Profile";
 
-const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const text = Buffer.from("Museum visit\n9:05 p.m.\n9:05 pm\n2026-02-29\n2026-12-04\ntomorrow\nAir South\nABC321\nNZD 12.34\nAdmission\n");
 const image = Buffer.alloc(24);
 Buffer.from("89504e470d0a1a0a", "hex").copy(image);
