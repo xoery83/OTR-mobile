@@ -1,3 +1,10 @@
+## Import local intake status — Nelson N26-D024
+
+Import progress marks a settled intake with rejected originals as Needs
+attention. The existing per-file message identifies the rejection. An intake
+with pending inputs continues to show active progress, and accepted originals
+retain their owning custody.
+
 ## Ledger Add Expense journey — Nelson N26-D023
 
 The Ledger bottom Add Expense uses the focused screen's committed Journey.

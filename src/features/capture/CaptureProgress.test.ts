@@ -121,6 +121,45 @@ it("keeps native scrolling when an old paging option is set", () => {
   expect(state.scrollProps.onScroll).toBeTypeOf("function");
   expect(state.scrollProps.onContentSizeChange).toBeTypeOf("function");
 });
+it("shows a settled local intake rejection instead of an active receive step", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const f = fixture();
+  const request = f.request(1);
+  const input = request.inputs[0];
+  Object.assign(input, {
+    kind: "FILE",
+    acquisitionSource: "files",
+    declaredContentType: "application/pdf",
+    originalFilename: "oversize.pdf",
+  });
+  const { LocalCaptureError } = await import("@/domain/capture/localCapture");
+  await f.submissions.submit(request, new Map([[input.id, async () => {
+    throw new LocalCaptureError("PAYLOAD_TOO_LARGE");
+  }]]));
+  const model = await f.submissions.reopen(request.jobId);
+  expect(model.intakeSettled).toBe(true);
+  expect(model.counts).toEqual({ selected: 1, accepted: 0, failed: 1, pending: 0 });
+
+  const html = renderToStaticMarkup(createElement(CaptureProgress, {
+    model,
+    accountId: model.batch.accountId,
+    busy: false,
+    reading: false,
+    error: false,
+    canRetry: false,
+    onRetry: vi.fn(),
+    onRecover: vi.fn(),
+    onOpenJob: vi.fn(),
+    onActivity: vi.fn(),
+    onNewImport: vi.fn(),
+    isCurrent: () => true,
+  }));
+
+  expect(html).toContain(t("capture.steps.paused"));
+  expect(html).toContain(t("capture.failure.PAYLOAD_TOO_LARGE"));
+  expect(html).not.toContain(t("capture.steps.current"));
+  expect(state.universalViews).toHaveLength(0);
+});
 it("retains C3 validation history behind the processing-details disclosure", async () => {
   state.detailsOpen = true;
   const f = fixture();
