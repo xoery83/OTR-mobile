@@ -1,4 +1,4 @@
-import { isDevSyncTransport } from "@/data/operations/transportMode";
+import { isDevSyncTransport } from "@/config/transportMode";
 import { hasCaptureFileLease, pickLeasedCaptureFiles } from "./captureFileLease";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
