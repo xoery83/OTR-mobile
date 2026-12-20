@@ -148,6 +148,9 @@ on:
       - "src/features/capture/CaptureConnections.tsx"
       - "src/features/capture/CaptureComposer.test.ts"
       - "src/features/capture/HistoricalImportBatchDetail*"
+      - "app/documents/detail.tsx"
+      - "src/features/documents/DocumentsScreen.tsx"
+      - "src/features/documents/DocumentDetailScreen*"
       - "src/features/capture/importStatusPresentation.tsx"
       - "src/features/trip/TripHomeImportsWidget*"
       - "src/features/trip/tripHomeImportsRead*.ts"
@@ -454,6 +457,15 @@ jobs:
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts \
             src/features/trip/tripHomeImportsRead.test.ts src/data/operations/universalV3Activity.test.ts
+      - name: Personal Inbox hosted document detail
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- app/documents/detail.tsx src/features/documents/DocumentsScreen.tsx \
+            'src/features/documents/DocumentDetailScreen*'; then
+            exit 0
+          fi
+          npm test -- src/features/documents/DocumentDetailScreen.test.ts \
+            src/features/documents/ImportDocumentsPanel.test.ts src/data/repositories/importDocumentsRepository.test.ts \
+            src/native/importOriginalPreview.test.ts src/data/auth/accountRequestContext.test.ts
       - name: Import progress after Review
         run: |
           if git diff --quiet HEAD^1 HEAD -- 'app/(tabs)/capture.tsx' src/features/capture/CaptureContent.tsx \

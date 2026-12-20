@@ -1,3 +1,10 @@
+## Personal Inbox PDF details — Nelson N26-D025
+
+Opening a retained Personal Inbox PDF stays inside Documents. The detail checks
+account generation and reads the same scoped original. File Information keeps
+the originating detail visible and inert after it independently verifies the
+same original. Existing export and other document routes keep their actions.
+
 ## Import confirmation after reopening — Nelson N26-D027
 
 An original import awaiting explicit DEV confirmation stays ready to add in

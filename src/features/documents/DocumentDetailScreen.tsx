@@ -39,10 +39,10 @@ import {
 } from "./documentListPresentation";
 
 // Native stack owns Back; only stable identities cross routes, never private snapshots.
-export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey, hosted = false }: {
+export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey, hosted }: {
   informationOnly?: boolean;
   fileInfoRootKey?: string;
-  hosted?: boolean;
+  hosted?: { fileInfoKey?: string };
 } = {}) {
   useUiLocale();
   const colors = useUiTheme();
@@ -73,10 +73,10 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
     getAccountGeneration,
   );
   const focused = useIsFocused();
+  const isHosted = hosted !== undefined;
   // Focus can change before the navigation-state subscription sees the new root.
-  const fileInfoKey = focused
-    ? observedFileInfoKey
-    : fileInfoCoveringDetail(navigation.getState());
+  const fileInfoKey = hosted ? hosted.fileInfoKey
+    : focused ? observedFileInfoKey : fileInfoCoveringDetail(navigation.getState());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -133,6 +133,8 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
             tripId ? "TRIP" : "PERSONAL_INBOX",
             id,
           );
+          if (isHosted && (tripId || retained.declaredContentType !== "application/pdf"))
+            throw Error("DOCUMENT_ACCESS_CHANGED");
           document = {
             ...captureDocumentRow(retained, t("capture.ai.submittedText")),
             tripId: tripId || null,
@@ -168,7 +170,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
       return () => {
         alive = false;
       };
-    }, [generation, id, tripId, params.origin, params.captureId, scope]),
+    }, [generation, id, tripId, params.origin, params.captureId, scope, isHosted]),
   );
   const loadedScope = loaded?.scope === scope && generation === getAccountGeneration() ? loaded : null;
   const entry = loadedScope?.entry;

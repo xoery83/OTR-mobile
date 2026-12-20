@@ -1,4 +1,5 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useRootNavigationState } from "expo-router";
+import { useRoute } from "expo-router/react-navigation";
 import { useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
@@ -12,17 +13,27 @@ import { visual } from "@/ui/visual";
 export default function DocumentsSheetDetail() {
   useUiLocale();
   const { isExitPending } = useSheetMotion();
-  const { documentId, originGeneration } = useLocalSearchParams<{
+  const { documentId, originGeneration, origin, tripId } = useLocalSearchParams<{
     documentId?: string;
     originGeneration?: string;
+    origin?: string;
+    tripId?: string;
   }>();
+  const route = useRoute();
+  const root = useRootNavigationState();
+  const foreground = root?.routes[root.index];
+  const source = root?.routes[root.index - 1];
+  const stack = source?.state;
+  const sourcePage = stack?.routes[stack.index ?? stack.routes.length - 1];
+  const fileInfoKey = foreground?.name === "document-file-info" && source?.name === "documents" &&
+    sourcePage?.key === route.key ? foreground.key : undefined;
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
   return (
     <SheetRoutePanel title={t("documents.documentTitle")} onBack={() => {
       if (!isExitPending() && router.canGoBack()) router.back();
     }} ownsScroll>
-      {documentId && originGeneration === String(generation) ? (
-        <DocumentDetailScreen key={JSON.stringify([generation, documentId])} hosted />
+      {documentId && origin === "CAPTURE" && !tripId && originGeneration === String(generation) ? (
+        <DocumentDetailScreen key={JSON.stringify([generation, documentId])} hosted={{ fileInfoKey }} />
       ) : (
         <UiText style={{ padding: visual.space.page }} accessibilityRole="alert">{t("documents.denied")}</UiText>
       )}
