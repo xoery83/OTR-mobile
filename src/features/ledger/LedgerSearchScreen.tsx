@@ -96,6 +96,7 @@ export function LedgerSearchScreen() {
     selectedMemberId?: string;
     shareOnly?: string;
     paidMemberId?: string;
+    paidBySelf?: string;
     scope?: ReportingScope;
     category?: string;
     categories?: string;
@@ -643,9 +644,10 @@ export function LedgerSearchScreen() {
                 <Text maxFontSizeMultiplier={2} style={styles.origin}>
                   {paidMemberId
                     ? t("search.paidByName", {
-                        name:
-                          options.members.find((item) => item.id === paidMemberId)
-                            ?.label ?? t("search.selectedTraveller"),
+                        name: params.paidBySelf === "1"
+                          ? t("common.me")
+                          : options.members.find((item) => item.id === paidMemberId)
+                              ?.label.trim() || t("search.selectedTraveller"),
                       })
                     : searchView.type === "person"
                       ? t("search.memberSpending", {

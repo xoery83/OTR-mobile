@@ -48,6 +48,9 @@ describe("Expense Search route and amounts", () => {
     expect(settlementExpenseSearchParams("owner", "someone-else", false)).toEqual({
       memberId: "someone-else", paidMemberId: "someone-else", authoritative: "1",
     });
+    expect(settlementExpenseSearchParams("owner", "owner", false)).toEqual({
+      memberId: "owner", paidMemberId: "owner", authoritative: "1", paidBySelf: "1",
+    });
   });
 
   it("shows a person's share and Group's total in Journey currency", () => {
