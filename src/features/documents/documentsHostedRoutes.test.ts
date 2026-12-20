@@ -8,6 +8,7 @@ import DocumentsTripPickerRoute from "../../../app/documents-trip-picker";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { openDocumentSearchFilters, releaseDocumentSearchFilters } from "./documentSearchFilterInvocation";
 import { openDocumentsTripPicker, releaseDocumentsTripPicker } from "./documentsTripPicker";
+import { DocumentsRootRouteKey } from "./documentFileInfoReadback";
 
 const qa = vi.hoisted(() => ({
   close: vi.fn<(action: () => void) => void>(),
@@ -31,6 +32,9 @@ vi.mock("react", async (original) => ({
 vi.mock("expo-router", () => ({
   router: { back: qa.back },
   useLocalSearchParams: () => ({ invocation: qa.invocation }),
+}));
+vi.mock("expo-router/react-navigation", () => ({
+  useRoute: () => ({ key: "documents-root" }),
 }));
 vi.mock("react-native", () => ({ StyleSheet: { create: (value: unknown) => value }, View: "View" }));
 vi.mock("@/components/SheetHost", () => ({
@@ -70,9 +74,11 @@ afterEach(() => {
 });
 
 it("hosts the Documents directory in the immersive sheet and closes through the host", () => {
-  expect(DocumentsLayout()).toMatchObject({
-    type: "SheetRouteLayout",
-    props: { immersive: true },
+  const layout = DocumentsLayout();
+  expect(layout.type).toBe(DocumentsRootRouteKey.Provider);
+  expect(layout.props.value).toBe("documents-root");
+  expect(layout.props.children).toMatchObject({
+    type: "SheetRouteLayout", props: { immersive: true },
   });
   const screen = DocumentsRoute();
   expect(screen.type).toBe("DocumentsScreen");
