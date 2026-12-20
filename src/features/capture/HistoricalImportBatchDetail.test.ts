@@ -378,3 +378,17 @@ it("checks the current hosted authorization before reopening the original confir
   reopen?.();
   expect(props.onReview).not.toHaveBeenCalled();
 });
+
+it("shows a verified grouped save once while keeping any unsettled original member visible", () => {
+  const grouped = {
+    state: "REVIEW_READY", items: [saved], verificationRepresentatives: ["representative"],
+    planned: { abstained: 0, needsReview: 0, needsConfirmation: false },
+  };
+  mock.readback = { ...grouped, observations: { representative: "VERIFIED", sibling: "UNCONFIRMED" } };
+  expect(render()).toContain("Import complete");
+  expect(mock.buttons.has("Check status")).toBe(false);
+  mock.buttons.clear();
+  mock.readback = { ...grouped, observations: { representative: "VERIFIED", sibling: "OUTCOME_UNKNOWN" } };
+  expect(render()).not.toContain("Import complete");
+  expect(mock.buttons.has("Check status")).toBe(true);
+});

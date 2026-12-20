@@ -425,7 +425,8 @@ export async function localItemImportOriginals(
             })
             .catch(() => null)
         : null;
-      const retained = await retainedResults;
+      let retained = await retainedResults;
+      let verificationRepresentatives: string[] | undefined;
       let planned: { abstained: number; needsReview: number; needsConfirmation: boolean } | undefined;
       let reviewCandidates: typeof execution.candidates = [];
       if (retained && execution.candidates.some(
@@ -434,15 +435,28 @@ export async function localItemImportOriginals(
         try {
           const inputs = await reviewInputs;
           if (inputs) {
-            const rows = inputs.planUniversalV3Batch({
+            const plan = inputs.planUniversalV3Batch({
               model,
               candidates: execution.candidates,
               itemIdentity: inputs.submission?.version === 2 ? "CANDIDATE" : undefined,
               snapshot: retained.snapshot,
               capabilities: inputs.capabilities,
-            }).filter(({ members }) => members.every(
-              (id) => retained.observations[id] === "UNCONFIRMED",
+            });
+            const original = retained;
+            const rows = plan.filter(({ members }) => members.every(
+              (id) => original.observations[id] === "UNCONFIRMED",
             ));
+            if (submission?.confirmed && plan.some(({ members }) => members.length > 1)) {
+              const active = plan.filter(({ disposition }) => disposition !== "ABSTAIN");
+              const representatives = new Map(active.map(({ candidate }) => [candidate.candidateId, candidate]));
+              const verified = await (await activity).readRetainedUniversalV3Results(
+                model, execution.candidates.map((candidate) => representatives.get(candidate.candidateId) ?? candidate),
+              );
+              if (verified) {
+                retained = verified;
+                verificationRepresentatives = [...representatives.keys()];
+              }
+            }
             reviewCandidates = rows.filter(({ disposition }) => disposition === "REVIEW").map(({ candidate }) => candidate);
             planned = {
               abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
@@ -469,6 +483,7 @@ export async function localItemImportOriginals(
         items: retained?.results ?? [],
         planned,
         observations: retained?.observations,
+        verificationRepresentatives,
         taskId: execution.taskId,
         operations: retained?.operations,
       };

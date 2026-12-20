@@ -178,6 +178,7 @@ export function HistoricalImportBatchDetail({
 
   const items = (readback?.items ?? []).filter(({ action }) => !!action);
   const observations = Object.values(readback?.observations ?? {});
+  const representativeStates = readback?.verificationRepresentatives?.map((id) => readback.observations?.[id]) ?? observations;
   const addedIds = new Set(items.map(({ itemId }) => itemId));
   const rejected = (readback?.operations ?? []).filter(({ command, receipt }) =>
     command?.target.kind === "ITEM" && receipt?.outcome === "REJECTED" && !addedIds.has(command.target.id),
@@ -195,7 +196,7 @@ export function HistoricalImportBatchDetail({
   const applying = observations.includes("PENDING") || observations.includes("ITEM_VERIFIED_RELATION_PENDING") ||
     items.some(({ state }) => state === "saving" || state === "association");
   const allVerified = items.length > 0 && request === "loaded" &&
-    observations.length > 0 && observations.every((outcome) => outcome === "VERIFIED") &&
+    representativeStates.length > 0 && representativeStates.every((outcome) => outcome === "VERIFIED") &&
     !reviewCount && !applying && !uncertain && !notAdded;
   const canReview = request === "loaded" && reviewCount > 0 && !!onReview;
   const canConfirm = request === "loaded" && !!readback?.planned?.needsConfirmation &&
