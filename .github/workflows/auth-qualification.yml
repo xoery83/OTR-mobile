@@ -385,11 +385,13 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- \
             src/data/repositories/ledgerExpenseConsistency.ts src/data/repositories/ledgerExpenseRepository.ts src/data/repositories/ledgerExpenseCausality.test.ts \
             src/data/repositories/ledgerReadRepository.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
-            src/features/ledger/ExpenseSharingSheet.tsx 'src/features/ledger/expenseEntryPresentation*'; then
+            src/features/ledger/ExpenseSharingSheet.tsx src/features/ledger/LedgerExpenseEntryScreen.tsx \
+            src/features/ledger/ledgerCurrencyPickerRoute.test.ts 'src/features/ledger/expenseEntryPresentation*'; then
             exit 0
           fi
           npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
-            src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts
+            src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts \
+            src/features/ledger/ledgerCurrencyPickerRoute.test.ts
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \

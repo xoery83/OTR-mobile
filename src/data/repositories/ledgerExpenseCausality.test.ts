@@ -113,6 +113,64 @@ function command(title: string): LedgerExpenseCommand {
 }
 
 describe("Ledger Expense causal queue", () => {
+  it("uses an accepted Core retirement for Ledger choices and preserves historical expense parties", async () => {
+    const { sqlite, api } = database();
+    const removed = "30000000-0000-4000-8000-000000000002";
+    const otherAccount = "20000000-0000-4000-8000-000000000002";
+    const active = async () => userId;
+    const expenses = createLedgerExpenseRepository(api, active);
+    const reads = createLedgerReadRepository(api, active);
+    const addMember = sqlite.prepare(
+      "INSERT INTO ledger_members(id,journey_id,display_name,role,status,updated_at) VALUES(?,?,?,'group_member','unlinked',?)",
+    );
+    addMember.run(memberId, journeyId, "A", "2026-09-24T00:00:00Z");
+    addMember.run(removed, journeyId, "E Spare", "2026-09-24T00:00:00Z");
+    const base = command("original");
+    const withSpare = {
+      ...base,
+      status: "RATE_REQUIRED" as const,
+      valuation: null,
+      payerMemberId: removed,
+      participants: [{ ...base.participants[0], memberId: removed, displayNameSnapshot: "E Spare" }],
+      splits: [{ ...base.splits[0], memberId: removed, settlementMinor: null }],
+    };
+    const historical = await expenses.createExpense(withSpare);
+    const originalOperation = historical.operationResult?.operationId;
+    if (!originalOperation) throw Error("Missing fixture CREATE operation.");
+    await expenses.confirmExpenseOperation(originalOperation, {
+      ...serverExpense("original", 1),
+      businessStatus: withSpare.status,
+      valuation: withSpare.valuation,
+      payerMemberId: withSpare.payerMemberId,
+      participants: withSpare.participants,
+      splits: withSpare.splits,
+    });
+    const openOtherDraft = await expenses.createExpense(base);
+
+    const addScope = sqlite.prepare("INSERT INTO trip_core_scopes VALUES(?,?,1,1,0)");
+    const retire = sqlite.prepare("INSERT INTO trip_core_person_bindings VALUES(?,?,?,NULL,0,0)");
+    addScope.run(otherAccount, journeyId);
+    retire.run(otherAccount, journeyId, removed);
+    expect((await reads.listMembers(journeyId)).find((person) => person.id === removed)?.status)
+      .toBe("unlinked");
+    addScope.run(userId, journeyId);
+    retire.run(userId, journeyId, removed);
+    expect((await reads.listMembers(journeyId)).find((person) => person.id === removed))
+      .toMatchObject({ id: removed, displayName: "E Spare", status: "removed" });
+
+    const pendingBefore = sqlite.prepare("SELECT count(*) AS n FROM sync_operations").get();
+    await expect(expenses.createExpense(withSpare)).rejects.toThrow("LEDGER_EXPENSE_PERSON_REMOVED");
+    await expect(expenses.updateExpense(openOtherDraft.id, withSpare, "change party")).rejects.toThrow("LEDGER_EXPENSE_PERSON_REMOVED");
+    expect(sqlite.prepare("SELECT count(*) AS n FROM sync_operations").get()).toEqual(pendingBefore);
+    expect(sqlite.prepare("SELECT status FROM ledger_members WHERE id=?").get(removed))
+      .toMatchObject({ status: "unlinked" });
+    const edited = await expenses.updateExpense(historical.id, { ...withSpare, title: "historical edit" }, "edit");
+    expect(edited).toMatchObject({
+      title: "historical edit", payerMemberId: removed,
+      participants: [{ memberId: removed, displayNameSnapshot: "E Spare" }],
+    });
+  });
+
   it("coalesces multiple edits into an unattempted CREATE", async () => {
     const { sqlite, api } = database();
     const repository = createLedgerExpenseRepository(api, async () => userId);

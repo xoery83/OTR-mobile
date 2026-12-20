@@ -142,8 +142,12 @@ it("applies staged expense sharing only after the same Sheet closes", () => {
     exact: {}, percentages: {}, settlementParticipation: "INCLUDED" as const,
   };
   const staged = { ...initial, payerId: "partner" };
-  state.choice = { kind: "sharing", titleKey: "ui.sharing", initial, onApply, members: [], actorId: "me", minor: 100, currency: "NZD" };
+  state.choice = { kind: "sharing", titleKey: "ui.sharing", initial, onApply, members: [],
+    eligiblePayerIds: ["me", "partner"], eligibleParticipantIds: ["me"],
+    actorId: "me", minor: 100, currency: "NZD" };
   const route = LedgerCurrencyPickerRoute();
+  expect(route.props.eligiblePayerIds).toEqual(["me", "partner"]);
+  expect(route.props.eligibleParticipantIds).toEqual(["me"]);
   route.props.onApply(staged);
   expect(onApply).not.toHaveBeenCalled();
   state.exit?.();
