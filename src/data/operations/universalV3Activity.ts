@@ -1,6 +1,7 @@
 import { coreCanRead } from "@/domain/trip/tripCoreV2Mutation";
 import type { UniversalV3ExecutionStatus } from "@/data/api/universalV3Contracts";
-import type { openUniversalV3Review } from "@/data/operations/universalV3Review";
+import type { ImportSubmission } from "@/data/repositories/importSubmissionRepository";
+import type { V3AdmissionRow, openUniversalV3Review } from "@/data/operations/universalV3Review";
 
 export type V3SaveObservation =
   | Awaited<ReturnType<Awaited<ReturnType<typeof openUniversalV3Review>>["check"]>>
@@ -385,6 +386,19 @@ export function projectImportActivityRow(
     resultCount: progress?.resultCount,
     at: progress?.updatedAt ?? task?.updatedAt ?? job.batch.createdAt,
   };
+}
+
+export function pendingUniversalV3ConfirmationGroups(
+  plan: readonly V3AdmissionRow[],
+  observations: Readonly<Record<string, V3SaveObservation>>,
+  submission?: ImportSubmission | null,
+) {
+  if (!submission?.confirmBeforeSave || submission.confirmed) return [];
+  return plan.filter((row) =>
+    row.disposition !== "ABSTAIN" &&
+    row.members.every((id) => observations[id] === "UNCONFIRMED") &&
+    (row.decision || submission.resolutions[row.candidate.candidateId]),
+  ).map(({ members }) => members);
 }
 
 // Existing owning plan separates semantic decisions and ABSTAIN from development confirmation.

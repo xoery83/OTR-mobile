@@ -14,7 +14,7 @@ const presentation = {
   checkingSave: ["capture.history.checkingResults", "clock", "warning"],
   attention: ["capture.importStatus.interrupted", "exclamationmark.circle", "warning"],
   failed: ["capture.importStatus.failed", "exclamationmark.circle", "error"],
-  confirmation: ["capture.importStatus.review", "checklist", "active"],
+  confirmation: ["capture.importStatus.confirmation", "checklist", "active"],
   review: ["capture.importStatus.review", "checklist", "active"],
   applying: ["capture.importStatus.applying", "clock", "active"],
   association: ["capture.activityStatus.association", "link", "active"],

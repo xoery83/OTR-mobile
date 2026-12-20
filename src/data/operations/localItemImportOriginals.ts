@@ -398,9 +398,9 @@ export async function localItemImportOriginals(
       }
       const hasSuggestions = execution.candidates.length > 0;
       if (hasSuggestions) onSuggestions?.();
-      const retainedResults = import("./universalV3Activity").then(
-        ({ readRetainedUniversalV3Results }) =>
-          readRetainedUniversalV3Results(model, execution.candidates),
+      const activity = import("./universalV3Activity");
+      const retainedResults = activity.then(({ readRetainedUniversalV3Results }) =>
+        readRetainedUniversalV3Results(model, execution.candidates),
       );
       const reviewInputs = hasSuggestions
         ? Promise.all([
@@ -426,7 +426,7 @@ export async function localItemImportOriginals(
             .catch(() => null)
         : null;
       const retained = await retainedResults;
-      let planned: { abstained: number; needsReview: number } | undefined;
+      let planned: { abstained: number; needsReview: number; needsConfirmation: boolean } | undefined;
       let reviewCandidates: typeof execution.candidates = [];
       if (retained && execution.candidates.some(
         ({ candidateId }) => retained.observations[candidateId] === "UNCONFIRMED",
@@ -447,6 +447,9 @@ export async function localItemImportOriginals(
             planned = {
               abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
               needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
+              needsConfirmation: (await activity).pendingUniversalV3ConfirmationGroups(
+                rows, retained.observations, inputs.submission,
+              ).length > 0,
             };
           }
         } catch {

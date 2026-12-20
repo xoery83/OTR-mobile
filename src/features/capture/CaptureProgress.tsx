@@ -253,6 +253,7 @@ export function CaptureProgress({
           onOpenItem={onOpenAcceptedItem}
           localOnly={localOnly}
           readResults={canSelectV3}
+          focused={progressFocused}
           retryIntake={!busy && !reading && canRetry && model.inputs.some(
             (input) => input.state === "FAILED" && input.failureCode === "READER_FAILURE",
           ) ? onRetry : undefined}

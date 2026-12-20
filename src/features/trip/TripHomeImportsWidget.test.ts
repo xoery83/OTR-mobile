@@ -137,3 +137,14 @@ it("keeps the document cap and real link counts even when there is no Import his
   expect(view.docs.map((row) => row.linkedItemCount)).toEqual([2, 0, undefined]);
   expect(view.docs[0].title).toBe(data.core[0].title);
 });
+
+it("labels the original explicit confirmation separately from an exception Review", async () => {
+  const { importStatusPresentation } = await import("@/features/capture/importStatusPresentation");
+  const project = (progress: V3ActivityProgress) =>
+    projectTripHomeImports(source([{ ...activity("import", 2), progress }]), "Upcoming", now, false).batch;
+  const confirmation = project({ state: "confirmation", saved: 0, confirmationPending: true, reviewableCount: 0 });
+  expect(confirmation?.signal?.priority).toBe(0);
+  expect(importStatusPresentation(confirmation!.state, { compact: true }).title).toBe("Ready to add");
+  const review = project({ state: "attention", saved: 0, confirmationPending: true, reviewableCount: 1 });
+  expect(review?.state).toBe("review");
+});
