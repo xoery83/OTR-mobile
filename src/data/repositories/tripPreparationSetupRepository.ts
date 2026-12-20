@@ -62,7 +62,11 @@ export function createTripPreparationSetupRepository(
   const settlement = createLedgerSettlementRepository(database, account);
   const persons = createTripPersonRepository(database, account);
   return {
-    async read(tripId: string, options?: ReadSetupOptions): Promise<TripPreparationSetup> {
+    read: async function read(
+      tripId: string,
+      options?: ReadSetupOptions,
+      allowRosterRepair = true,
+    ): Promise<TripPreparationSetup> {
       coreUuid.parse(tripId);
       const context = await captureAccountRequestContext(tripId, account);
       const setup = await withAccountApplyGate(async () => {
@@ -178,15 +182,20 @@ export function createTripPreparationSetupRepository(
       if (!options?.refreshTravelerAuthority || setup.members.state !== "AVAILABLE") return setup;
 
       const members = { ...setup.members };
+      let staleRoster = false;
       if (!members.canManageLinkedMembers) delete members.canManageTravelers;
       try {
         const { readExistingTravelerAuthority } = await import("./tripPersonCloudCreateRepository");
         const authority = await readExistingTravelerAuthority(database, context, account, {
           refreshMissing: false, reuseReceipt: false, preferAdditive: true,
           onRosterRoles: observed => {
-            const roles = new Map(observed.map(({ personId, role }) => [personId, role]));
+            const roster = new Map(observed.map(person => [person.personId, person]));
             members.people = members.people.map(person => {
-              const role = person.connection === "CONNECTED" ? roles.get(person.personId) : undefined;
+              const matching = roster.get(person.personId);
+              if (!person.localState && person.connection === "NOT_CONNECTED" &&
+                  matching?.displayName && matching.displayName !== person.displayName)
+                staleRoster = true;
+              const role = person.connection === "CONNECTED" ? matching?.role : undefined;
               return role ? { ...person, role } : person;
             });
           },
@@ -197,6 +206,19 @@ export function createTripPreparationSetupRepository(
           members.existingTravelerAuthority = authority;
         }
       } catch { /* Keep the roster readable when current management authority is unavailable. */ }
+
+      if (staleRoster && allowRosterRepair) {
+        try {
+          // The scoped People read detects name changes outside the Ledger cursor.
+          // Reuse the owning bootstrap so timestamps and pending edits merge normally.
+          const { revalidateJourneyLedger } = await import("../sync/ledgerReportingCoordinator");
+          await assertAccountRequestContext(context, account);
+          await revalidateJourneyLedger(tripId, context);
+          const refreshed = await read(tripId, options, false);
+          await assertAccountRequestContext(context, account);
+          return refreshed;
+        } catch { /* Preserve the last readable roster if refresh fails. */ }
+      }
       await assertAccountRequestContext(context, account);
       return { ...setup, members };
     },

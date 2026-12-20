@@ -29,6 +29,9 @@ on:
       - "src/data/sync/tripNormalCoordinator*"
       - "src/data/sync/tripNormalSync*"
       - "src/data/sync/tripNormalQueueActivity*"
+      - "src/data/sync/ledgerReportingCoordinator*"
+      - "src/data/repositories/tripPreparationSetupRepository*"
+      - "src/data/repositories/tripPersonCloudCreateRepository*"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
       - "backend/src/tripPersonSelfNickname*.ts"
@@ -388,6 +391,8 @@ jobs:
             src/data/sync/tripDownstreamAccessLoss.test.ts \
             src/data/sync/personalSettlementReviewCoordinator.test.ts \
             src/data/sync/ledgerReportingCoordinator.test.ts \
+            src/data/repositories/tripPreparationSetupRepository.test.ts \
+            src/data/repositories/tripPersonCloudCreateRepository.test.ts \
             src/features/people/PendingClaimSubmissionScreen.test.ts \
             backend/src/tripDiscovery.test.ts backend/src/tripDirectedInviteReadWiring.test.ts
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/dev -p run_native_simulator_qa_test.py

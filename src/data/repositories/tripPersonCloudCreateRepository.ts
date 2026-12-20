@@ -87,7 +87,11 @@ async function requireServerParentCreator(
   return { operationId: receipt.operationId, personId: receipt.ownerPersonId };
 }
 
-type ObservedPersonRole = { personId: string; role: "owner" | "organizer" | "traveler" | null };
+type ObservedPersonRole = {
+  personId: string;
+  role: "owner" | "organizer" | "traveler" | null;
+  displayName?: string;
+};
 
 export async function readExistingTravelerAuthority(
   database: LedgerReadDatabase,
@@ -177,9 +181,11 @@ export async function readExistingTravelerAuthority(
       !current.people.some(person => person.isCurrentActor && person.connected && person.personId === currentActor.personId)
   )
     throw Error("PERSON_CREATE_CONTEXT_CHANGED");
-  if (onRosterRoles) onRosterRoles(roster.people.map(({ personId, role }) => ({
-    personId,
-    role: role === "OWNER" ? "owner" : role === "ORGANIZER" ? "organizer" : role === "MEMBER" ? "traveler" : null,
+  if (onRosterRoles) onRosterRoles(roster.people.map(person => ({
+    personId: person.personId,
+    role: person.role === "OWNER" ? "owner" : person.role === "ORGANIZER" ? "organizer" : person.role === "MEMBER" ? "traveler" : null,
+    ...(person.memberMappingStatus === "VERIFIED" && person.ledgerMemberId === person.personId
+      ? { displayName: person.displayName } : {}),
   })));
   if (
     !actor?.participationActive ||
