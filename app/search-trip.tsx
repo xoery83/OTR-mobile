@@ -46,7 +46,7 @@ export default function SearchTripRoute() {
             nativeToolbar
             entry="HOME"
             tripId={params.tripId}
-            showUnavailableTripEdit
+            includeTripEdit
           />
           <View style={{ flex: 1 }}>
             <TripScreen />

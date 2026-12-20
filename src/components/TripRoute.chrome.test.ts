@@ -81,7 +81,7 @@ it("Home still uses its existing immersive view and independent native edit acti
   expect(container.type).toBe("Frame");
   expect(container.props.underlapHeader).toBe(true);
   expect(container.props.children.props.contentFrameManaged).toBe(false);
-  expect(search.props.showUnavailableTripEdit).toBe(true);
+  expect(search.props.includeTripEdit).toBe(true);
 });
 
 it("hides native Menu/Search only for the current Day scope and restores them on reversal", () => {
