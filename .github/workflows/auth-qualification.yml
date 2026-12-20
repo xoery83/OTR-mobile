@@ -30,6 +30,9 @@ on:
       - "backend/src/tripCreateRuntime.ts"
       - "backend/src/tripPersonSelfNickname*.ts"
       - "backend/src/tripMetadataRuntime*.ts"
+      - "src/data/repositories/tripMetadataRepository.ts"
+      - "src/data/repositories/tripDeferredMetadataRepository*"
+      - "src/data/repositories/tripRepository.test.ts"
       - "backend/src/tripCreatePgStorage.ts"
       - "backend/src/tripCreatePgStorage.test.ts"
       - "backend/src/serverCapture.ts"
@@ -422,6 +425,17 @@ jobs:
             src/features/day-feed/P1Row.test.ts \
             src/features/day-feed/p4DetailRead.test.ts \
             src/features/day-feed/p5DetailRead.test.ts src/features/day-feed/p6DetailRead.test.ts
+      - name: Local Trip metadata and private cover qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            '.github/workflows/auth-qualification.yml' \
+            src/data/repositories/tripMetadataRepository.ts \
+            'src/data/repositories/tripDeferredMetadataRepository*' \
+            src/data/repositories/tripRepository.test.ts; then
+            exit 0
+          fi
+          npm test -- src/data/repositories/tripRepository.test.ts \
+            src/data/repositories/tripDeferredMetadataRepository.test.ts
       - name: Auth, Profile and Contact Email tests
         run: |
           npm test -- $AUTH_TEST_PATHS --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts
