@@ -623,26 +623,42 @@ export function createNativeNormalTripSyncRunner(
                     .map(({ id }) => id),
                 )
               : null;
-          if (
-            index < 0 ||
-            pending
-              .slice(0, index)
-              .some(
-                (intent) =>
-                  (intent.command.target.id === command.target.id ||
-                    journeyItems?.has(intent.command.target.id) ||
-                    (expenseItemId && intent.command.baseVector.some(
-                      (base) => base.kind === "ITEM" && base.id === expenseItemId,
-                    )) ||
-                    (instruction &&
-                      intent.command.baseVector.some(
-                        (base) =>
-                          base.kind === "ITEM" && base.id === instruction.parentItemId,
-                      ))) &&
-                  intent.state !== "APPLIED",
-              )
-          )
-            return false;
+          if (index < 0) return false;
+          const blockers = pending.slice(0, index).filter((intent) =>
+            intent.state !== "APPLIED" &&
+            (intent.command.target.id === command.target.id ||
+              journeyItems?.has(intent.command.target.id) ||
+              (expenseItemId && intent.command.baseVector.some(
+                (base) => base.kind === "ITEM" && base.id === expenseItemId,
+              )) ||
+              (instruction && intent.command.baseVector.some(
+                (base) => base.kind === "ITEM" && base.id === instruction.parentItemId,
+              ))),
+          );
+          if (blockers.length) {
+            // A separately authored edit can follow a receipted CAS loss on a newer
+            // accepted Item. Its base and dependencies remain immutable.
+            if (pending[index].dependency_operation_id || command.target.kind !== "ITEM" ||
+                !isManualAcceptedEditCommand(command)) return false;
+            const accepted = await acceptedEditableItem(context, command.target.id);
+            const acceptedRevision = command.baseVector.find(
+              (base) => base.kind === "ITEM" && base.id === command.target.id,
+            )?.revision;
+            if (!accepted || acceptedRevision == null ||
+                acceptedRevision !== accepted.semantic_revision) return false;
+            for (const blocker of blockers) {
+              const losing = blocker.command;
+              const losingRevision = losing.baseVector.find(
+                (base) => base.kind === "ITEM" && base.id === command.target.id,
+              )?.revision;
+              if (blocker.state !== "CONFLICT" || losing.target.kind !== "ITEM" ||
+                  losing.target.id !== command.target.id || !isManualAcceptedEditCommand(losing) ||
+                  losingRevision == null || losingRevision >= acceptedRevision) return false;
+              const receipt = await core.retainedReceipt(context, losing);
+              if (receipt?.outcome !== "CONFLICT" || receipt.errorCode !== "REVISION_CONFLICT")
+                return false;
+            }
+          }
           // The private SELF create is bound to the accepted Person at submit.
           if (cloudManualCreatePerson(command) || isManualDocumentTitleEdit(command)) return true;
           return manualP1ParticipantsReady(

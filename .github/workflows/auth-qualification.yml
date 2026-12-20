@@ -26,6 +26,9 @@ on:
       - "src/domain/trip/tripStructuredDestinationContract*"
       - "src/data/places/tripDestinationSelection*"
       - "src/data/sync/tripMetadataTransport*"
+      - "src/data/sync/tripNormalCoordinator*"
+      - "src/data/sync/tripNormalSync*"
+      - "src/data/sync/tripNormalQueueActivity*"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
       - "backend/src/tripPersonSelfNickname*.ts"
@@ -380,6 +383,8 @@ jobs:
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \
             src/data/bootstrap/defaultBootstrapDependencies.test.ts \
             src/data/sync/syncEngine.test.ts src/data/sync/tripDownstreamCoordinator.test.ts \
+            src/data/sync/tripNormalCoordinator.acceptedP6.test.ts src/data/sync/tripNormalSync.test.ts \
+            src/data/sync/tripNormalQueueActivity.test.ts \
             src/data/sync/tripDownstreamAccessLoss.test.ts \
             src/data/sync/personalSettlementReviewCoordinator.test.ts \
             src/data/sync/ledgerReportingCoordinator.test.ts \
