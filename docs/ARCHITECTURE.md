@@ -228,8 +228,10 @@ The route repeats the scoped read for the exact document, Trip (when present)
 and invoking Account generation. Back returns to the directory.
 Documents File Info opens a hosted QA Sheet from the document list and from
 Document Detail. The route repeats the existing scoped metadata read using
-only the document identity and invoking account generation. Original sharing
-retains the existing confirmation and repository authorization.
+only the document identity and invoking account generation. Open original
+uses the scoped native viewer for PDFs when the installed bridge supports it.
+Share a file copy uses the system share sheet after the existing confirmation
+and repository authorization.
 
 The default-off Trip Photos QA entry presents the compact Trip Home gallery
 inside the shared Sheet. The originating Trip and Account generation still own

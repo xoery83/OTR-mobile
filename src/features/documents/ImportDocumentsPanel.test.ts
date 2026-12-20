@@ -63,6 +63,7 @@ vi.mock("@/data/operations/importDocumentItems", () => ({
   readDefaultImportDocumentItems: h.associations,
 }));
 vi.mock("@/native/importOriginalPreview", () => ({
+  isImportOriginalPreviewAvailable: () => true,
   previewImportOriginal: h.preview,
   shareImportOriginal: h.share,
 }));
@@ -578,6 +579,32 @@ it("shows a compact File Info and hands a verified GPX original to the system wi
   actions.props.onOpenOriginal();
   await vi.waitFor(() => expect(h.share).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), "route.gpx"));
   expect(h.preview).not.toHaveBeenCalled();
+});
+
+it("previews the scoped PDF and shares a copy only through the separate action", async () => {
+  const pdf = {
+    ...doc,
+    kind: "FILE",
+    originalFilename: "confirmation.pdf",
+    declaredContentType: "application/pdf",
+    localAvailable: true,
+  };
+  const retained = { document: pdf, bytes: new TextEncoder().encode("%PDF-1.7") };
+  h.read.mockResolvedValue(pdf);
+  h.original.mockResolvedValue(retained);
+  const render = () => Harness(doc.captureId, undefined, undefined, false, undefined, undefined, true);
+  render();
+  await settle();
+  const [actions] = render().props.children as ReactElement<{
+    onOpenOriginal(): void;
+    onShareCopy(): void;
+  }>[];
+  actions.props.onOpenOriginal();
+  await vi.waitFor(() => expect(h.preview).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), "confirmation.pdf"));
+  expect(h.share).not.toHaveBeenCalled();
+  actions.props.onShareCopy();
+  await vi.waitFor(() => expect(h.share).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), "confirmation.pdf"));
+  expect(h.preview).toHaveBeenCalledTimes(1);
 });
 
 it("uses the theme text color when File Info cannot be read", async () => {
