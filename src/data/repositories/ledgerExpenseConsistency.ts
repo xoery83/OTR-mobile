@@ -37,6 +37,21 @@ export type ExpenseCommandRow = {
 
 type ExpenseParticipantSnapshot = LedgerExpenseDto["participants"][number];
 
+export async function readRetiredLedgerMemberIds(
+  database: LedgerExpenseDatabase,
+  accountId: string,
+  journeyId: string,
+) {
+  // Core marks only removed People inactive. Keep this evidence separate from cached Ledger labels.
+  const rows = await database.getAllAsync<{ id: string }>(
+    `SELECT id FROM ledger_members WHERE journey_id = ? AND status = 'removed'
+     UNION SELECT person_id AS id FROM trip_core_person_bindings
+       WHERE account_id = ? AND trip_id = ? AND active = 0`,
+    journeyId, accountId, journeyId,
+  );
+  return new Set(rows.map(({ id }) => id));
+}
+
 export async function readConfirmedRetiredParticipantLabels(
   database: LedgerExpenseDatabase,
   journeyId: string,

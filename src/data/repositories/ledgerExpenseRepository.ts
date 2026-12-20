@@ -24,6 +24,7 @@ import {
   readExpenseCanonical,
   applyRetiredParticipantLabel,
   readConfirmedRetiredParticipantLabels,
+  readRetiredLedgerMemberIds,
   readExpenseCommands,
   storeExpenseReceipt,
   projectExpenseIntent,
@@ -434,6 +435,7 @@ export function createLedgerExpenseRepository(
         await database.withTransactionAsync(async () => {
           if (await hasRevokedLedgerTrip(database, userId, command.journeyId))
             throw new Error("Expense write access is required.");
+          await assertNewExpensePartiesAvailable(database, userId, expense);
           const origin = scope && sourceItem
             ? await readNewExpenseItemSourceWithinTransaction?.(scope, sourceItem.itemId)
             : undefined;
@@ -531,6 +533,7 @@ export function createLedgerExpenseRepository(
         );
         if (command.journeyId !== current.journeyId)
           throw new Error("Expense cannot move to another Journey.");
+        await assertNewExpensePartiesAvailable(database, userId, expense, latestBeforeWrite);
         const labels = await readConfirmedRetiredParticipantLabels(
           database,
           latestBeforeWrite.journeyId,
@@ -1990,6 +1993,23 @@ async function replaceExpenseAggregate(
     expense.updatedAt,
     expense,
   );
+}
+
+async function assertNewExpensePartiesAvailable(
+  database: LedgerExpenseDatabase,
+  accountId: string,
+  expense: LedgerExpense,
+  previous?: LedgerExpense,
+) {
+  const priorParticipants = new Set(previous?.participants.map(({ memberId }) => memberId));
+  const added = expense.participants
+    .map(({ memberId }) => memberId)
+    .filter((id) => !priorParticipants.has(id));
+  if (expense.payerMemberId !== previous?.payerMemberId) added.push(expense.payerMemberId);
+  if (!added.length) return;
+  const retired = await readRetiredLedgerMemberIds(database, accountId, expense.journeyId);
+  if (added.some((id) => retired.has(id)))
+    throw new Error("LEDGER_EXPENSE_PERSON_REMOVED");
 }
 
 async function replaceExpenseData(

@@ -16,8 +16,12 @@ import { MAX_EXPENSE_ATTACHMENTS } from "@/domain/ledger/attachments";
 export function expenseEntryMembers<Member extends { id: string; status: string | null }>(
   members: Member[],
   existing?: { payerMemberId: string; participants: { memberId: string }[] } | null,
+  role?: "payer" | "participant",
 ) {
-  const recorded = new Set(existing ? [existing.payerMemberId, ...existing.participants.map(person => person.memberId)] : []);
+  const recorded = new Set<string>();
+  if (existing && role !== "participant") recorded.add(existing.payerMemberId);
+  if (existing && role !== "payer")
+    existing.participants.forEach(({ memberId }) => recorded.add(memberId));
   return members.filter(person => person.status !== "removed" || recorded.has(person.id));
 }
 

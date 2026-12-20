@@ -2082,6 +2082,13 @@ recipient-target references and actual expiry/state. It does not return claim
 tokens or recipient contact data. Existing Claim cancellation and linked member
 access operation contracts continue to apply.
 
+Native Ledger recognizes a removed Person from either its retained Ledger
+roster or the same Account and Trip's accepted inactive Core binding. An older
+Ledger member label remains available for history. New Expenses and additions
+to an existing Expense exclude that Person, including when a draft already
+held the old roster. Existing payer and participant relationships are retained
+when editing unrelated Expense fields.
+
 ### Native invitation preview
 
 The Native general invitation entry uses the public preview reader from the web

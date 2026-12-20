@@ -371,7 +371,10 @@ it("keeps retired People only where an existing expense already references them"
   const unrelated = { id: "unrelated", status: "removed" };
   const roster = [active, payer, participant, unrelated];
   expect(expenseEntryMembers(roster)).toEqual([active]);
-  expect(expenseEntryMembers(roster, {
+  const existing = {
     payerMemberId: payer.id, participants: [{ memberId: participant.id }],
-  })).toEqual([active, payer, participant]);
+  };
+  expect(expenseEntryMembers(roster, existing)).toEqual([active, payer, participant]);
+  expect(expenseEntryMembers(roster, existing, "payer")).toEqual([active, payer]);
+  expect(expenseEntryMembers(roster, existing, "participant")).toEqual([active, participant]);
 });

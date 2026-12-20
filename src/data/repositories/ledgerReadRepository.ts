@@ -28,6 +28,7 @@ import {
 } from "@/domain/trip/personParticipationCommand";
 import {
   readExpenseCanonical,
+  readRetiredLedgerMemberIds,
   storeExpenseCanonical,
   storeExpenseConflictMetadata,
 } from "./ledgerExpenseConsistency";
@@ -549,8 +550,9 @@ export function createLedgerReadRepository(
       );
     },
 
-    listMembers(journeyId: string) {
-      return database.getAllAsync<{
+    async listMembers(journeyId: string) {
+      const context = await captureAccountRequestContext(journeyId, getActiveUserId);
+      const members = await database.getAllAsync<{
         id: string;
         displayName: string;
         role: string | null;
@@ -571,6 +573,11 @@ export function createLedgerReadRepository(
          ORDER BY m.display_name ASC`,
         journeyId,
         localPersonCreateKind,
+      );
+      const retired = await readRetiredLedgerMemberIds(database, context.accountId, journeyId);
+      await assertAccountRequestContext(context, getActiveUserId);
+      return members.map((member) =>
+        retired.has(member.id) ? { ...member, status: "removed" } : member,
       );
     },
     async listHouseholds(journeyId: string) {

@@ -156,6 +156,8 @@ type EntryContext = {
   debugMode: boolean;
   actorId: string;
   members: DraftMember[];
+  eligiblePayerIds: string[];
+  eligibleParticipantIds: string[];
 };
 
 type Draft = {
@@ -1272,6 +1274,8 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           cause.message === "CORE_EXPENSE_SOURCE_CHANGED")
       ) {
         setError(t("entry.expenseSourceUnavailable"));
+      } else if (cause instanceof Error && cause.message === "LEDGER_EXPENSE_PERSON_REMOVED") {
+        setError(t("entry.expensePersonRemoved"));
       } else {
         setError(
           cause instanceof LedgerValidationError
@@ -1740,6 +1744,8 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
               const inputs: ExpenseSharingInputs = {
                 initial: draft,
                 members: context.members,
+                eligiblePayerIds: context.eligiblePayerIds,
+                eligibleParticipantIds: context.eligibleParticipantIds,
                 actorId: context.actorId,
                 minor,
                 currency: draft.currency,
@@ -2236,6 +2242,8 @@ async function loadEntry(
       debugMode: preferences.debugMode,
       actorId: actorMember.id,
       members,
+      eligiblePayerIds: expenseEntryMembers(rawMembers, existing, "payer").map(({ id }) => id),
+      eligibleParticipantIds: expenseEntryMembers(rawMembers, existing, "participant").map(({ id }) => id),
     } satisfies EntryContext,
   };
 }

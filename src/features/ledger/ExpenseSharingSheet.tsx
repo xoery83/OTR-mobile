@@ -38,6 +38,8 @@ export type ExpenseSharingDraft = {
 export type ExpenseSharingInputs = {
   initial: ExpenseSharingDraft;
   members: DraftMember[];
+  eligiblePayerIds: string[];
+  eligibleParticipantIds: string[];
   actorId: string;
   minor: number | null;
   currency: string;
@@ -57,6 +59,8 @@ export function ExpenseSharingSheet({
   hosted,
   initial,
   members,
+  eligiblePayerIds,
+  eligibleParticipantIds,
   actorId,
   minor,
   currency,
@@ -92,7 +96,7 @@ export function ExpenseSharingSheet({
     <View style={styles.sheetContent}>
       <Text style={styles.sharingHeading}>{t("ui.paidBy")}</Text>
       <View style={styles.chipList}>
-        {members.map((member) => (
+        {members.filter(({ id }) => eligiblePayerIds.includes(id)).map((member) => (
           <ChoiceChip
             key={`payer-${member.id}`}
             label={memberLabel(member)}
@@ -103,7 +107,7 @@ export function ExpenseSharingSheet({
       </View>
       <Text style={styles.sharingHeading}>{t("ui.participants")}</Text>
       <View style={styles.chipList}>
-        {members.map((member) => {
+        {members.filter(({ id }) => eligibleParticipantIds.includes(id)).map((member) => {
           const selected = sharingEdit.participantIds.includes(member.id);
           return (
             <ChoiceChip
