@@ -762,13 +762,18 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     }
   }, [draft, minor, scale, selectedMembers, settlementMinor]);
 
-  const preservesExistingAllocation = Boolean(
+  const sameAllocationAmountAndDate = Boolean(
     existing &&
     draft &&
     minor === existing.original.minor &&
     draft.currency === existing.original.currency &&
     draft.date === (existing.economicDate ?? existing.occurredAt.slice(0, 10)) &&
-    selectedEconomicDate === (existing.economicDate ?? null) &&
+    selectedEconomicDate === (existing.economicDate ?? null),
+  );
+  const preservesExistingAllocation = Boolean(
+    existing &&
+    draft &&
+    sameAllocationAmountAndDate &&
     draft.splitMode === existing.splits[0]?.method &&
     sameIds(
       draft.participantIds,
@@ -1750,6 +1755,10 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
                 minor,
                 currency: draft.currency,
                 scale: scale ?? undefined,
+                recordedHouseholdSplits: sameAllocationAmountAndDate &&
+                  existing?.splits[0]?.method === "HOUSEHOLD_SHARES"
+                  ? existing.splits
+                  : undefined,
                 onApply: staged => {
                   if (!mountedRef.current || savingRef.current || generation !== getAccountGeneration()) return;
                   setDraft(current => current === draft ? applyExpenseSharing(current, { ...current, ...staged }) : current);

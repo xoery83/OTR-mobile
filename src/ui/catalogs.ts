@@ -3273,6 +3273,12 @@ export const en = {
     " \u00b7 {count} observations \u00b7 {ms} ms \u00b7 {width}\u00d7{height} \u00b7 Apple Vision {revision}",
   "entry.sharingDescription": "Sharing, {sharing}, {settlement}",
   "entry.memberAmount": "{name} amount",
+  "entry.memberPercentage": "{name} percentage",
+  "entry.percentageTotal": "Total percentage",
+  "entry.percentageSplitRequirements":
+    "Enter a percentage greater than zero for each participant. The total must be 100%.",
+  "entry.householdSplitRequirements":
+    "Each selected participant needs a configured household share.",
   "myLedger.currencyDescription": "Display currency, {currency}",
   "analysis.filterCategory": "Filter {title} by category, {category}",
   "analysis.totalCaption": " \u00b7 Total {amount}",
@@ -7368,6 +7374,10 @@ export const zhHans: Record<MessageKey, string> = {
     " · {count} 项识别结果 · {ms} 毫秒 · {width}×{height} · Apple Vision {revision}",
   "entry.sharingDescription": "分摊，{sharing}，{settlement}",
   "entry.memberAmount": "{name}的金额",
+  "entry.memberPercentage": "{name}的分摊百分比",
+  "entry.percentageTotal": "百分比合计",
+  "entry.percentageSplitRequirements": "请输入每位参与者大于零的百分比，合计须为 100%。",
+  "entry.householdSplitRequirements": "请先为每位选中的参与者设置家庭分摊份额。",
   "myLedger.currencyDescription": "显示币种，{currency}",
   "analysis.filterCategory": "按类别筛选{title}，{category}",
   "analysis.totalCaption": " · 总额 {amount}",

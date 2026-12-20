@@ -1,12 +1,15 @@
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
+import { PERCENTAGE_TOTAL_UNITS } from "@/domain/ledger/allocation";
 import { t, getFormatLocale, type MessageKey } from "@/ui/locale";
 import type {
   ExpenseSettlementParticipation,
+  ExpenseSplit,
   ExpenseSplitMethod,
 } from "@/domain/ledger/types";
 import {
   buildDraftSplits,
   parseCurrencyAmount,
+  parsePercentageUnits,
   shouldShowGroupSettlement,
   type DraftMember,
 } from "./expenseDraft";
@@ -140,6 +143,51 @@ export function exactSharingAllocation(
     }
   }
   return { assignedMinor, remainingMinor, valid };
+}
+
+export function percentageSharingAllocation(
+  totalMinor: number | null,
+  members: DraftMember[],
+  percentages: Record<string, string>,
+) {
+  const units = members.map(({ id }) => parsePercentageUnits(percentages[id] ?? "") ?? 0);
+  const assignedUnits = units.reduce((sum, value) => sum + value, 0);
+  const valid =
+    assignedUnits === PERCENTAGE_TOTAL_UNITS && units.every((value) => value > 0);
+  const splits = valid && totalMinor !== null
+    ? buildDraftSplits({
+        mode: "PERCENTAGE",
+        originalMinor: totalMinor,
+        settlementMinor: null,
+        members,
+        percentageUnits: Object.fromEntries(members.map(({ id }, index) => [id, units[index]])),
+      })
+    : [];
+  return { assignedUnits, valid, splits };
+}
+
+export function householdSharingAllocation(
+  totalMinor: number | null,
+  members: DraftMember[],
+  recorded?: ExpenseSplit[],
+) {
+  const participantIds = new Set(members.map(({ id }) => id));
+  const retained = recorded?.length === members.length &&
+    recorded.every((split) => participantIds.has(split.memberId)) ? recorded : undefined;
+  const configured = members.every(({ householdId, shareUnits }) =>
+    householdId && shareUnits !== null && Number.isSafeInteger(shareUnits) && shareUnits > 0,
+  ) && Number.isSafeInteger(members.reduce((sum, { shareUnits }) => sum + (shareUnits ?? 0), 0));
+  const splits = retained ?? (
+    totalMinor !== null && configured && members.length > 1
+      ? buildDraftSplits({
+          mode: "HOUSEHOLD_SHARES",
+          originalMinor: totalMinor,
+          settlementMinor: null,
+          members,
+        })
+      : []
+  );
+  return { configured, valid: configured || Boolean(retained), splits };
 }
 
 export function expenseDraftAttachmentLabel(
