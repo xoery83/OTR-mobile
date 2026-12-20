@@ -91,7 +91,7 @@ export function PendingClaimSubmissionScreen({ controller, account, onJoined, on
               ? "people.pendingClaim.ready"
               : state.phase === "RECORDED"
                 ? "people.pendingClaim.recorded"
-                : state.phase === "JOINED"
+                : (state.phase === "JOINED" || state.phase === "ALREADY_JOINED")
                   ? "people.directedAccountJoin.joined"
                   : state.phase === "READBACK"
                     ? "people.directedClaim.readback"
@@ -150,7 +150,7 @@ export function PendingClaimSubmissionScreen({ controller, account, onJoined, on
           <UiButton label={t("people.directedAccountJoin.switchAccount")}
             onPress={() => { if (current()) onSwitchAccount(); }} />
         ) : null}
-        {state.phase === "JOINED" && onJoined ? (
+        {(state.phase === "JOINED" || state.phase === "ALREADY_JOINED") && onJoined ? (
           <UiButton label={t("people.claimResolution.openTrip")}
             onPress={() => { if (current()) onJoined(); }} />
         ) : null}

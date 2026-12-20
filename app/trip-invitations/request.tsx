@@ -104,9 +104,11 @@ export default function PendingClaimRoute() {
             (identity && identity.userId !== context.accountId)) return;
         controller = createPendingClaimSubmissionController(context, inviteId, ports, requestId ? {
           requestId,
+          reference: p.generalClaimIntake.generalReference,
           verify: p.generalClaimIntake.verify,
           people: p.resolutionReader.initialPersons,
-          release: p.generalClaimIntake.cancel,
+          release: (scope, originalRequestId) => p.generalClaimIntake.cancel(scope, originalRequestId,
+            lockedScope => p.attempts.assertRequestDiscardableWithinGate(lockedScope, originalRequestId)),
           assertRequestWithinGate: p.generalClaimIntake.assertRequestWithinGate,
         } : undefined);
         setEntry({
@@ -140,7 +142,8 @@ export default function PendingClaimRoute() {
             account={entry.account}
             onSwitchAccount={directed ? openAccount : undefined}
             onJoined={focused ? () => {
-              if (tripId && entry.controller.getSnapshot().phase === "JOINED" &&
+              const { phase } = entry.controller.getSnapshot();
+              if (tripId && (phase === "JOINED" || phase === "ALREADY_JOINED") &&
                   navigation.isFocused() && generation === getAccountGeneration())
                 router.dismissTo({ pathname: "/trip-home", params: { tripId, view: "home" } });
             } : undefined}

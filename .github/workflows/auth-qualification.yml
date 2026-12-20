@@ -229,6 +229,8 @@ jobs:
         src/data/repositories/defaultAccountProfileRepository.test.ts
         src/data/repositories/generalClaimIntake.test.ts src/data/api/tripInvitationPreviewTransport.test.ts
         src/features/people/GeneralInvitationLink.test.ts src/features/people/DirectedInviteRoute.test.ts
+        src/features/people/PendingClaimRoute.test.ts src/features/people/PendingClaimSubmissionScreen.test.ts
+        src/features/people/pendingClaimSubmissionController.test.ts
         backend/src/tripInvitationPreview.test.ts backend/src/tripMetadataRuntime.test.ts
         backend/src/authResourceTokenBoundary.test.ts backend/src/tripPublicationCatalogRead.test.ts
         backend/src/accountContactEmail backend/src/accountSettingsRuntime backend/src/accountProfileBootstrap backend/src/privateAccountProfile

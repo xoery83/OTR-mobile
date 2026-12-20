@@ -168,6 +168,45 @@ it("looks up the exact submitted invitation after its verified receipt is archiv
   expect(f.execute).toHaveBeenCalledOnce();
 });
 
+it.each(["current member", "stale roster", "different actor"] as const)(
+  "uses current membership evidence when reopening an original general link (%s)",
+  async mode => {
+    const f = await fixture();
+    const reference = { requestId: randomUUID(), inviteId: f.inviteId, tripId: f.context.tripId };
+    const verified = { ...reference, accountId: f.context.accountId, expiresAt: "2026-12-10T00:00:00Z" };
+    const verify = vi.fn(async () => verified);
+    const people = vi.fn(async () => ({
+      ...verified, version: 1 as const, tripName: "Trip QA",
+      persons: [{ personId: f.personId, displayName: "Traveler 李" }], nextPersonId: null,
+    }));
+    const release = vi.fn(async () => {});
+    if (mode !== "current member") {
+      const read = await f.refreshAndReadPeople();
+      if (read.status !== "EXECUTED" || !read.accepted) throw Error("Missing fixture roster");
+      f.refreshAndReadPeople.mockClear();
+      f.refreshAndReadPeople.mockResolvedValueOnce(mode === "stale roster"
+        ? { ...read, refreshGeneration: read.refreshGeneration + 1 }
+        : { ...read, accepted: { ...read.accepted,
+          people: [{ personId: f.personId, connected: true, isCurrentActor: false }] } });
+    }
+    const controller = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+      requestId: reference.requestId, reference: async () => reference, verify, people, release,
+    });
+    await controller.load();
+    const joined = mode === "current member";
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: joined ? "ALREADY_JOINED" : "CHOOSE_PERSON", requestId: reference.requestId, operationId: null,
+    });
+    expect(f.refreshAndReadPeople).toHaveBeenCalledExactlyOnceWith(f.context);
+    expect(release.mock.calls).toEqual(joined ? [[f.context, reference.requestId]] : []);
+    expect(verify).toHaveBeenCalledTimes(joined ? 0 : 1);
+    expect(people).toHaveBeenCalledTimes(joined ? 0 : 1);
+    await controller.submit();
+    expect(f.preview).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+  },
+);
+
 it.each([false, true])("submits the selected Person after verifying the Trip invitation (preview retried: %s)", async retry => {
   const f = await fixture();
   const requestId = randomUUID();
@@ -205,6 +244,29 @@ it.each([false, true])("submits the selected Person after verifying the Trip inv
   expect(reopen.getSnapshot().phase).toBe("RECORDED");
   expect(verify).toHaveBeenCalledOnce();
   expect(f.execute).toHaveBeenCalledOnce();
+});
+
+it("leaves a targeted link intact if it reaches the general request screen", async () => {
+  const f = await fixture();
+  const verifyOrigin = vi.fn();
+  const intake = createGeneralClaimIntake(f.storage, f.ports.account, verifyOrigin);
+  const original = await intake.capture({
+    tripId: f.context.tripId, inviteId: f.inviteId, purpose: "PERSON_CLAIM", token: `tml1_${"b".repeat(64)}`,
+  });
+  await intake.confirmAccount(f.context, original.requestId);
+  const people = vi.fn();
+  const release = vi.fn(intake.cancel);
+  const controller = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+    requestId: original.requestId, reference: intake.generalReference, verify: intake.verify, people, release,
+  });
+  await controller.load();
+  expect(controller.getSnapshot().phase).toBe("UNAVAILABLE");
+  expect(f.refreshAndReadPeople).not.toHaveBeenCalled();
+  expect(people).not.toHaveBeenCalled();
+  expect(release).not.toHaveBeenCalled();
+  expect(verifyOrigin).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(await intake.continuationReference()).toMatchObject({ reference: original, targeted: true });
 });
 
 it.each(["closed", "twice unavailable", "account changed"] as const)(

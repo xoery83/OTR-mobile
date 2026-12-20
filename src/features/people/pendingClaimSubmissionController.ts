@@ -33,13 +33,14 @@ type GeneralClaimSource = Readonly<{
   verify(context: AccountRequestContext, original: { requestId: string; inviteId: string }): Promise<{
     accountId: string; tripId: string; requestId: string; inviteId: string; expiresAt: string;
   } | null>;
+  reference?(context: AccountRequestContext): Promise<{ tripId: string; inviteId: string; requestId: string }>;
   assertRequestWithinGate?(scope: AccountRequestContext, requestId: string): Promise<void>;
   release?(context: AccountRequestContext, requestId: string): Promise<void>;
   people: ReturnType<typeof createClaimResolutionRepository>["initialPersons"];
 }>;
 
 export type PendingClaimSubmissionState = Readonly<{
-  phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "READBACK" | "JOINED" | "UNAVAILABLE" | "NOT_VISIBLE" | "ACCOUNT_UNAVAILABLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
+  phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "READBACK" | "JOINED" | "ALREADY_JOINED" | "UNAVAILABLE" | "NOT_VISIBLE" | "ACCOUNT_UNAVAILABLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
   generalPersons?: GeneralPersons | null;
   selectedGeneralPersonId?: string;
   invitation: Detail["invitation"] | null;
@@ -135,6 +136,28 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     return preview;
   }
 
+  async function showConfirmedMember() {
+    if (!general?.reference || !general.release) return false;
+    const original = await general.reference(context);
+    await model.guard();
+    if (original.tripId !== context.tripId || original.inviteId !== inviteId ||
+        original.requestId !== general.requestId)
+      throw Error("PENDING_CLAIM_GENERAL_SCOPE_MISMATCH");
+
+    // A general link never grants access. Only a new authorized roster read can
+    // establish that this account already has an active Person on the trip.
+    const read = await ports.refreshAndReadPeople(context).catch(() => null);
+    await model.guard();
+    const own = read?.status === "EXECUTED" &&
+      read.accepted?.people.find(person => person.isCurrentActor);
+    if (!read || !own || !verifiesDirectedClaimPerson(read, context, own.personId))
+      return false;
+    await general.release(context, original.requestId);
+    await model.guard();
+    model.update({ phase: "ALREADY_JOINED", requestId: original.requestId });
+    return true;
+  }
+
   async function readGeneralPage(afterPersonId: string | null, previous?: GeneralPersons) {
     if (!general) return;
     const page = claimGeneralInitialPersonsSchema.nullable().parse(await general.people(context, {
@@ -161,6 +184,7 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
         model.update({ phase: "LOADING", invitation: null, preview: null });
         if (await restore()) return;
         if (general) {
+          if (await showConfirmedMember()) return;
           const verified = await general.verify(context, { requestId: general.requestId, inviteId });
           await model.guard();
           if (verified && (verified.accountId !== context.accountId || verified.tripId !== context.tripId ||

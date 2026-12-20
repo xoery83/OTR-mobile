@@ -57,6 +57,11 @@ export function createGeneralClaimIntake(
       throw Error("GENERAL_INTAKE_EXPLICIT_ACCOUNT_REQUIRED");
     return saved;
   }
+  async function boundGeneral(scope: AccountRequestContext) {
+    const saved = await bound(scope);
+    if (targetedMemberLinkToken(saved.token)) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+    return saved;
+  }
   return {
     continuationReference() {
       const generation = getAccountGeneration();
@@ -138,11 +143,12 @@ export function createGeneralClaimIntake(
       if ((await bound(scope)).requestId !== requestId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
     },
     reference: (context: AccountRequestContext) => scoped(context, async scope => ref(await bound(scope))),
+    generalReference: (context: AccountRequestContext) => scoped(context, async scope => ref(await boundGeneral(scope))),
     async verify(context: AccountRequestContext, original: Pick<Reference, "inviteId" | "requestId">) {
       const scope = Object.freeze({ ...context });
       const saved = await scoped(scope, async current => {
-        const value = await bound(current);
-        if (targetedMemberLinkToken(value.token) || value.inviteId !== original.inviteId || value.requestId !== original.requestId)
+        const value = await boundGeneral(current);
+        if (value.inviteId !== original.inviteId || value.requestId !== original.requestId)
           throw Error("GENERAL_INTAKE_TARGET_CHANGED");
         // Older bound records cannot prove that verification was never attempted.
         if (value.originVerificationStarted !== false) return null;
