@@ -187,7 +187,7 @@ function AiFormDraftAction<T extends object>({
   const [choice, setChoice] = useState<number>();
   const [used, setUsed] = useState(false);
   const [undo, setUndo] = useState<{ expected: T; previous: Partial<T> }>();
-  const [rentalReference, setRentalReference] = useState<FormSuggestion>();
+  const [bookingReference, setBookingReference] = useState<FormSuggestion>();
   const [references, setReferences] = useState<string[]>([]);
   const [pending, setPending] = useState<{
     fields: T;
@@ -233,7 +233,11 @@ function AiFormDraftAction<T extends object>({
           ],
     });
     const suggestion = suggest(selected);
-    if (bookingSheet && family === "P4") setRentalReference(suggestion);
+    if (bookingSheet && (family === "P3" || family === "P4")) {
+      setBookingReference(
+        family === "P4" || suggestion.object.observations.length > 0 ? suggestion : undefined,
+      );
+    }
     const plan = planFormPopulation(snapshot, suggestion.object, touched(), {
       automatic: !!flight,
       untouchedTransportDefault:
@@ -678,10 +682,13 @@ function AiFormDraftAction<T extends object>({
         }}
       />
       {undoAction}
-      {!expanded && presenting && rentalReference && (
+      {!expanded && presenting && bookingReference && (
         <>
-          <AiDraftReferences suggestion={rentalReference} rentalCreate={binding.mode === "CREATE"} />
-          {rentalReference.originals.filter(({ mediaType }) => mediaType !== "text/plain").map((material) => (
+          <AiDraftReferences
+            suggestion={bookingReference}
+            rentalCreate={family === "P4" && binding.mode === "CREATE"}
+          />
+          {bookingReference.originals.filter(({ mediaType }) => mediaType !== "text/plain").map((material) => (
             <UiFormRow
               key={material.title}
               variant="action"

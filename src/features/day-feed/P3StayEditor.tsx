@@ -174,6 +174,7 @@ export function P3StayEditor({
   registerDismissHandler,
   draftSlot,
   draftFooter,
+  draftVisible,
   itemId,
   initialDate,
   tripStartDate,
@@ -191,6 +192,7 @@ export function P3StayEditor({
   embedded?: boolean;
   draftSlot?: ManualDraftSlot;
   draftFooter?: ReactNode;
+  draftVisible?: boolean;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
   initialDate?: string | null;
@@ -665,6 +667,7 @@ export function P3StayEditor({
                       tripId={tripId}
                       family="P3"
                       binding={aiBinding}
+                      presenting={draftVisible}
                       disabled={saving || frozen || status !== "READY"}
                       fields={() => fieldsRef.current}
                       isCurrent={() =>
