@@ -246,6 +246,29 @@ it.each([false, true])("submits the selected Person after verifying the Trip inv
   expect(f.execute).toHaveBeenCalledOnce();
 });
 
+it("leaves a targeted link intact if it reaches the general request screen", async () => {
+  const f = await fixture();
+  const verifyOrigin = vi.fn();
+  const intake = createGeneralClaimIntake(f.storage, f.ports.account, verifyOrigin);
+  const original = await intake.capture({
+    tripId: f.context.tripId, inviteId: f.inviteId, purpose: "PERSON_CLAIM", token: `tml1_${"b".repeat(64)}`,
+  });
+  await intake.confirmAccount(f.context, original.requestId);
+  const people = vi.fn();
+  const release = vi.fn(intake.cancel);
+  const controller = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+    requestId: original.requestId, reference: intake.generalReference, verify: intake.verify, people, release,
+  });
+  await controller.load();
+  expect(controller.getSnapshot().phase).toBe("UNAVAILABLE");
+  expect(f.refreshAndReadPeople).not.toHaveBeenCalled();
+  expect(people).not.toHaveBeenCalled();
+  expect(release).not.toHaveBeenCalled();
+  expect(verifyOrigin).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(await intake.continuationReference()).toMatchObject({ reference: original, targeted: true });
+});
+
 it.each(["closed", "twice unavailable", "account changed"] as const)(
   "does not dispatch a claim if its preview is %s",
   async failure => {

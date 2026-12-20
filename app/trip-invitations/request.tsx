@@ -104,7 +104,7 @@ export default function PendingClaimRoute() {
             (identity && identity.userId !== context.accountId)) return;
         controller = createPendingClaimSubmissionController(context, inviteId, ports, requestId ? {
           requestId,
-          reference: p.generalClaimIntake.reference,
+          reference: p.generalClaimIntake.generalReference,
           verify: p.generalClaimIntake.verify,
           people: p.resolutionReader.initialPersons,
           release: (scope, originalRequestId) => p.generalClaimIntake.cancel(scope, originalRequestId,

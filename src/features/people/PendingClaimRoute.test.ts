@@ -222,7 +222,7 @@ it.each(["JOINED", "ALREADY_JOINED"])("routes to the exact Trip Home after Nativ
     run.params = { tripId, inviteId, generalRequestId: randomUUID() };
     run.ports.mockReturnValueOnce({
       ...run.ports(),
-      generalClaimIntake: { reference: vi.fn(), verify: vi.fn(), assertRequestWithinGate: vi.fn() },
+      generalClaimIntake: { generalReference: vi.fn(), verify: vi.fn(), assertRequestWithinGate: vi.fn() },
     });
   } else run.params = { tripId, inviteId };
   render();
