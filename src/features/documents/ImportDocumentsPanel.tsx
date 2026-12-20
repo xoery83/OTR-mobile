@@ -146,7 +146,7 @@ function ScopedDocuments(props: Props) {
       if (scopeCurrent() && request === sequence.current) setLoading(false);
     }
   }
-  async function openOriginal(captureId: string, preview = false) {
+  async function openOriginal(captureId: string, intent: "OPEN" | "PREVIEW" | "SHARE" = "OPEN") {
     if (!current() || openingOriginal.current || captureId !== props.captureId) return;
     openingOriginal.current = true;
     const request = ++sequence.current;
@@ -175,7 +175,10 @@ function ScopedDocuments(props: Props) {
       }
       if (!current() || request !== sequence.current) return;
       if (props.detailActions && !props.originalBatchId) {
-        const { previewImportOriginal, shareImportOriginal } = await import("@/native/importOriginalPreview");
+        const { isImportOriginalPreviewAvailable, previewImportOriginal, shareImportOriginal } =
+          await import("@/native/importOriginalPreview");
+        const preview = intent === "PREVIEW" || (intent === "OPEN" &&
+          retained.document.declaredContentType === "application/pdf" && isImportOriginalPreviewAvailable());
         const open = preview ? (props.previewOriginal ?? previewImportOriginal) : shareImportOriginal;
         const name = retained.document.kind === "TEXT" && !retained.document.originalFilename
           ? `${t("capture.ai.submittedText")}.txt` : retained.document.originalFilename ?? t("capture.unnamed");
@@ -221,7 +224,7 @@ function ScopedDocuments(props: Props) {
   useEffect(() => {
     if (!props.previewInitially || !document?.localAvailable || loading || error || previewed.current || !visible) return;
     previewed.current = true;
-    void openOriginal(document.captureId, true);
+    void openOriginal(document.captureId, "PREVIEW");
   }, [document, error, loading, openOriginal, props.previewInitially, visible]);
   useEffect(() => {
     alive.current = true;
@@ -352,6 +355,7 @@ function ScopedDocuments(props: Props) {
           isCurrent={current}
           opening={opening}
           onOpenOriginal={() => void openOriginal(document.captureId)}
+          onShareCopy={() => void openOriginal(document.captureId, "SHARE")}
         >
           <DocumentFileSummary entry={captureDocumentRow(document, t("capture.ai.submittedText"))} />
           {props.informationOnly && error ? (

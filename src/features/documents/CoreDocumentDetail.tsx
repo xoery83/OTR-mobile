@@ -188,7 +188,7 @@ export function CoreDocumentDetail({
         params: { tripId, itemId: id },
       });
   };
-  const openOriginal = useCallback(async (locate = false, preview = false) => {
+  const openOriginal = useCallback(async (locate = false, intent: "OPEN" | "PREVIEW" | "SHARE" = "OPEN") => {
     if (openingOriginal.current || !current.current()) return;
     openingOriginal.current = true;
     setOpening(true);
@@ -211,11 +211,14 @@ export function CoreDocumentDetail({
       const original = await reader.original(entry.id);
       if (!current.current()) return;
       if (!original) throw Error("IMPORT_ORIGINAL_UNAVAILABLE");
-      const { previewImportOriginal, shareImportOriginal } = await import("@/native/importOriginalPreview");
+      const { isImportOriginalPreviewAvailable, previewImportOriginal, shareImportOriginal } =
+        await import("@/native/importOriginalPreview");
       const { originalFilename, mediaType } = original.document;
       const fileName = mediaType === "text/plain" && (!originalFilename || originalFilename === mediaType)
         ? `${t("capture.ai.submittedText")}.txt`
         : originalFilename;
+      const preview = intent === "PREVIEW" ||
+        (intent === "OPEN" && mediaType === "application/pdf" && isImportOriginalPreviewAvailable());
       const open = preview ? previewImportOriginal : shareImportOriginal;
       await open(original, () => current.current(), fileName ?? undefined);
     } catch {
@@ -232,7 +235,7 @@ export function CoreDocumentDetail({
   useEffect(() => {
     if (!previewInitially || !available || previewed.current || !current.current()) return;
     previewed.current = true;
-    void openOriginal(false, true);
+    void openOriginal(false, "PREVIEW");
   }, [available, openOriginal, previewInitially]);
   const at = (date: string) =>
     formatUiDate(new Date(date), { dateStyle: "medium", timeStyle: "short" });
@@ -342,6 +345,7 @@ export function CoreDocumentDetail({
       openInformation={openInformation}
       opening={opening}
       onOpenOriginal={() => void openOriginal()}
+      onShareCopy={() => void openOriginal(false, "SHARE")}
       onRename={actionsState && !actionsState.renamePending ? () => {
         setActionError(false);
         setRenameBasis(actionsState);
@@ -539,6 +543,7 @@ export function DocumentActions({
   openInformation,
   opening = false,
   onOpenOriginal,
+  onShareCopy,
   onRename,
   isCurrent,
   children,
@@ -549,6 +554,7 @@ export function DocumentActions({
   openInformation?(): boolean;
   opening?: boolean;
   onOpenOriginal(): void;
+  onShareCopy(): void;
   onRename?(): void;
   isCurrent(): boolean;
   children: import("react").ReactNode;
@@ -563,7 +569,7 @@ export function DocumentActions({
       {
         text: t("documents.confirmShareCopy"),
         onPress: () => {
-          if (isCurrent()) onOpenOriginal();
+          if (isCurrent()) onShareCopy();
         },
       },
     ]);
