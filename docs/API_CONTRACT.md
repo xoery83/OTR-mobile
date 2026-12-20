@@ -382,6 +382,15 @@ pages use the existing typed raster material, and byte-identical inputs share
 a V3 document pin. Manual Save owns all mutations. Synchronous form-assist
 and Flight lookup remain compatible with existing clients.
 
+For P3, the Native draft adapter qualifies schedule clocks against the
+candidate's single, unshared source. A bare clock in a retained result does
+not distinguish a planned or actual visit from a supplier's permitted window.
+An exact, explicitly labeled arrival or departure in the original pasted text
+may support that same candidate clock. Ambiguous sources and providers'
+unqualified image or PDF clock values leave the corresponding draft fields
+alone. Dates and property suggestions keep their normal review behavior.
+The existing result, form identity and receipt remain available for recovery.
+
 The rental evidence profile adds a source-only authorization reference for new
 P4 FORM_ASSIST Tasks when separately selected by the existing account-billing
 mount. It carries the quotation, original document ID and source kind in the
