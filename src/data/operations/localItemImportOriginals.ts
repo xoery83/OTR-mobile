@@ -425,13 +425,13 @@ export async function localItemImportOriginals(
             })
             .catch(() => null)
         : null;
-      const original = await retainedResults;
-      let retained = original;
+      const initialReadback = await retainedResults;
+      let retained = initialReadback;
       let verificationRepresentatives: string[] | undefined;
       let planned: { abstained: number; needsReview: number; needsConfirmation: boolean } | undefined;
       let reviewCandidates: typeof execution.candidates = [];
-      if (original && execution.candidates.some(
-        ({ candidateId }) => original.observations[candidateId] === "UNCONFIRMED",
+      if (initialReadback && execution.candidates.some(
+        ({ candidateId }) => initialReadback.observations[candidateId] === "UNCONFIRMED",
       )) {
         try {
           const inputs = await reviewInputs;
@@ -440,11 +440,11 @@ export async function localItemImportOriginals(
               model,
               candidates: execution.candidates,
               itemIdentity: inputs.submission?.version === 2 ? "CANDIDATE" : undefined,
-              snapshot: original.snapshot,
+              snapshot: initialReadback.snapshot,
               capabilities: inputs.capabilities,
             });
             const rows = plan.filter(({ members }) => members.every(
-              (id) => original.observations[id] === "UNCONFIRMED",
+              (id) => initialReadback.observations[id] === "UNCONFIRMED",
             ));
             if (submission?.confirmed && plan.some(({ members }) => members.length > 1)) {
               const active = plan.filter(({ disposition }) => disposition !== "ABSTAIN");
@@ -462,7 +462,7 @@ export async function localItemImportOriginals(
               abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
               needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
               needsConfirmation: (await activity).pendingUniversalV3ConfirmationGroups(
-                rows, original.observations, inputs.submission,
+                rows, initialReadback.observations, inputs.submission,
               ).length > 0,
             };
           }
