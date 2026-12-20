@@ -1798,4 +1798,21 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 93,
+    name: "trip_actor_role_observations",
+    sql: `
+      CREATE TABLE trip_core_actor_role_observations (
+        account_id TEXT NOT NULL,
+        trip_id TEXT NOT NULL,
+        epoch TEXT NOT NULL,
+        access_revision INTEGER NOT NULL,
+        person_id TEXT,
+        role TEXT NOT NULL CHECK(role IN ('OWNER', 'ORGANIZER', 'MEMBER')),
+        PRIMARY KEY(account_id, trip_id),
+        FOREIGN KEY(account_id, trip_id)
+          REFERENCES trip_core_read_certificates(account_id, trip_id) ON DELETE CASCADE
+      );
+    `,
+  },
 ];

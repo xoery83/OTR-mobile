@@ -18,7 +18,6 @@ import {
   type AppleSelectedPlaceDraft,
 } from "../places/appleSelectedPlaceDraft";
 import {
-  coreDefaults,
   coreParticipationSchema,
   corePlaceSchema,
   coreUuid,
@@ -48,6 +47,7 @@ import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repos
 import {
   localManualDraftScope,
   readLocalManualSnapshotWithinTransaction,
+  readManualCreateDefaultsWithinTransaction,
   readManualParticipantOptionsWithinTransaction,
   type ManualParticipantOption,
 } from "./tripLocalManualReadRepository";
@@ -201,6 +201,7 @@ type DraftState = {
   fingerprint: string;
   authorization: string;
   actor: string;
+  createVisibility?: "GROUP" | "PRIVATE";
   revision: number | null;
   // Private pre-first-save evidence, never a persisted authority or certificate.
   firstCreateRead?: { graph: string; operations: string; personId: string };
@@ -514,6 +515,8 @@ export function createManualItemRepository(
           )
         )
           throw new Error("MANUAL_PLAN_UNAVAILABLE");
+        const createDefaults = row ? null :
+          await readManualCreateDefaultsWithinTransaction(database, snapshot);
         const fields: ManualItemFields = row
           ? fieldsFor(row, snapshot, family, family === "P3")
           : {
@@ -556,7 +559,7 @@ export function createManualItemRepository(
               endTime: family === "P4" ? "" : null,
               location: null,
               description: null,
-              participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
+              participation: createDefaults!.participation,
             };
         if (recoveredDraft?.mode === "EDIT" && (
           itemId !== recoveredDraft.itemId ||
@@ -586,6 +589,7 @@ export function createManualItemRepository(
           fingerprint: snapshot.fingerprint,
           authorization: json(localManualDraftScope(snapshot)),
           actor: json(snapshot.actor),
+          createVisibility: createDefaults?.acl.visibility,
           revision: row ? (row.semantic_revision as number) : null,
           ...(family === "P1" &&
           !itemId &&
@@ -843,6 +847,11 @@ export function createManualItemRepository(
           draft.mode === "EDIT"
             ? editable(snapshot, draft.itemId, state.context.accountId, family)
             : null;
+        const createDefaults = draft.mode === "CREATE"
+          ? await readManualCreateDefaultsWithinTransaction(database, snapshot)
+          : null;
+        if (createDefaults && createDefaults.acl.visibility !== state.createVisibility)
+          throw new Error("MANUAL_PLAN_SCOPE_CHANGED");
         if (row && row.semantic_revision !== state.revision)
           throw new Error("MANUAL_PLAN_CONFLICT");
         if (row && family === "P3" && snapshot.hasAcceptedEditedItem)
@@ -1018,7 +1027,7 @@ export function createManualItemRepository(
           )
             rentalPlaces[key] = { ...place, authored_label: fields[field] ?? null };
         }
-        if (draft.mode === "CREATE")
+        if (createDefaults)
           payloads.push({
             command: "CREATE_ITEM",
             payload: {
@@ -1033,7 +1042,7 @@ export function createManualItemRepository(
               core: { title: fields.title, description: fields.description },
               schedule,
               participation: fields.participation,
-              acl: coreDefaults("organizer").acl,
+              acl: createDefaults.acl,
             },
           });
         else {

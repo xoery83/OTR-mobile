@@ -5,7 +5,7 @@ export function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
-  return isKnownGuestSqliteLayout(database, version, version === 91 || version === 92);
+  return isKnownGuestSqliteLayout(database, version, [91, 92, 93].includes(version));
 }
 
 async function isKnownGuestSqliteLayout(
@@ -13,6 +13,22 @@ async function isKnownGuestSqliteLayout(
   version: number,
   hasPrivateProfileOperation: boolean,
 ): Promise<boolean> {
+  if (version === 93) {
+    if (!(await isKnownGuestSqliteLayout(database, 92, hasPrivateProfileOperation))) return false;
+    const marker = await database.getFirstAsync<{ n: number }>(`
+      SELECT COUNT(*) AS n FROM pragma_table_info('trip_core_actor_role_observations')
+      WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE id=93 AND name='trip_actor_role_observations')
+        AND (SELECT COUNT(*) FROM pragma_table_info('trip_core_actor_role_observations'))=6
+        AND ((name='account_id' AND type='TEXT' AND "notnull"=1 AND pk=1)
+          OR (name='trip_id' AND type='TEXT' AND "notnull"=1 AND pk=2)
+          OR (name IN ('epoch','role') AND type='TEXT' AND "notnull"=1 AND pk=0)
+          OR (name='access_revision' AND type='INTEGER' AND "notnull"=1 AND pk=0)
+          OR (name='person_id' AND type='TEXT' AND "notnull"=0 AND pk=0))
+    `);
+    return marker?.n === 6 && !(await database.getFirstAsync(
+      "SELECT 1 FROM trip_core_actor_role_observations LIMIT 1",
+    ));
+  }
   if (version === 92) {
     if (!(await isKnownGuestSqliteLayout(database, 91, hasPrivateProfileOperation))) return false;
     const marker = await database.getFirstAsync<{ valid: number }>(`

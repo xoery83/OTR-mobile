@@ -5,8 +5,10 @@ import {
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
 import { tripCreateWireRequestSchema as tripCreateRequestSchema } from "@/domain/trip/tripCreateWireContract";
-import { coreUuid } from "@/domain/trip/tripCoreV2";
+import { coreDefaults, coreUuid } from "@/domain/trip/tripCoreV2";
 import type { CoreActor } from "@/domain/trip/tripCoreV2Mutation";
+import { createLedgerReportingRepository } from "./ledgerReportingRepository";
+import { readTripActorRole } from "./tripActorRoleRepository";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { readLocalTripPersonRosterWithinTransaction } from "./localTripPersonRepository";
@@ -22,6 +24,7 @@ import {
 import type {
   CoreDatabase,
   CoreAcceptedSnapshot,
+  CoreAcceptedCertificate,
   createTripCoreV2Repository,
 } from "./tripCoreV2Repository";
 
@@ -34,6 +37,31 @@ export type ManualParticipantOption = {
   displayName: string;
   isCurrentActor?: boolean;
 };
+
+export async function readManualCreateDefaultsWithinTransaction(
+  database: CoreDatabase,
+  { actor, cert }: { actor: CoreActor; cert: CoreAcceptedCertificate | null },
+) {
+  const role = cert ? await readTripActorRole(database, actor, cert) : null;
+  // The Ledger Owner role is distinct from group_member. Delegation is
+  // recognized only by the access-revision-bound Core observation.
+  const connected = role || actor.canManageShared || !actor.personId
+    ? null
+    : await createLedgerReportingRepository(database, async () => actor.accountId)
+      .getActorContext(actor.tripId);
+  const shared = actor.canManageShared || role === "OWNER" || role === "ORGANIZER" ||
+    (!!connected && connected.memberId === actor.personId &&
+      connected.role === "owner");
+  const { participation, acl } = coreDefaults(shared ? "organizer" : "member");
+  return {
+    participation: {
+      ...participation,
+      people: [],
+      selfPersonId: shared ? null : actor.personId,
+    },
+    acl,
+  };
+}
 
 // Eligibility comes from the accepted Core roster or the proved local creator snapshot.
 export async function readManualParticipantOptionsWithinTransaction(

@@ -681,7 +681,7 @@ it.each([
   expect(count()).toBe(before);
 });
 
-async function freshAcceptedActivityFixture() {
+async function freshAcceptedActivityFixture(linked = true) {
   const source = await acceptedActivityFixture();
   const snapshot = (await source.core.acceptedSnapshot(
     await source.core.captureContext(source.tripId),
@@ -692,7 +692,7 @@ async function freshAcceptedActivityFixture() {
     createHash("sha256").update(bytes).digest("hex");
   const bundle = await buildCoreActorCollection(
     snapshot.graph,
-    snapshot.actor,
+    linked ? snapshot.actor : { ...snapshot.actor, personId: null },
     {
       epoch: randomUUID(),
       revision: 1,
@@ -701,7 +701,7 @@ async function freshAcceptedActivityFixture() {
     },
     snapshot.participatingPersonIds.map((id) => ({
       person_id: id,
-      account_id: source.originalAccount,
+      account_id: linked ? source.originalAccount : null,
       active: true,
       participating: true,
       revision: 1,
@@ -717,6 +717,89 @@ async function freshAcceptedActivityFixture() {
   });
   return { ...fresh, itemId: source.itemId };
 }
+
+it.each([
+  ["owner", "WHOLE_GROUP", "GROUP"],
+  ["organizer", "WHOLE_GROUP", "GROUP"],
+  ["group_member", "SELF", "PRIVATE"],
+  [null, "SELF", "PRIVATE"],
+] as const)("uses the linked Trip role for manual Activity defaults (%s)", async (role, mode, visibility) => {
+  const f = await freshAcceptedActivityFixture();
+  const context = await f.core.captureContext(f.tripId);
+  const accepted = (await f.core.acceptedSnapshot(context))!;
+  const personId = accepted.actor.personId;
+  expect(personId).not.toBeNull();
+  if (role)
+    f.sql.prepare(
+      "INSERT INTO ledger_actor_context(user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,?,'{}','2026-10-20')",
+    ).run(context.accountId, context.tripId, personId, role === "organizer" ? "group_member" : role);
+  if (role === "organizer")
+    f.sql.prepare("INSERT INTO trip_core_actor_role_observations VALUES(?,?,?,?,?,'ORGANIZER')")
+      .run(context.accountId, context.tripId,
+        accepted.certificate.epoch, accepted.certificate.access_revision, personId);
+  const repo = f.repo();
+  const draft = await repo.createDraft(f.tripId);
+  const participation = {
+    mode,
+    people: [],
+    selfPersonId: mode === "SELF" ? personId : null,
+  };
+  expect(draft.fields.participation).toEqual(participation);
+  const saved = await repo.save(draft, values(draft.fields));
+  expect(await repo.save(draft, values(draft.fields))).toEqual(saved);
+  const pending = await f.core.pending(context);
+  expect(pending).toHaveLength(1);
+  expect(pending[0].command).toMatchObject({
+    operationId: saved.operationIds[0],
+    target: { id: draft.itemId },
+    payload: { participation, acl: { visibility, people: [] } },
+  });
+  expect((await f.repo().read(f.tripId, draft.itemId)).fields.participation).toEqual(participation);
+});
+
+it("rejects an unsaved shared draft after a role change and preserves an already queued Create", async () => {
+  const f = await freshAcceptedActivityFixture();
+  const context = await f.core.captureContext(f.tripId);
+  const { actor, certificate } = (await f.core.acceptedSnapshot(context))!;
+  const personId = actor.personId!;
+  f.sql.prepare(
+    "INSERT INTO ledger_actor_context(user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,'group_member','{}','2026-10-20')",
+  ).run(context.accountId, context.tripId, personId);
+  f.sql.prepare("INSERT INTO trip_core_actor_role_observations VALUES(?,?,?,?,?,'ORGANIZER')")
+    .run(context.accountId, context.tripId, certificate.epoch, certificate.access_revision, personId);
+  const repo = f.repo();
+  const queuedDraft = await repo.createDraft(f.tripId);
+  const queuedInput = values(queuedDraft.fields);
+  const queued = await repo.save(queuedDraft, queuedInput);
+  const unsaved = await repo.createDraft(f.tripId);
+  const originalPending = await f.core.pending(context);
+  for (const table of ["trip_core_scopes", "trip_core_read_certificates"])
+    f.sql.prepare(`UPDATE ${table} SET access_revision=access_revision+1 WHERE account_id=? AND trip_id=?`)
+      .run(context.accountId, context.tripId);
+  await expect(repo.save(unsaved, values(unsaved.fields))).rejects.toThrow("MANUAL_PLAN_SCOPE_CHANGED");
+  expect(await repo.save(queuedDraft, queuedInput)).toEqual(queued);
+  expect(await f.core.pending(context)).toEqual(originalPending);
+  const current = await repo.createDraft(f.tripId);
+  expect(current.fields.participation).toEqual({ mode: "SELF", people: [], selfPersonId: personId });
+});
+
+it("honors an exact Account-based Owner role without inventing a Person binding", async () => {
+  const f = await freshAcceptedActivityFixture(false);
+  const context = await f.core.captureContext(f.tripId);
+  const accepted = (await f.core.acceptedSnapshot(context))!;
+  expect(accepted.actor.personId).toBeNull();
+  f.sql.prepare("INSERT INTO trip_core_actor_role_observations VALUES(?,?,?,?,NULL,'OWNER')")
+    .run(context.accountId, context.tripId, accepted.certificate.epoch, accepted.certificate.access_revision);
+  const repo = f.repo();
+  const draft = await repo.createDraft(f.tripId);
+  const participation = { mode: "WHOLE_GROUP", people: [], selfPersonId: null };
+  expect(draft.fields.participation).toEqual(participation);
+  const saved = await repo.save(draft, values(draft.fields));
+  expect((await f.core.pending(context))[0].command).toMatchObject({
+    operationId: saved.operationIds[0], payload: { participation, acl: { visibility: "GROUP" } },
+  });
+});
+
 it("fresh Accepted own P6 edits through the original finite batch without inventing local Create provenance", async () => {
   const f = await freshAcceptedActivityFixture();
   expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations").get()).toEqual({

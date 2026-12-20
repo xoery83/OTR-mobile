@@ -32,6 +32,7 @@ import { parseCoreExpenseRelations, readCoreExpenseRelations } from "./tripCoreE
 import { coreLifecycleGraphHash } from "../../src/domain/trip/tripCoreV2Lifecycle";
 import { itemLifecycleBaseSchema } from "../../src/domain/trip/tripLifecycleContract";
 import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
+import { tripActorRoleSchema } from "../../src/domain/trip/tripPersonCloudCreate";
 import { tripMemberProfileDisplayNameRows } from "../../src/domain/trip/tripMemberProfileDisplayNames";
 import { measureSourcePdfPhase } from "./sourcePdfTiming";
 import { buildCoreActorCollection } from "./tripCoreV2Collection";
@@ -421,15 +422,23 @@ export function createCorePgReader(
         return tripMemberProfileDisplayNameRows.parse(result.rows[0]?.result);
       });
     },
-    async people(actorAccountId: string, tripId: string, memberAccessPersonId?: string) {
+    async people(actorAccountId: string, tripId: string, memberAccessPersonId?: string, includeActorRole?: true) {
       if (!gateMode?.betaLifecycle && memberAccessPersonId === undefined) throw new Error("CORE_CAPABILITY_CLOSED");
       if (memberAccessPersonId !== undefined) coreUuid.parse(memberAccessPersonId);
-      const { rows, memberAccess } = await withCoreReadState(
+      const { rows, memberAccess, actorRole } = await withCoreReadState(
         actorAccountId,
         tripId,
-        async (lease, _actor, state) => {
+        async (lease, actor, state) => {
           const rows = await readRosterRows(lease, actorAccountId, tripId);
-          if (memberAccessPersonId === undefined) return { rows, memberAccess: undefined };
+          const actorRole = includeActorRole ? tripActorRoleSchema.parse({
+            actorAccountId,
+            tripId,
+            personId: actor.personId,
+            epoch: state.epoch,
+            accessRevision: state.access_revision,
+            role: actor.canManageShared ? "OWNER" : actor.delegatedOrganizer ? "ORGANIZER" : "MEMBER",
+          }) : undefined;
+          if (memberAccessPersonId === undefined) return { rows, actorRole, memberAccess: undefined };
           const result = await lease.query(
             "SELECT public.trip_core_member_access($1::uuid,$2::uuid,'COMMAND_INPUT',$3::jsonb) AS result",
             [actorAccountId, tripId, JSON.stringify({ personId: memberAccessPersonId })],
@@ -446,13 +455,17 @@ export function createCorePgReader(
               memberAccess.coreReference.accessRevision !== state.access_revision)
           )
             throw new Error("MEMBER_ACCESS_RESULT_BINDING");
-          return { rows, memberAccess };
+          return { rows, actorRole, memberAccess };
         },
       );
       const roster = await measureSourcePdfPhase("roster_projection", () =>
         projectTripRoster(rows, actorAccountId, tripId, hash),
       );
-      return memberAccess === undefined ? roster : { ...roster, memberAccess };
+      return {
+        ...roster,
+        ...(memberAccess !== undefined && { memberAccess }),
+        ...(actorRole && { actorRole }),
+      };
     },
     async itemLifecycle(
       actorAccountId: string,

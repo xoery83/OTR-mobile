@@ -89,25 +89,27 @@ it("persists pulled receipt changes and advances the cursor in real SQLite", asy
 
 it("rehydrates household shares without using pre-upgrade fallback values as evidence", async () => {
   const sqlite = new DatabaseSync(":memory:");
-  const migration = migrations.at(-1)!;
+  const householdAuthorityVersion = 92;
   const now = "2026-12-20T07:00:00Z";
   const child = "30000000-0000-4000-8000-000000000002";
   const otherJourney = "10000000-0000-4000-8000-000000000002";
   const actor = await activeUser();
   try {
-    for (const prior of migrations.slice(0, -1)) sqlite.exec(prior.sql);
+    for (const prior of migrations.filter(({ id }) => id < householdAuthorityVersion))
+      sqlite.exec(prior.sql);
     sqlite.prepare(
       "INSERT INTO ledger_households (id, journey_id, name, updated_at) VALUES (?, ?, ?, ?)",
     ).run(householdId, journeyId, "Family", now);
     sqlite.prepare(
-      "INSERT INTO ledger_household_members VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO ledger_household_members (household_id, member_id, journey_id, share_units, updated_at) VALUES (?, ?, ?, ?, ?)",
     ).run(householdId, memberId, journeyId, 1000, now);
     const insertCursor = sqlite.prepare(
       "INSERT INTO ledger_sync_cursors (user_id, journey_id, cursor, updated_at) VALUES (?, ?, ?, ?)",
     );
     insertCursor.run(actor, journeyId, "old-family", now);
     insertCursor.run(actor, otherJourney, "unrelated", now);
-    sqlite.exec(migration.sql);
+    for (const current of migrations.filter(({ id }) => id >= householdAuthorityVersion))
+      sqlite.exec(current.sql);
 
     const repository = createLedgerReadRepository(realLedgerDatabase(sqlite), activeUser);
     expect(await repository.getCursor(journeyId)).toEqual({ cursor: null });
