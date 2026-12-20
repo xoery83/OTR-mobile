@@ -1,7 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
-import { setUiLocale } from "@/ui/locale";
+import { setUiLocale, t } from "@/ui/locale";
 import { uiPalette } from "@/ui/palette";
 import { HistoricalImportBatchDetail } from "./HistoricalImportBatchDetail";
 
@@ -118,6 +118,48 @@ it("keeps saved results visible beside review and explicit unknown outcomes", ()
   expect(result).toContain("Some save outcomes are still unknown");
   expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
+
+it.each(["en", "zh-Hans"] as const)(
+  "shows the recorded failure beside the original and its recovery action in %s",
+  (locale) => {
+    setUiLocale(locale);
+    mock.readback = null;
+    const recoverInput = vi.fn();
+    const options: Parameters<typeof HistoricalImportBatchDetail>[0] = {
+      ...props,
+      model: {
+        ...props.model,
+        inputs: [
+          ...props.model.inputs,
+          {
+            ...props.model.inputs[0],
+            id: "failed-file",
+            kind: "FILE",
+            state: "FAILED",
+            captureId: null,
+            acquisitionSource: "files",
+            failureCode: "PAYLOAD_TOO_LARGE",
+            originalFilename: "oversize.pdf",
+          },
+        ],
+      },
+      activity: {
+        ...props.activity,
+        counts: { selected: 2, accepted: 1, failed: 1, pending: 0 },
+        recoveryInputIds: ["failed-file"],
+      },
+      recoverInput,
+    };
+    const result = render(options);
+    expect(result).toContain(t("capture.accepted"));
+    expect(result).toContain("oversize.pdf");
+    expect(result).toContain(t("capture.failure.PAYLOAD_TOO_LARGE"));
+    expect(result.split(t("capture.failure.PAYLOAD_TOO_LARGE"))).toHaveLength(2);
+    expect(recoverInput).not.toHaveBeenCalled();
+    mock.buttons.get(t("capture.continueMissing"))?.();
+    expect(recoverInput).toHaveBeenCalledExactlyOnceWith("failed-file");
+  },
+);
 
 it("does not treat an analysis abstention as a user decision and shows the rejected save", () => {
   mock.readback = {
