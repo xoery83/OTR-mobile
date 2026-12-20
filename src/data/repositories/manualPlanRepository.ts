@@ -20,6 +20,7 @@ import {
 import {
   coreParticipationSchema,
   corePlaceSchema,
+  coreText,
   coreUuid,
 } from "@/domain/trip/tripCoreV2";
 import {
@@ -60,13 +61,13 @@ const minute = z
   .nullable();
 export const manualPlanFieldsSchema = z
   .strictObject({
-    title: z.string().trim().min(1).max(200),
+    title: z.string().trim().min(1).pipe(coreText(200)),
     startDate: z.string(),
     startTime: minute,
     endDate: z.string().nullable(),
     endTime: minute,
-    location: z.string().trim().max(500).nullable(),
-    description: z.string().max(5000).nullable(),
+    location: z.string().trim().pipe(coreText(500)).nullable(),
+    description: coreText(5000).nullable(),
     participation: coreParticipationSchema,
   })
   .superRefine((v, c) => {

@@ -197,6 +197,25 @@ it("normal P1 Create persists rich date-only MANUAL fields and reads the same It
   ).toBe(0);
 });
 
+it("persists the full Unicode scalar limits and rejects one additional scalar before queueing", async () => {
+  const f = await fixture(false, true);
+  const repo = f.repo();
+  const draft = await repo.createDraft(f.tripId);
+  const input = {
+    ...values(draft.fields, "🚆" + "a".repeat(198) + "Z"),
+    location: "🚆" + "b".repeat(498) + "Z",
+    description: "🚆" + "c".repeat(4998) + "Z",
+  };
+  await expect(repo.save(draft, { ...input, title: input.title + "X" })).rejects.toThrow();
+  expect(count(f.sql)).toBe(0);
+  const accepted = await repo.save(draft, input);
+  expect(accepted.operationIds).toHaveLength(1);
+  f.reopenDatabase();
+  const reopened = await f.repo().read(f.tripId, draft.itemId);
+  expect(reopened.fields).toEqual(input);
+  expect(count(f.sql)).toBe(1);
+});
+
 it("ordered same-ID multi-field edit is atomic, revision-CASed and cold-reader recoverable with no fake certificate", async () => {
   const f = await fixture(),
     repo = f.repo(),

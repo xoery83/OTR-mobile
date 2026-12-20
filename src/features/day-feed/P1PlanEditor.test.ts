@@ -304,6 +304,43 @@ it("navigates Home picker to Trip Start without selecting it, then saves authore
   expect(p.onSaved).toHaveBeenCalledWith("item-a");
 });
 
+it("keeps legal supplementary characters and rejects overlong P1 draft text without sending a different value", async () => {
+  const { p, repo } = await withPlace();
+  const title = "🚆" + "a".repeat(198) + "Z";
+  const address = "🚆" + "b".repeat(498) + "Z";
+  const notes = "🚆" + "c".repeat(4998) + "Z";
+
+  expect(node("tripCreate.planName").maxLength).toBeUndefined();
+  expect(node("tripCreate.planLocation").maxLength).toBeUndefined();
+  expect(node("tripCreate.planNotes").maxLength).toBeUndefined();
+  node("tripCreate.planName").onChangeText(title + "X");
+  expect(render(p)).toContain("tripCreate.planTextLimit");
+  expect(node("tripCreate.planName").value).toBe(title + "X");
+  expect(node("ui.save").disabled).toBe(true);
+  node("ui.save").onPress();
+  expect(repo.save).not.toHaveBeenCalled();
+
+  node("tripCreate.planName").onChangeText(title);
+  node("tripCreate.findPlace").onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  render(p);
+  const search = state.nodes.find(entry => entry.placeSearch)!.placeSearch;
+  expect(search.isValidAddress(address)).toBe(true);
+  expect(search.isValidAddress(address + "X")).toBe(false);
+  search.onConfirm({ kind: "MANUAL", text: address });
+  render(p);
+  node("tripCreate.planNotes").onChangeText(notes);
+  render(p);
+
+  expect(node("ui.save").disabled).toBe(false);
+  node("ui.save").onPress();
+  await Promise.resolve();
+  expect(repo.save).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    expect.objectContaining({ title, location: address, description: notes }),
+  );
+});
+
 it("keeps the same draft and fields after an unknown save result; conflict disables retry", async () => {
   const p = props();
   const draft = {

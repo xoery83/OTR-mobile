@@ -50,6 +50,7 @@ import { visual } from "@/ui/visual";
 import { TripCalendarRangeField } from "./TripCalendarRangeField";
 import { PlanParticipantsField } from "./PlanParticipantsField";
 import { AppIcon } from "@/components/AppIcon";
+import { coreText } from "@/domain/trip/tripCoreV2";
 import { nextCalendarDate } from "@/domain/trip/dayReadModel";
 
 import { formatLocalClock, useHostedItineraryClock } from "./itineraryClockPicker";
@@ -60,6 +61,21 @@ type AdoptedP1Entry = {
   title: string;
 };
 type Opened = { repository: ManualPlanRepository; draft: ManualPlanDraft };
+
+const planTitle = coreText(200);
+const planAddress = coreText(500);
+const planNotes = coreText(5000);
+const isValidPlanAddress = (address: string) => planAddress.safeParse(address.trim()).success;
+
+function invalidPlanText(fields: ManualPlanFields) {
+  if (!planTitle.safeParse(fields.title.trim()).success)
+    return { field: "title", limit: 200 } as const;
+  if (fields.location !== null && !isValidPlanAddress(fields.location))
+    return { field: "location", limit: 500 } as const;
+  if (fields.description !== null && !planNotes.safeParse(fields.description).success)
+    return { field: "notes", limit: 5000 } as const;
+  return null;
+}
 
 function TimeField({
   label,
@@ -500,11 +516,11 @@ export function P1PlanEditor({
     if (!search || !search.binding.isCurrent() || fieldsRef.current !== search.fields)
       return;
     if (result.kind === "MANUAL") {
-      if (result.text.length > 500) return;
+      if (!isValidPlanAddress(result.text)) return;
       closePlaceSearch();
       change({ location: result.text || null });
     } else {
-      if (!result.place.address?.trim() || result.place.address.length > 500) return;
+      if (!result.place.address?.trim() || !isValidPlanAddress(result.place.address)) return;
       closePlaceSearch();
       change({ location: result.place.address });
       if (source)
@@ -629,6 +645,7 @@ export function P1PlanEditor({
       busyRef.current ||
       unavailableRef.current ||
       participationNeedsReview ||
+      invalidPlanText(fieldsRef.current) !== null ||
       !current()
     )
       return;
@@ -680,7 +697,14 @@ export function P1PlanEditor({
       if (current()) setSaving(false);
     }
   };
+  const textIssue = fields ? invalidPlanText(fields) : null;
+  const textFieldLabels = {
+    title: t("tripCreate.planName"),
+    location: t("tripCreate.planLocation"),
+    notes: t("tripCreate.planNotes"),
+  };
   const valid =
+    textIssue === null &&
     !!fields?.title.trim() &&
     !!fields.startDate &&
     !participationNeedsReview &&
@@ -781,13 +805,17 @@ export function P1PlanEditor({
                 />
               ) : null}
               <View style={styles.form}>
+                {textIssue ? (
+                  <Text accessibilityRole="alert" style={styles.meta}>
+                    {t("tripCreate.planTextLimit", { field: textFieldLabels[textIssue.field], limit: textIssue.limit })}
+                  </Text>
+                ) : null}
                 <View style={styles.field}>
                   <Text style={styles.caption}>{t("tripCreate.planName")}</Text>
                   <UiTextInput
                     accessibilityLabel={t("tripCreate.planName")}
                     placeholder={t("tripCreate.planName")}
                     value={fields.title}
-                    maxLength={200}
                     editable={!saving && !frozen}
                     onChangeText={(title) => change({ title })}
                   />
@@ -814,7 +842,6 @@ export function P1PlanEditor({
                       accessibilityLabel={t("tripCreate.planLocation")}
                       placeholder={t("tripCreate.planLocation")}
                       value={fields.location ?? ""}
-                      maxLength={500}
                       editable={!saving && !frozen}
                       style={styles.locationInput}
                       onFocus={() => {
@@ -901,7 +928,6 @@ export function P1PlanEditor({
                     accessibilityLabel={t("tripCreate.planNotes")}
                     placeholder={t("tripCreate.addNote")}
                     value={fields.description ?? ""}
-                    maxLength={5000}
                     multiline
                     style={styles.notes}
                     editable={!saving && !frozen}
@@ -936,6 +962,7 @@ export function P1PlanEditor({
             initialQuery={placeSearch.query}
             nameChoice={false}
             selectionMode="immediate"
+            isValidAddress={isValidPlanAddress}
             onCancel={closePlaceSearch}
             onConfirm={confirmPlace}
           />

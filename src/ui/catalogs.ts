@@ -2102,6 +2102,7 @@ export const en = {
   "tripCreate.planOnlyMe": "Only me",
   "tripCreate.planChooseMembers": "Choose participants",
   "tripCreate.planChooseOne": "Choose at least one participant.",
+  "tripCreate.planTextLimit": "Check {field} and use at most {limit} characters.",
   "tripCreate.planUnavailable":
     "This plan is unavailable for editing. Close and reopen it.",
   "tripCreate.planRetrySame":
@@ -6277,6 +6278,7 @@ export const zhHans: Record<MessageKey, string> = {
   "tripCreate.planOnlyMe": "仅我自己",
   "tripCreate.planChooseMembers": "选择参与者",
   "tripCreate.planChooseOne": "请至少选择一位参与者。",
+  "tripCreate.planTextLimit": "请检查“{field}”的内容，最多可填 {limit} 个字符。",
   "tripCreate.planUnavailable": "此计划暂时无法编辑，请关闭后重新打开。",
   "tripCreate.planRetrySame": "无法确认是否已保存。请用相同内容重试，或关闭后重新打开。",
   "tripCreate.saveChanges": "保存更改",

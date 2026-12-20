@@ -1602,7 +1602,12 @@ it("restores a journal-verified Guest Create after actual file close/reopen and 
     tripId: input.tripId,
     itemId: draft.itemId,
     mode: "CREATE" as const,
-    fields: { ...draft.fields, title: "  恢复的草稿  ", startDate: "2026-" },
+    fields: {
+      ...draft.fields,
+      title: "  恢复🚆" + "a".repeat(197) + "  ",
+      location: "  🚆" + "b".repeat(499) + "  ",
+      startDate: "2026-",
+    },
     initialFields: draft.fields,
     firstAttempt: null,
     placeSelection: null,
