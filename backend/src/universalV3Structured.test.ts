@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { rentalAuthorizationReferenceKey, universalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import { rentalAuthorizationReferenceKey, stayTimelineClockFields, universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 import { buildUniversalDeepSeekRequest } from "./universalProviderRequest";
 import { projectUniversalV3Structured, publicUniversalV3StructuredCandidates, universalV3Reference } from "./universalV3Structured";
@@ -90,6 +90,88 @@ it("binds a literal rental authorization to its source without producing a payab
   expect(draft.task.schema_version).toBe(3);
   expect(draft.task.schema_sha256).toBe(universalV3RentalEvidenceProfile.output_schema_sha256);
   expect(draft.requestProfile).toBe("local-first-rental-evidence");
+});
+
+it("publishes only explicit accommodation timeline clocks tied to the cited source", () => {
+  const literal = [
+    "Tui Test Motel",
+    "14 Fixture Lane, Nelson",
+    "2026-12-14",
+    "2026-12-16",
+    "Permitted check-in: 15:00 to 20:00",
+    "Permitted checkout: 10:00",
+    "Planned arrival: 18:30",
+    "Actual departure: 09:15",
+  ].join("\n");
+  const bytes = Buffer.from(literal);
+  const staySources = [{ ...sources[0], bytes, sha256: sha(bytes) }, sources[1]];
+  const documentId = manifest.files[0].documentId;
+  const stayManifest = universalV3Manifest.parse({
+    ...manifest,
+    files: [{ ...manifest.files[0], sha256: sha(bytes), length: bytes.length }, manifest.files[1]],
+  });
+  const item = {
+    token: "stay", kind: "P3", subtype: "ACCOMMODATION",
+    fields: [
+      fact("property.name", "Tui Test Motel", "Tui Test Motel"),
+      fact("property.address", "14 Fixture Lane, Nelson", "14 Fixture Lane, Nelson"),
+      fact("check_in.date", "2026-12-14", "2026-12-14"),
+      fact("check_out.date", "2026-12-16", "2026-12-16"),
+    ],
+  };
+  const publish = (items: unknown[]) => publicUniversalV3StructuredCandidates(
+    projectUniversalV3Structured({ items, bookings: [], tickets: [] }, stayManifest, staySources),
+  );
+  expect(publish([{ ...item, fields: [...item.fields,
+    fact("check_in.time", "15:00", "15:00"),
+    fact("check_out.time", "10:00", "Permitted checkout: 10:00"),
+  ] }])[0]).toEqual({
+    kind: "P3", subtype: "ACCOMMODATION", documentIds: [documentId],
+    fields: {
+      "property.name": "Tui Test Motel", "property.address": "14 Fixture Lane, Nelson",
+      "check_in.date": "2026-12-14", "check_out.date": "2026-12-16",
+    },
+  });
+
+  const planned = { ...item, fields: [...item.fields,
+    fact("check_in.time", "18:30", "18:30"),
+    fact("check_out.time", "09:15", "Actual departure: 09:15"),
+  ] };
+  expect(publish([planned])[0].fields).toMatchObject({
+    "check_in.time": "18:30",
+    "check_out.time": "09:15",
+    [stayTimelineClockFields.startTime.reference]: JSON.stringify({
+      documentId, quote: "Planned arrival: 18:30",
+    }),
+    [stayTimelineClockFields.endTime.reference]: JSON.stringify({
+      documentId, quote: "Actual departure: 09:15",
+    }),
+  });
+  expect(publish([planned, { ...item, token: "other-stay" }])[0].fields["check_in.time"]).toBeUndefined();
+
+  const otherBytes = Buffer.from("Unrelated document\nPlanned arrival: 18:30");
+  const otherSource = { ...staySources[0], index: 1, sourceId: "S1", bytes: otherBytes, sha256: sha(otherBytes) };
+  const mixedManifest = universalV3Manifest.parse({
+    ...stayManifest,
+    files: [stayManifest.files[0], { ...stayManifest.files[1], mediaType: "text/plain",
+      length: otherBytes.length, sha256: sha(otherBytes) }],
+  });
+  const unrelatedClock = fact("check_in.time", "18:30", "Planned arrival: 18:30");
+  unrelatedClock.evidence.input = 1;
+  const mixed = projectUniversalV3Structured({
+    items: [{ ...item, fields: [...item.fields, unrelatedClock] }], bookings: [], tickets: [],
+  }, mixedManifest, [staySources[0], otherSource]);
+  const mixedCandidate = publicUniversalV3StructuredCandidates(mixed)[0];
+  expect(mixedCandidate.fields["check_in.time"]).toBeUndefined();
+  expect(mixedCandidate.fields[stayTimelineClockFields.startTime.reference]).toBeUndefined();
+  expect(mixedCandidate.documentIds).toEqual([documentId, mixedManifest.files[1].documentId]);
+
+  const imageClock = {
+    path: "check_in.time", value: "18:30",
+    evidence: { kind: "IMAGE", input: 1, quote: "Planned arrival: 18:30",
+      sha256: sources[1].sha256, x: 1, y: 1, width: 190, height: 15 },
+  };
+  expect(publish([{ ...item, fields: [...item.fields, imageClock] }])[0].fields["check_in.time"]).toBeUndefined();
 });
 
 it("retains supported facts and N:M review associations with their own evidence", () => {

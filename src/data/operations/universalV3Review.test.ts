@@ -15,6 +15,7 @@ import {
 } from "../../domain/trip/tripCoreV2Mutation";
 import { coreDateBoundary } from "../../domain/trip/tripCoreV2Temporal";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
+import { stayTimelineClockFields } from "../api/universalV3Contracts";
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 import {
   openUniversalV3Review,
@@ -447,6 +448,70 @@ it("does not invent missing P5 service facts", () => {
   ).toThrow();
 });
 
+it("keeps an unqualified lodging clock out of both Review and the creation command", () => {
+  const f = fixture();
+  const candidate = {
+    ...f.candidate,
+    kind: "P3" as const,
+    subtype: "STAY",
+    fields: {
+      "property.name": "Tui Test Motel",
+      "property.address": "14 Fixture Lane, Nelson",
+      "check_in.date": "2026-12-14",
+      "check_out.date": "2026-12-16",
+      "check_in.time": "15:00",
+      "check_out.time": "10:00",
+    },
+  };
+  const result = planUniversalV3Review({
+    ...f,
+    snapshot: f.snapshot(),
+    candidate,
+    capabilities: { ...f.capabilities, enabledFamilies: ["P3"] },
+    decision: { action: "NEW" },
+  });
+
+  expect({
+    ...universalV3ReviewFields(candidate),
+    creation: result.commands[0].payload,
+  }).toMatchObject({
+    title: "Tui Test Motel",
+    place: "14 Fixture Lane, Nelson",
+    startTime: undefined,
+    endTime: undefined,
+    creation: {
+      family: "P3",
+      schedule: {
+        start: { local_date: "2026-12-14", local_time: null },
+        end: { local_date: "2026-12-16", local_time: null },
+      },
+    },
+  });
+});
+
+it("rejects policy and mismatched lodging evidence without rejecting the other qualified clock", () => {
+  const f = fixture();
+  const documentId = f.candidate.documentIds[0];
+  const reference = (quote: string, source = documentId) => JSON.stringify({ documentId: source, quote });
+  const fields = {
+    "check_in.time": "15:00",
+    "check_out.time": "10:00",
+    [stayTimelineClockFields.endTime.reference]: reference("Actual departure: 10:00"),
+  };
+  for (const unqualified of [
+    reference("Permitted check-in: 15:00"),
+    reference("Planned arrival: 16:00"),
+    reference("Planned arrival: 15:00", randomUUID()),
+    "invalid JSON",
+  ]) {
+    expect(universalV3ReviewFields({
+      ...f.candidate,
+      kind: "P3",
+      fields: { ...fields, [stayTimelineClockFields.startTime.reference]: unqualified },
+    })).toMatchObject({ startTime: undefined, endTime: "10:00" });
+  }
+});
+
 it.each(["P1", "P3", "P4", "P5", "P6"] as const)(
   "preserves %s authored dates, clocks and places without inventing an instant",
   (kind) => {
@@ -461,6 +526,12 @@ it.each(["P1", "P3", "P4", "P5", "P6"] as const)(
       "check_in.time": "10:35",
       "check_out.date": "2026-12-15",
       "check_out.time": "11:20",
+      [stayTimelineClockFields.startTime.reference]: JSON.stringify({
+        documentId: f.candidate.documentIds[0], quote: "Planned arrival: 10:35",
+      }),
+      [stayTimelineClockFields.endTime.reference]: JSON.stringify({
+        documentId: f.candidate.documentIds[0], quote: "Actual departure: 11:20",
+      }),
       "property.name": "Hotel",
       "property.address": "Hotel Road",
       "pickup.date": "2026-12-14",
@@ -500,6 +571,8 @@ it.each(["P1", "P3", "P4", "P5", "P6"] as const)(
       instant: null,
       clock_precision: -1,
     });
+    if (kind === "P3")
+      expect(payload.schedule.end.local_time).toBe("11:20");
     if (kind === "P5")
       expect(payload.endpoints.destination.time.local_time).toBe("11:20");
     else if (kind === "P4")

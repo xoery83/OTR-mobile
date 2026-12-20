@@ -128,6 +128,16 @@ export const rentalAuthorizationReference = z.strictObject({
   sourceKind: z.enum(["TEXT", "IMAGE"]),
 });
 
+// Only the Worker supplies this evidence, after validating the literal source text.
+export const stayTimelineClockFields = {
+  startTime: { clock: "check_in.time", reference: "reference.stay.planned_arrival" },
+  endTime: { clock: "check_out.time", reference: "reference.stay.planned_departure" },
+} as const;
+export const stayTimelineClockReference = z.strictObject({
+  documentId: z.uuid(),
+  quote: z.string().trim().min(1).max(320),
+});
+
 export const universalV3TaskBindingQuery = "bindTask";
 export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
   z.strictObject({

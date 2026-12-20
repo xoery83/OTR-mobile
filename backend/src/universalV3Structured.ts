@@ -3,8 +3,15 @@ import { imageDimensions, subtypes } from "../frozen-workbench/scripts/import-wo
 import {
   rentalAuthorizationReference,
   rentalAuthorizationReferenceKey,
+  stayTimelineClockFields,
+  stayTimelineClockReference,
   type UniversalV3Manifest,
 } from "../../src/data/api/universalV3Contracts";
+import {
+  explicitStayTimelineClock,
+  stayTimelineClockOnLine,
+  type StayTimelineClock,
+} from "../../src/domain/intelligence/stayTimelineClock";
 import { civilDate } from "../../src/domain/intelligence/flightEnrichmentContracts";
 import { localCalendarDate, nextCalendarDate } from "../../src/domain/trip/dayReadModel";
 import type { UniversalProvider } from "./universalImport";
@@ -201,11 +208,15 @@ function supportsValue(
   return value === quote;
 }
 
+const stayDateAliases = {
+  startTime: ["check_in.date", "checkin.local_date", "schedule.start.local_date"],
+  endTime: ["check_out.date", "checkout.local_date", "schedule.end.local_date"],
+};
 const aliasGroups = [
   ["activity.date", "schedule.start.local_date"],
   ["activity.time", "schedule.start.local_time"],
-  ["check_in.date", "checkin.local_date", "schedule.start.local_date"],
-  ["check_out.date", "checkout.local_date", "schedule.end.local_date"],
+  stayDateAliases.startTime,
+  stayDateAliases.endTime,
 ];
 
 function rejectConflictingAliases(facts: Fact[], kind: string) {
@@ -215,6 +226,43 @@ function rejectConflictingAliases(facts: Fact[], kind: string) {
     return new Set(equivalent.map(({ value }) => value)).size > 1 ? paths : [];
   }));
   return facts.filter(({ path }) => !rejected.has(path));
+}
+
+function verifiedStayClock(
+  fields: Fact[],
+  field: StayTimelineClock,
+  manifest: UniversalV3Manifest,
+  sources: Parameters<UniversalProvider["interpret"]>[0]["sources"],
+) {
+  const title = fields.find(({ path }) => path === "title") ??
+    fields.find(({ path }) => path === "property.name");
+  const boundaryDates = stayDateAliases[field];
+  for (const fact of fields) {
+    if (fact.path !== stayTimelineClockFields[field].clock || fact.evidence.kind !== "TEXT") continue;
+    const { input } = fact.evidence;
+    const sameSource = fields.filter(({ evidence }) => evidence.input === input);
+    // A clock-only document cannot establish which stay it belongs to.
+    if (!title ||
+        !sameSource.some(({ path, value }) => path === title.path && value === title.value) ||
+        !sameSource.some(({ path }) => boundaryDates.includes(path))) continue;
+    const text = sources[input].bytes.toString("utf8");
+    const start = text.indexOf(fact.evidence.quote);
+    const end = start + fact.evidence.quote.length;
+    const quote = [
+      text.slice(0, start).split(/[\r\n\f]/).at(-1),
+      fact.evidence.quote,
+      text.slice(end).split(/[\r\n\f]/)[0],
+    ].join("").trim();
+    if (
+      stayTimelineClockOnLine(field, quote) === fact.value &&
+      explicitStayTimelineClock(field, text) === fact.value
+    ) {
+      return stayTimelineClockReference.safeParse({
+        documentId: manifest.files[input].documentId,
+        quote,
+      }).data;
+    }
+  }
 }
 
 export function projectUniversalV3Structured(
@@ -302,8 +350,16 @@ export function projectUniversalV3Structured(
       : [];
     if (!evidence.length && !references.length) return [];
     const reference = references[0];
+    const startTime = item.kind === "P3" ? verifiedStayClock(evidence, "startTime", manifest, sources) : undefined;
+    const endTime = item.kind === "P3" ? verifiedStayClock(evidence, "endTime", manifest, sources) : undefined;
     return [{ token: item.token, kind: item.kind, subtype: item.subtype, evidence,
       fields: Object.fromEntries(evidence.map(({ path, value }) => [path, String(value)])),
+      ...((startTime || endTime) && {
+        stayTimelineClocks: {
+          ...(startTime && { startTime }),
+          ...(endTime && { endTime }),
+        },
+      }),
       ...(reference && { rentalAuthorization: rentalAuthorizationReference.parse({
         documentId: manifest.files[reference.evidence.input].documentId,
         quote: reference.evidence.quote,
@@ -329,10 +385,24 @@ export function projectUniversalV3Structured(
 }
 
 export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof projectUniversalV3Structured>) {
-  return result.items.map(({ kind, subtype, fields, documentIds, rentalAuthorization }) => ({
-    kind, subtype, documentIds,
-    fields: rentalAuthorization
-      ? { ...fields, [rentalAuthorizationReferenceKey]: JSON.stringify(rentalAuthorization) }
-      : fields,
-  }));
+  return result.items.map((item) => {
+    const { kind, subtype, documentIds, rentalAuthorization, stayTimelineClocks } = item;
+    const fields = { ...item.fields };
+    if (kind === "P3") {
+      for (const field of ["startTime", "endTime"] as const) {
+        const keys = stayTimelineClockFields[field];
+        const reference = stayTimelineClocks?.[field];
+        if (reference && !result.items.some((other) =>
+          other !== item && other.documentIds.includes(reference.documentId)
+        )) {
+          fields[keys.reference] = JSON.stringify(reference);
+        } else {
+          delete fields[keys.clock];
+        }
+      }
+    }
+    if (rentalAuthorization)
+      fields[rentalAuthorizationReferenceKey] = JSON.stringify(rentalAuthorization);
+    return { kind, subtype, documentIds, fields };
+  });
 }
