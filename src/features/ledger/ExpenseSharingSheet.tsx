@@ -10,7 +10,7 @@ import {
 import { SheetHeader } from "@/components/SheetHeader";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { UiChoiceChip as ChoiceChip, UiTextInput as TextInput } from "@/ui/forms";
-import { t, type MessageKey } from "@/ui/locale";
+import { formatUiNumber, t, type MessageKey } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
 import { useThemedStyles } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -18,13 +18,18 @@ import type {
   ExpenseSettlementParticipation,
   ExpenseSplitMethod,
 } from "@/domain/ledger/types";
+import { PERCENTAGE_TOTAL_UNITS } from "@/domain/ledger/allocation";
 import { MoneyText, type MoneyTextProps } from "./MoneyText";
 import {
   currencyAmountInput,
   type DraftMember,
   shouldShowGroupSettlement,
 } from "./expenseDraft";
-import { exactSharingAllocation, expenseSharingMemberLabel } from "./expenseEntryPresentation";
+import {
+  exactSharingAllocation,
+  expenseSharingMemberLabel,
+  percentageSharingAllocation,
+} from "./expenseEntryPresentation";
 
 export type ExpenseSharingDraft = {
   payerId: string;
@@ -85,10 +90,17 @@ export function ExpenseSharingSheet({
     sharingMembers.map((member) => member.id),
     sharingEdit.exact,
   );
+  const percentage = percentageSharingAllocation(minor, sharingMembers, sharingEdit.percentages);
+  const splitModes = new Set<ExpenseSplitMethod>([
+    "EQUAL_PERSON",
+    "EXACT",
+    "PERCENTAGE",
+    sharingEdit.splitMode,
+  ]);
   const invalid =
     sharingMembers.length > 1 &&
-    sharingEdit.splitMode === "EXACT" &&
-    !exactAllocation.valid;
+    ((sharingEdit.splitMode === "EXACT" && !exactAllocation.valid) ||
+      (sharingEdit.splitMode === "PERCENTAGE" && !percentage.valid));
   const apply = () => {
     if (!invalid && !exitPending) onApply(sharingEdit);
   };
@@ -128,15 +140,7 @@ export function ExpenseSharingSheet({
         <>
           <Text style={styles.sharingHeading}>{t("ui.split")}</Text>
           <View style={styles.chipList}>
-            {(
-              [
-                ...new Set<ExpenseSplitMethod>([
-                  "EQUAL_PERSON",
-                  "EXACT",
-                  sharingEdit.splitMode,
-                ]),
-              ] as ExpenseSplitMethod[]
-            ).map((mode) => (
+            {[...splitModes].map((mode) => (
               <ChoiceChip
                 key={mode}
                 label={t(splitLabels[mode])}
@@ -219,6 +223,49 @@ export function ExpenseSharingSheet({
                     </View>
                   ))
                 : null}
+            </>
+          ) : null}
+          {sharingEdit.splitMode === "PERCENTAGE" ? (
+            <>
+              <View style={styles.allocationSummary}>
+                <View style={styles.allocationLine}>
+                  <Text style={styles.allocationLabel}>{t("entry.percentageTotal")}</Text>
+                  <Text style={[styles.allocationValue, !percentage.valid && styles.allocationWarning]}>
+                    {formatUiNumber(percentage.assignedUnits / PERCENTAGE_TOTAL_UNITS, {
+                      style: "percent",
+                      maximumFractionDigits: 4,
+                    })}
+                  </Text>
+                </View>
+                {!percentage.valid ? (
+                  <Text style={styles.allocationHint}>{t("entry.percentageSplitRequirements")}</Text>
+                ) : null}
+              </View>
+              {sharingMembers.map((member) => {
+                const split = percentage.splits.find(({ memberId }) => memberId === member.id);
+                return (
+                  <View key={member.id} style={[styles.customRow, largeText && styles.customRowLargeText]}>
+                    <View style={styles.memberPreview}>
+                      <Text style={styles.rowLabel}>{memberLabel(member)}</Text>
+                      {split ? <MoneyText currency={currency} minor={split.originalMinor} scale={scale ?? 2} /> : null}
+                    </View>
+                    <TextInput
+                      accessibilityLabel={t("entry.memberPercentage", { name: memberLabel(member) })}
+                      keyboardType="decimal-pad"
+                      onChangeText={(value) => setSharingDraft({
+                        ...sharingEdit,
+                        percentages: {
+                          ...sharingEdit.percentages,
+                          [member.id]: currencyAmountInput(sharingEdit.percentages[member.id] ?? "", value, 4),
+                        },
+                      })}
+                      placeholder={t("ui.percentages")}
+                      style={[styles.customInput, largeText && styles.customInputLargeText]}
+                      value={sharingEdit.percentages[member.id] ?? ""}
+                    />
+                  </View>
+                );
+              })}
             </>
           ) : null}
         </>
@@ -331,6 +378,7 @@ const createStyles = (colors: UiColors) =>
     allocationHint: { color: colors.destructive, fontSize: 13 },
     customRow: { alignItems: "center", flexDirection: "row", gap: 12 },
     customRowLargeText: { alignItems: "stretch", flexDirection: "column" },
+    memberPreview: { flex: 1, gap: 4 },
     customInput: {
       backgroundColor: colors.surface,
       borderColor: colors.separator,

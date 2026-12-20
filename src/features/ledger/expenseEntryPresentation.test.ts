@@ -17,6 +17,7 @@ import {
   expenseEntryMembers,
   expenseSettlementLabel,
   expenseSharingSummary,
+  percentageSharingAllocation,
   GROUP_SETTLEMENT_EXPLANATION,
   remainingExpenseAttachmentCapacity,
 } from "./expenseEntryPresentation";
@@ -34,6 +35,32 @@ const base = {
 };
 
 describe("New Expense compact presentation", () => {
+  it("previews the same integer percentage shares that the Ledger stores", () => {
+    const result = percentageSharingAllocation(6000, members, { me: "50", a: "30", b: "20" });
+    expect(result).toMatchObject({ assignedUnits: 1_000_000, valid: true });
+    expect(result.splits.map(({ originalMinor, percentageUnits, method }) =>
+      [originalMinor, percentageUnits, method],
+    )).toEqual([
+      [3000, 500_000, "PERCENTAGE"],
+      [1800, 300_000, "PERCENTAGE"],
+      [1200, 200_000, "PERCENTAGE"],
+    ]);
+    expect(percentageSharingAllocation(100, members, {
+      me: "33.3333", a: "33.3334", b: "33.3333",
+    }).splits.map(({ originalMinor }) => originalMinor)).toEqual([33, 34, 33]);
+  });
+
+  it("requires positive percentages totaling exactly 100 for selected participants", () => {
+    expect(percentageSharingAllocation(6000, members, { me: "50", a: "30", b: "19.9999" }))
+      .toEqual({ assignedUnits: 999_999, valid: false, splits: [] });
+    expect(percentageSharingAllocation(6000, members, { me: "50", a: "50", b: "0" }))
+      .toEqual({ assignedUnits: 1_000_000, valid: false, splits: [] });
+    expect(percentageSharingAllocation(6000, members, { me: "50", a: "50", b: "0.00001" }).valid)
+      .toBe(false);
+    expect(percentageSharingAllocation(null, members.slice(0, 2), { me: "60", a: "40", b: "20" }))
+      .toEqual({ assignedUnits: 1_000_000, valid: true, splits: [] });
+  });
+
   it("uses direct native toolbar actions with the existing save and cancel gates", () => {
     const source = readFileSync(
       new URL("./LedgerExpenseEntryScreen.tsx", import.meta.url),

@@ -1,4 +1,5 @@
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
+import { PERCENTAGE_TOTAL_UNITS } from "@/domain/ledger/allocation";
 import { t, getFormatLocale, type MessageKey } from "@/ui/locale";
 import type {
   ExpenseSettlementParticipation,
@@ -7,6 +8,7 @@ import type {
 import {
   buildDraftSplits,
   parseCurrencyAmount,
+  parsePercentageUnits,
   shouldShowGroupSettlement,
   type DraftMember,
 } from "./expenseDraft";
@@ -140,6 +142,27 @@ export function exactSharingAllocation(
     }
   }
   return { assignedMinor, remainingMinor, valid };
+}
+
+export function percentageSharingAllocation(
+  totalMinor: number | null,
+  members: DraftMember[],
+  percentages: Record<string, string>,
+) {
+  const units = members.map(({ id }) => parsePercentageUnits(percentages[id] ?? "") ?? 0);
+  const assignedUnits = units.reduce((sum, value) => sum + value, 0);
+  const valid =
+    assignedUnits === PERCENTAGE_TOTAL_UNITS && units.every((value) => value > 0);
+  const splits = valid && totalMinor !== null
+    ? buildDraftSplits({
+        mode: "PERCENTAGE",
+        originalMinor: totalMinor,
+        settlementMinor: null,
+        members,
+        percentageUnits: Object.fromEntries(members.map(({ id }, index) => [id, units[index]])),
+      })
+    : [];
+  return { assignedUnits, valid, splits };
 }
 
 export function expenseDraftAttachmentLabel(

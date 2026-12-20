@@ -1,3 +1,14 @@
+## Ledger expense sharing — Nelson N26-D021
+
+New expense Sharing can select percentage allocation and preview minor-unit
+shares using the existing Ledger allocator. Each selected participant must have
+a positive percentage and the total must be exactly 100%. The household
+qualification still requires readback of canonical share weights. The current
+household bootstrap and changes only carry member identities.
+
+Expense repositories, sync commands and backend contracts are reused. Device
+qualification covers both the ordinary save and original receipt readback.
+
 ## Imports Widget and history — Nelson N26-D020
 
 A recognized import with an unconfirmed original save uses the existing
