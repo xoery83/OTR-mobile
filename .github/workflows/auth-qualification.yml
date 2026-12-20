@@ -9,6 +9,10 @@ on:
       - "eas.json"
       - "plugins/withIsolatedQaNoAppleSignIn.js"
       - "src/native/appConfig.test.ts"
+      - "src/config/transportMode.ts"
+      - "src/data/operations/transportMode.ts"
+      - "src/native/capturePicker*"
+      - "src/features/capture/captureStaging*"
       - "src/data/operations/isolatedNativeQa*"
       - "app/account*.tsx"
       - "app/account-sign-in/**"
@@ -348,6 +352,15 @@ jobs:
             "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
           node supabase/dev-forward/guest-adoption-manual-items/isolated-check.mjs \
             "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+      - name: Capture acquisition boundary
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            src/config/transportMode.ts src/data/operations/transportMode.ts \
+            src/native/capturePicker.ts src/native/capturePicker.test.ts \
+            src/features/capture/captureStaging.ts src/features/capture/captureStaging.test.ts; then
+            exit 0
+          fi
+          npm test -- src/native/capturePicker.test.ts src/features/capture/captureStaging.test.ts
       - name: Managed Connection status qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \
