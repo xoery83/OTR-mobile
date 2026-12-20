@@ -257,6 +257,7 @@ const expenseConflictChainMetadataSchema = z.object({
   openConflictIds: z.array(uuidSchema),
 });
 export const ledgerBootstrapResponseSchema = z.object({
+  householdShareProtocol: z.literal(1).optional(),
   participationSnapshot: participationSnapshotSchema.optional(),
   expenseConflictChains: z.array(expenseConflictChainMetadataSchema).optional(),
   reviewProtocol: z.literal(2).optional(),
@@ -294,6 +295,7 @@ export const ledgerBootstrapResponseSchema = z.object({
 });
 
 export const ledgerChangesResponseSchema = z.object({
+  householdShareProtocol: z.literal(1).optional(),
   participationVerification: participationVerificationSchema.optional(),
   expenseConflictChains: z.array(expenseConflictChainMetadataSchema).optional(),
   reviewProtocol: z.literal(2).optional(),

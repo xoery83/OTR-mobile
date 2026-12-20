@@ -41,6 +41,7 @@ import {
 import {
   createClient,
   isAuthSessionMissingError,
+  type PostgrestError,
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
@@ -6909,6 +6910,54 @@ export function ledgerHouseholdDto(
   };
 }
 
+async function readHouseholdPages(
+  readPage: (start: number, end: number) => PromiseLike<{
+    data: Record<string, unknown>[] | null;
+    error: PostgrestError | null;
+  }>,
+  keyOf: (row: Record<string, unknown>) => string,
+) {
+  const rows: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (;;) {
+    const page = await readPage(rows.length, rows.length + 499);
+    if (page.error) return { data: null, error: page.error };
+    if (!page.data?.length) return { data: rows, error: null };
+    for (const row of page.data) {
+      const key = keyOf(row);
+      if (seen.has(key)) throw new Error("Household read returned overlapping pages.");
+      seen.add(key);
+      rows.push(row);
+    }
+  }
+}
+
+export async function readLedgerHouseholds(service: SupabaseClient, tripId: string, ids?: string[]) {
+  if (ids?.length === 0) return { data: [], error: null };
+  const [households, memberships] = await Promise.all([
+    readHouseholdPages((start, end) => {
+      const query = service.from("households").select("id, name, display_order, updated_at")
+        .eq("journey_id", tripId);
+      return (ids ? query.in("id", ids) : query).order("display_order").order("id").range(start, end);
+    }, (row) => String(row.id)),
+    readHouseholdPages((start, end) => {
+      const query = service.from("household_members").select("household_id, member_id, share_units")
+        .eq("journey_id", tripId);
+      return (ids ? query.in("household_id", ids) : query)
+        .order("household_id").order("member_id").range(start, end);
+    }, (row) => `${row.household_id}:${row.member_id}`),
+  ]);
+  const error = households.error ?? memberships.error;
+  if (error) return { data: null, error };
+  const householdIds = new Set((households.data ?? []).map(({ id }) => String(id)));
+  if (memberships.data?.some(({ household_id }) => !householdIds.has(String(household_id))))
+    throw new Error("Household membership changed during read.");
+  return {
+    data: (households.data ?? []).map((row) => ledgerHouseholdDto(row, memberships.data ?? [])),
+    error: null,
+  };
+}
+
 async function readLedgerBootstrap(
   service: SupabaseClient,
   tripId: string,
@@ -6929,7 +6978,6 @@ async function readLedgerBootstrap(
     settings,
     members,
     households,
-    householdMembers,
     expenses,
     corrections,
     rateQuotes,
@@ -6948,15 +6996,7 @@ async function readLedgerBootstrap(
       .eq("journey_id", tripId)
       .maybeSingle(),
     readTripPersonSnapshot(service, tripId),
-    service
-      .from("households")
-      .select("id, name, display_order, updated_at")
-      .eq("journey_id", tripId)
-      .order("display_order"),
-    service
-      .from("household_members")
-      .select("household_id, member_id, share_units")
-      .eq("journey_id", tripId),
+    readLedgerHouseholds(service, tripId),
     readAllJourneyExpenses(service, tripId),
     service
       .from("expense_correction_requests")
@@ -6984,7 +7024,6 @@ async function readLedgerBootstrap(
     settings.error ||
     members.error ||
     households.error ||
-    householdMembers.error ||
     expenses.error ||
     corrections.error ||
     receipts.error ||
@@ -7068,9 +7107,8 @@ async function readLedgerBootstrap(
         participationRevision: member.participation_revision,
       });
     }),
-    households: (households.data ?? []).map((row) =>
-      ledgerHouseholdDto(row, householdMembers.data ?? []),
-    ),
+    householdShareProtocol: 1,
+    households: households.data ?? [],
     expenses: aggregates,
     corrections: (corrections.data ?? []).map(correctionRowToDto),
     rateQuotes,
@@ -7226,20 +7264,7 @@ async function readLedgerChanges(
           )
           .in("id", expenseIds)
       : { data: [], error: null };
-  const households =
-    householdIds.length > 0
-      ? await service
-          .from("households")
-          .select("id, name, display_order, updated_at")
-          .in("id", householdIds)
-      : { data: [], error: null };
-  const householdMembers =
-    householdIds.length > 0
-      ? await service
-          .from("household_members")
-          .select("household_id, member_id, share_units")
-          .in("household_id", householdIds)
-      : { data: [], error: null };
+  const households = await readLedgerHouseholds(service, tripId, householdIds);
   const corrections =
     correctionIds.length > 0
       ? await service
@@ -7293,7 +7318,6 @@ async function readLedgerChanges(
   if (expenses.error) throw new Error("Supabase Dev Ledger change aggregate failed.");
   if (
     households.error ||
-    householdMembers.error ||
     corrections.error ||
     rateQuotes.error ||
     paymentRecords.error ||
@@ -7317,9 +7341,7 @@ async function readLedgerChanges(
   const byId = new Map<string, LedgerChangesResponse["changes"][number]["aggregate"]>(
     aggregates.map((expense) => [expense.id, expense]),
   );
-  for (const row of households.data ?? []) {
-    byId.set(String(row.id), ledgerHouseholdDto(row, householdMembers.data ?? []));
-  }
+  for (const household of households.data ?? []) byId.set(household.id, household);
   for (const row of corrections.data ?? []) {
     byId.set(String(row.id), correctionRowToDto(row));
   }
@@ -7368,6 +7390,7 @@ async function readLedgerChanges(
   const review = await readLedgerReviewData(service, tripId, userId);
   return {
     expenseConflictChains: await readExpenseChainMetadata(service, tripId),
+    householdShareProtocol: 1,
     reviewFindings: review.findings,
     reviewActions: review.actions,
     changes,

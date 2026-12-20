@@ -317,6 +317,8 @@ export function createLedgerReadRepository(
               context,
               requestCursor ?? null,
             );
+          if (response.householdShareProtocol !== 1)
+            await invalidateHouseholdShares(database, journeyId);
           for (const chain of response.expenseConflictChains ?? [])
             await storeExpenseConflictMetadata(database, userId, journeyId, chain);
           if (response.reviewFindings)
@@ -581,6 +583,15 @@ export function createLedgerReadRepository(
         retired.has(member.id) ? { ...member, status: "removed" } : member,
       );
     },
+
+    async hasUnverifiedHouseholdShares(journeyId: string) {
+      const row = await database.getFirstAsync<{ present: number }>(
+        `SELECT 1 AS present FROM ledger_household_members
+         WHERE journey_id = ? AND share_units_verified = 0 LIMIT 1`,
+        journeyId,
+      );
+      return row?.present === 1;
+    },
     async listHouseholds(journeyId: string) {
       const rows = await database.getAllAsync<{
         id: string;
@@ -818,14 +829,19 @@ async function applyJourney(
     );
   }
 
-  await database.runAsync(
-    "DELETE FROM ledger_household_members WHERE journey_id = ?",
-    response.journey.id,
-  );
-  await database.runAsync(
-    "DELETE FROM ledger_households WHERE journey_id = ?",
-    response.journey.id,
-  );
+  if (response.householdShareProtocol === 1 &&
+      response.households.every(({ memberShares }) => memberShares !== undefined)) {
+    await database.runAsync(
+      "DELETE FROM ledger_household_members WHERE journey_id = ?",
+      response.journey.id,
+    );
+    await database.runAsync(
+      "DELETE FROM ledger_households WHERE journey_id = ?",
+      response.journey.id,
+    );
+  } else {
+    await invalidateHouseholdShares(database, response.journey.id);
+  }
   for (const household of response.households) {
     await applyHousehold(database, response.journey.id, household);
   }
@@ -979,6 +995,14 @@ async function applyHouseholdChange(
     return;
   }
   await deferChange(database, journeyId, change);
+}
+
+async function invalidateHouseholdShares(database: LedgerReadDatabase, journeyId: string) {
+  await database.runAsync(
+    `UPDATE ledger_household_members SET share_units_verified = 0
+     WHERE journey_id = ? AND share_units_verified = 1`,
+    journeyId,
+  );
 }
 
 async function applyHousehold(

@@ -1,13 +1,14 @@
 ## Ledger household share readback — Nelson N26-D022
 
-Ledger bootstrap and household changes return the canonical member shares
-alongside the existing member IDs. SQLite records which shares came from an
-authoritative response. Migration 92 requests a fresh bootstrap for journeys
-with a household cache. A legacy response alone cannot enable a new weighted
-allocation. Reopening an unchanged historical expense uses recorded splits.
+Ledger bootstrap and household changes page canonical member shares alongside
+member IDs. Membership and weight changes publish the existing Household
+revision, and Household deletion publishes its tombstone. SQLite migration 92
+requests a fresh bootstrap only for journeys with a household cache. A legacy
+response keeps those weights unverified until a compatible shared pull
+requests a fresh bootstrap. Unchanged historical expenses retain their splits.
 
-Deploy the compatible Ledger read backend before qualifying the Native
-candidate. Shared DEV still needs a designated household fixture with shares
+Deploy the compatible Ledger read backend and change publication SQL before
+qualifying the Native candidate. Shared DEV needs a household fixture with shares
 1 and 0.5 and a normal expense save with an original receipt and cold readback.
 
 ## Ledger expense sharing — Nelson N26-D021

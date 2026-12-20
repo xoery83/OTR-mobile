@@ -73,6 +73,8 @@ on:
       - "src/data/db/migrations.ts"
       - "src/data/db/database.test.ts"
       - "backend/src/ledgerBootstrapPagination.test.ts"
+      - "backend/src/ledgerHouseholdShareChanges.sql.test.ts"
+      - "supabase/migrations/20261220000100_ledger_household_share_changes.sql"
       - "src/data/auth/guestSqliteSchema.ts"
       - "src/data/auth/guestLocalWorkspace.test.ts"
       - "src/data/auth/accountDeletionRepository*.ts"
@@ -365,6 +367,7 @@ jobs:
             backend/src/accountDeletionSharedPerson.sql.test.ts backend/sql/accountDeletionSharedPersonRetirement.sql backend/sql/accountDeletionLedgerBarrier.sql backend/sql/accountDeletionLedgerReceiptHolds.sql \
             backend/src/ledgerOperationRead.ts backend/src/ledgerOperationRead.test.ts \
             backend/sql/accountDeletionLedgerReplay.sql backend/src/accountDeletionLedgerReplay.sql.test.ts backend/sql/accountDeletionTerminalClaim.sql backend/sql/accountDeletionSharedIdentityDetachment.sql \
+            backend/src/ledgerHouseholdShareChanges.sql.test.ts supabase/migrations/20261220000100_ledger_household_share_changes.sql \
             src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
             src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
@@ -382,6 +385,7 @@ jobs:
             backend/src/accountDeletion.test.ts src/data/auth/accountDeletionRepository.test.ts \
             backend/src/accountDeletionSharedPerson.sql.test.ts backend/src/ledgerOperationRead.test.ts \
             backend/src/accountDeletionLedgerReplay.sql.test.ts \
+            backend/src/ledgerHouseholdShareChanges.sql.test.ts \
             backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts backend/src/tripSustainedRuntime.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \

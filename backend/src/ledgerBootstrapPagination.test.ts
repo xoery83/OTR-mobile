@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ledgerHouseholdSchema } from "../../src/data/api/ledgerReadContracts";
-import { ledgerHouseholdDto, readAllJourneyExpenses } from "./supabaseGateway";
+import { ledgerHouseholdDto, readAllJourneyExpenses, readLedgerHouseholds } from "./supabaseGateway";
 
 describe("Journey bootstrap pagination", () => {
   it("projects canonical household weights without mixing memberships", () => {
@@ -49,5 +49,46 @@ describe("Journey bootstrap pagination", () => {
     expect(result.error).toBeNull();
     expect(result.data).toHaveLength(1_203);
     expect(result.data?.[1_202].id).toBe("1202");
+  });
+
+  it("reads both household relations to completion even if the service caps a page below its requested size", async () => {
+    const rows = {
+      households: [
+        { id: "first", name: "First", display_order: 1, updated_at: "now" },
+        { id: "second", name: "Second", display_order: 2, updated_at: "now" },
+      ],
+      household_members: [
+        { household_id: "first", member_id: "adult", share_units: 1000 },
+        { household_id: "first", member_id: "child", share_units: 500 },
+        { household_id: "second", member_id: "other", share_units: 750 },
+      ],
+    };
+    const requested: Record<string, number[]> = { households: [], household_members: [] };
+    const service = {
+      from(table: keyof typeof rows) {
+        return {
+          select() { return this; },
+          eq(field: string, id: string) {
+            expect([field, id]).toEqual(["journey_id", "trip"]);
+            return this;
+          },
+          in(field: string, ids: string[]) {
+            expect(field).toBe(table === "households" ? "id" : "household_id");
+            expect(ids).toEqual(["first", "second"]);
+            return this;
+          },
+          order() { return this; },
+          range(offset: number, end: number) {
+            expect(end).toBe(offset + 499);
+            requested[table].push(offset);
+            return Promise.resolve({ data: rows[table].slice(offset, offset + 1), error: null });
+          },
+        };
+      },
+    } as unknown as SupabaseClient;
+    const result = await readLedgerHouseholds(service, "trip", ["first", "second"]);
+    expect(requested).toEqual({ households: [0, 1, 2], household_members: [0, 1, 2, 3] });
+    expect(result.data?.map((household) => household.memberShares?.map(({ shareUnits }) => shareUnits)))
+      .toEqual([[1000, 500], [750]]);
   });
 });
