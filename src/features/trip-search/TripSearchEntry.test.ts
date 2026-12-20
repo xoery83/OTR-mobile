@@ -39,20 +39,17 @@ beforeEach(() => {
   state.view = state.resumeView = state.quickActions = null;
   state.push.mockReset();
 });
-it("keeps unavailable Trip Edit separate from the working scoped native Search action", () => {
+it("omits unavailable Trip Edit and keeps scoped native Search available", () => {
   const entry = TripSearchEntry({
     entry: "HOME",
     tripId: "inspected",
     nativeToolbar: true,
-    showUnavailableTripEdit: true,
+    includeTripEdit: true,
   })!;
   const [edit, spacer, search] = entry.props.children;
-  expect(edit.props.disabled).toBe(true);
-  expect(edit.props.separateBackground).toBe(true);
+  expect(edit).toBeNull();
+  expect(spacer).toBeNull();
   expect(search.props.separateBackground).toBe(true);
-  expect(edit.props.accessibilityLabel).toBe("tripHome.editUnavailable");
-  expect(edit.props.onPress).toBeUndefined();
-  expect(spacer).toBeTruthy();
   search.props.onPress();
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/search",
@@ -115,10 +112,10 @@ it("opens only the matching generation's owning Editor action and fences stale c
     entry: "HOME",
     tripId: "inspected",
     nativeToolbar: true,
-    showUnavailableTripEdit: true,
+    includeTripEdit: true,
   })!;
   const edit = entry.props.children[0];
-  expect(edit.props.disabled).toBe(false);
+  expect(edit.props.separateBackground).toBe(true);
   expect(edit.props.accessibilityLabel).toBe("tripHome.edit");
   edit.props.onPress();
   expect(editTrip).toHaveBeenCalledTimes(1);
@@ -131,9 +128,9 @@ it("opens only the matching generation's owning Editor action and fences stale c
       entry: "HOME",
       tripId: "inspected",
       nativeToolbar: true,
-      showUnavailableTripEdit: true,
-    })!.props.children[0].props.disabled,
-  ).toBe(true);
+      includeTripEdit: true,
+    })!.props.children[0],
+  ).toBeNull();
 });
 
 it.each(["MY_TRIPS", "HOME", "DAY"] as const)(

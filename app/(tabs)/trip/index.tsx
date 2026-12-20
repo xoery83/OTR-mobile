@@ -86,7 +86,7 @@ export default function TripRoute({ sectionDay = false }: { sectionDay?: boolean
           nativeToolbar
           entry={selectedTrip ? "HOME" : "MY_TRIPS"}
           tripId={selectedTrip ? params.tripId : undefined}
-          showUnavailableTripEdit={home}
+          includeTripEdit={home}
         />
       ) : null}
       <NavigationContentFrame underlapHeader={home || day}>

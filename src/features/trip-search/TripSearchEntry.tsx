@@ -15,12 +15,12 @@ export function TripSearchEntry({
   entry,
   tripId,
   nativeToolbar = false,
-  showUnavailableTripEdit = false,
+  includeTripEdit = false,
 }: {
   entry: "MY_TRIPS" | "HOME" | "DAY";
   tripId?: string;
   nativeToolbar?: boolean;
-  showUnavailableTripEdit?: boolean;
+  includeTripEdit?: boolean;
 }) {
   useUiLocale();
   const colors = useUiTheme();
@@ -40,6 +40,7 @@ export function TripSearchEntry({
           : undefined;
   if (entry !== "MY_TRIPS" && !target) return null;
   const edit =
+    includeTripEdit &&
     entry === "HOME" &&
     quickActions &&
     quickActions.tripId === target &&
@@ -57,23 +58,18 @@ export function TripSearchEntry({
   if (nativeToolbar)
     return (
       <Stack.Toolbar placement="right">
-        {showUnavailableTripEdit ? (
+        {edit ? (
           <Stack.Toolbar.Button
             tintColor={colors.accent}
             icon="square.and.pencil"
             separateBackground
-            disabled={!edit}
-            accessibilityLabel={t(edit ? "tripHome.edit" : "tripHome.editUnavailable")}
-            onPress={
-              edit
-                ? () => {
-                    if (generation === getAccountGeneration()) edit();
-                  }
-                : undefined
-            }
+            accessibilityLabel={t("tripHome.edit")}
+            onPress={() => {
+              if (generation === getAccountGeneration()) edit();
+            }}
           />
         ) : null}
-        {showUnavailableTripEdit ? <Stack.Toolbar.Spacer width={8} /> : null}
+        {edit ? <Stack.Toolbar.Spacer width={8} /> : null}
         <Stack.Toolbar.Button
           tintColor={colors.accent}
           icon="magnifyingglass"
