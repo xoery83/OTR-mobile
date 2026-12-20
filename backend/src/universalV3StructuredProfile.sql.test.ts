@@ -2,20 +2,24 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
-import { universalV3StructuredProfile } from "./universalV3Profile";
+import { universalV3RentalEvidenceProfile, universalV3StructuredProfile } from "./universalV3Profile";
 
 const load = (name: string) => readFile(new URL(`../sql/${name}`, import.meta.url), "utf8");
 const patch = () => load("dev-v3-structured-profile/candidate.sql");
+const rentalPatch = () => load("dev-v3-rental-evidence-profile/candidate.sql");
 
 it("pins the same structured provider profile in TypeScript and PostgreSQL", async () => {
   const literal = (await patch()).match(/\$profile\$(.*?)\$profile\$/)?.[1];
   expect(JSON.parse(literal!)).toEqual(universalV3StructuredProfile);
+  const rental = await rentalPatch();
+  expect(JSON.parse(rental.match(/\$previous\$(.*?)\$previous\$/)![1])).toEqual(universalV3StructuredProfile);
+  expect(JSON.parse(rental.match(/\$profile\$(.*?)\$profile\$/)![1])).toEqual(universalV3RentalEvidenceProfile);
 });
 
 it.skipIf(!process.env.OTR_R22_PGLITE_ENTRY)("CAS-checks exact profile splices and restores all definitions on late drift", async () => {
   const { PGlite } = await import(pathToFileURL(process.env.OTR_R22_PGLITE_ENTRY!).href);
   const db = new PGlite();
-  const [scope, bind, meter, reader, overlay, budget, candidate] = await Promise.all([
+  const [scope, bind, meter, reader, overlay, budget, candidate, rentalCandidate] = await Promise.all([
     load("universal_sustained_provider_candidate.sql"),
     load("universal_provider_admission_candidate.sql"),
     load("universal_model_task_dependency_candidate.sql"),
@@ -23,6 +27,7 @@ it.skipIf(!process.env.OTR_R22_PGLITE_ENTRY)("CAS-checks exact profile splices a
     load("universal_v3_provider_admission_candidate.sql"),
     load("dev-v3-account-budget/candidate.sql"),
     patch(),
+    rentalPatch(),
   ]);
   const declaration = (file: string, name: string) => {
     const sql = file.match(new RegExp(`^create (?:or replace )?function public\\.${name}\\([\\s\\S]*?\\$\\$;`, "im"))?.[0];
@@ -77,10 +82,11 @@ it.skipIf(!process.env.OTR_R22_PGLITE_ENTRY)("CAS-checks exact profile splices a
       GRANT EXECUTE ON FUNCTION public.model_task_read_universal_v3_receipt(uuid,uuid,uuid,uuid) TO fixture_caller;
     `);
     const snapshot = () => db.query("SELECT oid::int,proowner::int,proacl::text,proconfig::text,pg_get_functiondef(oid) definition FROM pg_proc WHERE oid=ANY($1::regprocedure[]) ORDER BY proname", [targets.map((target) => "public." + target)]);
-    const preimages = Object.fromEntries(await Promise.all(targets.map(async (target) => {
+    const pins = async () => Object.fromEntries(await Promise.all(targets.map(async (target) => {
       const { rows } = await db.query("SELECT pg_get_functiondef($1::regprocedure) definition", ["public." + target]);
       return [target, createHash("sha256").update(rows[0].definition).digest("hex")];
     })));
+    const preimages = await pins();
     const before = (await snapshot()).rows;
     const install = (pins: typeof preimages) => db.transaction(async (tx: typeof db) => {
       await tx.query("SELECT set_config('otr.maintenance.v3_structured_preimages',$1,true)", [JSON.stringify(pins)]);
@@ -98,6 +104,27 @@ it.skipIf(!process.env.OTR_R22_PGLITE_ENTRY)("CAS-checks exact profile splices a
     }
     await expect(install(preimages)).rejects.toThrow("V3_STRUCTURED_PREIMAGE_DRIFT");
     expect((await snapshot()).rows).toEqual(after);
+    const rentalPreimages = await pins();
+    const installRental = (next: typeof preimages) => db.transaction(async (tx: typeof db) => {
+      await tx.query("SELECT set_config('otr.maintenance.v3_rental_evidence_preimages',$1,true)", [JSON.stringify(next)]);
+      await tx.exec(rentalCandidate);
+    });
+    await expect(installRental(preimages)).rejects.toThrow("V3_RENTAL_EVIDENCE_PREIMAGE_DRIFT");
+    await expect(installRental({ ...rentalPreimages, [targets.at(-1)!]: "stale" }))
+      .rejects.toThrow("V3_RENTAL_EVIDENCE_PREIMAGE_DRIFT");
+    expect((await snapshot()).rows).toEqual(after);
+    await installRental(rentalPreimages);
+    const withRental = (await snapshot()).rows;
+    expect(withRental.map(({ definition, ...metadata }: typeof withRental[number]) => metadata))
+      .toEqual(after.map(({ definition, ...metadata }: typeof after[number]) => metadata));
+    for (const row of withRental) {
+      expect(row.definition).toContain(universalV3RentalEvidenceProfile.output_schema_sha256);
+      expect(row.definition).toContain(universalV3StructuredProfile.output_schema_sha256);
+      expect(row.definition).toContain("public.universal_import_v3_profile()");
+    }
+    expect(withRental.find(({ definition }: typeof withRental[number]) =>
+      definition.includes("FUNCTION public.model_task_read_universal_v3_receipt"))?.definition)
+      .toMatch(/THEN 3 WHEN .* THEN 2 ELSE 1 END/);
   } finally {
     await db.close();
   }

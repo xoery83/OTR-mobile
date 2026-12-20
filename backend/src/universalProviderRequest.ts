@@ -8,10 +8,10 @@ import {
   subtypes,
 } from "../frozen-workbench/scripts/import-workbench/llm-first";
 
-import { universalV3StructuredInstruction, type UniversalV3Reference, type UniversalV3Calendar } from "./universalV3Structured";
+import { universalV3RentalEvidenceInstruction, universalV3StructuredInstruction, type UniversalV3Reference, type UniversalV3Calendar } from "./universalV3Structured";
 
 type Input = Parameters<UniversalProvider["interpret"]>[0];
-export type UniversalRequestProfile = "legacy" | "local-first" | "local-first-structured";
+export type UniversalRequestProfile = "legacy" | "local-first" | "local-first-structured" | "local-first-rental-evidence";
 export type UniversalStructuredContext = {
   family?: string;
   reference?: UniversalV3Reference;
@@ -36,7 +36,8 @@ export function buildUniversalDeepSeekRequest(
   structuredContext?: UniversalStructuredContext,
 ) {
   const localFirst = profile !== "legacy";
-  const structured = profile === "local-first-structured";
+  const rentalEvidence = profile === "local-first-rental-evidence";
+  const structured = rentalEvidence || profile === "local-first-structured";
   if (
     input.promptVersion !== COMPACT_PROMPT_VERSION ||
     input.instruction !== universalInstruction ||
@@ -62,7 +63,8 @@ export function buildUniversalDeepSeekRequest(
     )
   )
     throw new Error("UNIVERSAL_IMAGE_BOUND");
-  const systemContent = structured ? universalV3StructuredInstruction : localFirst
+  const systemContent = rentalEvidence ? universalV3RentalEvidenceInstruction
+    : structured ? universalV3StructuredInstruction : localFirst
     ? universalLocalFirstInstruction
     : input.instruction + "\n" + input.advisoryInstruction;
   const content: (

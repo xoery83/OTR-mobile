@@ -101,6 +101,13 @@ on:
       - "supabase/dev-forward/guest-adoption-gateway/**"
       - "backend/src/authQaCloseControl*.ts"
       - "backend/src/externalIntegrationPersistence*.ts"
+      - "backend/src/universalV3*.ts"
+      - "backend/src/universal*Provider*.ts"
+      - "backend/src/universalContinuousConfig.ts"
+      - "backend/src/universalPersistenceHost*.ts"
+      - "backend/src/universalTaskReceipt.ts"
+      - "src/data/api/universalV3Contracts.ts"
+      - "src/data/operations/meteredFormAdvice*.ts"
       - "backend/src/mcpOperationApproval*.ts"
       - "backend/src/mcpIssuer/**"
       - "backend/src/mcpL3LifecycleAdmission.ts"
@@ -416,6 +423,23 @@ jobs:
           fi
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts
+      - name: Metered rental evidence and retained model profiles
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- 'backend/src/universalV3*' 'backend/src/universal*Provider*' \
+            backend/src/universalContinuousConfig.ts 'backend/src/universalPersistenceHost*' \
+            backend/src/universalTaskReceipt.ts backend/sql/dev-v3-rental-evidence-profile \
+            backend/sql/dev-v3-structured-profile src/data/api/universalV3Contracts.ts \
+            'src/data/operations/meteredFormAdvice*'; then
+            exit 0
+          fi
+          profile_fixture_deps="$RUNNER_TEMP/otr-rental-profile-pglite"
+          npm install --prefix "$profile_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
+          export OTR_R22_PGLITE_ENTRY="$profile_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+          npm test -- backend/src/universalV3StructuredProfile.sql.test.ts backend/src/universalV3Structured.test.ts \
+            backend/src/universalV3FieldContract.test.ts backend/src/universalV3TaskDraft.test.ts \
+            backend/src/universalV3Intake.test.ts backend/src/universalV3Ordinary.test.ts \
+            backend/src/universalPersistenceHost.test.ts src/data/operations/meteredFormAdvice.test.ts \
+            src/data/api/universalImportTransport.test.ts
       - name: Manual editor place entry and import evidence
         run: |
           if git diff --quiet HEAD^1 HEAD -- \

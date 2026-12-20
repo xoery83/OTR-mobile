@@ -13,7 +13,7 @@ import {
   bindUniversalModelTask,
   registeredUniversalModelProfile,
 } from "./universalModelProfile";
-import { bindUniversalV3ModelTask, universalV3Profile, universalV3StructuredProfile } from "./universalV3Profile";
+import { bindUniversalV3ModelTask, universalV3Profile, universalV3ProfileFor } from "./universalV3Profile";
 import { createUniversalTaskReceiptChecks } from "./universalTaskReceipt";
 import type {
   UniversalProviderCustody,
@@ -141,15 +141,13 @@ export function createUniversalPersistenceHost(deps: {
             [a.account_id, a.task_id, a.attempt_id, a.usage_correlation_id],
           ),
         );
-    const structured = deps.localFirst === true && task.schema_version === 2;
     const profile = deps.localFirst
-      ? structured ? universalV3StructuredProfile : universalV3Profile
+      ? universalV3ProfileFor(task.schema_version)
       : registeredUniversalModelProfile;
     const bind = deps.localFirst
-      ? (request: Parameters<typeof bindUniversalV3ModelTask>[0]) => bindUniversalV3ModelTask(request, structured)
+      ? (request: Parameters<typeof bindUniversalV3ModelTask>[0]) => bindUniversalV3ModelTask(request, task.schema_version)
       : bindUniversalModelTask;
-    if (deps.localFirst &&
-        (task.schema_version !== (structured ? 2 : 1) || task.schema_sha256 !== profile.output_schema_sha256))
+    if (deps.localFirst && task.schema_sha256 !== profile.output_schema_sha256)
       throw Error("UNIVERSAL_V3_MODEL_TASK_BINDING_INVALID");
     const binding = bind({
       contract_version: "otr-model-task-v1",
@@ -165,7 +163,7 @@ export function createUniversalPersistenceHost(deps: {
       },
       schema: {
         id: schemaId,
-        version: structured ? 2 : 1,
+        version: deps.localFirst ? task.schema_version : 1,
         dialect: "OTR_TYPED_V1",
         sha256: profile.output_schema_sha256,
       },

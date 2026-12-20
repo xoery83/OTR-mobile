@@ -1,4 +1,4 @@
-import { universalV3StructuredProfile } from "./universalV3Profile";
+import { universalV3RentalEvidenceProfile, universalV3StructuredProfile } from "./universalV3Profile";
 import { persistenceDigest } from "./externalIntegrationPersistence";
 import {
   closeSync,
@@ -224,6 +224,7 @@ export async function readUniversalV3StoreConfig(
       integrationId: universalContinuousConfigSchema.shape.integrationId,
       taskPg: universalFiniteConfigSchema.shape.taskPg,
       structuredProfileSha256: z.literal(persistenceDigest(universalV3StructuredProfile)).optional(),
+      rentalEvidenceProfileSha256: z.literal(persistenceDigest(universalV3RentalEvidenceProfile)).optional(),
     }),
   }).safeParse(mounted?.value);
   const authority = z.object({

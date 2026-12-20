@@ -13,7 +13,14 @@ import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
 import { ApiClientError } from "../api/client";
 import type { createUniversalImportTransport } from "../api/universalImportTransport";
-import { universalV3Manifest, universalV3MediaType, type UniversalV3Form } from "../api/universalV3Contracts";
+import {
+  rentalAuthorizationReference,
+  rentalAuthorizationImageReferenceLabel,
+  rentalAuthorizationReferenceKey,
+  universalV3Manifest,
+  universalV3MediaType,
+  type UniversalV3Form,
+} from "../api/universalV3Contracts";
 
 const digest = (value: string | Uint8Array) => bytesToHex(sha256(value));
 function scopeId(scope: readonly unknown[]) {
@@ -186,6 +193,22 @@ export async function readMeteredFormAdvice(
       return material.id;
     });
     const values: Record<string, unknown> = {};
+    const observations: { label: string; value: string; sourceIds: string[] }[] = [];
+    const reference = candidate.fields[rentalAuthorizationReferenceKey];
+    if (input.family === "P4" && typeof reference === "string") {
+      let raw: unknown;
+      try { raw = JSON.parse(reference); } catch { /* Invalid optional evidence is omitted. */ }
+      const result = rentalAuthorizationReference.safeParse(raw);
+      if (result.success && candidate.documentIds.includes(result.data.documentId)) {
+        const material = files.get(result.data.documentId)?.material;
+        const fromImage = material?.kind === "IMAGE" || material?.kind === "PDF_PAGE";
+        if (material && result.data.sourceKind === (fromImage ? "IMAGE" : "TEXT")) observations.push({
+          label: fromImage ? rentalAuthorizationImageReferenceLabel : rentalAuthorizationReferenceKey,
+          value: result.data.quote,
+          sourceIds: [material.id],
+        });
+      }
+    }
     for (const [key, paths] of Object.entries(fields[input.family])) {
       for (const path of paths) {
         const one = schema.safeParse({ [key]: candidate.fields[path] });
@@ -208,11 +231,11 @@ export async function readMeteredFormAdvice(
     if (input.family === "P5" && values.transportType === undefined)
       values.transportType = schema.safeParse({ transportType: candidate.subtype }).success
         ? candidate.subtype : undefined;
-    if (!Object.values(values).some((value) => value !== undefined)) return [];
+    if (!observations.length && !Object.values(values).some((value) => value !== undefined)) return [];
     ids.forEach((id) => sourceIds.add(id));
     return [{
       ref: candidate.candidateId, fields: values, sourceIds: ids,
-      uncertainFields: [], observations: [],
+      uncertainFields: [], observations,
     }];
   });
   return { state: "REVIEW_READY", advice: adviceResponse(input.family, input.binding.mode).parse({

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import { rentalAuthorizationReferenceKey, universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 import { buildUniversalDeepSeekRequest } from "./universalProviderRequest";
-import { projectUniversalV3Structured, universalV3Reference } from "./universalV3Structured";
-import { universalV3Profile } from "./universalV3Profile";
+import { projectUniversalV3Structured, publicUniversalV3StructuredCandidates, universalV3Reference } from "./universalV3Structured";
+import { universalV3Profile, universalV3RentalEvidenceProfile } from "./universalV3Profile";
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const text = Buffer.from("Museum visit\n9:05 p.m.\n9:05 pm\n2026-02-29\n2026-12-04\ntomorrow\nAir South\nABC321\nNZD 12.34\nAdmission\n");
@@ -24,6 +24,73 @@ const manifest = universalV3Manifest.parse({
     mediaType: source.mime, length: source.bytes.length, sha256:source.sha256 })),
 });
 const fact = (path: string, value: unknown, quote: string) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } });
+
+it("binds a literal rental authorization to its source without producing a payable field", async () => {
+  const quote = "NZD 500.00 refundable authorization";
+  const payment = "NZD 50.00 paid";
+  const negative = "No security hold was taken";
+  const estimate = "Estimated refundable authorization: NZD 600.00";
+  const alternate = "Security hold: NZD 200.00";
+  const bytes = Buffer.from(["Rental confirmation", quote, payment, negative, estimate, alternate].join("\n"));
+  const rentalSources = [{ ...sources[0], sha256: sha(bytes), bytes }, sources[1]];
+  const rentalManifest = universalV3Manifest.parse({
+    ...manifest,
+    mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P4",
+    form: { family: "P4", formId: randomUUID(), draftSha256: "a".repeat(64), binding: { mode: "CREATE" } },
+    files: [{ ...manifest.files[0], sha256: sha(bytes), length: bytes.length }, manifest.files[1]],
+  });
+  const documentId = rentalManifest.files[0].documentId;
+  const item = {
+    token: "rental", kind: "P4", subtype: "RENTAL_CAR",
+    fields: [fact("title", "Rental confirmation", "Rental confirmation")],
+    references: [fact(rentalAuthorizationReferenceKey, quote, quote)],
+  };
+  const output = { items: [item], bookings: [], tickets: [] };
+  expect(projectUniversalV3Structured(output, rentalManifest, rentalSources).items).toEqual([]);
+  const result = projectUniversalV3Structured(output, rentalManifest, rentalSources, undefined, undefined, true);
+  expect(result.items[0]).toMatchObject({
+    fields: { title: "Rental confirmation" },
+    rentalAuthorization: { documentId, quote, sourceKind: "TEXT" },
+  });
+  expect(result.items[0].evidence.map(({ path }) => path)).toEqual(["title"]);
+  expect(result.bookings).toEqual([]);
+  const candidate = publicUniversalV3StructuredCandidates(result)[0];
+  expect(candidate.fields).toEqual({
+    title: "Rental confirmation",
+    [rentalAuthorizationReferenceKey]: JSON.stringify({ documentId, quote, sourceKind: "TEXT" }),
+  });
+  expect(projectUniversalV3Structured(output, manifest, rentalSources, undefined, undefined, true)
+    .items[0].rentalAuthorization).toBeUndefined();
+  item.references[0].value = "NZD 1000 refundable authorization";
+  expect(projectUniversalV3Structured(output, rentalManifest, rentalSources, undefined, undefined, true)
+    .items[0].rentalAuthorization).toBeUndefined();
+  item.references = [fact(rentalAuthorizationReferenceKey, payment, payment)];
+  expect(projectUniversalV3Structured(output, rentalManifest, rentalSources, undefined, undefined, true)
+    .items[0].rentalAuthorization).toBeUndefined();
+  for (const unqualified of [negative, estimate, "security hold", "Security hold: NZD 200"]) {
+    item.references = [fact(rentalAuthorizationReferenceKey, unqualified, unqualified)];
+    expect(projectUniversalV3Structured(output, rentalManifest, rentalSources, undefined, undefined, true)
+      .items[0].rentalAuthorization).toBeUndefined();
+  }
+  const imageEvidence = { kind: "IMAGE", input: 1, sha256: rentalSources[1].sha256,
+    x: 1, y: 1, width: 190, height: 15, quote };
+  const visual = { ...output, items: [{ ...item, references: [{
+    path: rentalAuthorizationReferenceKey, value: quote, evidence: imageEvidence,
+  }] }] };
+  expect(projectUniversalV3Structured(visual, rentalManifest, rentalSources, undefined, undefined, true)
+    .items[0].rentalAuthorization).toEqual({
+      documentId: rentalManifest.files[1].documentId, quote, sourceKind: "IMAGE",
+    });
+  imageEvidence.width = 201;
+  expect(projectUniversalV3Structured(visual, rentalManifest, rentalSources, undefined, undefined, true)
+    .items[0].rentalAuthorization).toBeUndefined();
+  const draft = await buildUniversalV3TaskDraft({ accountId: randomUUID(), analysisId: randomUUID() },
+    { ...rentalManifest, interpretationProfile: 3 }, rentalSources, undefined,
+    "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z");
+  expect(draft.task.schema_version).toBe(3);
+  expect(draft.task.schema_sha256).toBe(universalV3RentalEvidenceProfile.output_schema_sha256);
+  expect(draft.requestProfile).toBe("local-first-rental-evidence");
+});
 
 it("retains supported facts and N:M review associations with their own evidence", () => {
   const supported = projectUniversalV3Structured({

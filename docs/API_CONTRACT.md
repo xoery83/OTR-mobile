@@ -382,6 +382,17 @@ pages use the existing typed raster material, and byte-identical inputs share
 a V3 document pin. Manual Save owns all mutations. Synchronous form-assist
 and Flight lookup remain compatible with existing clients.
 
+The rental evidence profile adds a source-only authorization reference for new
+P4 FORM_ASSIST Tasks when separately selected by the existing account-billing
+mount. It carries the quotation, original document ID and source kind in the
+candidate scalar map under `reference.rental.security_authorization`. Text
+quotations must match a complete, affirmative source line. Image
+transcriptions retain their original link and are labeled unverified in
+Native. The reference never enters
+Manual Save fields, admission facts, Booking, expense or Ledger operations.
+Existing profiles, accepted manifests, Tasks, publications and receipt bindings
+retain their original version and meaning.
+
 **Integration Delta.** The form does not automatically rebuild an abandoned
 editor or repick its local materials. Recovery after close uses the original
 sources and unchanged draft under an explicit Analyze.

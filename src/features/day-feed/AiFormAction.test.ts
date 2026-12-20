@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { AiFormAction } from "./AiFormAction";
 import { OpenBookingImportContext } from "./bookingImportHandoff";
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
+import { rentalAuthorizationImageReferenceLabel } from "@/data/api/universalV3Contracts";
 
 const runtime = vi.hoisted(() => ({
   state: [] as unknown[],
@@ -355,7 +356,7 @@ it("keeps the original and evidence-only observations in the rental draft after 
         uncertainFields: [],
         sourceIds: ["file"],
         observations: [{
-          label: "Security hold",
+          label: rentalAuthorizationImageReferenceLabel,
           value: "NZD 500.00 refundable authorization",
           sourceIds: ["file"],
         }],
@@ -367,6 +368,7 @@ it("keeps the original and evidence-only observations in the rental draft after 
   await vi.waitFor(() => expect(editor.fields().title).toBe("Rental confirmation"));
   const form = editor.render();
   expect(form).not.toContain("<h1>Import booking details</h1>");
+  expect(form).toContain("Unverified authorization from image");
   expect(form).toContain("NZD 500.00 refundable authorization");
   expect(editor.fields()).toEqual({ title: "Rental confirmation", location: "", rentalDetails: { supplier: "" } });
   let finishPreview!: () => void;

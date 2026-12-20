@@ -62,6 +62,7 @@ export function createUniversalV3Execution(deps: {
   accountMetered?: true;
   // A rollout may select this only with the paired dual-profile SQL installed.
   newTaskProfile?: "structured";
+  rentalEvidenceProfile?: boolean;
   provision(
     scope: Scope,
     request: Request,
@@ -189,6 +190,7 @@ export function createUniversalV3Execution(deps: {
     ordinary: deps.ordinaryProvider !== undefined,
     accountMetered: deps.accountMetered === true,
     structuredIntake: deps.newTaskProfile === "structured",
+    rentalEvidenceIntake: deps.rentalEvidenceProfile === true,
     acceptsIntake,
     async available(scope: Scope, request: Request) {
       const owner = await current(scope, request, true);
@@ -227,10 +229,8 @@ export function createUniversalV3Execution(deps: {
       const retained = await deps.intake.load(scope);
       if (!retained) return;
       const form = retained.manifest.form;
-      const structured = previous
-        ? previous.task.schema_version === 2
-        : retained.manifest.interpretationProfile === 2;
-      const metered = structured || form !== undefined || deps.accountMetered === true;
+      const schemaVersion = previous?.task.schema_version ?? retained.manifest.interpretationProfile ?? 1;
+      const metered = schemaVersion > 1 || form !== undefined || deps.accountMetered === true;
       const { persistence } = owner.ownership;
       if (
         metered &&
@@ -282,7 +282,8 @@ export function createUniversalV3Execution(deps: {
           selection,
           // Intake retention and Task execution have separate lifetimes; never renew an existing Task.
           previous?.task.created_at ?? now(),
-          structured ? retained.acceptedAt : undefined,
+          schemaVersion > 1 ? retained.acceptedAt : undefined,
+          schemaVersion,
         );
         await assertCurrent();
         if (Date.parse(draft.task.policy_snapshot.deadline!) <= Date.now()) return;
@@ -613,6 +614,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       ordinaryProvider: () => accountBilling ? providerKey() : undefined,
       accountMetered: true,
       ...(accountBilling?.structuredProfileSha256 && { newTaskProfile: "structured" as const }),
+      ...(accountBilling?.rentalEvidenceProfileSha256 && { rentalEvidenceProfile: true }),
       async provision(scope, request, write) {
         const assertCurrent = authorize(request, scope, write);
         if (!accountBilling || !taskConnection || !write) return { assertCurrent };

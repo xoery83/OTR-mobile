@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "../api/client";
 import { readMeteredFormAdvice } from "./meteredFormAdvice";
 import type { FormRequest } from "@/domain/intelligence/aiFormContracts";
-import type { UniversalV3ExecutionStatus } from "../api/universalV3Contracts";
+import { rentalAuthorizationImageReferenceLabel, rentalAuthorizationReferenceKey, type UniversalV3ExecutionStatus } from "../api/universalV3Contracts";
 import { planFormPopulation } from "@/features/day-feed/aiFormPopulation";
 
 const context = { accountId: randomUUID(), tripId: randomUUID(), generation: 0 };
@@ -149,6 +149,46 @@ describe("metered ordinary form suggestions", () => {
       expect(plan.blank.rentalDetails).toEqual({ supplier: "My supplier", reservedCategory: "Compact" });
       expect(plan.conflicts).toContain("My supplier → Travel Rentals");
     }
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
+  });
+
+  it("reads source-bound rental authorization as an observation with no writable field", async () => {
+    const { input, t } = fixture("P4");
+    input.binding = { mode: "CREATE" };
+    input.materials.push({
+      kind: "IMAGE", id: "photo", label: "Original image", mediaType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaDgBAAHMAUm4iA/rAAAAAElFTkSuQmCC",
+    });
+    const draft = { title: "Rental", description: "" };
+    await readMeteredFormAdvice(context, input, draft, t, current);
+    const [document, image] = t.startLocalFirst.mock.calls[0][2].files;
+    const documentId = document.documentId;
+    const quote = "NZD 500.00 refundable authorization";
+    const candidate = {
+      candidateId: randomUUID(), kind: "P4" as const, subtype: "RENTAL_CAR",
+      documentIds: [documentId, image.documentId],
+      fields: { [rentalAuthorizationReferenceKey]: JSON.stringify({ documentId, quote, sourceKind: "TEXT" }) },
+    };
+    t.readLocalFirstExecution.mockResolvedValue({ state: "REVIEW_READY", taskId, candidates: [candidate] });
+    const result = await readMeteredFormAdvice(context, input, draft, t, current);
+    if (result.state !== "REVIEW_READY") throw Error("FIXTURE_SUGGESTIONS_MISSING");
+    expect(result.advice.objects[0]).toMatchObject({
+      fields: {},
+      observations: [{ label: rentalAuthorizationReferenceKey, value: quote, sourceIds: ["text"] }],
+    });
+    expect(planFormPopulation(draft, result.advice.objects[0], new Set()).blank).toEqual({});
+    candidate.fields[rentalAuthorizationReferenceKey] = JSON.stringify({ documentId, quote, sourceKind: "IMAGE" });
+    expect(await readMeteredFormAdvice(context, input, draft, t, current))
+      .toMatchObject({ state: "REVIEW_READY", advice: { objects: [] } });
+    candidate.fields[rentalAuthorizationReferenceKey] = JSON.stringify({ documentId: image.documentId, quote, sourceKind: "IMAGE" });
+    expect(await readMeteredFormAdvice(context, input, draft, t, current)).toMatchObject({
+      state: "REVIEW_READY", advice: { objects: [{
+        fields: {}, observations: [{ label: rentalAuthorizationImageReferenceLabel, value: quote, sourceIds: ["photo"] }],
+      }] },
+    });
+    candidate.fields[rentalAuthorizationReferenceKey] = JSON.stringify({ documentId: randomUUID(), quote, sourceKind: "TEXT" });
+    expect(await readMeteredFormAdvice(context, input, draft, t, current))
+      .toMatchObject({ state: "REVIEW_READY", advice: { objects: [] } });
     expect(t.startLocalFirst).toHaveBeenCalledOnce();
   });
 
