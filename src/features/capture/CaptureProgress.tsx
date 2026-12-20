@@ -169,6 +169,8 @@ export function CaptureProgress({
       : null;
   const showSteps = !historical && (localOnly || isDevSyncTransport());
   const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
+  const intakeNeedsAttention = !busy && !reading &&
+    activity?.intakeSettled === true && !activity.allInputsAccepted;
   const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
   const renderUniversalResults = (
     onReady = onResultsReady, originalAnalysisOnly = false,
@@ -275,7 +277,7 @@ export function CaptureProgress({
       {showSteps && !hasUniversalReader ? (
         <ImportProgressSteps
           completed={receivedLocally ? 1 : 0}
-          paused={error}
+          paused={error || intakeNeedsAttention}
           unavailable={receivedLocally}
         />
       ) : null}
