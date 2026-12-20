@@ -8,6 +8,7 @@ export type PlaceSearchSheetProps = {
   initialQuery: string;
   nameChoice: boolean;
   selectionMode?: "confirm" | "immediate";
+  isValidAddress?(address: string): boolean;
   onCancel(): void;
   onConfirm(result: PlaceSearchResult): void;
 };

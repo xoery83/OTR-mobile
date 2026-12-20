@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { coreText } from "@/domain/trip/tripCoreV2";
 import { applePlaceAddressComponentsSchema } from "./applePlaceProvider";
 
 // Provider-attributed UI selection, not a Core Place or an acceptance receipt.
@@ -9,7 +10,7 @@ export const appleSelectedPlaceDraftSchema = z.strictObject({
     itemId: z.uuid(),
     accountGeneration: z.number().int().min(0),
     inputRevision: z.number().int().min(1),
-    location: z.string().trim().min(1).max(500),
+    location: z.string().trim().min(1).pipe(coreText(500)),
   }),
   provider: z.literal("apple"),
   selectionSessionId: z.uuid(),

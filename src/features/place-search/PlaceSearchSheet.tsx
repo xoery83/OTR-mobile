@@ -99,6 +99,7 @@ export function PlaceSearchContent({
   initialQuery,
   nameChoice,
   selectionMode = "confirm",
+  isValidAddress = address => address.length <= 500,
   onCancel,
   onConfirm,
   HostedSurface,
@@ -381,7 +382,7 @@ export function PlaceSearchContent({
       return;
     }
     if (selectionMode === "immediate") {
-      if (!resolved.address?.trim() || resolved.address.length > 500) {
+      if (!resolved.address?.trim() || !isValidAddress(resolved.address)) {
         setInputError(true);
         return;
       }
@@ -392,11 +393,11 @@ export function PlaceSearchContent({
     setUsePlaceName(false);
   };
   if (generation !== binding.accountGeneration) return null;
-  const tooLong = query.length > (nameChoice ? 200 : 500);
+  const tooLong = nameChoice ? query.length > 200 : !isValidAddress(query);
   const selectedInvalid =
     !!selection &&
     (!selection.address?.trim() ||
-      selection.address.length > 500 ||
+      !isValidAddress(selection.address) ||
       (usePlaceName && selection.title.length > 200));
   const title = t(regionSearch ? "placeSearch.chooseRegion" : "placeSearch.title");
   const search = (
