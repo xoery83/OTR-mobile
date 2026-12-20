@@ -39,6 +39,7 @@ on:
       - "src/data/repositories/tripMetadataRepository.ts"
       - "src/data/repositories/tripDeferredMetadataRepository*"
       - "src/data/repositories/tripRepository.test.ts"
+      - "src/data/repositories/tripCoreV2Repository.test.ts"
       - "backend/src/tripCreatePgStorage.ts"
       - "backend/src/tripCreatePgStorage.test.ts"
       - "backend/src/serverCapture.ts"
@@ -493,6 +494,14 @@ jobs:
           npm test -- src/features/capture/UniversalV3Activity.test.ts \
             src/features/capture/CaptureProgress.test.ts \
             src/features/capture/HostedCaptureLifecycle.test.ts src/features/capture/ImportExceptionReviewScreen.test.ts
+      - name: Cross-year Import and Native receipt recovery
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- src/data/repositories/tripCoreV2Repository.test.ts \
+            src/domain/intelligence/stayTimelineClock.ts 'backend/src/universalV3Structured*' \
+            'src/data/operations/universalV3Review*'; then
+            exit 0
+          fi
+          npm test -- src/data/repositories/tripCoreV2Repository.test.ts
       - name: Metered rental evidence and retained model profiles
         run: |
           if git diff --quiet HEAD^1 HEAD -- 'backend/src/universalV3*' 'backend/src/universal*Provider*' \
