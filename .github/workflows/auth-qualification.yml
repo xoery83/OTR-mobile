@@ -139,6 +139,8 @@ on:
       - "src/features/ledger/ExpenseSharingSheet.tsx"
       - "src/features/ledger/expenseEntryPresentation*"
       - "src/features/day-feed/P4RentalEditor*"
+      - "src/features/day-feed/AiFormAction*"
+      - "src/features/day-feed/ManualCreateDrafts*"
       - "src/features/day-feed/P5TransportEditor*"
       - "src/features/day-feed/P6ActivityEditor*"
       - "src/features/day-feed/P1Detail.test.ts"
@@ -414,15 +416,17 @@ jobs:
           fi
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts
-      - name: Manual place entry without account search
+      - name: Manual editor place entry and import evidence
         run: |
           if git diff --quiet HEAD^1 HEAD -- \
             'src/features/day-feed/P4RentalEditor*' 'src/features/day-feed/P5TransportEditor*' \
-            'src/features/day-feed/P6ActivityEditor*'; then
+            'src/features/day-feed/P6ActivityEditor*' 'src/features/day-feed/AiFormAction*' \
+            'src/features/day-feed/ManualCreateDrafts*'; then
             exit 0
           fi
           npm test -- src/features/day-feed/P4RentalEditor.test.ts \
-            src/features/day-feed/P5TransportEditor.test.ts src/features/day-feed/P6ActivityEditor.test.ts
+            src/features/day-feed/P5TransportEditor.test.ts src/features/day-feed/P6ActivityEditor.test.ts \
+            src/features/day-feed/AiFormAction.test.ts src/features/day-feed/ManualCreateDrafts.test.ts
       - name: Guest itinerary rows, details and account scope
         run: |
           if git diff --quiet HEAD^1 HEAD -- src/features/day-feed/P1Detail.test.ts \
