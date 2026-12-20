@@ -60,7 +60,10 @@ import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collect
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
 import { planUniversalV3Review, universalV3MissingFields } from "../operations/universalV3Review";
 import { universalV3Candidate, universalV3Manifest } from "../api/universalV3Contracts";
-import { projectUniversalV3Structured } from "../../../backend/src/universalV3Structured";
+import {
+  projectUniversalV3Structured,
+  publicUniversalV3StructuredCandidates,
+} from "../../../backend/src/universalV3Structured";
 vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const account = randomUUID(),
@@ -5040,8 +5043,10 @@ it("reconciles one explicit MANUAL document unlink and preserves other edges acr
 
 it.each([
   {
+    scenario: "P3 with unclassified lodging clocks",
     kind: "P3", subtype: "ACCOMMODATION",
     originalText: "Harbor Hotel. Arrivée le 31 décembre 2026 à 15 h. Départ le 2 janvier 2027 à 10 h.",
+    expectedClocks: { start_local_time: null, end_local_time: null },
     facts: [
       ["property.name", "Harbor Hotel", "Harbor Hotel"],
       ["check_in.date", "2026-12-31", "31 décembre 2026"],
@@ -5051,6 +5056,20 @@ it.each([
     ],
   },
   {
+    scenario: "P3 with explicitly planned lodging clocks",
+    kind: "P3", subtype: "ACCOMMODATION",
+    originalText: "Harbor Hotel. Arrivée le 31 décembre 2026. Départ le 2 janvier 2027.\nPlanned arrival: 15:00\nPlanned departure: 10:00",
+    expectedClocks: { start_local_time: "15:00:00", end_local_time: "10:00:00" },
+    facts: [
+      ["property.name", "Harbor Hotel", "Harbor Hotel"],
+      ["check_in.date", "2026-12-31", "31 décembre 2026"],
+      ["check_in.time", "15:00", "Planned arrival: 15:00"],
+      ["check_out.date", "2027-01-02", "2 janvier 2027"],
+      ["check_out.time", "10:00", "Planned departure: 10:00"],
+    ],
+  },
+  {
+    scenario: "P5 with original train identity",
     kind: "P5", subtype: "TRAIN",
     originalText: "サンプル鉄道\n列車名 夜行急行\n列車番号 0032\n出発 東京駅 2026/12/31 23:30\n到着 京都駅 2027/01/01 00:25",
     facts: [
@@ -5065,9 +5084,8 @@ it.each([
       ["destination.local_time", "00:25", "00:25"],
     ],
   },
-] as const)("retains a reviewed cross-year $kind and its source through the Native queue and cold readback", async ({
-  kind, subtype, originalText, facts,
-}) => {
+] as const)("retains a reviewed cross-year $scenario and its source through the Native queue and cold readback", async (scenario) => {
+  const { kind, subtype, originalText, facts } = scenario;
   const folder = mkdtempSync(join(tmpdir(), "otr-import-cross-year-"));
   folders.push(folder);
   const path = join(folder, "core.db");
@@ -5093,10 +5111,12 @@ it.each([
       fields: facts.map(([path, value, quote]) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } })),
     }], bookings: [], tickets: [],
   }, manifest, [{ index: 0, sourceId: "S0", sha256: digest, bytes: original, mime: "text/plain", modality: "TEXT" }]);
-  expect(publication.items).toHaveLength(1);
-  const item = publication.items[0];
-  const candidate = universalV3Candidate.parse({ candidateId: randomUUID(), kind: item.kind,
-    subtype: item.subtype, fields: item.fields, documentIds: item.documentIds });
+  const publishedCandidates = publicUniversalV3StructuredCandidates(publication);
+  expect(publishedCandidates).toHaveLength(1);
+  const candidate = universalV3Candidate.parse({
+    ...publishedCandidates[0],
+    candidateId: randomUUID(),
+  });
   const model = {
     batch: { accountId: account, batchId: randomUUID(), context: { tripPrior: { id: trip } } },
     inputs: [{ kind: "TEXT", state: "ACCEPTED", contentSha256: digest, contentByteCount: original.length }],
@@ -5150,11 +5170,11 @@ it.each([
   local = fixture(path, false);
   context = await local.repo.captureContext(trip);
   const cold = await local.repo.acceptedSnapshot(context);
-  if (kind === "P3") {
+  if (scenario.kind === "P3") {
     expect(cold?.graph.itinerary_events).toMatchObject([{
       id: plan.targetId, title: "Harbor Hotel",
-      start_local_date: "2026-12-31", start_local_time: "15:00:00",
-      end_local_date: "2027-01-02", end_local_time: "10:00:00",
+      start_local_date: "2026-12-31", end_local_date: "2027-01-02",
+      ...scenario.expectedClocks,
     }]);
   } else {
     expect(cold?.graph.itinerary_events).toMatchObject([{ id: plan.targetId, title: "0032", experience_family: "P5" }]);
