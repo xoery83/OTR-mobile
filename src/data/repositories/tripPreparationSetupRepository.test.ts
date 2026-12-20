@@ -9,6 +9,8 @@ vi.mock("@/data/auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("@/data/db/database", () => ({ readInitializedDatabase: vi.fn() }));
 const travelerAuthority = vi.hoisted(() => vi.fn());
 vi.mock("./tripPersonCloudCreateRepository", () => ({ readExistingTravelerAuthority: travelerAuthority }));
+const revalidateLedger = vi.hoisted(() => vi.fn());
+vi.mock("../sync/ledgerReportingCoordinator", () => ({ revalidateJourneyLedger: revalidateLedger }));
 const tripId = "10000000-0000-4000-8000-000000000001";
 const missingTrip = "10000000-0000-4000-8000-000000000002";
 const connections: DatabaseSync[] = [];
@@ -380,3 +382,36 @@ it("reads visible linked leadership for a Traveler without granting management",
   ]) });
   expect(members).not.toHaveProperty("canManageTravelers");
 });
+
+it.each(["changed", "same", "unavailable", "demoted"])(
+  "refreshes the durable People roster only when a scoped observed name differs (%s)",
+  async variant => {
+    const f = fixture();
+    const freshName = variant === "same" ? "Tina" : "E Test Two";
+    if (variant === "demoted") f.sql.exec("UPDATE ledger_members SET status='linked' WHERE id='owner'");
+    revalidateLedger.mockReset().mockImplementation(async () => {
+      if (variant === "unavailable") throw new Error("offline");
+      f.sql.prepare("UPDATE ledger_members SET display_name=? WHERE id='named'").run(freshName);
+      if (variant === "demoted") {
+        f.sql.exec("UPDATE ledger_actor_context SET role='group_member'; UPDATE ledger_members SET role='group_member' WHERE id='owner'");
+      }
+    });
+    travelerAuthority.mockReset().mockImplementation(async (_database, _context, _account, options) => {
+      options.onRosterRoles([
+        { personId: "named", role: "traveler", displayName: freshName },
+      ]);
+      return null;
+    });
+    const setup = await f.read(tripId, true);
+    expect(setup.members).toMatchObject({ state: "AVAILABLE", people: expect.arrayContaining([
+      expect.objectContaining({ personId: "named", displayName: variant === "unavailable" ? "Tina" : freshName, isCurrentActor: false }),
+    ]) });
+    if (variant === "demoted") {
+      expect(setup.members).not.toHaveProperty("canManageTravelers");
+      expect(setup.members).not.toHaveProperty("canManageLinkedMembers");
+      expect(setup.currency).toMatchObject({ permission: "READ_ONLY" });
+    }
+    if (variant === "same") expect(revalidateLedger).not.toHaveBeenCalled();
+    else expect(revalidateLedger).toHaveBeenCalledOnce();
+  },
+);

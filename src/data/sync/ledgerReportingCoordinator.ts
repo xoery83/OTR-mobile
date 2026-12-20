@@ -296,13 +296,14 @@ async function pullLedgerChanges(
   return changed;
 }
 
-export function revalidateJourneyLedger(journeyId: string) {
+export function revalidateJourneyLedger(journeyId: string, requestContext?: AccountRequestContext) {
+  if (requestContext && requestContext.tripId !== journeyId) throw new Error("Journey context mismatch.");
   return scopedCycle(journeyId, async (context) => {
     const response = await createLedgerReadTransport().bootstrap(journeyId, context);
     await assertAccountRequestContext(context, requireActiveUserId);
     await (await getDefaultLedgerReadRepository()).applyBootstrap(response, context);
     return response;
-  });
+  }, requestContext);
 }
 
 const summaryReads = new Map<string, Promise<void>>();
