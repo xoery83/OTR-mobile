@@ -66,6 +66,24 @@ const fields = {
 type V3Transport = Pick<ReturnType<typeof createUniversalImportTransport>,
   "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
 
+const stayTimelineLabels = {
+  startTime: /^(?:planned|actual) (?:arrival|check[ -]?in):[ \t]*((?:[01]\d|2[0-3]):[0-5]\d)$/i,
+  endTime: /^(?:planned|actual) (?:departure|check[ -]?out):[ \t]*((?:[01]\d|2[0-3]):[0-5]\d)$/i,
+};
+
+function supportsStayTimelineClock(
+  source: FormRequest["materials"][number] | undefined,
+  field: keyof typeof stayTimelineLabels,
+  clock: unknown,
+) {
+  if (source?.kind !== "TEXT" || typeof clock !== "string") return false;
+  const exactClocks = new Set(source.text.split(/\r\n?|\n/).flatMap((line) => {
+    const match = stayTimelineLabels[field].exec(line.trim());
+    return match ? [match[1]] : [];
+  }));
+  return exactClocks.size === 1 && exactClocks.has(clock);
+}
+
 export async function readMeteredFormAdvice(
   context: AccountRequestContext,
   input: FormRequest,
@@ -194,6 +212,14 @@ export async function readMeteredFormAdvice(
     });
     const values: Record<string, unknown> = {};
     const observations: { label: string; value: string; sourceIds: string[] }[] = [];
+    const stayDocumentId = candidate.documentIds[0];
+    const stayTimelineSource =
+      input.family === "P3" && candidate.documentIds.length === 1 &&
+      !status.candidates.some((other) =>
+        other !== candidate && other.documentIds.includes(stayDocumentId),
+      )
+        ? files.get(stayDocumentId)?.material
+        : undefined;
     const reference = candidate.fields[rentalAuthorizationReferenceKey];
     if (input.family === "P4" && typeof reference === "string") {
       let raw: unknown;
@@ -211,8 +237,15 @@ export async function readMeteredFormAdvice(
     }
     for (const [key, paths] of Object.entries(fields[input.family])) {
       for (const path of paths) {
-        const one = schema.safeParse({ [key]: candidate.fields[path] });
-        if (one.success && Object.hasOwn(one.data, key) && candidate.fields[path] !== undefined) {
+        const supplied = candidate.fields[path];
+        if (
+          input.family === "P3" &&
+          (key === "startTime" || key === "endTime") &&
+          !supportsStayTimelineClock(stayTimelineSource, key, supplied)
+        )
+          continue;
+        const one = schema.safeParse({ [key]: supplied });
+        if (one.success && Object.hasOwn(one.data, key) && supplied !== undefined) {
           values[key] = (one.data as Record<string, unknown>)[key];
           break;
         }

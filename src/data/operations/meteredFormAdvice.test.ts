@@ -101,6 +101,9 @@ describe("metered ordinary form suggestions", () => {
 
   it("uses validated business fields while leaving a noncanonical optional value out", async () => {
     const { input, t } = fixture("P3");
+    input.materials = [{
+      kind: "TEXT", id: "text", label: "Itinerary", text: "Planned arrival: 16:00",
+    }];
     const draft = { title: "Draft" };
     await readMeteredFormAdvice(context, input, draft, t, current);
     const [, , manifest] = t.startLocalFirst.mock.calls[0];
@@ -119,6 +122,69 @@ describe("metered ordinary form suggestions", () => {
       title: "Kauri Hotel", startDate: "2026-12-03", startTime: "16:00",
     });
     expect(t.startLocalFirst).toHaveBeenCalledOnce();
+  });
+
+  it.each(["CREATE", "EDIT"] as const)("does not apply permitted P3 clocks to an original %s draft", async (mode) => {
+    const { input, t } = fixture("P3");
+    if (mode === "CREATE") input.binding = { mode };
+    input.materials = [{
+      kind: "IMAGE", id: "photo", label: "F03 motel confirmation", mediaType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaDgBAAHMAUm4iA/rAAAAAElFTkSuQmCC",
+    }];
+    const draft = mode === "EDIT" ? { startTime: "18:30", endTime: "09:00" } : {};
+    await readMeteredFormAdvice(context, input, draft, t, current);
+    const [, analysisId, manifest] = t.startLocalFirst.mock.calls[0];
+    t.readLocalFirstExecution.mockResolvedValue({
+      state: "REVIEW_READY", taskId,
+      candidates: [{
+        candidateId: randomUUID(), kind: "P3", subtype: "ACCOMMODATION",
+        documentIds: [manifest.files[0].documentId],
+        fields: {
+          "property.name": "Tui Test Motel",
+          "property.address": "14 Fixture Lane, Nelson",
+          "check_in.date": "2026-12-14", "check_out.date": "2026-12-16",
+          "check_in.time": "15:00", "check_out.time": "10:00",
+        },
+      }],
+    });
+    const result = await readMeteredFormAdvice(context, input, draft, t, current, { readOnly: true });
+    if (result.state !== "REVIEW_READY") throw Error("FIXTURE_SUGGESTIONS_MISSING");
+    const suggestion = result.advice.objects[0];
+    expect(suggestion.fields).toEqual({
+      title: "Tui Test Motel", location: "14 Fixture Lane, Nelson",
+      startDate: "2026-12-14", endDate: "2026-12-16",
+    });
+    const plan = planFormPopulation(draft, suggestion, new Set(["startTime", "endTime"]));
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.blank).not.toHaveProperty("startTime");
+    expect(plan.blank).not.toHaveProperty("endTime");
+    expect(t.readLocalFirstExecution).toHaveBeenLastCalledWith(context, analysisId, manifest.form);
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
+    expect(t.uploadLocalFirst).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["Planned arrival: 18:30\nActual check-out: 09:15", 1, { startTime: "18:30", endTime: "09:15" }],
+    ["Permitted check-in: 18:30 to 21:00\nCheckout by: 09:15", 1, {}],
+    ["Planned arrival: 18:30\nPlanned arrival: 19:00\nActual check-out: 09:15", 1, { endTime: "09:15" }],
+    ["Planned arrival: 18:30\nActual check-out: 09:15", 2, {}],
+    ["Planned arrival: 18:30 or later\nActual check-out: 09:15 (provisional)", 1, {}],
+  ] as const)("qualifies P3 clocks against the exact, unshared source for %s", async (source, count, expected) => {
+    const { input, t } = fixture("P3");
+    input.materials = [{ kind: "TEXT", id: "text", label: "Original", text: source }];
+    await readMeteredFormAdvice(context, input, {}, t, current);
+    const documentId = t.startLocalFirst.mock.calls[0][2].files[0].documentId;
+    t.readLocalFirstExecution.mockResolvedValue({
+      state: "REVIEW_READY", taskId,
+      candidates: Array.from({ length: count }, () => ({
+        candidateId: randomUUID(), kind: "P3", subtype: "ACCOMMODATION", documentIds: [documentId],
+        fields: { "property.name": "Tui Test Motel", "check_in.time": "18:30", "check_out.time": "09:15" },
+      })),
+    });
+    const result = await readMeteredFormAdvice(context, input, {}, t, current);
+    if (result.state !== "REVIEW_READY") throw Error("FIXTURE_SUGGESTIONS_MISSING");
+    expect(result.advice.objects.map(({ fields }) => fields))
+      .toEqual(Array.from({ length: count }, () => ({ title: "Tui Test Motel", ...expected })));
   });
 
   it.each(["CREATE", "EDIT"] as const)("keeps structured rental fields only in the supported %s form", async (mode) => {
