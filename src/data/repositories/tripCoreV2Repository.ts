@@ -1465,6 +1465,7 @@ export function createTripCoreV2Repository(
         .filter((row) => row.trip_id === ctx.tripId && row.item_id === itemId)
         .map((row) => [row.document_id, row]),
     );
+    const linkedOriginals = new Map<string, { sha256: string; byteCount: number; mediaType: string }>();
     const candidates = graph.trip_operational_documents.flatMap((row) => {
       if (
         typeof row.id !== "string" ||
@@ -1483,7 +1484,11 @@ export function createTripCoreV2Repository(
       )
         return [];
       const link = existing.get(row.id);
-      if (link && (link.active || link.linked_by !== ctx.accountId)) return [];
+      if (link && link.linked_by !== ctx.accountId) return [];
+      if (link?.active) {
+        linkedOriginals.set(row.id, { sha256: row.sha256, byteCount: row.byte_size, mediaType: row.media_type });
+        return [];
+      }
       return [{
         id: row.id,
         title: row.title,
@@ -1504,7 +1509,7 @@ export function createTripCoreV2Repository(
         state !== "CONFLICT" &&
         state !== "REVIEW",
     );
-    return { item, actor, candidates, pendingItem, documents: graph.trip_operational_documents, retained };
+    return { item, actor, candidates, linkedOriginals, pendingItem, documents: graph.trip_operational_documents, retained };
   }
   async function itemDocumentWriteBase(
     ctx: AccountRequestContext,
@@ -1607,7 +1612,7 @@ export function createTripCoreV2Repository(
     coreUuid.parse(itemId);
     coreUuid.parse(documentId);
     return withAccountApplyGate(async () => {
-      let result: { operationId: string; enqueued: boolean } | undefined;
+      let result: { operationId: string | null; enqueued: boolean } | undefined;
       await database.withTransactionAsync(async () => {
         const state = await itemDocumentLinkStateWithinTransaction(ctx, itemId);
         if (
@@ -1626,6 +1631,15 @@ export function createTripCoreV2Repository(
         if (!base || base.itemRevision !== expected.itemRevision ||
             (base.itemPredecessor && base.itemPredecessor !== expected.itemPredecessor))
           throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        const linkedOriginal = state.linkedOriginals.get(documentId);
+        if (original && linkedOriginal) {
+          if (
+            linkedOriginal.sha256 !== original.sha256 || linkedOriginal.byteCount !== original.byteCount ||
+            linkedOriginal.mediaType !== original.mediaType || !isCurrent()
+          ) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+          result = { operationId: null, enqueued: false };
+          return;
+        }
         const document = state.candidates.find((candidate) => candidate.id === documentId);
         let documentRevision = document?.revision;
         let dependency: string | undefined;

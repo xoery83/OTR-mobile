@@ -4177,6 +4177,7 @@ it.each(["EXISTING", "NEW"] as const)(
     }, () => true, source === "NEW" ? original : undefined)).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
     const saved = await f.repo.enqueueItemDocumentLink(ctx, item, doc, expected, () => true,
       source === "NEW" ? original : undefined);
+    if (saved.operationId === null) throw Error("expected queued attachment operation");
     expect((await f.repo.readItemDocumentPresentation(ctx, item)).pending).toEqual([
       expect.objectContaining({ id: doc }),
     ]);
@@ -4437,6 +4438,64 @@ it("reuses scoped original metadata only when its digest, byte size and durable 
     ["RECONCILE_ITEM_DOCUMENTS", parent.command.operationId],
   ]);
   expect(child.enqueued).toBe(true);
+});
+
+it("accepts the same manual original again without queuing another link", async () => {
+  const f = fixture();
+  const ctx = await f.repo.captureContext(trip);
+  const seed = sparse();
+  const original = {
+    title: "original.pdf", mediaType: "application/pdf", sha256: "a".repeat(64), byteCount: 16,
+  };
+  const documentId = localImportDocumentId(account, trip, original.sha256);
+  const created = applyCoreCommand(emptyCoreGraph(), seed, actor, stamp).graph;
+  const withDocument = applyCoreCommand(created, {
+    ...seed,
+    operationId: randomUUID(),
+    command: "CREATE_DOCUMENT_METADATA",
+    target: { kind: "DOCUMENT", id: documentId },
+    baseVector: [{ kind: "DOCUMENT", id: documentId, revision: null }],
+    payload: {
+      title: original.title, media_type: original.mediaType,
+      sha256: original.sha256, byte_size: original.byteCount,
+    },
+  }, actor, stamp).graph;
+  const linked = applyCoreCommand(withDocument, {
+    ...seed,
+    operationId: randomUUID(),
+    command: "RECONCILE_ITEM_DOCUMENTS",
+    baseVector: [
+      { kind: "DOCUMENT", id: documentId, revision: 1 },
+      { kind: "ITEM", id: item, revision: 1 },
+    ],
+    payload: { add: [documentId], remove: [] },
+  }, actor, stamp).graph;
+  expect(linked.trip_item_document_links).toEqual([
+    expect.objectContaining({ item_id: item, document_id: documentId, active: true }),
+  ]);
+  const bundle = await collection(true, linked, true);
+  await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+  const expected = { itemRevision: Number(linked.itinerary_events[0].semantic_revision) };
+  const current = () => true;
+
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, documentId, expected, current, {
+    ...original, title: "renamed original.pdf",
+  })).resolves.toEqual({ operationId: null, enqueued: false });
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, documentId, expected, current, original))
+    .resolves.toEqual({ operationId: null, enqueued: false });
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, documentId, expected, current, {
+    ...original, byteCount: 17,
+  })).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, documentId, expected, current, {
+    ...original, mediaType: "image/heic",
+  })).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, documentId, expected, current, {
+    ...original, sha256: "b".repeat(64),
+  })).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, documentId, {
+    itemRevision: expected.itemRevision - 1,
+  }, current, original)).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  expect(f.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(0);
 });
 
 it("retains the explicitly confirmed Item, Document and link operations across restart without creating another Item", async () => {
