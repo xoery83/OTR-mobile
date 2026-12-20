@@ -39,9 +39,10 @@ import {
 } from "./documentListPresentation";
 
 // Native stack owns Back; only stable identities cross routes, never private snapshots.
-export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey }: {
+export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey, hosted }: {
   informationOnly?: boolean;
   fileInfoRootKey?: string;
+  hosted?: { fileInfoKey?: string };
 } = {}) {
   useUiLocale();
   const colors = useUiTheme();
@@ -72,10 +73,10 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
     getAccountGeneration,
   );
   const focused = useIsFocused();
+  const isHosted = hosted !== undefined;
   // Focus can change before the navigation-state subscription sees the new root.
-  const fileInfoKey = focused
-    ? observedFileInfoKey
-    : fileInfoCoveringDetail(navigation.getState());
+  const fileInfoKey = hosted ? hosted.fileInfoKey
+    : focused ? observedFileInfoKey : fileInfoCoveringDetail(navigation.getState());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -132,6 +133,8 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
             tripId ? "TRIP" : "PERSONAL_INBOX",
             id,
           );
+          if (isHosted && (tripId || retained.declaredContentType !== "application/pdf"))
+            throw Error("DOCUMENT_ACCESS_CHANGED");
           document = {
             ...captureDocumentRow(retained, t("capture.ai.submittedText")),
             tripId: tripId || null,
@@ -167,7 +170,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
       return () => {
         alive = false;
       };
-    }, [generation, id, tripId, params.origin, params.captureId, scope]),
+    }, [generation, id, tripId, params.origin, params.captureId, scope, isHosted]),
   );
   const loadedScope = loaded?.scope === scope && generation === getAccountGeneration() ? loaded : null;
   const entry = loadedScope?.entry;
@@ -204,14 +207,14 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
       importantForAccessibility={focused ? "auto" : "no-hide-descendants"}
       pointerEvents={focused ? "auto" : "none"}
     >
-      {!informationOnly ? <Stack.Screen
+      {!informationOnly && !hosted ? <Stack.Screen
         options={{
           headerShown: true,
           title: t(params.jobId ? "documents.importBatch" : "documents.documentTitle"),
           headerBackVisible: true,
         }}
       /> : null}
-      {!(focused || (fileInfoKey && loadedScope)) ? null : entry?.origin === "CORE" && tripId ? (
+      {!(focused || (loadedScope && (fileInfoKey || isHosted))) ? null : entry?.origin === "CORE" && tripId ? (
         <CoreDocumentDetail
           key={`${generation}:${tripId}:${id}:${params.jobId ?? ""}`}
           entry={entry}
