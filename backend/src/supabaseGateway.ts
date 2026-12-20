@@ -41,6 +41,7 @@ import {
 import {
   createClient,
   isAuthSessionMissingError,
+  type PostgrestError,
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
@@ -6888,6 +6889,79 @@ function ledgerActor(userId: string, members: Record<string, unknown>[]) {
   };
 }
 
+export function ledgerHouseholdDto(
+  household: Record<string, unknown>,
+  memberships: Record<string, unknown>[],
+): LedgerBootstrapResponse["households"][number] {
+  const id = String(household.id);
+  const memberShares = memberships
+    .filter((item) => String(item.household_id) === id)
+    .map((item) => ({
+      memberId: String(item.member_id),
+      shareUnits: Number(item.share_units),
+    }));
+  return {
+    id,
+    name: String(household.name),
+    displayOrder: Number(household.display_order),
+    updatedAt: String(household.updated_at),
+    memberIds: memberShares.map(({ memberId }) => memberId),
+    memberShares,
+  };
+}
+
+async function readHouseholdPages(
+  readPage: (start: number, end: number) => PromiseLike<{
+    data: Record<string, unknown>[] | null;
+    error: PostgrestError | null;
+  }>,
+  keyOf: (row: Record<string, unknown>) => string,
+) {
+  const rows: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (;;) {
+    const page = await readPage(rows.length, rows.length + 499);
+    if (page.error) return { data: null, error: page.error };
+    if (!page.data?.length) return { data: rows, error: null };
+    for (const row of page.data) {
+      const key = keyOf(row);
+      if (seen.has(key)) throw new Error("Household read returned overlapping pages.");
+      seen.add(key);
+      rows.push(row);
+    }
+  }
+}
+
+export async function readLedgerHouseholds(service: SupabaseClient, tripId: string, ids?: string[]) {
+  if (ids?.length === 0) return { data: [], error: null };
+  // Bootstrap fences the full snapshot. A standalone delta also needs to see one revision across all pages.
+  const initialSequence = ids ? await latestLedgerSequence(service, tripId) : null;
+  const [households, memberships] = await Promise.all([
+    readHouseholdPages((start, end) => {
+      const query = service.from("households").select("id, name, display_order, updated_at")
+        .eq("journey_id", tripId);
+      return (ids ? query.in("id", ids) : query).order("display_order").order("id").range(start, end);
+    }, (row) => String(row.id)),
+    readHouseholdPages((start, end) => {
+      const query = service.from("household_members").select("household_id, member_id, share_units")
+        .eq("journey_id", tripId);
+      return (ids ? query.in("household_id", ids) : query)
+        .order("household_id").order("member_id").range(start, end);
+    }, (row) => `${row.household_id}:${row.member_id}`),
+  ]);
+  const error = households.error ?? memberships.error;
+  if (error) return { data: null, error };
+  if (initialSequence !== null && await latestLedgerSequence(service, tripId) !== initialSequence)
+    throw new BackendError(400, "INVALID_CURSOR", "Household changes require a fresh Ledger snapshot.");
+  const householdIds = new Set((households.data ?? []).map(({ id }) => String(id)));
+  if (memberships.data?.some(({ household_id }) => !householdIds.has(String(household_id))))
+    throw new Error("Household membership changed during read.");
+  return {
+    data: (households.data ?? []).map((row) => ledgerHouseholdDto(row, memberships.data ?? [])),
+    error: null,
+  };
+}
+
 async function readLedgerBootstrap(
   service: SupabaseClient,
   tripId: string,
@@ -6908,7 +6982,6 @@ async function readLedgerBootstrap(
     settings,
     members,
     households,
-    householdMembers,
     expenses,
     corrections,
     rateQuotes,
@@ -6927,15 +7000,7 @@ async function readLedgerBootstrap(
       .eq("journey_id", tripId)
       .maybeSingle(),
     readTripPersonSnapshot(service, tripId),
-    service
-      .from("households")
-      .select("id, name, display_order, updated_at")
-      .eq("journey_id", tripId)
-      .order("display_order"),
-    service
-      .from("household_members")
-      .select("household_id, member_id")
-      .eq("journey_id", tripId),
+    readLedgerHouseholds(service, tripId),
     readAllJourneyExpenses(service, tripId),
     service
       .from("expense_correction_requests")
@@ -6963,7 +7028,6 @@ async function readLedgerBootstrap(
     settings.error ||
     members.error ||
     households.error ||
-    householdMembers.error ||
     expenses.error ||
     corrections.error ||
     receipts.error ||
@@ -7047,18 +7111,8 @@ async function readLedgerBootstrap(
         participationRevision: member.participation_revision,
       });
     }),
-    households: (households.data ?? []).map((row) => {
-      const household = row as Record<string, unknown>;
-      return {
-        id: String(household.id),
-        name: String(household.name),
-        displayOrder: Number(household.display_order),
-        updatedAt: String(household.updated_at),
-        memberIds: (householdMembers.data ?? [])
-          .filter((item) => String(item.household_id) === String(household.id))
-          .map((item) => String(item.member_id)),
-      };
-    }),
+    householdShareProtocol: 1,
+    households: households.data ?? [],
     expenses: aggregates,
     corrections: (corrections.data ?? []).map(correctionRowToDto),
     rateQuotes,
@@ -7214,20 +7268,7 @@ async function readLedgerChanges(
           )
           .in("id", expenseIds)
       : { data: [], error: null };
-  const households =
-    householdIds.length > 0
-      ? await service
-          .from("households")
-          .select("id, name, display_order, updated_at")
-          .in("id", householdIds)
-      : { data: [], error: null };
-  const householdMembers =
-    householdIds.length > 0
-      ? await service
-          .from("household_members")
-          .select("household_id, member_id")
-          .in("household_id", householdIds)
-      : { data: [], error: null };
+  const households = await readLedgerHouseholds(service, tripId, householdIds);
   const corrections =
     correctionIds.length > 0
       ? await service
@@ -7281,7 +7322,6 @@ async function readLedgerChanges(
   if (expenses.error) throw new Error("Supabase Dev Ledger change aggregate failed.");
   if (
     households.error ||
-    householdMembers.error ||
     corrections.error ||
     rateQuotes.error ||
     paymentRecords.error ||
@@ -7305,17 +7345,7 @@ async function readLedgerChanges(
   const byId = new Map<string, LedgerChangesResponse["changes"][number]["aggregate"]>(
     aggregates.map((expense) => [expense.id, expense]),
   );
-  for (const row of households.data ?? []) {
-    byId.set(String(row.id), {
-      id: String(row.id),
-      name: String(row.name),
-      displayOrder: Number(row.display_order),
-      updatedAt: String(row.updated_at),
-      memberIds: (householdMembers.data ?? [])
-        .filter((item) => String(item.household_id) === String(row.id))
-        .map((item) => String(item.member_id)),
-    });
-  }
+  for (const household of households.data ?? []) byId.set(household.id, household);
   for (const row of corrections.data ?? []) {
     byId.set(String(row.id), correctionRowToDto(row));
   }
@@ -7364,6 +7394,7 @@ async function readLedgerChanges(
   const review = await readLedgerReviewData(service, tripId, userId);
   return {
     expenseConflictChains: await readExpenseChainMetadata(service, tripId),
+    householdShareProtocol: 1,
     reviewFindings: review.findings,
     reviewActions: review.actions,
     changes,

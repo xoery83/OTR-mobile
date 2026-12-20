@@ -282,6 +282,11 @@ async function pullLedgerChanges(
         ? transport.pull(journeyId, nextCursor, context, assertRequestCurrent)
         : transport.pull(journeyId, nextCursor, context));
       await assertAccountRequestContext(context, requireActiveUserId);
+      if (response.householdShareProtocol === 1 &&
+          await repository.hasUnverifiedHouseholdShares(journeyId)) {
+        if (canDispatch && !canDispatch()) return changed;
+        return await bootstrap();
+      }
       await repository.applyChanges(journeyId, response, context, nextCursor);
       changed ||= response.changes.length > 0;
       nextCursor = response.cursor;

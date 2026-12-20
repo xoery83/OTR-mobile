@@ -317,6 +317,8 @@ export function createLedgerReadRepository(
               context,
               requestCursor ?? null,
             );
+          if (response.householdShareProtocol !== 1)
+            await invalidateHouseholdShares(database, journeyId);
           for (const chain of response.expenseConflictChains ?? [])
             await storeExpenseConflictMetadata(database, userId, journeyId, chain);
           if (response.reviewFindings)
@@ -561,7 +563,8 @@ export function createLedgerReadRepository(
         shareUnits: number | null;
       }>(
         `SELECT m.id, m.display_name AS displayName, m.role, m.status,
-           hm.household_id AS householdId, hm.share_units AS shareUnits
+           hm.household_id AS householdId,
+           CASE WHEN hm.share_units_verified = 1 THEN hm.share_units END AS shareUnits
          FROM ledger_members m
          LEFT JOIN ledger_household_members hm
            ON hm.journey_id = m.journey_id AND hm.member_id = m.id
@@ -580,14 +583,24 @@ export function createLedgerReadRepository(
         retired.has(member.id) ? { ...member, status: "removed" } : member,
       );
     },
+
+    async hasUnverifiedHouseholdShares(journeyId: string) {
+      const row = await database.getFirstAsync<{ present: number }>(
+        `SELECT 1 AS present FROM ledger_household_members
+         WHERE journey_id = ? AND share_units_verified = 0 LIMIT 1`,
+        journeyId,
+      );
+      return row?.present === 1;
+    },
     async listHouseholds(journeyId: string) {
       const rows = await database.getAllAsync<{
         id: string;
         name: string;
         memberId: string;
-        shareUnits: number;
+        shareUnits: number | null;
       }>(
-        `SELECT h.id, h.name, hm.member_id AS memberId, hm.share_units AS shareUnits
+        `SELECT h.id, h.name, hm.member_id AS memberId,
+           CASE WHEN hm.share_units_verified = 1 THEN hm.share_units END AS shareUnits
          FROM ledger_households h
          JOIN ledger_household_members hm ON hm.household_id = h.id
          WHERE h.journey_id = ?
@@ -595,7 +608,7 @@ export function createLedgerReadRepository(
         journeyId,
       );
       return rows.reduce<
-        { id: string; name: string; members: { id: string; shareUnits: number }[] }[]
+        { id: string; name: string; members: { id: string; shareUnits: number | null }[] }[]
       >((households, row) => {
         let household = households.find((item) => item.id === row.id);
         if (!household) {
@@ -816,6 +829,19 @@ async function applyJourney(
     );
   }
 
+  if (response.householdShareProtocol === 1 &&
+      response.households.every(({ memberShares }) => memberShares !== undefined)) {
+    await database.runAsync(
+      "DELETE FROM ledger_household_members WHERE journey_id = ?",
+      response.journey.id,
+    );
+    await database.runAsync(
+      "DELETE FROM ledger_households WHERE journey_id = ?",
+      response.journey.id,
+    );
+  } else {
+    await invalidateHouseholdShares(database, response.journey.id);
+  }
   for (const household of response.households) {
     await applyHousehold(database, response.journey.id, household);
   }
@@ -971,6 +997,14 @@ async function applyHouseholdChange(
   await deferChange(database, journeyId, change);
 }
 
+async function invalidateHouseholdShares(database: LedgerReadDatabase, journeyId: string) {
+  await database.runAsync(
+    `UPDATE ledger_household_members SET share_units_verified = 0
+     WHERE journey_id = ? AND share_units_verified = 1`,
+    journeyId,
+  );
+}
+
 async function applyHousehold(
   database: LedgerReadDatabase,
   journeyId: string,
@@ -991,15 +1025,20 @@ async function applyHousehold(
     journeyId,
     household.id,
   );
+  const memberShares = new Map(
+    household.memberShares?.map(({ memberId, shareUnits }) => [memberId, shareUnits]),
+  );
   for (const memberId of household.memberIds) {
+    const units = memberShares.get(memberId);
     await database.runAsync(
       `INSERT OR REPLACE INTO ledger_household_members (
-        household_id, member_id, journey_id, share_units, updated_at
-      ) VALUES (?, ?, ?, ?, ?)`,
+        household_id, member_id, journey_id, share_units, share_units_verified, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
       household.id,
       memberId,
       journeyId,
-      1000,
+      units ?? 1000,
+      units === undefined ? 0 : 1,
       household.updatedAt,
     );
   }

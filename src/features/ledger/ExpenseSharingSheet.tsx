@@ -16,6 +16,7 @@ import { useThemedStyles } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import type {
   ExpenseSettlementParticipation,
+  ExpenseSplit,
   ExpenseSplitMethod,
 } from "@/domain/ledger/types";
 import { PERCENTAGE_TOTAL_UNITS } from "@/domain/ledger/allocation";
@@ -28,6 +29,7 @@ import {
 import {
   exactSharingAllocation,
   expenseSharingMemberLabel,
+  householdSharingAllocation,
   percentageSharingAllocation,
 } from "./expenseEntryPresentation";
 
@@ -49,6 +51,7 @@ export type ExpenseSharingInputs = {
   minor: number | null;
   currency: string;
   scale?: number;
+  recordedHouseholdSplits?: ExpenseSplit[];
   onApply(staged: ExpenseSharingDraft): void;
 };
 
@@ -70,6 +73,7 @@ export function ExpenseSharingSheet({
   minor,
   currency,
   scale,
+  recordedHouseholdSplits,
   onApply,
   onCancel,
   exitPending,
@@ -91,16 +95,21 @@ export function ExpenseSharingSheet({
     sharingEdit.exact,
   );
   const percentage = percentageSharingAllocation(minor, sharingMembers, sharingEdit.percentages);
-  const splitModes = new Set<ExpenseSplitMethod>([
-    "EQUAL_PERSON",
-    "EXACT",
-    "PERCENTAGE",
-    sharingEdit.splitMode,
-  ]);
+  const householdMode = sharingEdit.splitMode === "HOUSEHOLD_SHARES";
+  const household = householdSharingAllocation(
+    householdMode ? minor : null,
+    sharingMembers,
+    recordedHouseholdSplits,
+  );
+  const splitModes = new Set<ExpenseSplitMethod>(["EQUAL_PERSON", "EXACT", "PERCENTAGE"]);
+  if (household.configured) splitModes.add("HOUSEHOLD_SHARES");
+  splitModes.add(initial.splitMode);
+  splitModes.add(sharingEdit.splitMode);
   const invalid =
     sharingMembers.length > 1 &&
     ((sharingEdit.splitMode === "EXACT" && !exactAllocation.valid) ||
-      (sharingEdit.splitMode === "PERCENTAGE" && !percentage.valid));
+      (sharingEdit.splitMode === "PERCENTAGE" && !percentage.valid) ||
+      (householdMode && !household.valid));
   const apply = () => {
     if (!invalid && !exitPending) onApply(sharingEdit);
   };
@@ -267,6 +276,22 @@ export function ExpenseSharingSheet({
                 );
               })}
             </>
+          ) : null}
+          {householdMode && !household.valid ? (
+            <Text style={styles.allocationHint}>{t("entry.householdSplitRequirements")}</Text>
+          ) : null}
+          {householdMode && household.splits.length > 0 ? (
+            <View style={styles.allocationSummary}>
+              {sharingMembers.map((member) => (
+                <AllocationLine
+                  key={member.id}
+                  label={memberLabel(member)}
+                  currency={currency}
+                  minor={household.splits.find(({ memberId }) => memberId === member.id)?.originalMinor ?? null}
+                  scale={scale ?? 2}
+                />
+              ))}
+            </View>
           ) : null}
         </>
       ) : null}

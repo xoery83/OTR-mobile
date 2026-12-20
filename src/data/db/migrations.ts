@@ -1785,4 +1785,17 @@ export const migrations: Migration[] = [
     `,
   },
   privateAccountProfileOperationMigration,
+  {
+    id: 92,
+    name: "ledger_household_share_authority",
+    sql: `
+      ALTER TABLE ledger_household_members ADD COLUMN share_units_verified INTEGER NOT NULL
+        DEFAULT 0 CHECK (share_units_verified IN (0, 1));
+      UPDATE ledger_sync_cursors SET cursor = NULL
+      WHERE EXISTS (
+        SELECT 1 FROM ledger_household_members member
+        WHERE member.journey_id = ledger_sync_cursors.journey_id
+      );
+    `,
+  },
 ];

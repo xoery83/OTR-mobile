@@ -3,6 +3,7 @@ import { PERCENTAGE_TOTAL_UNITS } from "@/domain/ledger/allocation";
 import { t, getFormatLocale, type MessageKey } from "@/ui/locale";
 import type {
   ExpenseSettlementParticipation,
+  ExpenseSplit,
   ExpenseSplitMethod,
 } from "@/domain/ledger/types";
 import {
@@ -163,6 +164,30 @@ export function percentageSharingAllocation(
       })
     : [];
   return { assignedUnits, valid, splits };
+}
+
+export function householdSharingAllocation(
+  totalMinor: number | null,
+  members: DraftMember[],
+  recorded?: ExpenseSplit[],
+) {
+  const participantIds = new Set(members.map(({ id }) => id));
+  const retained = recorded?.length === members.length &&
+    recorded.every((split) => participantIds.has(split.memberId)) ? recorded : undefined;
+  const configured = members.every(({ householdId, shareUnits }) =>
+    householdId && shareUnits !== null && Number.isSafeInteger(shareUnits) && shareUnits > 0,
+  ) && Number.isSafeInteger(members.reduce((sum, { shareUnits }) => sum + (shareUnits ?? 0), 0));
+  const splits = retained ?? (
+    totalMinor !== null && configured && members.length > 1
+      ? buildDraftSplits({
+          mode: "HOUSEHOLD_SHARES",
+          originalMinor: totalMinor,
+          settlementMinor: null,
+          members,
+        })
+      : []
+  );
+  return { configured, valid: configured || Boolean(retained), splits };
 }
 
 export function expenseDraftAttachmentLabel(

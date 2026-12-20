@@ -98,6 +98,17 @@ Households, active/open Settlement summary, change cursor, and server time.
 Returns ordered aggregate revisions and tombstones plus the next opaque cursor.
 The cursor is scoped to the authenticated user and Journey.
 
+Household records in bootstrap and changes retain `memberIds` and add
+`memberShares`, with one positive integer `shareUnits` per listed `memberId`.
+The shares come from the canonical Household membership. Older responses may
+omit this field. In that case Mobile can use the membership but must wait for
+authoritative shares before calculating a new Household Shares allocation.
+`householdShareProtocol: 1` identifies complete paginated Household reads.
+When it follows an older response and the cache still has unverified weights,
+the next ordinary scoped pull runs one bootstrap. Canonical membership and
+weight changes publish a Household revision through the existing feed.
+New reads do not alter an accepted Expense's historical Split weights.
+
 Stage 8 cursors are versioned and validate Journey, authenticated user, and
 continuation sequence. Decode, version, or scope failure returns
 `INVALID_CURSOR`; it is never interpreted as sequence zero. Responses include

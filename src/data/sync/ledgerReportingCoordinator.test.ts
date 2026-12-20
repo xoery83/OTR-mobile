@@ -23,6 +23,7 @@ const repository = {
   getCursor: vi.fn(),
   applyBootstrap: vi.fn(),
   applyChanges: vi.fn(),
+  hasUnverifiedHouseholdShares: vi.fn(),
   cacheMyLedger: vi.fn(),
 };
 const transport = { bootstrap: vi.fn(), pull: vi.fn(), myLedger: vi.fn() };
@@ -66,6 +67,26 @@ describe("Ledger pull recovery", () => {
     accountScope.generation = 0;
     accountScope.userId = "30000000-0000-4000-8000-000000000001";
     getActor.mockReset();
+  });
+
+  it("rehydrates once after a compatible backend returns to a cached legacy household", async () => {
+    repository.getCursor
+      .mockResolvedValueOnce({ cursor: "legacy" })
+      .mockResolvedValueOnce({ cursor: "legacy" })
+      .mockResolvedValueOnce({ cursor: "fresh" });
+    repository.hasUnverifiedHouseholdShares.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    transport.pull
+      .mockResolvedValueOnce({ changes: [], cursor: "legacy", hasMore: false })
+      .mockResolvedValueOnce({ householdShareProtocol: 1, changes: [], cursor: "next", hasMore: false })
+      .mockResolvedValueOnce({ householdShareProtocol: 1, changes: [], cursor: "next", hasMore: false });
+    transport.bootstrap.mockResolvedValueOnce({ householdShareProtocol: 1, cursor: "fresh" });
+
+    await expect(refreshJourneyLedger("journey")).resolves.toBe(false);
+    expect(transport.bootstrap).not.toHaveBeenCalled();
+    await expect(refreshJourneyLedger("journey")).resolves.toBe(true);
+    expect(transport.bootstrap).toHaveBeenCalledTimes(1);
+    await expect(refreshJourneyLedger("journey")).resolves.toBe(false);
+    expect(transport.bootstrap).toHaveBeenCalledTimes(1);
   });
 
   it("reads a cached Journey offline and bootstraps only a missing actor", async () => {

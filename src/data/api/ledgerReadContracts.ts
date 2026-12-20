@@ -184,13 +184,27 @@ export const ledgerMemberSchema = z
     { message: "Member participation observation must contain both fields." },
   );
 
-export const ledgerHouseholdSchema = z.object({
-  id: uuidSchema,
-  name: z.string(),
-  displayOrder: z.number().int(),
-  updatedAt: z.string(),
-  memberIds: z.array(uuidSchema),
-});
+export const ledgerHouseholdSchema = z
+  .object({
+    id: uuidSchema,
+    name: z.string(),
+    displayOrder: z.number().int(),
+    updatedAt: z.string(),
+    memberIds: z.array(uuidSchema),
+    memberShares: z.array(z.object({
+      memberId: uuidSchema,
+      shareUnits: z.number().int().positive(),
+    })).optional(),
+  })
+  .refine(({ memberIds, memberShares }) => {
+    if (!memberShares) return true;
+    const members = new Set(memberIds);
+    const shares = new Set(memberShares.map(({ memberId }) => memberId));
+    return members.size === memberIds.length &&
+      shares.size === memberShares.length &&
+      shares.size === members.size &&
+      memberShares.every(({ memberId }) => members.has(memberId));
+  }, { message: "Household shares must cover every member exactly once." });
 
 export const ledgerExpenseSchema = z.object({
   id: uuidSchema,
@@ -243,6 +257,7 @@ const expenseConflictChainMetadataSchema = z.object({
   openConflictIds: z.array(uuidSchema),
 });
 export const ledgerBootstrapResponseSchema = z.object({
+  householdShareProtocol: z.literal(1).optional(),
   participationSnapshot: participationSnapshotSchema.optional(),
   expenseConflictChains: z.array(expenseConflictChainMetadataSchema).optional(),
   reviewProtocol: z.literal(2).optional(),
@@ -280,6 +295,7 @@ export const ledgerBootstrapResponseSchema = z.object({
 });
 
 export const ledgerChangesResponseSchema = z.object({
+  householdShareProtocol: z.literal(1).optional(),
   participationVerification: participationVerificationSchema.optional(),
   expenseConflictChains: z.array(expenseConflictChainMetadataSchema).optional(),
   reviewProtocol: z.literal(2).optional(),

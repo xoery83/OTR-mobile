@@ -17,6 +17,7 @@ import {
   expenseEntryMembers,
   expenseSettlementLabel,
   expenseSharingSummary,
+  householdSharingAllocation,
   percentageSharingAllocation,
   GROUP_SETTLEMENT_EXPLANATION,
   remainingExpenseAttachmentCapacity,
@@ -61,6 +62,20 @@ describe("New Expense compact presentation", () => {
       .toEqual({ assignedUnits: 1_000_000, valid: true, splits: [] });
   });
 
+  it("previews configured household shares and preserves the historical split when settings disappear", () => {
+    const household = [
+      { ...members[0], householdId: "family", shareUnits: 1000 },
+      { ...members[1], householdId: "family", shareUnits: 500 },
+    ];
+    const accepted = householdSharingAllocation(6000, household);
+    expect(accepted).toMatchObject({ configured: true, valid: true });
+    expect(accepted.splits.map(({ originalMinor, method, weightUnits }) => [originalMinor, method, weightUnits]))
+      .toEqual([[4000, "HOUSEHOLD_SHARES", 1000], [2000, "HOUSEHOLD_SHARES", 500]]);
+    expect(householdSharingAllocation(6000, members.slice(0, 2), accepted.splits))
+      .toEqual({ configured: false, valid: true, splits: accepted.splits });
+    expect(householdSharingAllocation(6000, members.slice(1), accepted.splits))
+      .toEqual({ configured: false, valid: false, splits: [] });
+  });
   it("uses direct native toolbar actions with the existing save and cancel gates", () => {
     const source = readFileSync(
       new URL("./LedgerExpenseEntryScreen.tsx", import.meta.url),
