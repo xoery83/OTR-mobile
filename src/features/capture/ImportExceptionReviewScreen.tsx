@@ -449,6 +449,22 @@ export function ImportExceptionReviewContent({
               {t("capture.review.remaining", { count: exceptions.length })}
             </UiText>
           ) : null}
+          {adding ? (
+            <UiText style={styles.meta} accessibilityLiveRegion="polite">
+              {t("capture.review.addingPlans")}
+            </UiText>
+          ) : null}
+          {!intent?.confirmed && onAddPlans &&
+          rows.some((row) =>
+            statusFor(row) === "confirmation" ||
+            (row.decision && statuses[row.candidate.candidateId] === "UNCONFIRMED"),
+          ) ? (
+            <UiButton
+              label={t("capture.admission.confirmBatch")}
+              disabled={busy || adding}
+              onPress={() => void onAddPlans()}
+            />
+          ) : null}
         </View>
         <ScrollView
           style={styles.screen}
@@ -467,22 +483,6 @@ export function ImportExceptionReviewContent({
               {[title, start, startTime].filter(Boolean).join(" · ")}
             </UiText>;
           }) : null}
-          {adding ? (
-            <UiText style={styles.meta} accessibilityLiveRegion="polite">
-              {t("capture.review.addingPlans")}
-            </UiText>
-          ) : null}
-          {!intent?.confirmed && onAddPlans &&
-          rows.some((row) =>
-            statusFor(row) === "confirmation" ||
-            (row.decision && statuses[row.candidate.candidateId] === "UNCONFIRMED"),
-          ) ? (
-            <UiButton
-              label={t("capture.admission.confirmBatch")}
-              disabled={busy || adding}
-              onPress={() => void onAddPlans()}
-            />
-          ) : null}
           {unavailable ? (
             <UiText style={styles.meta} accessibilityLiveRegion="polite">
               {t(model ? "capture.review.offlineRead" : "capture.review.batchUnavailable")}

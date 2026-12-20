@@ -50,7 +50,7 @@ vi.mock("react-native", () => ({
   },
   ScrollView: (p: any) => {
     h.scrolls.push(p);
-    return createElement("div", {}, p.children);
+    return createElement("div", { "data-review-scroll": true }, p.children);
   },
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "div" }));
@@ -344,4 +344,21 @@ it("shows real recognized details while checking review without reporting zero r
   expect(html).toContain(t("capture.review.checkingRecognized"));
   expect(html).not.toContain(t("capture.review.remaining", { count: 0 }));
   expect(html).not.toContain(t("capture.review.none"));
+});
+
+
+it("keeps explicit batch confirmation visible outside the candidate scroll anchor", () => {
+  const p = fixture();
+  const row = { ...p.rows[0], disposition: "NEW", decision: { action: "NEW" } };
+  const onAddPlans = vi.fn(async () => {});
+  p.intent.confirmed = false;
+  p.statuses[row.candidate.candidateId] = "UNCONFIRMED";
+  const html = render({ ...p, rows: [row] as unknown as typeof p.rows, onAddPlans });
+  const add = t("capture.admission.confirmBatch");
+  const scroll = html.indexOf('data-review-scroll="true"');
+  expect(scroll).toBeGreaterThan(0);
+  expect(html.slice(0, scroll)).toContain(add);
+  expect(onAddPlans).not.toHaveBeenCalled();
+  button(add).onPress();
+  expect(onAddPlans).toHaveBeenCalledOnce();
 });
