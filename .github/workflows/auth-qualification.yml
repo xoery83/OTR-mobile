@@ -69,6 +69,12 @@ on:
       - "src/data/repositories/ledgerReadRepository.ts"
       - "src/data/repositories/ledgerReadRepository.test.ts"
       - "src/data/repositories/ledgerReadRepository.convergence.test.ts"
+      - "src/data/api/ledgerReadContracts.ts"
+      - "src/data/db/migrations.ts"
+      - "src/data/db/database.test.ts"
+      - "backend/src/ledgerBootstrapPagination.test.ts"
+      - "src/data/auth/guestSqliteSchema.ts"
+      - "src/data/auth/guestLocalWorkspace.test.ts"
       - "src/data/auth/accountDeletionRepository*.ts"
       - "src/features/auth/AccountDeletionScreen.tsx"
       - "backend/src/resendEmailTransport.ts"
@@ -389,13 +395,18 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- \
             src/data/repositories/ledgerExpenseConsistency.ts src/data/repositories/ledgerExpenseRepository.ts src/data/repositories/ledgerExpenseCausality.test.ts \
             src/data/repositories/ledgerReadRepository.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
+            src/data/api/ledgerReadContracts.ts src/data/db/migrations.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts \
+            src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts \
             src/features/ledger/ExpenseSharingSheet.tsx src/features/ledger/LedgerExpenseEntryScreen.tsx \
             src/features/ledger/ledgerCurrencyPickerRoute.test.ts 'src/features/ledger/expenseEntryPresentation*'; then
             exit 0
           fi
           npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
             src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts \
-            src/features/ledger/ledgerCurrencyPickerRoute.test.ts
+            src/features/ledger/ledgerCurrencyPickerRoute.test.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts
+          if ! git diff --quiet HEAD^1 HEAD -- src/data/db/migrations.ts src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts; then
+            npm test -- src/data/auth/guestLocalWorkspace.test.ts
+          fi
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \

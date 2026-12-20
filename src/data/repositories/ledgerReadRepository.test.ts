@@ -21,10 +21,8 @@ const householdId = "40000000-0000-4000-8000-000000000001";
 const correctionId = "50000000-0000-4000-8000-000000000001";
 const activeUser = async () => "90000000-0000-4000-8000-000000000001";
 
-it("persists pulled receipt changes and advances the cursor in real SQLite", async () => {
-  const sqlite = new DatabaseSync(":memory:");
-  for (const migration of migrations) sqlite.exec(migration.sql);
-  const db: LedgerReadDatabase = {
+function realLedgerDatabase(sqlite: DatabaseSync): LedgerReadDatabase {
+  return {
     async withTransactionAsync(task) {
       sqlite.exec("BEGIN");
       try {
@@ -45,6 +43,12 @@ it("persists pulled receipt changes and advances the cursor in real SQLite", asy
       return sqlite.prepare(sql).all(...(params as never[])) as never;
     },
   };
+}
+
+it("persists pulled receipt changes and advances the cursor in real SQLite", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const migration of migrations) sqlite.exec(migration.sql);
+  const db = realLedgerDatabase(sqlite);
   try {
     const repository = createLedgerReadRepository(db, activeUser);
     await repository.applyChanges(journeyId, {
@@ -78,6 +82,63 @@ it("persists pulled receipt changes and advances the cursor in real SQLite", asy
       sqlite.prepare("SELECT server_id, height FROM ledger_receipt_assets").get(),
     ).toMatchObject({ server_id: "server-receipt", height: null });
     expect(await repository.getCursor(journeyId)).toEqual({ cursor: "receipt-cursor" });
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("rehydrates household shares without using pre-upgrade fallback values as evidence", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  const migration = migrations.at(-1)!;
+  const now = "2026-12-20T07:00:00Z";
+  const child = "30000000-0000-4000-8000-000000000002";
+  const otherJourney = "10000000-0000-4000-8000-000000000002";
+  const actor = await activeUser();
+  try {
+    for (const prior of migrations.slice(0, -1)) sqlite.exec(prior.sql);
+    sqlite.prepare(
+      "INSERT INTO ledger_households (id, journey_id, name, updated_at) VALUES (?, ?, ?, ?)",
+    ).run(householdId, journeyId, "Family", now);
+    sqlite.prepare(
+      "INSERT INTO ledger_household_members VALUES (?, ?, ?, ?, ?)",
+    ).run(householdId, memberId, journeyId, 1000, now);
+    const insertCursor = sqlite.prepare(
+      "INSERT INTO ledger_sync_cursors (user_id, journey_id, cursor, updated_at) VALUES (?, ?, ?, ?)",
+    );
+    insertCursor.run(actor, journeyId, "old-family", now);
+    insertCursor.run(actor, otherJourney, "unrelated", now);
+    sqlite.exec(migration.sql);
+
+    const repository = createLedgerReadRepository(realLedgerDatabase(sqlite), activeUser);
+    expect(await repository.getCursor(journeyId)).toEqual({ cursor: null });
+    expect(await repository.getCursor(otherJourney)).toEqual({ cursor: "unrelated" });
+    expect(await repository.listHouseholds(journeyId)).toMatchObject([
+      { members: [{ id: memberId, shareUnits: null }] },
+    ]);
+    const members = [memberId, child];
+    const aggregate = {
+      id: householdId, name: "Family", displayOrder: 0, updatedAt: now, memberIds: members,
+    };
+    const change = {
+      entityType: "HOUSEHOLD" as const, entityId: householdId, revision: 1, isTombstone: false,
+    };
+    await repository.applyChanges(journeyId, {
+      cursor: "qualified", serverTime: now,
+      changes: [{ ...change, aggregate: {
+        ...aggregate,
+        memberShares: [{ memberId, shareUnits: 1000 }, { memberId: child, shareUnits: 500 }],
+      } }],
+    });
+    expect(await repository.listHouseholds(journeyId)).toMatchObject([
+      { members: [{ id: memberId, shareUnits: 1000 }, { id: child, shareUnits: 500 }] },
+    ]);
+    await repository.applyChanges(journeyId, {
+      cursor: "legacy", serverTime: now,
+      changes: [{ ...change, revision: 2, aggregate }],
+    });
+    expect(await repository.listHouseholds(journeyId)).toMatchObject([
+      { members: [{ id: memberId, shareUnits: null }, { id: child, shareUnits: null }] },
+    ]);
   } finally {
     sqlite.close();
   }

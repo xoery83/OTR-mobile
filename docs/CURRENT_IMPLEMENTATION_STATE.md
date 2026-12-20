@@ -1,10 +1,20 @@
+## Ledger household share readback — Nelson N26-D022
+
+Ledger bootstrap and household changes return the canonical member shares
+alongside the existing member IDs. SQLite records which shares came from an
+authoritative response. Migration 92 requests a fresh bootstrap for journeys
+with a household cache. A legacy response alone cannot enable a new weighted
+allocation. Reopening an unchanged historical expense uses recorded splits.
+
+Deploy the compatible Ledger read backend before qualifying the Native
+candidate. Shared DEV still needs a designated household fixture with shares
+1 and 0.5 and a normal expense save with an original receipt and cold readback.
+
 ## Ledger expense sharing — Nelson N26-D021
 
 New expense Sharing can select percentage allocation and preview minor-unit
 shares using the existing Ledger allocator. Each selected participant must have
-a positive percentage and the total must be exactly 100%. The household
-qualification still requires readback of canonical share weights. The current
-household bootstrap and changes only carry member identities.
+a positive percentage and the total must be exactly 100%.
 
 Expense repositories, sync commands and backend contracts are reused. Device
 qualification covers both the ordinary save and original receipt readback.

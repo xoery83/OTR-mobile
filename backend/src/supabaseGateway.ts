@@ -6888,6 +6888,27 @@ function ledgerActor(userId: string, members: Record<string, unknown>[]) {
   };
 }
 
+export function ledgerHouseholdDto(
+  household: Record<string, unknown>,
+  memberships: Record<string, unknown>[],
+): LedgerBootstrapResponse["households"][number] {
+  const id = String(household.id);
+  const memberShares = memberships
+    .filter((item) => String(item.household_id) === id)
+    .map((item) => ({
+      memberId: String(item.member_id),
+      shareUnits: Number(item.share_units),
+    }));
+  return {
+    id,
+    name: String(household.name),
+    displayOrder: Number(household.display_order),
+    updatedAt: String(household.updated_at),
+    memberIds: memberShares.map(({ memberId }) => memberId),
+    memberShares,
+  };
+}
+
 async function readLedgerBootstrap(
   service: SupabaseClient,
   tripId: string,
@@ -6934,7 +6955,7 @@ async function readLedgerBootstrap(
       .order("display_order"),
     service
       .from("household_members")
-      .select("household_id, member_id")
+      .select("household_id, member_id, share_units")
       .eq("journey_id", tripId),
     readAllJourneyExpenses(service, tripId),
     service
@@ -7047,18 +7068,9 @@ async function readLedgerBootstrap(
         participationRevision: member.participation_revision,
       });
     }),
-    households: (households.data ?? []).map((row) => {
-      const household = row as Record<string, unknown>;
-      return {
-        id: String(household.id),
-        name: String(household.name),
-        displayOrder: Number(household.display_order),
-        updatedAt: String(household.updated_at),
-        memberIds: (householdMembers.data ?? [])
-          .filter((item) => String(item.household_id) === String(household.id))
-          .map((item) => String(item.member_id)),
-      };
-    }),
+    households: (households.data ?? []).map((row) =>
+      ledgerHouseholdDto(row, householdMembers.data ?? []),
+    ),
     expenses: aggregates,
     corrections: (corrections.data ?? []).map(correctionRowToDto),
     rateQuotes,
@@ -7225,7 +7237,7 @@ async function readLedgerChanges(
     householdIds.length > 0
       ? await service
           .from("household_members")
-          .select("household_id, member_id")
+          .select("household_id, member_id, share_units")
           .in("household_id", householdIds)
       : { data: [], error: null };
   const corrections =
@@ -7306,15 +7318,7 @@ async function readLedgerChanges(
     aggregates.map((expense) => [expense.id, expense]),
   );
   for (const row of households.data ?? []) {
-    byId.set(String(row.id), {
-      id: String(row.id),
-      name: String(row.name),
-      displayOrder: Number(row.display_order),
-      updatedAt: String(row.updated_at),
-      memberIds: (householdMembers.data ?? [])
-        .filter((item) => String(item.household_id) === String(row.id))
-        .map((item) => String(item.member_id)),
-    });
+    byId.set(String(row.id), ledgerHouseholdDto(row, householdMembers.data ?? []));
   }
   for (const row of corrections.data ?? []) {
     byId.set(String(row.id), correctionRowToDto(row));
