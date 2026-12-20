@@ -138,6 +138,15 @@ export const stayTimelineClockReference = z.strictObject({
   quote: z.string().trim().min(1).max(320),
 });
 
+export const flightCivilZoneReferences = {
+  origin: "origin.zone.source_reference",
+  destination: "destination.zone.source_reference",
+} as const;
+export const flightCivilZoneReference = z.strictObject({
+  documentId: z.uuid(),
+  quote: z.string().trim().min(1).max(320),
+});
+
 export const universalV3TaskBindingQuery = "bindTask";
 export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
   z.strictObject({

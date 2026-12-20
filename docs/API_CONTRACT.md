@@ -213,6 +213,13 @@ request identity. Structured advice stays on the existing V3 candidate DTO,
 Review, and Manual Save paths. See the [structured profile
 handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
 
+Structured Flight suggestions can carry document-linked evidence for an
+explicit IANA zone on each endpoint's civil date and clock line. The Worker
+publishes the evidence through the existing candidate field map. Review binds it
+to the matching endpoint and saves it through `SET_AUTHORED_FLIGHT_DETAILS`.
+These tuples remain pending until the existing time resolution contract can
+qualify an instant. The source document continues to carry the literal evidence.
+
 ## Auth Task02 simplification — local repository changes, 29 November 2026
 
 No new network route, version or service. Capture recovery/4 now uses the existing

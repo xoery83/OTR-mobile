@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { imageDimensions, subtypes } from "../frozen-workbench/scripts/import-workbench/llm-first";
 import {
+  flightCivilZoneReference,
+  flightCivilZoneReferences,
   rentalAuthorizationReference,
   rentalAuthorizationReferenceKey,
   stayTimelineClockFields,
@@ -13,8 +15,9 @@ import {
   type StayTimelineClock,
 } from "../../src/domain/intelligence/stayTimelineClock";
 import { civilDate } from "../../src/domain/intelligence/flightEnrichmentContracts";
+import { readFlightCivilZoneLine } from "../../src/domain/intelligence/flightCivilZoneEvidence";
 import { localCalendarDate, nextCalendarDate } from "../../src/domain/trip/dayReadModel";
-import type { UniversalProvider } from "./universalImport";
+import type { UniversalV3Material } from "./universalV3Materials";
 import { universalV3FieldKind, universalV3FieldPrompt, universalV3Money, validateUniversalV3Field } from "./universalV3FieldContract";
 
 const token = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
@@ -232,7 +235,7 @@ function verifiedStayClock(
   fields: Fact[],
   field: StayTimelineClock,
   manifest: UniversalV3Manifest,
-  sources: Parameters<UniversalProvider["interpret"]>[0]["sources"],
+  sources: UniversalV3Material[],
 ) {
   const title = fields.find(({ path }) => path === "title") ??
     fields.find(({ path }) => path === "property.name");
@@ -265,10 +268,54 @@ function verifiedStayClock(
   }
 }
 
+function verifiedFlightZone(
+  facts: Fact[],
+  endpoint: keyof typeof flightCivilZoneReferences,
+  manifest: UniversalV3Manifest,
+  sources: UniversalV3Material[],
+) {
+  const clock = facts.find(({ path }) => path === `${endpoint}.local_time`);
+  if (!clock || clock.evidence.kind !== "TEXT") return;
+  const { input } = clock.evidence;
+  const sameText = facts.filter(({ evidence }) => evidence.kind === "TEXT" && evidence.input === input);
+  const date = sameText.find(({ path }) => path === `${endpoint}.local_date`);
+  const number = sameText.find(({ path }) => path === "flight_number") ??
+    sameText.find(({ path }) => path === "marketing_flight") ??
+    sameText.find(({ path }) => path === "operating_flight");
+  if (!date || !number || date.dateBasis) return;
+
+  const { bytes, pdfPages } = sources[input];
+  // Page offsets are verified UTF-8 byte ranges. The model sees the same
+  // extracted text, with no sidecar or changes to the metered request.
+  if (manifest.files[input].mediaType === "application/pdf" && !pdfPages?.length) return;
+  const pages = pdfPages
+    ? pdfPages.map(({ start, end }) => bytes.toString("utf8", start, end))
+    : bytes.toString("utf8").split("\f");
+  const headings = pages.flatMap((page) => {
+    const lines = page.split(/[\r\n]/).map((line) => line.trim());
+    return lines.flatMap((line, index) => {
+      const label = /^flight(?:[ \t]+(?:number|no\.?|#))?(?:[ \t]*:[ \t]*|[ \t]+)([A-Z0-9]{2,3}\d{1,5}[A-Z]?)(?=$|[ \t,;])/i.exec(line);
+      return label ? [{ lines, index, flightNumber: label[1].toUpperCase() }] : [];
+    });
+  });
+  if (headings.length !== 1 || headings[0].flightNumber !== number.value) return;
+  const { lines, index } = headings[0];
+  const matches = lines.slice(index + 1).filter((line) => {
+    const value = readFlightCivilZoneLine(line);
+    return value?.endpoint === endpoint && value.date === date.value && value.clock === clock.value;
+  });
+  if (matches.length !== 1 || !matches[0].includes(date.evidence.quote) ||
+      !matches[0].includes(clock.evidence.quote)) return;
+  return flightCivilZoneReference.safeParse({
+    documentId: manifest.files[input].documentId,
+    quote: matches[0],
+  }).data;
+}
+
 export function projectUniversalV3Structured(
   output: unknown,
   manifest: UniversalV3Manifest,
-  sources: Parameters<UniversalProvider["interpret"]>[0]["sources"],
+  sources: UniversalV3Material[],
   calendar?: UniversalV3Calendar,
   relativeIntentReference?: UniversalV3Reference,
   includeRentalEvidence = false,
@@ -352,12 +399,20 @@ export function projectUniversalV3Structured(
     const reference = references[0];
     const startTime = item.kind === "P3" ? verifiedStayClock(evidence, "startTime", manifest, sources) : undefined;
     const endTime = item.kind === "P3" ? verifiedStayClock(evidence, "endTime", manifest, sources) : undefined;
+    const originZone = item.kind === "P2" ? verifiedFlightZone(evidence, "origin", manifest, sources) : undefined;
+    const destinationZone = item.kind === "P2" ? verifiedFlightZone(evidence, "destination", manifest, sources) : undefined;
     return [{ token: item.token, kind: item.kind, subtype: item.subtype, evidence,
       fields: Object.fromEntries(evidence.map(({ path, value }) => [path, String(value)])),
       ...((startTime || endTime) && {
         stayTimelineClocks: {
           ...(startTime && { startTime }),
           ...(endTime && { endTime }),
+        },
+      }),
+      ...((originZone || destinationZone) && {
+        flightCivilZones: {
+          ...(originZone && { origin: originZone }),
+          ...(destinationZone && { destination: destinationZone }),
         },
       }),
       ...(reference && { rentalAuthorization: rentalAuthorizationReference.parse({
@@ -386,7 +441,7 @@ export function projectUniversalV3Structured(
 
 export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof projectUniversalV3Structured>) {
   return result.items.map((item) => {
-    const { kind, subtype, documentIds, rentalAuthorization, stayTimelineClocks } = item;
+    const { kind, subtype, documentIds, rentalAuthorization, stayTimelineClocks, flightCivilZones } = item;
     const fields = { ...item.fields };
     if (kind === "P3") {
       for (const field of ["startTime", "endTime"] as const) {
@@ -399,6 +454,14 @@ export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof 
         } else {
           delete fields[keys.clock];
         }
+      }
+    }
+    if (flightCivilZones) {
+      for (const endpoint of ["origin", "destination"] as const) {
+        const reference = flightCivilZones[endpoint];
+        if (reference && !result.items.some((other) =>
+          other !== item && other.kind === "P2" && other.documentIds.includes(reference.documentId)
+        )) fields[flightCivilZoneReferences[endpoint]] = JSON.stringify(reference);
       }
     }
     if (rentalAuthorization)

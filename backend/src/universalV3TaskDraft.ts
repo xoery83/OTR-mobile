@@ -13,6 +13,7 @@ import { buildUniversalDeepSeekRequest, type UniversalRequestProfile, type Unive
 import { universalV3IntakePins, universalV3TaskId } from "./universalV3Intake";
 import { bindUniversalV3ModelTask, universalV3Profile, universalV3ProfileFor } from "./universalV3Profile";
 import type { UniversalProvider } from "./universalImport";
+import type { UniversalV3Material } from "./universalV3Materials";
 import { universalV3Reference } from "./universalV3Structured";
 
 const sha = (bytes: Uint8Array | string) =>
@@ -27,7 +28,7 @@ const ordinaryConfigurationSha256 = persistenceDigest(ordinaryConfiguration);
 export async function buildUniversalV3TaskDraft(
   scope: { accountId: string; analysisId: string },
   manifest: UniversalV3StoredManifest,
-  sources: Parameters<UniversalProvider["interpret"]>[0]["sources"],
+  sources: UniversalV3Material[],
   rawSelection: z.infer<typeof universalContinuousSelectionSchema> | undefined,
   acceptedAt: string,
   structuredAcceptedAt?: string,
@@ -51,7 +52,8 @@ export async function buildUniversalV3TaskDraft(
     promptVersion: COMPACT_PROMPT_VERSION,
     instruction: universalInstruction,
     advisoryInstruction: universalAdvisoryInstruction,
-    sources,
+    sources: sources.map(({ index, sourceId, mime, modality, sha256, bytes }) =>
+      ({ index, sourceId, mime, modality, sha256, bytes })),
   };
   const profile = universalV3ProfileFor(schemaVersion);
   if (schemaVersion > 1 && !structuredAcceptedAt) throw Error("UNIVERSAL_V3_MODEL_TASK_BINDING_INVALID");
@@ -238,6 +240,7 @@ export async function buildUniversalV3TaskDraft(
     attempt,
     wakeId,
     providerInput,
+    projectionSources: sources,
     requestProfile,
     structuredContext,
     requestSha256: request.requestSha256,

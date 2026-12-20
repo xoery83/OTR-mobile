@@ -600,7 +600,7 @@ export function UniversalV3Activity({
             (original) => {
               const candidate =
                 intent?.resolutions[original.candidateId]?.candidate ?? original;
-              const { title, start, end, startTime, endTime, place, endPlace } =
+              const { title, start, end, startTime, endTime, startZone, endZone, place, endPlace } =
                 universalV3ReviewFields(candidate);
               return (
                 <UiSection key={candidate.candidateId}>
@@ -608,7 +608,7 @@ export function UniversalV3Activity({
                     {title || t("capture.results.item")}
                   </UiText>
                   <UiText>
-                    {[start, startTime, end, endTime, place, endPlace]
+                    {[start, startTime, startZone, end, endTime, endZone, place, endPlace]
                       .filter(Boolean)
                       .join(" · ")}
                   </UiText>

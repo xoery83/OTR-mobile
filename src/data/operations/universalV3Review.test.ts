@@ -15,7 +15,7 @@ import {
 } from "../../domain/trip/tripCoreV2Mutation";
 import { coreDateBoundary } from "../../domain/trip/tripCoreV2Temporal";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
-import { stayTimelineClockFields } from "../api/universalV3Contracts";
+import { flightCivilZoneReferences, stayTimelineClockFields } from "../api/universalV3Contracts";
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 import {
   openUniversalV3Review,
@@ -25,6 +25,7 @@ import {
   planUniversalV3Batch,
   projectUniversalV3SaveState,
   universalV3ReviewFields,
+  universalV3ReviewSummary,
 } from "./universalV3Review";
 
 const native = vi.hoisted(() => ({
@@ -650,6 +651,78 @@ it("preserves P2 flight facts through the existing authored command when enabled
   );
   expect(graph.itinerary_events).toHaveLength(1);
   expect(graph.trip_item_document_links).toHaveLength(1);
+});
+
+it("uses only source-confirmed F24 zones for the matching authored endpoints", () => {
+  const f = fixture();
+  const documentId = f.candidate.documentIds[0];
+  const candidate = {
+    ...f.candidate,
+    kind: "P2" as const,
+    subtype: "FLIGHT",
+    fields: {
+      flight_number: "QA2407",
+      "origin.local_date": "2026-12-21",
+      "origin.local_time": "21:20",
+      "destination.local_date": "2026-12-21",
+      "destination.local_time": "12:10",
+      [flightCivilZoneReferences.origin]: JSON.stringify({
+        documentId, quote: "Departure 2026-12-21 21:20 Pacific/Auckland",
+      }),
+      [flightCivilZoneReferences.destination]: JSON.stringify({
+        documentId, quote: "Arrival 2026-12-21 12:10 Pacific/Honolulu",
+      }),
+    },
+  };
+  const plan = (updated = candidate) => planUniversalV3Review({
+    ...f,
+    candidate: updated,
+    snapshot: f.snapshot(),
+    decision: { action: "NEW" },
+    capabilities: {
+      ...f.capabilities,
+      enabledFamilies: ["P2"],
+      enabledCommands: ["CREATE_SPARSE_FLIGHT", "SET_AUTHORED_FLIGHT_DETAILS"],
+    },
+  });
+  const result = plan();
+  const pending = {
+    local_date: "2026-12-21", civil_resolution: "PENDING",
+    instant: null, source_instant: null, supplied_offset_seconds: null, resolution_offset_seconds: null,
+  };
+  expect(result.commands[1]).toMatchObject({
+    command: "SET_AUTHORED_FLIGHT_DETAILS",
+    payload: {
+      origin: { airportCode: null, time: { ...pending, local_time: "21:20", zone_id: "Pacific/Auckland" } },
+      destination: { airportCode: null, time: { ...pending, local_time: "12:10", zone_id: "Pacific/Honolulu" } },
+    },
+  });
+  expect(universalV3ReviewSummary(candidate)).toBe(
+    "QA2407 · 2026-12-21 · 21:20 · Pacific/Auckland · 2026-12-21 · 12:10 · Pacific/Honolulu",
+  );
+  const graph = result.commands.reduce(
+    (previous, command) => applyCoreCommand(previous, command, f.actor, stamp).graph,
+    emptyCoreGraph(),
+  );
+  expect(graph.itinerary_transport_endpoints).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "ORIGIN", zone_id: "Pacific/Auckland", instant: null }),
+    expect.objectContaining({ role: "DESTINATION", zone_id: "Pacific/Honolulu", instant: null }),
+  ]));
+
+  for (const origin of [
+    JSON.stringify({ documentId: randomUUID(), quote: "Departure 2026-12-21 21:20 Pacific/Auckland" }),
+    JSON.stringify({ documentId, quote: "Arrival 2026-12-21 21:20 Pacific/Auckland" }),
+    JSON.stringify({ documentId, quote: "Departure 2026-12-20 21:20 Pacific/Auckland" }),
+    JSON.stringify({ documentId, quote: "Departure 2026-12-21 21:21 Pacific/Auckland" }),
+    JSON.stringify({ documentId, quote: "Departure 2026-12-21 21:20 +13:00" }),
+    JSON.stringify({ documentId, quote: "Departure 2026-12-21 21:20 Pacific/Unknown" }),
+  ]) {
+    const updated = { ...candidate, fields: { ...candidate.fields, [flightCivilZoneReferences.origin]: origin } };
+    expect(plan(updated).commands[1].payload).toMatchObject({
+      origin: { time: { ...pending, zone_id: null } },
+      destination: { time: { ...pending, zone_id: "Pacific/Honolulu" } },
+    });
+  }
 });
 it("persists a standardized activity category on a newly imported plan", () => {
   const f = fixture();

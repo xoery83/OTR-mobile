@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
+import { canonicalEventJson } from "../../src/domain/trip/eventIntentJson";
 import { rentalAuthorizationReferenceKey, stayTimelineClockFields, universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
+import { prepareUniversalV3Materials } from "./universalV3Materials";
 import { buildUniversalDeepSeekRequest } from "./universalProviderRequest";
+import { verifySourcePdfV2LinuxBytes } from "./sourcePdfV2LinuxVerifier";
 import { projectUniversalV3Structured, publicUniversalV3StructuredCandidates, universalV3Reference } from "./universalV3Structured";
 import { universalV3Profile, universalV3RentalEvidenceProfile } from "./universalV3Profile";
 
-const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const text = Buffer.from("Museum visit\n9:05 p.m.\n9:05 pm\n2026-02-29\n2026-12-04\ntomorrow\nAir South\nABC321\nNZD 12.34\nAdmission\n");
 const image = Buffer.alloc(24);
 Buffer.from("89504e470d0a1a0a", "hex").copy(image);
@@ -24,6 +27,72 @@ const manifest = universalV3Manifest.parse({
     mediaType: source.mime, length: source.bytes.length, sha256:source.sha256 })),
 });
 const fact = (path: string, value: unknown, quote: string) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } });
+
+it("preserves explicit F24 zones only from the verified PDF page of the flight", async () => {
+  const departure = "Departure 2026-12-21 21:20 Pacific/Auckland";
+  const arrival = "Arrival 2026-12-21 12:10 Pacific/Honolulu";
+  const parsedItem = {
+    token: "flight", kind: "P2", subtype: "FLIGHT",
+    fields: [
+      fact("flight_number", "QA2407", "QA2407"),
+      fact("origin.local_date", "2026-12-21", departure),
+      fact("origin.local_time", "21:20", departure),
+      fact("destination.local_date", "2026-12-21", arrival),
+      fact("destination.local_time", "12:10", arrival),
+    ],
+  };
+  const output = { items: [parsedItem], bookings: [], tickets: [] };
+  const flightPage = ["Flight QA2407", departure, arrival, "Currency observation USD 35.00 quoted; no payment"].join("\n");
+  const parisPage = ["Place Fixture Paris", "Arrival block 2026-10-25 02:30 Europe/Paris", "Offset unprovided; clock repeated"].join("\n");
+  const project = async (pageTexts: string[]) => {
+    const original = Buffer.from("%PDF-1.7\n% verified extractor fixture");
+    const inputManifest = universalV3Manifest.parse({ ...manifest, files: [{
+      ...manifest.files[0], mediaType: "application/pdf", length: original.length, sha256: sha(original),
+    }] });
+    let start = 0;
+    const pages = pageTexts.map((text, pageIndex) => {
+      const end = start + Buffer.byteLength(text);
+      const page = { pageIndex, start, end };
+      start = end + 1;
+      return page;
+    });
+    const materials = await prepareUniversalV3Materials(inputManifest, async () => original,
+      async () => { throw Error("unexpected image"); },
+      async (bytes) => verifySourcePdfV2LinuxBytes(bytes, async () => ({
+        engine: "qpdf-poppler", version: 1, originalSha256: sha(bytes),
+        originalByteCount: bytes.length, text: pageTexts.join("\n"), pages,
+        toleratedUnreferencedZeroOffsetObjects: [],
+      })),
+    );
+    const actor = { accountId: randomUUID(), analysisId: randomUUID() };
+    const acceptedAt = "2026-12-20T00:00:00Z";
+    const draft = await buildUniversalV3TaskDraft(actor, inputManifest, materials, undefined, acceptedAt, acceptedAt);
+    expect(draft.providerInput.sources[0].bytes.toString("utf8")).toBe(pageTexts.join("\n"));
+    expect(draft.providerInput.sources[0]).not.toHaveProperty("pdfPages");
+    const structured = projectUniversalV3Structured(output, inputManifest, draft.projectionSources);
+    const candidates = publicUniversalV3StructuredCandidates(structured);
+    expect(() => canonicalEventJson({ structured, candidates })).not.toThrow();
+    return candidates[0];
+  };
+
+  const documentId = manifest.files[0].documentId;
+  expect((await project([flightPage, parisPage])).fields).toMatchObject({
+    "origin.zone.source_reference": JSON.stringify({ documentId, quote: departure }),
+    "destination.zone.source_reference": JSON.stringify({ documentId, quote: arrival }),
+  });
+  expect((await project([flightPage, `${parisPage}\nFlight QA2408\nDeparture 2026-12-21 21:20 Europe/Paris`])).fields)
+    .not.toHaveProperty(["origin.zone.source_reference"]);
+  expect((await project([flightPage.replace(arrival, "Arrival 2026-12-21 12:10"), parisPage])).fields)
+    .not.toHaveProperty(["destination.zone.source_reference"]);
+  expect((await project([flightPage.replace(arrival, ""), `${parisPage}\n${arrival}`])).fields)
+    .not.toHaveProperty(["destination.zone.source_reference"]);
+  expect((await project([`${arrival}\n${flightPage.replace(arrival, "")}`, parisPage])).fields)
+    .not.toHaveProperty(["destination.zone.source_reference"]);
+  for (const heading of ["Flight number: QA2408", "Flight no. QA2408", "Flight # QA2408"]) {
+    expect((await project([flightPage.replace(arrival, `${heading}\n${arrival}`), parisPage])).fields)
+      .not.toHaveProperty(["destination.zone.source_reference"]);
+  }
+});
 
 it("binds a literal rental authorization to its source without producing a payable field", async () => {
   const quote = "NZD 500.00 refundable authorization";

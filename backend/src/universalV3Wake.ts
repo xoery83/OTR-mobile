@@ -119,7 +119,7 @@ export async function runUniversalV3Wake(input: {
   let structured: Publication["structured"];
   try {
     if (draft.requestProfile === "local-first-structured" || draft.requestProfile === "local-first-rental-evidence")
-      structured = projectUniversalV3Structured(settled.output, manifest, draft.providerInput.sources,
+      structured = projectUniversalV3Structured(settled.output, manifest, draft.projectionSources,
         draft.structuredContext?.tripCalendar, draft.structuredContext?.reference,
         draft.requestProfile === "local-first-rental-evidence");
     const projected = structured
