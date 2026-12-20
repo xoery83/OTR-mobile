@@ -33,6 +33,7 @@ import {
   openUniversalV3Review,
   universalV3MissingFields,
   universalV3ReviewFields,
+  universalV3ReviewSummary,
   universalV3ReviewStatus,
   type V3AdmissionRow,
   type UniversalV3Decision,
@@ -480,9 +481,8 @@ export function ImportExceptionReviewContent({
             </UiText>
           ) : null}
           {!owner ? recognized.map((candidate) => {
-            const { title, start, startTime } = universalV3ReviewFields(candidate);
             return <UiText key={candidate.candidateId} style={styles.body}>
-              {[title, start, startTime].filter(Boolean).join(" · ")}
+              {universalV3ReviewSummary(candidate)}
             </UiText>;
           }) : null}
           {unavailable ? (
@@ -635,7 +635,9 @@ export function ImportExceptionReviewContent({
                         fields.title,
                         fields.start,
                         fields.startTime,
+                        fields.startZone,
                         fields.end,
+                        ...(candidate.kind === "P2" ? [fields.endTime, fields.endZone] : []),
                         fields.place,
                         fields.endPlace,
                       ]
@@ -808,9 +810,8 @@ export function ImportExceptionReviewContent({
             </UiText>
           ) : null}
           {owner && !exceptions.length ? rows.filter((row) => row.decision).map(({ candidate }) => {
-            const { title, start, startTime } = universalV3ReviewFields(candidate);
             return <UiText key={candidate.candidateId} style={styles.body}>
-              {[title, start, startTime].filter(Boolean).join(" · ")}
+              {universalV3ReviewSummary(candidate)}
             </UiText>;
           }) : null}
           {owner && !rows.some((row) => row.decision) && !exceptions.length ? (

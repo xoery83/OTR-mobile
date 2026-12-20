@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { stayTimelineClockOnLine, type StayTimelineClock } from "../../domain/intelligence/stayTimelineClock";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
+import { readFlightCivilZoneLine } from "../../domain/intelligence/flightCivilZoneEvidence";
 import {
   coreDefaults,
   corePlaceSchema,
@@ -25,6 +26,8 @@ import {
 import { getAccountGeneration } from "../auth/accountGeneration";
 import { assertAccountRequestContext, captureAccountRequestContext } from "../auth/accountRequestContext";
 import {
+  flightCivilZoneReference,
+  flightCivilZoneReferences,
   matchesRetainedUniversalV3Task,
   retainableUniversalV3Task,
   stayTimelineClockFields,
@@ -73,6 +76,26 @@ function reviewedStayClock(candidate: Candidate, field: StayTimelineClock) {
     candidate.documentIds.includes(reference.data.documentId) &&
     stayTimelineClockOnLine(field, reference.data.quote) === clock
   ) return clock;
+}
+
+function reviewedFlightZone(
+  candidate: Candidate,
+  endpoint: keyof typeof flightCivilZoneReferences,
+  day?: string,
+  clock?: string,
+) {
+  if (candidate.kind !== "P2" || !day || !clock) return;
+  const evidence = candidate.fields[flightCivilZoneReferences[endpoint]];
+  if (typeof evidence !== "string") return;
+  try {
+    const reference = flightCivilZoneReference.safeParse(JSON.parse(evidence));
+    if (!reference.success || !candidate.documentIds.includes(reference.data.documentId)) return;
+    const value = readFlightCivilZoneLine(reference.data.quote);
+    if (value?.endpoint === endpoint && value.date === day && value.clock === clock)
+      return value.zone;
+  } catch {
+    return;
+  }
 }
 
 export function universalV3ReviewFields(candidate: Candidate) {
@@ -143,7 +166,17 @@ export function universalV3ReviewFields(candidate: Candidate) {
     "destination.place_label",
     "destination.airport_code",
   );
-  return { title, start, end, startTime, endTime, place, endPlace };
+  return {
+    title, start, end, startTime, endTime, place, endPlace,
+    startZone: reviewedFlightZone(candidate, "origin", date(text(candidate, "origin.local_date")), startTime),
+    endZone: reviewedFlightZone(candidate, "destination", date(text(candidate, "destination.local_date")), endTime),
+  };
+}
+
+export function universalV3ReviewSummary(candidate: Candidate) {
+  const { title, start, startTime, startZone, end, endTime, endZone } = universalV3ReviewFields(candidate);
+  return [title, start, startTime, startZone, ...(candidate.kind === "P2" ? [end, endTime, endZone] : [])]
+    .filter(Boolean).join(" · ");
 }
 
 // Only genuinely missing CREATE facts are editable here; existing facts are not overwritten.
@@ -234,7 +267,7 @@ export function universalV3ReviewStatus(
 }
 
 // Preserve authored civil facts. No timezone or midnight is inferred.
-function boundary(day: string, clock?: string) {
+function boundary(day: string, clock?: string, zoneId?: string) {
   const value = coreDateBoundary(day);
   if (!clock) return value;
   const precision = /^\d{2}:\d{2}$/.test(clock)
@@ -245,6 +278,7 @@ function boundary(day: string, clock?: string) {
     local_time: clock,
     clock_precision: precision,
     quality: "ESTIMATED",
+    zone_id: zoneId ?? null,
   });
 }
 function place(label: string) {
@@ -363,6 +397,8 @@ export function planUniversalV3Review(input: {
     end,
     startTime,
     endTime,
+    startZone,
+    endZone,
     place: location,
     endPlace,
   } = universalV3ReviewFields(candidate);
@@ -468,14 +504,14 @@ export function planUniversalV3Review(input: {
               airportCode: text(candidate, "origin.airport_code") ?? null,
               name: text(candidate, "origin.place_label") ?? null,
               terminal: null,
-              time: boundary(departure, text(candidate, "origin.local_time")),
+              time: boundary(departure, text(candidate, "origin.local_time"), startZone),
             },
             destination: {
               airportCode: text(candidate, "destination.airport_code") ?? null,
               name: text(candidate, "destination.place_label") ?? null,
               terminal: null,
               time: arrival
-                ? boundary(arrival, text(candidate, "destination.local_time"))
+                ? boundary(arrival, text(candidate, "destination.local_time"), endZone)
                 : { ...coreDateBoundary(departure), local_date: null },
             },
           },

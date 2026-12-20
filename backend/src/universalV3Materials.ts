@@ -11,6 +11,10 @@ import {
 import { verifySourcePdfV2LinuxBytes } from "./sourcePdfV2LinuxVerifier";
 import type { UniversalProvider } from "./universalImport";
 
+export type UniversalV3Material = Parameters<UniversalProvider["interpret"]>[0]["sources"][number] & {
+  pdfPages?: Awaited<ReturnType<typeof verifySourcePdfV2LinuxBytes>>["pages"];
+};
+
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 export const universalV3OutputSchema = z.strictObject({
@@ -71,8 +75,8 @@ export async function prepareUniversalV3Materials(
     bytes: Buffer;
   }>,
   extractPdf: typeof verifySourcePdfV2LinuxBytes = verifySourcePdfV2LinuxBytes,
-): Promise<Parameters<UniversalProvider["interpret"]>[0]["sources"]> {
-  const sources: Parameters<UniversalProvider["interpret"]>[0]["sources"] = [];
+): Promise<UniversalV3Material[]> {
+  const sources: UniversalV3Material[] = [];
   for (const [index, entry] of manifest.files.entries()) {
     const original = await readFile(entry);
     if (original.length !== entry.length || sha(original) !== entry.sha256)
@@ -80,6 +84,7 @@ export async function prepareUniversalV3Materials(
     const image = entry.mediaType.startsWith("image/");
     let bytes = original,
       mime = "text/plain";
+    let pdfPages: UniversalV3Material["pdfPages"];
     if (image) {
       ({ bytes, mediaType: mime } = await normalizeStaticImage(
         entry.mediaType,
@@ -88,7 +93,9 @@ export async function prepareUniversalV3Materials(
     } else if (entry.mediaType === "application/pdf") {
       if (original.subarray(0, 5).toString() !== "%PDF-")
         throw Error("UNIVERSAL_V3_FILE_TYPE");
-      bytes = Buffer.from((await extractPdf(original)).text, "utf8");
+      const extracted = await extractPdf(original);
+      bytes = Buffer.from(extracted.text, "utf8");
+      pdfPages = extracted.pages;
     } else {
       const encoding =
         original[0] === 0xff && original[1] === 0xfe
@@ -107,6 +114,7 @@ export async function prepareUniversalV3Materials(
       modality: image ? "IMAGE" : "TEXT",
       sha256: sha(bytes),
       bytes,
+      ...(pdfPages && { pdfPages }),
     });
   }
   return sources;
