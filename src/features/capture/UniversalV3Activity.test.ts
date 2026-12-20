@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   children: [] as any[],
   retained: vi.fn(),
   submission: vi.fn(),
+  updateSubmission: vi.fn(),
   buttons: new Map<string, any>(),
 }));
 vi.mock("react", async (original) => ({
@@ -62,7 +63,7 @@ vi.mock("./useUniversalCapture", () => ({ useUniversalCapture: vi.fn() }));
 vi.mock("./useUniversalP1Admission", () => ({ useUniversalP1Admission: vi.fn() }));
 vi.mock("@/data/repositories/importSubmissionRepository", () => ({
   readImportSubmission: h.submission,
-  updateImportSubmission: vi.fn(),
+  updateImportSubmission: h.updateSubmission,
 }));
 vi.mock("@/data/operations/universalV3Review", async (original) => ({
   ...(await original<typeof import("@/data/operations/universalV3Review")>()),
@@ -179,6 +180,91 @@ it("reopen reads original receipts automatically and never invokes Confirm or di
   await vi.advanceTimersByTimeAsync(15000);
   expect(h.check).toHaveBeenCalledOnce();
   expect(h.confirm).not.toHaveBeenCalled();
+});
+
+it("refreshes the mounted progress from original receipts when returning from Review", async () => {
+  const onOpenReview = vi.fn();
+  h.check.mockResolvedValue("REVIEW_REQUIRED");
+  render({ onOpenReview });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render({ onOpenReview })).toContain(t("capture.results.awaitingReview"));
+  h.buttons.get(t("capture.results.reviewPlans")).onPress();
+  expect(onOpenReview).toHaveBeenCalledExactlyOnceWith("original-job");
+  render({ onOpenReview, progressFocused: false });
+  h.retained.mockResolvedValue({
+    results: [{
+      itemId: "saved-item", title: "Harbour walk", family: "P1",
+      action: "created", state: "complete", documentIds: [],
+    }],
+    operations: [],
+    observations: { a: "VERIFIED" },
+  });
+  render({ onOpenReview, progressFocused: true });
+  await vi.advanceTimersByTimeAsync(0);
+  const returned = render({ onOpenReview, progressFocused: true });
+  expect(returned).toContain(t("capture.activityStatus.complete"));
+  expect(returned).not.toContain(t("capture.results.awaitingReview"));
+  expect(h.retained).toHaveBeenLastCalledWith(model, execution.candidates);
+  expect(h.confirm).not.toHaveBeenCalled();
+});
+
+it("keeps checking the reviewed operation without reapplying a confirmed plan", async () => {
+  const onOpenReview = vi.fn();
+  h.check.mockResolvedValue("REVIEW_REQUIRED");
+  render({ onOpenReview });
+  await vi.advanceTimersByTimeAsync(0);
+  render({ onOpenReview });
+  h.buttons.get(t("capture.results.reviewPlans")).onPress();
+  render({ onOpenReview, progressFocused: false });
+  h.submission.mockResolvedValue({
+    version: 1, accountId: model.batch.accountId, batchId: model.batch.batchId,
+    tripId: "original-trip", confirmed: true,
+    resolutions: { a: { candidate: execution.candidates[0], decision: { action: "NEW" } } },
+  });
+  h.check.mockResolvedValue("UNCONFIRMED");
+  render({ onOpenReview, progressFocused: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.check).toHaveBeenCalledTimes(2);
+  expect(h.confirm).not.toHaveBeenCalled();
+  h.check.mockResolvedValue("REVIEW_REQUIRED");
+  await vi.advanceTimersByTimeAsync(5000);
+  render({ onOpenReview, progressFocused: true });
+  expect(h.check).toHaveBeenCalledTimes(3);
+  expect(h.confirm).not.toHaveBeenCalled();
+  h.buttons.get(t("capture.results.reviewPlans")).onPress();
+  expect(onOpenReview).toHaveBeenCalledTimes(2);
+});
+
+it("honors a new explicit Progress confirmation after a canceled Review", async () => {
+  const onOpenReview = vi.fn();
+  const intent = {
+    version: 1, accountId: model.batch.accountId, batchId: model.batch.batchId,
+    tripId: "original-trip", confirmed: false, resolutions: {},
+  };
+  h.submission.mockResolvedValue(intent);
+  h.check.mockResolvedValue("REVIEW_REQUIRED");
+  render({ onOpenReview });
+  await vi.advanceTimersByTimeAsync(0);
+  render({ onOpenReview });
+  h.buttons.get(t("capture.results.reviewPlans")).onPress();
+  render({ onOpenReview, progressFocused: false });
+  h.check.mockResolvedValue("UNCONFIRMED");
+  render({ onOpenReview, progressFocused: true });
+  await vi.advanceTimersByTimeAsync(0);
+  render({ onOpenReview, progressFocused: true });
+  expect(h.confirm).not.toHaveBeenCalled();
+  h.updateSubmission.mockImplementationOnce(async (_model, edit) => {
+    const confirmed = edit(intent);
+    h.submission.mockResolvedValue(confirmed);
+    return confirmed;
+  });
+  h.confirm.mockResolvedValue("VERIFIED");
+  h.buttons.get(t("capture.admission.confirmBatch")).onPress();
+  await vi.advanceTimersByTimeAsync(0);
+  render({ onOpenReview, progressFocused: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.updateSubmission).toHaveBeenCalledTimes(1);
+  expect(h.confirm).toHaveBeenCalledExactlyOnceWith(execution.candidates[0], { action: "NEW" });
 });
 it("association-pending stays incomplete and only polls receipts; dismissal stops reads", async () => {
   h.check.mockResolvedValue("ITEM_VERIFIED_RELATION_PENDING");

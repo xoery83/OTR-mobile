@@ -271,6 +271,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
           jobId={typeof jobId === "string" ? jobId : undefined}
           embeddedComposer={overlay}
           hostedComposer={hosted}
+          progressFocused={focused}
           hostedChild={hostedChild}
           onHostedBack={hostedChild && onHostedClose ? () => {
             if (isCurrent()) onHostedClose();
