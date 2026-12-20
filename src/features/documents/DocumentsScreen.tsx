@@ -421,6 +421,7 @@ function DocumentsWorkspace({
             visible={focused}
             isCurrent={active}
             searchOnly
+            hostedDetail={!!onBack}
             onScrollOffset={() => {}}
           />
         ) : signIn
@@ -503,6 +504,7 @@ function DocumentsWorkspace({
                       tripId={name === "TRIP" ? tripId : null}
                       generation={generation}
                       scope={name}
+                      hostedDetail
                       addedFileVersion={addedFileVersion}
                       bottomPadding={
                         tab === name && canAddFiles
@@ -633,6 +635,7 @@ function DocumentDirectory({
   onFilterTouch,
   onScrollOffset,
   searchOnly = false,
+  hostedDetail = false,
   addedFileVersion = 0,
   bottomPadding = 0,
 }: {
@@ -645,6 +648,7 @@ function DocumentDirectory({
   onFilterTouch?(touching: boolean): void;
   onScrollOffset(offset: number, distance: number, dragging: boolean): void;
   searchOnly?: boolean;
+  hostedDetail?: boolean;
   addedFileVersion?: number;
   bottomPadding?: number;
 }) {
@@ -889,6 +893,11 @@ function DocumentDirectory({
       ...(entry.captureId ? { captureId: entry.captureId } : {}),
     };
     if (information && openHostedDocumentInformation(params)) return;
+    if (!information && hostedDetail && scope === "PERSONAL_INBOX" && !params.tripId &&
+        entry.origin === "CAPTURE" && documentFormat(entry) === "PDF") {
+      router.push({ pathname: "/documents/detail", params: { ...params, originGeneration: String(generation) } });
+      return;
+    }
     if (!information && entry.origin === "CAPTURE" && entry.localAvailable &&
         documentFormat(entry) === "FILE") {
       if (openingOriginal.current || !navigation.isFocused()) return;

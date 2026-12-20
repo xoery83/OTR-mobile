@@ -241,3 +241,14 @@ it.each(["generation", "documentId", "foreground", "previousKey"] as const)(
     expect(screen.children[1]).toBeNull();
   },
 );
+
+it("keeps the qualified Personal Inbox Detail in its owning sheet without another native header", () => {
+  state.focused = true;
+  const page = DocumentDetailScreen({ hosted: true }).props;
+  expect(page.children[0]).toBeNull();
+  expect(page.children[1].type).toBe(ImportDocumentsPanel);
+  expect(page.children[1].props).toMatchObject({ scope: "PERSONAL_INBOX", captureId: "test-pdf" });
+  expect(page.children[1].props.isCurrent()).toBe(true);
+  state.generation += 1;
+  expect(page.children[1].props.isCurrent()).toBe(false);
+});

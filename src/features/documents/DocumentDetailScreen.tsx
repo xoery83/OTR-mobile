@@ -39,9 +39,10 @@ import {
 } from "./documentListPresentation";
 
 // Native stack owns Back; only stable identities cross routes, never private snapshots.
-export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey }: {
+export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey, hosted = false }: {
   informationOnly?: boolean;
   fileInfoRootKey?: string;
+  hosted?: boolean;
 } = {}) {
   useUiLocale();
   const colors = useUiTheme();
@@ -204,7 +205,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
       importantForAccessibility={focused ? "auto" : "no-hide-descendants"}
       pointerEvents={focused ? "auto" : "none"}
     >
-      {!informationOnly ? <Stack.Screen
+      {!informationOnly && !hosted ? <Stack.Screen
         options={{
           headerShown: true,
           title: t(params.jobId ? "documents.importBatch" : "documents.documentTitle"),

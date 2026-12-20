@@ -287,6 +287,7 @@ export const representativeRoots = [
   "app/documents/_layout.tsx",
   "app/documents/index.tsx",
   "app/documents/search.tsx",
+  "app/documents/detail.tsx",
   "app/document-search.tsx",
   "app/document-detail.tsx",
   "src/features/documents/ImportDocuments.tsx",
