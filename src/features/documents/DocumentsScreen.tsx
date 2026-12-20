@@ -893,8 +893,7 @@ function DocumentDirectory({
       ...(entry.captureId ? { captureId: entry.captureId } : {}),
     };
     if (information && openHostedDocumentInformation(params)) return;
-    if (!information && hostedDetail && scope === "PERSONAL_INBOX" && !params.tripId &&
-        entry.origin === "CAPTURE" && documentFormat(entry) === "PDF") {
+    if (!information && hostedDetail && documentFormat(entry) === "PDF") {
       router.push({ pathname: "/documents/detail", params: { ...params, originGeneration: String(generation) } });
       return;
     }
