@@ -46,6 +46,9 @@ on:
       - "src/data/repositories/tripCoreV2Repository.test.ts"
       - "src/data/repositories/tripLocalManualReadRepository*"
       - "src/data/repositories/manualPlanRepository*"
+      - "src/domain/auth/guestP1Draft.ts"
+      - "src/features/day-feed/P1PlanEditor*"
+      - "src/features/place-search/PlaceSearchSheet*"
       - "src/data/repositories/manualActivityRepository*"
       - "src/data/repositories/manualTransportRepository*"
       - "src/data/repositories/tripActorRoleRepository*"
@@ -563,6 +566,8 @@ jobs:
             '.github/workflows/auth-qualification.yml' \
             'src/data/repositories/tripLocalManualReadRepository*' \
             'src/data/repositories/manualPlanRepository*' \
+            src/domain/auth/guestP1Draft.ts \
+            'src/features/day-feed/P1PlanEditor*' 'src/features/place-search/PlaceSearchSheet*' \
             'src/data/repositories/manualActivityRepository*' \
             'src/data/repositories/manualTransportRepository*' \
             'src/data/repositories/tripActorRoleRepository*' \
@@ -580,6 +585,7 @@ jobs:
             src/data/auth/guestLocalWorkspace.test.ts \
             backend/src/tripPeopleRead.test.ts backend/src/tripCoreV2PgRead.test.ts \
             src/features/day-feed/PlanParticipantsField.test.ts \
+            src/features/day-feed/P1PlanEditor.test.ts src/features/place-search/PlaceSearchSheet.test.ts \
             src/data/sync/tripNormalCoordinator.acceptedP6.test.ts
       - name: Guest itinerary rows, details and account scope
         run: |
