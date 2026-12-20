@@ -1,4 +1,5 @@
 import type { UpdatesAction } from "@/features/updates/UpdatesActionContext";
+import type { LedgerExpenseTarget } from "@/features/ledger/LedgerExpenseTargetContext";
 import { openHostedTripCreate } from "@/features/day-feed/hostedTripCreate";
 import { releaseStartTrip, stageStartTrip } from "@/features/sheet-navigation/startTripHandoff";
 import { releaseStaleHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
@@ -78,11 +79,13 @@ export function ExperienceBottomShell({
   pathname,
   updatesAction,
   routeParams,
+  ledgerExpenseTarget,
 }: {
   visible: boolean;
   pathname: string;
   updatesAction?: UpdatesAction | null;
   routeParams?: ShellParams;
+  ledgerExpenseTarget?: LedgerExpenseTarget | null;
 }) {
   useUiLocale();
   const colors = useUiTheme();
@@ -126,10 +129,6 @@ export function ExperienceBottomShell({
   } = useTripView();
   const activeParams = useGlobalSearchParams<ShellParams>();
   const params = routeParams ?? activeParams;
-  const journeyId =
-    typeof params.journeyId === "string"
-      ? params.journeyId
-      : (workingTrip?.tripId ?? null);
   const isDay =
     pathname === "/" || pathname === "/trip-day" ||
     (isTripWorkspacePath(pathname) && params.view === "day");
@@ -166,7 +165,7 @@ export function ExperienceBottomShell({
   );
   const targetKey = JSON.stringify([
     pathname,
-    journeyId,
+    ledgerExpenseTarget?.journeyId,
     workingTrip?.tripId,
     quickAddTripId,
     generation,
@@ -238,7 +237,7 @@ export function ExperienceBottomShell({
   const updates = pathname === "/updates";
   const updatesDisabled = updatesAction?.disabled ?? true;
   const updatesInk = updatesDisabled ? colors.textSecondary : colors.accent;
-  const ledger = pathname.startsWith("/expenses") && Boolean(journeyId);
+  const ledger = pathname.startsWith("/expenses") && ledgerExpenseTarget;
   const startTrip = () => {
     if (generation !== getAccountGeneration() || renderedTarget !== currentTarget.current)
       return;
@@ -256,12 +255,11 @@ export function ExperienceBottomShell({
   };
 
   const openExpense = async (
-    targetId = journeyId,
+    targetId: string,
     suggestedDate: string | null = null,
     fromHome = false,
     isTargetCurrent = () => renderedTarget === currentTarget.current,
   ) => {
-    if (!targetId) return;
     if (!isTargetCurrent() || generation !== getAccountGeneration()) return;
     try {
       const scope = await captureAccountScope(requireActiveUserId);
@@ -640,7 +638,11 @@ export function ExperienceBottomShell({
               onPress={
                 updates ? updatesAction?.onPress : ledger
                   ? () => {
-                      void openExpense();
+                      void openExpense(ledger.journeyId, null, false, () =>
+                        renderedTarget === currentTarget.current &&
+                        !isTripRetired(ledger.journeyId, generation) &&
+                        ledger.isCurrent(),
+                      );
                     }
                   : startTrip
               }

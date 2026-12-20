@@ -97,8 +97,8 @@ vi.mock("@/data/auth/accountRequestContext", () => ({
 }));
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({
   getDefaultLedgerReportingRepository: async () => ({
-    listJourneys: async () => [{ journeyId: "a" }],
-    getActorContext: () => state.actor(),
+    listJourneys: async () => [{ journeyId: "a" }, { journeyId: "b" }],
+    getActorContext: (journeyId: string) => state.actor(journeyId),
   }),
 }));
 vi.mock("expo-router", () => ({
@@ -337,26 +337,50 @@ it("does not offer Start or navigation over the active Create form", () => {
   expect(ExperienceBottomShell({ visible: true, pathname: "/trip" })).toBeNull();
 });
 
-it("Ledger island opens New Expense with current owning scope and source-return semantics", async () => {
+function ledgerShell(journeyId?: string, isCurrent = () => true) {
+  return ExperienceBottomShell({
+    visible: true,
+    pathname: "/expenses",
+    ledgerExpenseTarget: journeyId ? { journeyId, isCurrent } : null,
+  });
+}
+
+it("Ledger island uses the displayed journey when the route still points to the old one", async () => {
   state.params = { journeyId: "a" };
-  const buttons = pressables(
-    ExperienceBottomShell({ visible: true, pathname: "/expenses/settlement" }),
-  );
+  state.workingTrip = { tripId: "a", generation: 1 };
+  const buttons = pressables(ledgerShell("b"));
   expect(buttons.at(-1)?.props.accessibilityLabel).toBe("ledger.addExpense");
   buttons.at(-1)?.props.onPress?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/expenses/new",
-    params: { journeyId: "a", returnTo: "source" },
+    params: { journeyId: "b", returnTo: "source" },
   });
+  expect(state.actor).toHaveBeenCalledExactlyOnceWith("b");
+});
+
+it("does not fall back to a route journey while Ledger has no committed projection", () => {
+  state.params = { journeyId: "a" };
+  const labels = pressables(ledgerShell()).map((button) => button.props.accessibilityLabel);
+  expect(labels).not.toContain("ledger.addExpense");
+});
+
+it("does not open an expense when the visible Ledger loses ownership during the permission read", async () => {
+  let isCurrent = true;
+  let finish!: (value: { memberId: string; role: string }) => void;
+  state.actor.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  pressables(ledgerShell("a", () => isCurrent)).at(-1)?.props.onPress?.();
+  await vi.waitFor(() => expect(state.actor).toHaveBeenCalledOnce());
+  isCurrent = false;
+  finish({ memberId: "m", role: "group_member" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(state.push).not.toHaveBeenCalled();
 });
 
 it("Ledger + does not execute after rights denial or a generation change during the owning read", async () => {
   state.params = { journeyId: "a" };
   state.actor.mockResolvedValue({ memberId: "m", role: "denied" });
-  let action = pressables(
-    ExperienceBottomShell({ visible: true, pathname: "/expenses/analysis" }),
-  ).at(-1)!;
+  let action = pressables(ledgerShell("a")).at(-1)!;
   action.props.onPress?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(state.push).not.toHaveBeenCalled();
@@ -367,15 +391,13 @@ it("Ledger + does not execute after rights denial or a generation change during 
         finish = resolve;
       }),
   );
-  action = pressables(
-    ExperienceBottomShell({ visible: true, pathname: "/expenses/analysis" }),
-  ).at(-1)!;
+  action = pressables(ledgerShell("a")).at(-1)!;
   action.props.onPress?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   state.generation = 2;
   finish({ memberId: "m", role: "owner" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
 });
 
 it("a later module/Trip target change cancels the delayed Expense action", async () => {
@@ -387,15 +409,15 @@ it("a later module/Trip target change cancels the delayed Expense action", async
         finish = resolve;
       }),
   );
-  pressables(ExperienceBottomShell({ visible: true, pathname: "/expenses/settlement" }))
+  pressables(ledgerShell("a"))
     .at(-1)!
     .props.onPress?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   state.params = { journeyId: "b" };
-  ExperienceBottomShell({ visible: true, pathname: "/expenses/settlement" });
+  ledgerShell("b");
   finish({ memberId: "m", role: "owner" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
 });
 
 it("A→B→A cannot revive an older delayed Expense action", async () => {
@@ -407,17 +429,17 @@ it("A→B→A cannot revive an older delayed Expense action", async () => {
         finish = resolve;
       }),
   );
-  pressables(ExperienceBottomShell({ visible: true, pathname: "/expenses/settlement" }))
+  pressables(ledgerShell("a"))
     .at(-1)!
     .props.onPress?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   state.params = { journeyId: "b" };
-  ExperienceBottomShell({ visible: true, pathname: "/expenses/settlement" });
+  ledgerShell("b");
   state.params = { journeyId: "a" };
-  ExperienceBottomShell({ visible: true, pathname: "/expenses/settlement" });
+  ledgerShell("a");
   finish({ memberId: "m", role: "owner" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
 });
 
 it("keeps Day Quick Add Expense above its owner and preserves the suggested date", async () => {
@@ -448,11 +470,9 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 }));
 it("a previously rendered Expense callback cannot adopt a newly committed target", async () => {
   state.params = { journeyId: "a" };
-  const old = pressables(
-    ExperienceBottomShell({ visible: true, pathname: "/expenses" }),
-  ).at(-1)!;
+  const old = pressables(ledgerShell("a")).at(-1)!;
   state.params = { journeyId: "b" };
-  ExperienceBottomShell({ visible: true, pathname: "/expenses" });
+  ledgerShell("b");
   old.props.onPress?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(state.actor).not.toHaveBeenCalled();
@@ -761,7 +781,13 @@ it("selects clear native glass for each island branch and retains reduced-transp
       ["/trip", { view: "trips" }, 1],
     ] as const) {
       state.params = params;
-      const nodes = materials(NativeShell({ visible: true, pathname }));
+      const nodes = materials(NativeShell({
+        visible: true,
+        pathname,
+        ledgerExpenseTarget: pathname === "/expenses"
+          ? { journeyId: "a", isCurrent: () => true }
+          : null,
+      }));
       expect(nodes).toHaveLength(count);
       for (const node of nodes) {
         expect(node.props).toMatchObject({

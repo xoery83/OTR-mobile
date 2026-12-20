@@ -24,6 +24,7 @@ import { getDefaultLedgerFxSnapshotRepository } from "@/data/repositories/defaul
 import { ensureJourneyLedgerActor, refreshLedgerFxSnapshotCache } from "@/data/operations/kickLedgerSync";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -49,6 +50,7 @@ import type { NavigationProp } from "expo-router/react-navigation";
 import PagerView from "react-native-pager-view";
 
 import { useTripView } from "@/features/day-feed/TripViewContext";
+import { LedgerExpenseTargetContext, type LedgerExpenseTarget } from "./LedgerExpenseTargetContext";
 import { AppIcon } from "@/components/AppIcon";
 import { TripChoiceRow, TripPickerSearch, TripPickerSectionTitle, TripPickerStatus } from "@/components/TripChoiceRow";
 import { visual as cv } from "@/ui/visual";
@@ -281,6 +283,25 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
     projection && (!explicitTrip || projection.journey.journeyId === explicitTrip)
       ? projection.journey
       : null;
+  const bindLedgerExpenseTarget = useContext(LedgerExpenseTargetContext);
+  const expenseJourneyId = journey?.journeyId;
+  useFocusEffect(useCallback(() => {
+    if (!bindLedgerExpenseTarget || !expenseJourneyId) return;
+    let active = true;
+    const target: LedgerExpenseTarget = {
+      journeyId: expenseJourneyId,
+      isCurrent: () => active && owningNavigation.isFocused() &&
+        accountGeneration === getAccountGeneration() &&
+        journeySelection.current === null &&
+        (!explicitTripRef.current || explicitTripRef.current === expenseJourneyId) &&
+        selectedJourneyIdRef.current === expenseJourneyId,
+    };
+    bindLedgerExpenseTarget(target);
+    return () => {
+      active = false;
+      bindLedgerExpenseTarget((current) => current === target ? null : current);
+    };
+  }, [accountGeneration, bindLedgerExpenseTarget, expenseJourneyId, owningNavigation]));
   const collapseDistance = spendingHeaderHeight;
   const previousCollapseDistance = useRef(0);
   useLayoutEffect(() => {

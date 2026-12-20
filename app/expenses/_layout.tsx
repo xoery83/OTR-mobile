@@ -1,5 +1,7 @@
 import { TripSectionFrame } from "@/components/TripSectionFrame";
 import { Stack, usePathname } from "expo-router";
+import { useState } from "react";
+import { LedgerExpenseTargetContext, type LedgerExpenseTarget } from "@/features/ledger/LedgerExpenseTargetContext";
 
 import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -12,6 +14,7 @@ export default function LedgerLayout() {
   const colors = useUiTheme();
   const activePath = usePathname();
   const pathname = activePath.startsWith("/expenses") ? activePath : "/expenses";
+  const [ledgerExpenseTarget, setLedgerExpenseTarget] = useState<LedgerExpenseTarget | null>(null);
   const stack = (
     <Stack
       screenOptions={{
@@ -116,5 +119,11 @@ export default function LedgerLayout() {
       />
     </Stack>
   );
-  return <TripSectionFrame pathname={pathname} expand>{stack}</TripSectionFrame>;
+  return (
+    <LedgerExpenseTargetContext.Provider value={setLedgerExpenseTarget}>
+      <TripSectionFrame pathname={pathname} expand ledgerExpenseTarget={ledgerExpenseTarget}>
+        {stack}
+      </TripSectionFrame>
+    </LedgerExpenseTargetContext.Provider>
+  );
 }
