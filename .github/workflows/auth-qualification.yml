@@ -423,6 +423,15 @@ jobs:
           fi
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts
+      - name: Import progress after Review
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- 'app/(tabs)/capture.tsx' src/features/capture/CaptureContent.tsx \
+            src/features/capture/CaptureProgress.tsx src/features/capture/UniversalCaptureResults.tsx \
+            src/features/capture/UniversalV3Activity.test.ts .github/workflows/auth-qualification.yml; then
+            exit 0
+          fi
+          npm test -- src/features/capture/UniversalV3Activity.test.ts \
+            src/features/capture/HostedCaptureLifecycle.test.ts src/features/capture/ImportExceptionReviewScreen.test.ts
       - name: Metered rental evidence and retained model profiles
         run: |
           if git diff --quiet HEAD^1 HEAD -- 'backend/src/universalV3*' 'backend/src/universal*Provider*' \

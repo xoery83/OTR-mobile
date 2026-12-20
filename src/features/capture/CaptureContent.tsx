@@ -48,6 +48,7 @@ export function CaptureContent({
   onOpenActivityJob,
   onOpenAcceptedItem,
   onOpenReview,
+  progressFocused,
   onOpenRelatedUpdates,
   onReturnToTrip,
   activityPositionsRef,
@@ -74,6 +75,7 @@ export function CaptureContent({
   onOpenActivityJob?(id: string): void;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   onOpenReview?(jobId: string): void;
+  progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
   activityPositionsRef?: { current: Record<string, number> };
@@ -609,6 +611,7 @@ export function CaptureContent({
               }
             : undefined
         }
+        progressFocused={progressFocused}
         onRetry={() => { if (historyCurrent()) void submit(); }}
         onRecover={(id) => { if (historyCurrent()) void recover(id); }}
         onOpenJob={(id) => { if (historyCurrent()) void openJob(id); }}

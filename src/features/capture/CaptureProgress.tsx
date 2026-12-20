@@ -54,6 +54,7 @@ export function CaptureProgress({
   onNewImport,
   onOpenAcceptedItem,
   onOpenReview,
+  progressFocused,
   onOpenRelatedUpdates,
   onOpenManualFallback,
   onOpenDocument,
@@ -84,6 +85,7 @@ export function CaptureProgress({
   onNewImport: () => void;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   onOpenReview?(jobId: string): void;
+  progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onOpenManualFallback?(): void;
   onOpenDocument?(itemId: string, documentId: string): void;
@@ -188,6 +190,7 @@ export function CaptureProgress({
           readTripTargets={readTripTargets}
           onOpenAcceptedItem={onOpenAcceptedItem}
           onOpenReview={onOpenReview}
+          progressFocused={progressFocused}
           onOpenRelatedUpdates={onOpenRelatedUpdates}
           onOpenDocument={onOpenDocument}
           onReturnToTrip={onReturnToTrip}

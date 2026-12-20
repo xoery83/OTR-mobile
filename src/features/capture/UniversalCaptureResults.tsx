@@ -69,6 +69,7 @@ export function UniversalCaptureResults({
   originalsListedElsewhere = false,
   onLegacyPhotoReview,
   onOpenReview,
+  progressFocused,
   onOpenRelatedUpdates,
   onOpenDocument,
   onReturnToTrip,
@@ -88,6 +89,7 @@ export function UniversalCaptureResults({
   originalsListedElsewhere?: boolean;
   onLegacyPhotoReview?(enabled: boolean): void;
   onOpenReview?(jobId: string): void;
+  progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onOpenDocument?(itemId: string, documentId: string): void;
   onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
@@ -281,6 +283,7 @@ export function UniversalCaptureResults({
           onDone={onDone}
           onHistoryChange={onHistoryChange}
           onOpenReview={onOpenReview}
+          progressFocused={progressFocused}
           onOpenRelatedUpdates={onOpenRelatedUpdates}
           onOpenAcceptedItem={onOpenAcceptedItem}
           onOpenDocument={onOpenDocument}
@@ -328,6 +331,7 @@ export function UniversalV3Activity({
   formatUnavailable,
   isCurrent,
   onOpenReview,
+  progressFocused = true,
   onOpenRelatedUpdates,
   onOpenDocument,
   onReturnToTrip,
@@ -346,12 +350,15 @@ export function UniversalV3Activity({
   formatUnavailable: boolean;
   isCurrent(): boolean;
   onOpenReview?(jobId: string): void;
+  progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onOpenDocument?(itemId: string, documentId: string): void;
   onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
   processingDetails?: boolean;
 }) {
   const navigating = useRef(false);
+  const reviewReadOnly = useRef(false);
+  const [checkingReviewReturn, setCheckingReviewReturn] = useState(false);
   const [intent, setIntent] = useState<ImportSubmission | null>(null);
   const [rows, setRows] = useState<V3AdmissionRow[]>([]);
   const [confirming, setConfirming] = useState(false);
@@ -364,10 +371,21 @@ export function UniversalV3Activity({
   const [readUnavailable, setReadUnavailable] = useState(false);
   const [revision, setRevision] = useState(0);
   const latest = useRef(isCurrent);
+  const canReadProgress = progressFocused && isCurrent();
   useEffect(() => {
     latest.current = isCurrent;
   }, [isCurrent]);
   useEffect(() => {
+    if (!progressFocused) {
+      if (navigating.current) {
+        // Review owns confirmation. Returning to progress only observes its original operations.
+        reviewReadOnly.current = true;
+        setCheckingReviewReturn(true);
+      }
+      return;
+    }
+    if (!canReadProgress) return;
+    if (reviewReadOnly.current) navigating.current = false;
     if (!result?.candidates.length) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -396,6 +414,7 @@ export function UniversalV3Activity({
             )
           ) {
             setReadUnavailable(false);
+            setCheckingReviewReturn(false);
             return;
           }
         }
@@ -413,7 +432,9 @@ export function UniversalV3Activity({
         const plan = owner.batch(result.candidates, submitted?.version === 2 ? "CANDIDATE" : undefined);
         if (!current()) return;
         setRows(plan);
-        const next = await applyUniversalV3Batch(model, owner, plan, submitted, unknown, { readOnly });
+        const next = await applyUniversalV3Batch(model, owner, plan, submitted, unknown, {
+          readOnly: readOnly || reviewReadOnly.current,
+        });
         if (!current()) return;
         setReview(owner);
         const facts = await owner.resultOperations(
@@ -430,14 +451,14 @@ export function UniversalV3Activity({
         setResultOperations(facts.operations);
         setObservations(next);
         setReadUnavailable(false);
-        if (
-          Object.values(next).some(
-            (s) =>
-              s === "PENDING" ||
-              s === "ITEM_VERIFIED_RELATION_PENDING" ||
-              s === "OUTCOME_UNKNOWN",
-          )
-        )
+        setCheckingReviewReturn(false);
+        if (Object.entries(next).some(([candidateId, state]) =>
+          state === "PENDING" ||
+          state === "ITEM_VERIFIED_RELATION_PENDING" ||
+          state === "OUTCOME_UNKNOWN" ||
+          (reviewReadOnly.current && state === "UNCONFIRMED" &&
+            submitted?.confirmed && submitted.resolutions[candidateId]),
+        ))
           timer = setTimeout(() => void read(), 5000);
       } catch {
         if (current()) {
@@ -462,7 +483,7 @@ export function UniversalV3Activity({
     };
     // Batch identity is fenced by the owning sheet key. Reopening reads original IDs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result?.taskId, revision, readOnly]);
+  }, [result?.taskId, revision, readOnly, progressFocused, canReadProgress]);
   const displayRows = rows.filter((row) => row.disposition !== "ABSTAIN");
   const progress = projectUniversalV3Activity(
     result && rows.length
@@ -473,7 +494,8 @@ export function UniversalV3Activity({
     formatUnavailable,
   );
   const progressState =
-    result && readUnavailable && !intent?.confirmed && !Object.keys(observations).length
+    checkingReviewReturn ||
+    (result && readUnavailable && !intent?.confirmed && !Object.keys(observations).length)
       ? "checking"
       : progress.state === "confirmation" &&
           (intent?.confirmed ||
@@ -500,7 +522,7 @@ export function UniversalV3Activity({
       statusUnavailable={unavailable || readUnavailable}
       results={savedResults}
       operations={resultOperations}
-      reviewCount={reviewCount}
+      reviewCount={checkingReviewReturn ? 0 : reviewCount}
       abstainCount={rows.filter((row) => row.disposition === "ABSTAIN").length}
       onOpenItem={onOpenAcceptedItem}
       onOpenDocument={onOpenDocument}
@@ -612,9 +634,9 @@ export function UniversalV3Activity({
         <UiButton
           variant={reviewCount > 0 ? "secondary" : "primary"}
           label={t("capture.admission.confirmBatch")}
-          disabled={confirming || !review}
+          disabled={confirming || checkingReviewReturn || !review}
           onPress={() => {
-            if (confirming || !isCurrent()) return;
+            if (confirming || checkingReviewReturn || !isCurrent()) return;
             setConfirming(true);
             void updateImportSubmission(model, (record) => ({
               ...record,
@@ -622,6 +644,7 @@ export function UniversalV3Activity({
             }))
               .then((record) => {
                 if (isCurrent()) {
+                  reviewReadOnly.current = false;
                   setIntent(record);
                   setRevision((n) => n + 1);
                 }
