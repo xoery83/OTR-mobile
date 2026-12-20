@@ -8,17 +8,22 @@ const state = vi.hoisted(() => ({
   originGeneration: "4",
   presentedChild: "detail",
   precedingRoot: "documents-root",
+  subscribe: vi.fn(),
 }));
 
 vi.mock("react", async (load) => ({
   ...(await load<typeof import("react")>()),
+  useCallback: (callback: unknown) => callback,
   useContext: () => "documents-root",
-  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+  useSyncExternalStore: (subscribe: (notify: () => void) => void, read: () => unknown) => {
+    subscribe(() => {});
+    return read();
+  },
 }));
 vi.mock("expo-router", () => ({
   router: {},
   useLocalSearchParams: () => ({ ...state, documentId: "original" }),
-  useRootNavigationState: () => undefined,
+  useNavigationContainerRef: () => ({ addListener: state.subscribe }),
   useNavigation: (root?: string) => ({
     getState: () => root ? {
       index: 1,
@@ -45,6 +50,7 @@ it("recognizes only File Information over this Documents root and current child"
   const render = () => DocumentsSheetDetail().props.children;
   expect(render().type).toBe(DocumentDetailScreen);
   expect(render().props.hosted.fileInfoKey).toBe("info");
+  expect(state.subscribe).toHaveBeenCalledWith("state", expect.any(Function));
   state.presentedChild = "another-document";
   expect(render().props.hosted.fileInfoKey).toBeUndefined();
   state.presentedChild = "detail";

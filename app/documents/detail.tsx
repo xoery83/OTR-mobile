@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams, useNavigation, useRootNavigationState } from "expo-router";
+import { router, useLocalSearchParams, useNavigation, useNavigationContainerRef } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
-import { useContext, useSyncExternalStore } from "react";
+import { useCallback, useContext, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
@@ -24,14 +24,20 @@ export default function DocumentsSheetDetail() {
   const documentsKey = useContext(DocumentsRootRouteKey);
   const navigation = useNavigation();
   const rootNavigation = useNavigation("/");
-  const observedRoot = useRootNavigationState();
-  const root = rootNavigation.getState() ?? observedRoot;
-  const foreground = root?.routes[root.index];
-  const source = root?.routes[root.index - 1];
-  const stack = navigation.getState();
-  const sourcePage = stack?.routes[stack.index];
-  const fileInfoKey = foreground?.name === "document-file-info" && documentsKey &&
-    source?.key === documentsKey && sourcePage?.key === key ? foreground.key : undefined;
+  const container = useNavigationContainerRef();
+  const subscribeToRoot = useCallback((notify: () => void) =>
+    container.addListener("state", notify), [container]);
+  const readFileInfoKey = useCallback(() => {
+    const root = rootNavigation.getState();
+    if (!root) return undefined;
+    const foreground = root.routes[root.index];
+    const source = root.routes[root.index - 1];
+    const stack = navigation.getState();
+    const sourcePage = stack?.routes[stack.index];
+    return foreground?.name === "document-file-info" && documentsKey &&
+      source?.key === documentsKey && sourcePage?.key === key ? foreground.key : undefined;
+  }, [documentsKey, key, navigation, rootNavigation]);
+  const fileInfoKey = useSyncExternalStore(subscribeToRoot, readFileInfoKey, readFileInfoKey);
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
   return (
     <SheetRoutePanel title={t("documents.documentTitle")} onBack={() => {
