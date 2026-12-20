@@ -79,6 +79,35 @@ it("suppresses cached review while an original save is pending or its proof is u
   expect((await readTripHomeImports(qa.tripId, 4, false, () => true))?.jobs[0].progress?.state).toBe("checking");
 });
 
+it("keeps an original save with unknown outcome out of the review action", async () => {
+  qa.retained.mockReturnValue({
+    progress: { state: "confirmation", saved: 0, candidateCount: 2, reviewableCount: 2 },
+    candidates: ["a", "b"].map(candidateId => ({ candidateId, documentIds: [] })),
+  });
+  qa.exact.mockResolvedValue({ observations: { a: "OUTCOME_UNKNOWN", b: "UNCONFIRMED" },
+    operations: [], snapshot: {} });
+  qa.localFacts.mockReturnValue({ resultCount: 0 });
+  expect((await readTripHomeImports(qa.tripId, 4, false, () => true))?.jobs[0].progress).toMatchObject({
+    state: "uncertain", saveOutcomeUnknown: true, reviewableCount: 0, resultCount: 0,
+  });
+});
+
+it("clears a cached unknown after independent original receipt readback", async () => {
+  qa.retained.mockReturnValue({
+    progress: { state: "uncertain", saveOutcomeUnknown: true, saved: 0, candidateCount: 1, reviewableCount: 0 },
+    candidates: [{ candidateId: "candidate", documentIds: [] }],
+  });
+  qa.exact.mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ observations: { candidate: "VERIFIED" }, operations: [], snapshot: {} });
+  qa.localFacts.mockReturnValue({ resultCount: 1 });
+  expect((await readTripHomeImports(qa.tripId, 4, false, () => true))?.jobs[0].progress).toMatchObject({
+    state: "uncertain", saveOutcomeUnknown: true,
+  });
+  const refreshed = (await readTripHomeImports(qa.tripId, 4, false, () => true))?.jobs[0].progress;
+  expect(refreshed).toMatchObject({ state: "complete", resultCount: 1, reviewableCount: 0 });
+  expect(refreshed?.saveOutcomeUnknown).toBeUndefined();
+});
+
 it("does not publish content after revocation during the read", async () => {
   qa.revoked.mockResolvedValueOnce(new Set()).mockResolvedValueOnce(new Set([qa.tripId]));
   await expect(readTripHomeImports(qa.tripId, 4, false, () => true)).resolves.toBeNull();

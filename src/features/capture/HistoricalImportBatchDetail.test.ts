@@ -220,6 +220,16 @@ it("shows Waiting and Processing distinctly and can check the original uncertain
   expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
 
+it("shows an uncertain original save separately from a pending analysis", () => {
+  mock.readback = { state: "REVIEW_READY", items: [], recognizedCount: 1,
+    observations: { stay: "OUTCOME_UNKNOWN" } };
+  const result = render();
+  expect(result).toContain("We couldn’t confirm what was added yet");
+  expect(result).toContain("Outcome not yet confirmed. The original operation is being checked.");
+  expect(result).not.toContain("Analysis pending");
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
+});
+
 it("shows analysis progress before the Review eligibility check finishes", () => {
   mock.request = "loading";
   mock.analysisProgress = "suggestions";

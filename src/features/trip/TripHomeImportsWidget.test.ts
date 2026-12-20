@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { projectTripHomeImports, tripHomeImportRoutes } from "./TripHomeImportsWidget";
 import type { TripHomeImportActivity, TripHomeImportRead } from "./tripHomeImportsRead";
+import type { UniversalV3ExecutionStatus } from "@/data/api/universalV3Contracts";
 import type { V3ActivityProgress } from "@/data/operations/universalActivityReader";
 
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: (value: object) => value } }));
@@ -91,6 +92,28 @@ describe("Trip Home Imports", () => {
       pathname: "/document-detail", params: { tripId: "trip", documentId: "0", origin: "CORE", preview: "1" },
     });
   });
+});
+
+it("distinguishes an uncertain save from an unfinished analysis in the Home card", async () => {
+  const { importStatusPresentation } = await import("@/features/capture/importStatusPresentation");
+  const { projectUniversalV3Activity } = await import("@/data/operations/universalV3Activity");
+  const state: UniversalV3ExecutionStatus = {
+    state: "REVIEW_READY",
+    taskId: "task",
+    candidates: [{ candidateId: "plan", kind: "P3", subtype: "ACCOMMODATION", fields: {}, documentIds: [] }],
+  };
+  const project = (progress: V3ActivityProgress) =>
+    projectTripHomeImports(source([{ ...activity("import", 2), progress }]), "Upcoming", now, false).batch;
+  const save = project(projectUniversalV3Activity(state, { plan: "OUTCOME_UNKNOWN" }));
+  expect(importStatusPresentation(save!.state).title).toBe("We couldn’t confirm what was added yet");
+  const analysis = project(projectUniversalV3Activity({ state: "OUTCOME_UNKNOWN", taskId: "task" }));
+  expect(importStatusPresentation(analysis!.state).title).toBe("Analysis pending");
+  const restored = projectTripHomeImports(source([{
+    ...activity("import", 2),
+    submission: { confirmed: true, analysisTask: { state: "REVIEW_READY" } } as TripHomeImportActivity["submission"],
+  }]), "Upcoming", now, false).batch;
+  expect(importStatusPresentation(restored!.state).title).toBe("Checking import results…");
+  expect(project(projectUniversalV3Activity(state, { plan: "VERIFIED" }))?.state).toBe("complete");
 });
 
 it("uses the same status semantics for active, review, partial and terminal import summaries", async () => {

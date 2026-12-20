@@ -15,6 +15,7 @@ export function projectUniversalV3Activity(
   const candidates = execution?.state === "REVIEW_READY" ? execution.candidates : [];
   const states = candidates.map((c) => saves[c.candidateId]);
   const saved = states.filter((s) => s === "VERIFIED").length;
+  const saveOutcomeUnknown = states.includes("OUTCOME_UNKNOWN");
   let state:
     | "waiting"
     | "analyzing"
@@ -30,7 +31,7 @@ export function projectUniversalV3Activity(
   else if (execution?.state === "OUTCOME_UNKNOWN") state = "uncertain";
   else if (execution?.state === "REVIEW_READY") {
     if (!candidates.length) state = "empty";
-    else if (unavailable || states.includes("OUTCOME_UNKNOWN")) state = "uncertain";
+    else if (unavailable || saveOutcomeUnknown) state = "uncertain";
     else if (saved === candidates.length) state = "complete";
     else if (
       states.some((s) => s === "REVIEW_REQUIRED" || s === "ITEM_VERIFIED_RELATION_REVIEW")
@@ -44,7 +45,7 @@ export function projectUniversalV3Activity(
   } else if (unavailable) state = "waiting";
   else if (execution?.state === "PROCESSING") state = "analyzing";
   else state = "waiting";
-  return { state, saved };
+  return { state, saved, ...(saveOutcomeUnknown && { saveOutcomeUnknown: true }) };
 }
 
 // Reuse the existing account-scoped queue diagnostic read; never claim or retry work.

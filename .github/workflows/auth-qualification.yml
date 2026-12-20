@@ -142,6 +142,8 @@ on:
       - "src/features/capture/HistoricalImportBatchDetail*"
       - "src/features/capture/importStatusPresentation.tsx"
       - "src/features/trip/TripHomeImportsWidget*"
+      - "src/features/trip/tripHomeImportsRead*.ts"
+      - "src/data/operations/universalV3Activity*.ts"
       - "src/features/trip/TripHomeMembersWidget*"
       - "src/components/TripQuickAddMenu*"
       - "src/components/ExperienceBottomShell*"
@@ -422,11 +424,13 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- \
             src/features/capture/HistoricalImportBatchDetail.tsx src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/capture/importStatusPresentation.tsx src/features/trip/TripHomeImportsWidget.tsx \
-            src/features/trip/TripHomeImportsWidget.test.ts; then
+            src/features/trip/TripHomeImportsWidget.test.ts 'src/features/trip/tripHomeImportsRead*' \
+            'src/data/operations/universalV3Activity*'; then
             exit 0
           fi
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
-            src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts
+            src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts \
+            src/features/trip/tripHomeImportsRead.test.ts src/data/operations/universalV3Activity.test.ts
       - name: Import progress after Review
         run: |
           if git diff --quiet HEAD^1 HEAD -- 'app/(tabs)/capture.tsx' src/features/capture/CaptureContent.tsx \
