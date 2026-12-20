@@ -337,6 +337,48 @@ it("fills the already open form and closes the booking sheet after successful ex
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
 });
 
+it("keeps read-only stay observations on the draft when booking intake closes automatically", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" });
+  const original = { title: "Motel confirmation.png", mediaType: "image/png", bytes: new Uint8Array([1]) };
+  runtime.pickAiFormOriginal.mockResolvedValueOnce(original);
+  press("Photos");
+  await settle();
+  editor.render();
+  const result = ready("Tui Test Motel");
+  runtime.requestMeteredFormAdvice.mockResolvedValue({
+    ...result,
+    advice: { ...result.advice, objects: [{
+      ...result.advice.objects[0],
+      sourceIds: ["file"],
+      observations: [
+        { label: "Permitted check-in", value: "15:00 to 20:00", sourceIds: ["file"] },
+        { label: "Permitted checkout", value: "10:00", sourceIds: ["file"] },
+        { label: "Rooms", value: "2 family units; seven guests total", sourceIds: ["file"] },
+      ],
+    }] },
+  });
+  press("Extract booking details");
+  await settle();
+  const html = editor.render();
+  expect(html).toContain("Permitted check-in");
+  expect(html).toContain("15:00 to 20:00");
+  expect(html).toContain("Permitted checkout");
+  expect(html).toContain("2 family units; seven guests total");
+  expect(editor.fields()).toEqual({ title: "Tui Test Motel", location: "Harbour" });
+  expect(editor.applied).toHaveBeenCalledOnce();
+  let finishPreview!: () => void;
+  runtime.previewAiFormOriginal.mockImplementationOnce(() => new Promise<void>((resolve) => {
+    finishPreview = resolve;
+  }));
+  press(original.title);
+  await vi.waitFor(() => expect(runtime.previewAiFormOriginal).toHaveBeenCalledWith(original, expect.any(Function)));
+  const isCurrent = runtime.previewAiFormOriginal.mock.calls[0][1];
+  expect(isCurrent()).toBe(true);
+  expect(editor.showImport(false)).not.toContain(original.title);
+  expect(isCurrent()).toBe(false);
+  finishPreview();
+});
+
 it("keeps the original and evidence-only observations in the rental draft after intake closes", async () => {
   const editor = fixture({ mode: "CREATE" }, undefined, {
     title: "", location: "", rentalDetails: { supplier: "" },

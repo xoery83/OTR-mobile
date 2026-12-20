@@ -13,6 +13,8 @@ import { explicitStayTimelineClock, type StayTimelineClock } from "@/domain/inte
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
 import { ApiClientError } from "../api/client";
+import { stayFormReferences } from "./meteredFormAdviceStayReferences";
+import type { CaptureLocalExtraction } from "@/native/captureLocalExtraction";
 import type { createUniversalImportTransport } from "../api/universalImportTransport";
 import {
   rentalAuthorizationReference,
@@ -193,7 +195,9 @@ export async function readMeteredFormAdvice(
   const schema = outputFields(input.family, input.binding.mode);
   const seen = new Set<string>();
   const sourceIds = new Set<string>();
-  const objects = status.candidates.flatMap((candidate) => {
+  const staySources = new Map<string, Pick<CaptureLocalExtraction, "text" | "pages" | "observations"> | null>();
+  const objects = [];
+  for (const candidate of status.candidates) {
     if (candidate.kind !== input.family || seen.has(candidate.candidateId))
       throw Error("AI_ADVICE_BINDING_MISMATCH");
     seen.add(candidate.candidateId);
@@ -256,13 +260,38 @@ export async function readMeteredFormAdvice(
     if (input.family === "P5" && values.transportType === undefined)
       values.transportType = schema.safeParse({ transportType: candidate.subtype }).success
         ? candidate.subtype : undefined;
-    if (!observations.length && !Object.values(values).some((value) => value !== undefined)) return [];
+    if (input.family === "P3" && typeof values.title === "string") {
+      for (const documentId of new Set(candidate.documentIds)) {
+        const file = files.get(documentId);
+        if (!file) continue;
+        if (!staySources.has(documentId)) {
+          const source = file.material.kind === "TEXT" ? { text: file.material.text } :
+            await import("@/native/captureLocalExtraction")
+              .then(({ extractCaptureLocal }) => extractCaptureLocal(file.bytes, file.pin.mediaType))
+              .catch(() => null);
+          assertCurrent();
+          staySources.set(documentId, source);
+        }
+        const source = staySources.get(documentId);
+        if (!source) continue;
+        const otherTitles = status.candidates
+          .filter((other) => other !== candidate && other.documentIds.includes(documentId))
+          .map(({ fields: other }) => {
+            const title = other["property.name"] ?? other.title;
+            return typeof title === "string" ? title : "";
+          });
+        for (const reference of stayFormReferences(source, values.title, otherTitles)) {
+          observations.push({ ...reference, sourceIds: [file.material.id] });
+        }
+      }
+    }
+    if (!observations.length && !Object.values(values).some((value) => value !== undefined)) continue;
     ids.forEach((id) => sourceIds.add(id));
-    return [{
+    objects.push({
       ref: candidate.candidateId, fields: values, sourceIds: ids,
-      uncertainFields: [], observations,
-    }];
-  });
+      uncertainFields: [], observations: observations.slice(0, 12),
+    });
+  }
   return { state: "REVIEW_READY", advice: adviceResponse(input.family, input.binding.mode).parse({
     version: input.version, fieldContract: AI_FORM_FIELD_CONTRACT, family: input.family,
     mode: input.binding.mode, requestId: input.requestId, formId: input.formId,

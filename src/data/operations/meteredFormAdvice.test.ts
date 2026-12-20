@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ApiClientError } from "../api/client";
 import { readMeteredFormAdvice } from "./meteredFormAdvice";
+import { stayFormReferences } from "./meteredFormAdviceStayReferences";
 import type { FormRequest } from "@/domain/intelligence/aiFormContracts";
 import { rentalAuthorizationImageReferenceLabel, rentalAuthorizationReferenceKey, type UniversalV3ExecutionStatus } from "../api/universalV3Contracts";
 import { planFormPopulation } from "@/features/day-feed/aiFormPopulation";
@@ -122,6 +123,123 @@ describe("metered ordinary form suggestions", () => {
       title: "Kauri Hotel", startDate: "2026-12-03", startTime: "16:00",
     });
     expect(t.startLocalFirst).toHaveBeenCalledOnce();
+  });
+
+  it("shows sourced stay policy and rooms as read-only evidence under the bound candidate", async () => {
+    const { input, t } = fixture("P3");
+    input.materials = [{
+      kind: "TEXT", id: "text", label: "Confirmation",
+      text: [
+        "Stay Tui Test Motel",
+        "Permitted check-in 15:00 to 20:00",
+        "Permitted checkout 10:00",
+        "Rooms 2 family units; seven guests total",
+      ].join("\n"),
+    }];
+    const draft = { title: "Existing lodging", startTime: "18:00" };
+    await readMeteredFormAdvice(context, input, draft, t, current);
+    const [, , manifest] = t.startLocalFirst.mock.calls[0];
+    const candidate = {
+      kind: "P3" as const, subtype: "ACCOMMODATION", candidateId: randomUUID(),
+      fields: {
+        "property.name": "Tui Test Motel",
+        "check_in.time": "15:00",
+        "check_out.time": "10:00",
+      },
+      documentIds: [manifest.files[0].documentId],
+    };
+    t.readLocalFirstExecution.mockResolvedValue({ state: "REVIEW_READY", taskId, candidates: [candidate] });
+    const result = await readMeteredFormAdvice(context, input, draft, t, current, { readOnly: true });
+    expect(result).toMatchObject({
+      state: "REVIEW_READY", advice: { objects: [{
+        fields: { title: "Tui Test Motel" },
+        observations: [
+          { label: "Permitted check-in", value: "15:00 to 20:00", sourceIds: ["text"] },
+          { label: "Permitted checkout", value: "10:00", sourceIds: ["text"] },
+          { label: "Rooms", value: "2 family units; seven guests total", sourceIds: ["text"] },
+        ],
+      }] },
+    });
+    if (result.state !== "REVIEW_READY") throw Error("FIXTURE_SUGGESTIONS_MISSING");
+    const [stay] = result.advice.objects;
+    expect(stay.fields).toEqual({ title: "Tui Test Motel" });
+    expect(planFormPopulation(draft, stay, new Set()).replacement).not.toHaveProperty("startTime");
+    expect(t.uploadLocalFirst).toHaveBeenCalledOnce();
+    t.readLocalFirstExecution.mockResolvedValue({
+      state: "REVIEW_READY", taskId,
+      candidates: [{ ...candidate, fields: { "property.name": "Another Motel" } }],
+    });
+    expect(await readMeteredFormAdvice(context, input, draft, t, current)).toMatchObject({
+      state: "REVIEW_READY", advice: { objects: [{ observations: [] }] },
+    });
+  });
+
+  it("uses validated UTF-8 page boundaries for separate stays on one PDF", () => {
+    const first = "预订\nName Rimu Lodge\nRooms Family unit";
+    const second = "Name Te Kāinga\n最晚退房：10:00\n房型：双床房";
+    const firstEnd = new TextEncoder().encode(first).length;
+    const secondEnd = firstEnd + 1 + new TextEncoder().encode(second).length;
+    const source = {
+      text: first + "\n" + second,
+      pages: [{ pageIndex: 0, start: 0, end: firstEnd }, { pageIndex: 1, start: firstEnd + 1, end: secondEnd }],
+    };
+    expect(stayFormReferences(source, "Te Kāinga", ["Rimu Lodge"])).toEqual([
+      { label: "最晚退房", value: "10:00" },
+      { label: "房型", value: "双床房" },
+    ]);
+    expect(stayFormReferences({ text: source.text }, "Te Kāinga", ["Rimu Lodge"])).toEqual([]);
+    expect(stayFormReferences({ text: source.text }, "Te Kāinga", [])).toEqual([]);
+    expect(stayFormReferences({
+      text: "Tui Test Motel agency letterhead\nRooms: Twin\nPermitted checkout: 10:00",
+    }, "Tui Test Motel", [])).toEqual([]);
+    expect(stayFormReferences({
+      text: "Name Tui Test Motel\nConfirmation ref: 1\nReservation 2\nRooms: Twin\nPermitted checkout: 10:00",
+    }, "Tui Test Motel", [])).toEqual([]);
+    expect(stayFormReferences({
+      text: "Property: Tui Test Motel\nRimu Lodge\nRoom type: Twin\nPermitted checkout: 10:00",
+    }, "Tui Test Motel", ["Rimu Lodge"])).toEqual([]);
+    expect(stayFormReferences({
+      text: "Property: Tui Test Motel\nRimu Lodge\nRoom type: Twin\nPermitted checkout: 10:00",
+    }, "Tui Test Motel", [])).toEqual([]);
+    expect(stayFormReferences({
+      text: "Property: Tui Test Motel\nBooking reference: 1\nProperty check-in window: 15:00–20:00",
+    }, "Tui Test Motel", [])).toEqual([
+      { label: "Property check-in window", value: "15:00–20:00" },
+    ]);
+  });
+
+  it("joins confident image rows without promoting ambiguous or unlabeled values", () => {
+    const cell = (text: string, x: number, y: number, confidence = 1) => ({
+      text, confidence, boundingBox: { x, y: 1 - y, width: 0.25, height: 0.019 },
+    });
+    const observations = [
+      cell("Stay", 0.08, 0.80), cell("Tui Test Motel", 0.36, 0.801),
+      cell("Permitted check-in", 0.08, 0.65), cell("15:00 to 20:00", 0.36, 0.65),
+      cell("Permitted checkout", 0.08, 0.60), cell("09:00", 0.36, 0.599, 0.52),
+      cell("Room type", 0.08, 0.56), cell("Family unit", 0.36, 0.56),
+      cell("Planned arrival: 18:00", 0.08, 0.51),
+    ];
+    expect(stayFormReferences({ text: observations.map(({ text }) => text).join("\n"), observations },
+      "Tui Test Motel", [])).toEqual([
+      { label: "Permitted check-in", value: "15:00 to 20:00" },
+      { label: "Room type", value: "Family unit" },
+    ]);
+    const mixed = [
+      ...observations,
+      cell("Property: Rimu Lodge", 0.08, 0.70, 0.72),
+    ];
+    expect(stayFormReferences({
+      text: mixed.map(({ text }) => text).join("\n"), observations: mixed,
+    }, "Tui Test Motel", [])).toEqual([]);
+    const twoColumns = [...observations,
+      cell("Guest James", 0.10, 0.70), cell("Property: Rimu Lodge", 0.55, 0.70, 0.72),
+    ];
+    expect(stayFormReferences({
+      text: twoColumns.map(({ text }) => text).join("\n"), observations: twoColumns,
+    }, "Tui Test Motel", [])).toEqual([]);
+    expect(stayFormReferences({
+      text: "Stay Tui Test Motel\nPermitted check-in: 15:00\nPermitted check-in: 17:00",
+    }, "Tui Test Motel", [])).toEqual([]);
   });
 
   it.each(["CREATE", "EDIT"] as const)("does not apply permitted P3 clocks to an original %s draft", async (mode) => {
