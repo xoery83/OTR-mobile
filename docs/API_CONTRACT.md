@@ -2082,6 +2082,17 @@ recipient-target references and actual expiry/state. It does not return claim
 tokens or recipient contact data. Existing Claim cancellation and linked member
 access operation contracts continue to apply.
 
+For offline manual itinerary defaults, an authenticated People read may request
+the actor role with `X-OTR-Trip-Actor-Role: 1`. The negotiated response adds
+`actorRole` to the existing roster shape. The field identifies the actor's
+Account, Trip, current linked Person (nullable for an Account-based Owner),
+role, Core epoch and access revision from the same authorized read snapshot.
+The normal response shape is preserved for existing readers. Native uses a
+retained observation only while it matches its current accepted actor binding,
+epoch and access revision. Ledger's group member label alone cannot distinguish
+delegated Organizer from Traveler. This is a read-only observation for creation
+defaults and carries no command permission.
+
 Native Ledger recognizes a removed Person from either its retained Ledger
 roster or the same Account and Trip's accepted inactive Core binding. An older
 Ledger member label remains available for history. New Expenses and additions

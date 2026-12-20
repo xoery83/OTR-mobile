@@ -246,7 +246,7 @@ export function createManualTransportRepository(
         )
           throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");
         const createDefaults = itemId ? null :
-          await readManualCreateDefaultsWithinTransaction(database, snapshot.actor);
+          await readManualCreateDefaultsWithinTransaction(database, snapshot);
         const fields: ManualTransportFields = itemId
           ? fieldsFor(snapshot, itemId)
           : {
@@ -353,7 +353,7 @@ export function createManualTransportRepository(
         if (row && row.semantic_revision !== state.revision)
           throw new Error("MANUAL_TRANSPORT_CONFLICT");
         const createDefaults = draft.mode === "CREATE"
-          ? await readManualCreateDefaultsWithinTransaction(database, snapshot.actor)
+          ? await readManualCreateDefaultsWithinTransaction(database, snapshot)
           : null;
         if (createDefaults && createDefaults.acl.visibility !== state.createVisibility)
           throw new Error("MANUAL_TRANSPORT_SCOPE_CHANGED");

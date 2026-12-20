@@ -3,7 +3,13 @@ import { coreMemberAccessInputSchema, memberAccessCommandPersonHeader } from "..
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type { ImportHash } from "../../src/domain/trip/flightImportReview";
-import { personCloudCreateVersionHeader, rosterSnapshotSchema } from "../../src/domain/trip/tripPersonCloudCreate";
+import {
+  personCloudCreateVersionHeader,
+  rosterSnapshotSchema,
+  tripActorRoleHeader,
+  tripActorRoleRosterSchema,
+  tripActorRoleSchema,
+} from "../../src/domain/trip/tripPersonCloudCreate";
 import type { CorePgLease } from "./tripCoreV2PgStorage";
 
 import { tripMemberProfileDisplayNamesResponse } from "../../src/domain/trip/tripMemberProfileDisplayNames";
@@ -126,7 +132,9 @@ export async function tripPeopleBoundary(
   request: Request,
   actor: string,
   canRead: (actor: string, trip: string) => Promise<boolean>,
-  read?: { people?(actor: string, trip: string, memberAccessPersonId?: string): Promise<unknown> },
+  read?: {
+    people?(actor: string, trip: string, memberAccessPersonId?: string, includeActorRole?: true): Promise<unknown>;
+  },
   existingPersonV2?: true,
   memberAccessEnabled?: true,
   additivePersonAvailable?: () => Promise<boolean>,
@@ -137,7 +145,7 @@ export async function tripPeopleBoundary(
       headers: {
         "Content-Type": "application/json",
         "Cache-Control": "private, no-store",
-        Vary: "Authorization",
+      Vary: `Authorization, ${tripActorRoleHeader}`,
       },
     });
   const fail = (status: number, code: string) =>
@@ -145,6 +153,7 @@ export async function tripPeopleBoundary(
   const url = new URL(request.url),
     match = /^\/v2\/trips\/([^/]+)\/people$/.exec(url.pathname);
   const personInput = request.headers.get(memberAccessCommandPersonHeader);
+  const includeActorRole = request.headers.get(tripActorRoleHeader) === "1";
   if (request.method !== "GET") return fail(405, "METHOD_NOT_ALLOWED");
   if (
     !match ||
@@ -158,10 +167,18 @@ export async function tripPeopleBoundary(
     if (!(await canRead(actor, match[1]))) return fail(403, "FORBIDDEN");
     if (!read?.people) return fail(503, "CAPABILITY_UNAVAILABLE");
     if (personInput && !memberAccessEnabled) return fail(503, "CAPABILITY_UNAVAILABLE");
-    const raw = await (personInput ? read.people(actor, match[1], personInput) : read.people(actor, match[1]));
+    const raw = await (includeActorRole
+      ? read.people(actor, match[1], personInput ?? undefined, true)
+      : personInput ? read.people(actor, match[1], personInput) : read.people(actor, match[1]));
+    const rosterSchema = includeActorRole ? tripActorRoleRosterSchema : rosterSnapshotSchema;
     const result = personInput
-      ? rosterSnapshotSchema.safeExtend({ memberAccess: coreMemberAccessInputSchema.nullable() }).parse(raw)
-      : rosterSnapshotSchema.parse(raw);
+      ? rosterSchema.safeExtend({ memberAccess: coreMemberAccessInputSchema.nullable() }).parse(raw)
+      : rosterSchema.parse(raw);
+    if (includeActorRole) {
+      const role = tripActorRoleSchema.parse((result as { actorRole?: unknown }).actorRole);
+      if (role.actorAccountId !== actor || role.tripId !== match[1])
+        return fail(503, "RESULT_MISMATCH");
+    }
     if (personInput) {
       const input = coreMemberAccessInputSchema.nullable().parse(
         (result as { memberAccess?: unknown }).memberAccess,

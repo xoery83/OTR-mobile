@@ -44,6 +44,11 @@ on:
       - "src/data/repositories/manualPlanRepository*"
       - "src/data/repositories/manualActivityRepository*"
       - "src/data/repositories/manualTransportRepository*"
+      - "src/data/repositories/tripActorRoleRepository*"
+      - "src/data/auth/guestSqliteSchema.ts"
+      - "src/domain/trip/tripPersonCloudCreate.ts"
+      - "backend/src/tripPeopleRead*"
+      - "backend/src/tripCoreV2PgRead*"
       - "backend/src/tripCreatePgStorage.ts"
       - "backend/src/tripCreatePgStorage.test.ts"
       - "backend/src/serverCapture.ts"
@@ -542,7 +547,10 @@ jobs:
             'src/data/repositories/tripLocalManualReadRepository*' \
             'src/data/repositories/manualPlanRepository*' \
             'src/data/repositories/manualActivityRepository*' \
-            'src/data/repositories/manualTransportRepository*'; then
+            'src/data/repositories/manualTransportRepository*' \
+            'src/data/repositories/tripActorRoleRepository*' \
+            'src/domain/trip/tripPersonCloudCreate.ts' \
+            'backend/src/tripPeopleRead*' 'backend/src/tripCoreV2PgRead*'; then
             exit 0
           fi
           npm test -- src/data/repositories/manualPlanRepository.test.ts \
@@ -550,6 +558,10 @@ jobs:
             src/data/repositories/manualTransportRepository.test.ts \
             src/data/repositories/manualStayRepository.test.ts \
             src/data/repositories/tripLocalManualReadRepository.test.ts \
+            src/data/repositories/tripActorRoleRepository.test.ts \
+            src/data/db/database.test.ts \
+            src/data/auth/guestLocalWorkspace.test.ts \
+            backend/src/tripPeopleRead.test.ts backend/src/tripCoreV2PgRead.test.ts \
             src/features/day-feed/PlanParticipantsField.test.ts \
             src/data/sync/tripNormalCoordinator.acceptedP6.test.ts
       - name: Guest itinerary rows, details and account scope

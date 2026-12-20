@@ -151,3 +151,17 @@ export const rosterSnapshotSchema = z
 export const personCloudCreateAdditiveRosterSchema = rosterSnapshotSchema.safeExtend({
   additivePersonV3: z.literal(true).optional(),
 });
+
+export const tripActorRoleHeader = "X-OTR-Trip-Actor-Role";
+export const tripActorRoleSchema = z.strictObject({
+  actorAccountId: coreUuid,
+  tripId: coreUuid,
+  personId: coreUuid.nullable(),
+  epoch: coreUuid,
+  accessRevision: z.number().int().positive().safe(),
+  role: z.enum(["OWNER", "ORGANIZER", "MEMBER"]),
+});
+export const tripActorRoleRosterSchema = rosterSnapshotSchema.safeExtend({
+  actorRole: tripActorRoleSchema,
+});
+export type TripActorRole = z.infer<typeof tripActorRoleSchema>;

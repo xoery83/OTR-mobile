@@ -247,6 +247,11 @@ export async function revokeTripAccessWithinTransaction(
     ctx.tripId,
   );
   await database.runAsync(
+    "DELETE FROM trip_core_actor_role_observations WHERE account_id=? AND trip_id=?",
+    ctx.accountId,
+    ctx.tripId,
+  );
+  await database.runAsync(
     "DELETE FROM trip_invitation_review_summary WHERE account_id=? AND trip_id=?",
     ctx.accountId,
     ctx.tripId,

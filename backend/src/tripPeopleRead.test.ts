@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import { tripActorRoleHeader } from "../../src/domain/trip/tripPersonCloudCreate";
 import { projectTripRoster, tripMemberProfileDisplayNamesBoundary, tripPeopleBoundary } from "./tripPeopleRead";
 const actor = randomUUID(),
   trip = randomUUID(),
@@ -102,6 +103,30 @@ it("announces Person v2 only to opted-in readers with the write port installed",
   expect(await (await get(false, true)).json()).toEqual(snapshot);
   expect(await (await get(true)).json()).toEqual(snapshot);
   expect(await (await get(true, true)).json()).toEqual({ ...snapshot, existingPersonV2: true });
+});
+
+it("returns an exact self-role only to authorized role-aware People readers", async () => {
+  const roster = await projectTripRoster([{ ...row, role: "group_member" }], actor, trip, hash);
+  const actorRole = {
+    actorAccountId: actor, tripId: trip, personId: person, role: "ORGANIZER",
+    epoch: randomUUID(), accessRevision: 4,
+  };
+  const people = vi.fn(async (_actor, _trip, _personId, includeActorRole) =>
+    includeActorRole ? { ...roster, actorRole } : roster);
+  const read = (optIn: boolean, allowed = true) => tripPeopleBoundary(
+    new Request(`https://fixture.invalid/v2/trips/${trip}/people`, {
+      headers: optIn ? { [tripActorRoleHeader]: "1" } : {},
+    }), actor, async () => allowed, { people },
+  );
+  expect((await read(true, false)).status).toBe(403);
+  expect(people).not.toHaveBeenCalled();
+  expect(await (await read(false)).json()).toEqual(roster);
+  expect(await (await read(true)).json()).toEqual({ ...roster, actorRole });
+  expect(people).toHaveBeenLastCalledWith(actor, trip, undefined, true);
+  people.mockResolvedValueOnce({
+    ...roster, actorRole: { ...actorRole, actorAccountId: randomUUID() },
+  });
+  expect((await read(true)).status).toBe(503);
 });
 
 it("negotiates one member command input only on the existing scoped People route", async () => {

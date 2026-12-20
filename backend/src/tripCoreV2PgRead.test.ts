@@ -226,10 +226,11 @@ it("reads the complete roster and bound member command input without projecting 
   };
   let scopeChecks = 0;
   let denyFinalScope = false;
+  let scopedActor = f.actor;
   const query = vi.fn<CorePgLease["query"]>(async (sql) => {
     if (sql.includes("trip_sustained_core_read_scope_allowed")) {
       scopeChecks += 1;
-      return { rows: [{ ...f.identity, allowed: !denyFinalScope || scopeChecks !== 2, actor: f.actor }] };
+      return { rows: [{ ...f.identity, allowed: !denyFinalScope || scopeChecks !== 2, actor: scopedActor }] };
     }
     if (sql.includes("trip_core_read_roster"))
       return { rows: [{ result: [{
@@ -252,6 +253,16 @@ it("reads the complete roster and bound member command input without projecting 
     actorAccountId: accountId, tripId, complete: true, memberMappingsComplete: true,
     people: [{ personId, ledgerMemberId: personId, role: "ORGANIZER" }],
   });
+  expect(normal).not.toHaveProperty("actorRole");
+  scopedActor = Object.assign({}, f.actor, { canManageShared: false, delegatedOrganizer: true });
+  expect(await reader.people(accountId, tripId, undefined, true)).toEqual({
+    ...normal,
+    actorRole: {
+      actorAccountId: accountId, tripId, personId: f.actor.personId,
+      role: "ORGANIZER", epoch: f.state.epoch, accessRevision: f.state.access_revision,
+    },
+  });
+  scopedActor = f.actor;
   expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toContain("trip_core_member_access");
   expect(await reader.people(accountId, tripId, personId)).toEqual({ ...normal, memberAccess });
   expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toMatch(

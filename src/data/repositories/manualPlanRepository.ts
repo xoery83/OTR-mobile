@@ -516,7 +516,7 @@ export function createManualItemRepository(
         )
           throw new Error("MANUAL_PLAN_UNAVAILABLE");
         const createDefaults = row ? null :
-          await readManualCreateDefaultsWithinTransaction(database, snapshot.actor);
+          await readManualCreateDefaultsWithinTransaction(database, snapshot);
         const fields: ManualItemFields = row
           ? fieldsFor(row, snapshot, family, family === "P3")
           : {
@@ -848,7 +848,7 @@ export function createManualItemRepository(
             ? editable(snapshot, draft.itemId, state.context.accountId, family)
             : null;
         const createDefaults = draft.mode === "CREATE"
-          ? await readManualCreateDefaultsWithinTransaction(database, snapshot.actor)
+          ? await readManualCreateDefaultsWithinTransaction(database, snapshot)
           : null;
         if (createDefaults && createDefaults.acl.visibility !== state.createVisibility)
           throw new Error("MANUAL_PLAN_SCOPE_CHANGED");

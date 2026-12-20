@@ -8,6 +8,7 @@ import { tripCreateWireRequestSchema as tripCreateRequestSchema } from "@/domain
 import { coreDefaults, coreUuid } from "@/domain/trip/tripCoreV2";
 import type { CoreActor } from "@/domain/trip/tripCoreV2Mutation";
 import { createLedgerReportingRepository } from "./ledgerReportingRepository";
+import { readTripActorRole } from "./tripActorRoleRepository";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { readLocalTripPersonRosterWithinTransaction } from "./localTripPersonRepository";
@@ -23,6 +24,7 @@ import {
 import type {
   CoreDatabase,
   CoreAcceptedSnapshot,
+  CoreAcceptedCertificate,
   createTripCoreV2Repository,
 } from "./tripCoreV2Repository";
 
@@ -38,17 +40,18 @@ export type ManualParticipantOption = {
 
 export async function readManualCreateDefaultsWithinTransaction(
   database: CoreDatabase,
-  actor: CoreActor,
+  { actor, cert }: { actor: CoreActor; cert: CoreAcceptedCertificate | null },
 ) {
-  // Local creator authority is already proved. On an accepted Trip use only
-  // the current Account's role for the Person in the accepted Core snapshot.
-  const connected = actor.canManageShared || !actor.personId
+  const role = cert ? await readTripActorRole(database, actor, cert) : null;
+  // The Ledger Owner role is distinct from group_member. Delegation is
+  // recognized only by the access-revision-bound Core observation.
+  const connected = role || actor.canManageShared || !actor.personId
     ? null
     : await createLedgerReportingRepository(database, async () => actor.accountId)
       .getActorContext(actor.tripId);
-  const shared = actor.canManageShared ||
+  const shared = actor.canManageShared || role === "OWNER" || role === "ORGANIZER" ||
     (!!connected && connected.memberId === actor.personId &&
-      (connected.role === "owner" || connected.role === "organizer"));
+      connected.role === "owner");
   const { participation, acl } = coreDefaults(shared ? "organizer" : "member");
   return {
     participation: {

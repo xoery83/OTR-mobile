@@ -2321,6 +2321,7 @@ const guestSchemaNames = {
   88: "core_document_item_dependency",
   91: "account_private_profile_operation",
   92: "ledger_household_share_authority",
+  93: "trip_actor_role_observations",
 } as const;
 
 async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames = 80) {
@@ -2334,7 +2335,7 @@ async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames =
   cleanups.push(() => { migrations.splice(0, migrations.length, ...previous); });
 }
 
-it.each([76, 80, 83, 85, 86, 87, 88, 91, 92] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
+it.each([76, 80, 83, 85, 86, 87, 88, 91, 92, 93] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
   if (version === 76) await useRegisteredSchema76();
   else await useRegisteredGuestSchema(version);
   const { createAuthRepository } = await import("./authSessionRepository");
@@ -3196,7 +3197,7 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
   advanceAccountGeneration();
   noteInspectedGuestPublications(f.guestId, []);
   expect(hasGuestPublicationHold(f.guestId)).toBe(false);
-  await useRegisteredGuestSchema(92);
+  await useRegisteredGuestSchema(93);
 
   const recovery = openRecovery({ ...old.scope, generation: getAccountGeneration() });
   const reopened = await recovery.read(target.adoptionId, target.targetAccountId);
@@ -3213,7 +3214,7 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
   } else {
     const current = await f.newOpener()();
     expect(await current.trips.getTrip(trip.tripId)).toMatchObject({ id: trip.tripId, serverId: null });
-    expect(f.opened[0].sql.prepare("SELECT MAX(id) AS version FROM schema_migrations").get()).toEqual({ version: 92 });
+    expect(f.opened[0].sql.prepare("SELECT MAX(id) AS version FROM schema_migrations").get()).toEqual({ version: 93 });
     expect(queuedOperations()).toEqual(before);
     const freeze = await current.freezeForInventory();
     try {

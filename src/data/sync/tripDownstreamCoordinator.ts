@@ -618,7 +618,15 @@ async function nativeCoordinator() {
           timeoutMs: 20_000,
         }),
       );
-      return result === "ACCESS_REVOKED" ? { changed: true, accessRevoked: true } : result;
+      if (result === "ACCESS_REVOKED") return { changed: true, accessRevoked: true };
+      const roleChanged = await (async () => {
+        const [{ readInitializedDatabase }, { refreshTripActorRole }] = await Promise.all([
+          import("../db/database"),
+          import("../repositories/tripActorRoleRepository"),
+        ]);
+        return refreshTripActorRole(await readInitializedDatabase(), core, context, requireAdoptedUserId);
+      })().catch(() => false);
+      return result || roleChanged;
     },
     observeDiscovery(observation) {
       if (observation.scope.generation !== getAccountGeneration()) return;
