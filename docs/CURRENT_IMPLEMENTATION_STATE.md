@@ -1,3 +1,17 @@
+## Universal Import lodging clocks — Nelson N26-D019
+
+Import preview and new admission use the same P3 clock projection. A public
+candidate clock requires an explicit planned or actual label in verified text
+that also identifies the same lodging and boundary date. Bare clocks in retained results and supplier availability
+hours stay outside the itinerary schedule. PDF text uses the existing verified
+extraction. Images without verified text remain available as original material.
+
+Existing Task publications, queued operations, original receipts and accepted
+itinerary rows keep their current recovery paths. Worker publication of new
+clock evidence requires the corresponding Shared DEV release. The original
+Nelson synthetic stay has been corrected separately and independently read back.
+New signed Native and released Worker acceptance track the two affected boundaries.
+
 ## TestFlight reviewer login · 2026-12-13 NZDT
 
 - Shared DEV accepts Supabase native email/password for the dedicated synthetic reviewer. The existing verified Account and sample Trip remain in the same ACL. Remote checks covered the standard authenticated role, same Account, same Trip list and an invalid password rejection. Both verification sessions were closed.

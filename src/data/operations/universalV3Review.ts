@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stayTimelineClockOnLine, type StayTimelineClock } from "../../domain/intelligence/stayTimelineClock";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
 import {
   coreDefaults,
@@ -23,7 +24,13 @@ import {
 } from "../../domain/trip/universalImportIdentity";
 import { getAccountGeneration } from "../auth/accountGeneration";
 import { assertAccountRequestContext, captureAccountRequestContext } from "../auth/accountRequestContext";
-import { matchesRetainedUniversalV3Task, retainableUniversalV3Task, universalV3Candidate } from "../api/universalV3Contracts";
+import {
+  matchesRetainedUniversalV3Task,
+  retainableUniversalV3Task,
+  stayTimelineClockFields,
+  stayTimelineClockReference,
+  universalV3Candidate,
+} from "../api/universalV3Contracts";
 import { type CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 
 type Candidate = z.infer<typeof universalV3Candidate>;
@@ -49,6 +56,25 @@ const date = (value?: string) => {
   const parsed = z.iso.date().safeParse(value);
   return parsed.success ? parsed.data : undefined;
 };
+function reviewedStayClock(candidate: Candidate, field: StayTimelineClock) {
+  const keys = stayTimelineClockFields[field];
+  const clock = text(candidate, keys.clock);
+  const raw = candidate.fields[keys.reference];
+  if (!clock || typeof raw !== "string") return;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  const reference = stayTimelineClockReference.safeParse(value);
+  if (
+    reference.success &&
+    candidate.documentIds.includes(reference.data.documentId) &&
+    stayTimelineClockOnLine(field, reference.data.quote) === clock
+  ) return clock;
+}
+
 export function universalV3ReviewFields(candidate: Candidate) {
   const flightNumber = candidate.kind === "P2"
     ? text(candidate, "flight_number", "marketing_flight", "operating_flight")
@@ -86,7 +112,7 @@ export function universalV3ReviewFields(candidate: Candidate) {
   );
   const startTime =
     candidate.kind === "P3"
-      ? text(candidate, "check_in.time")
+      ? reviewedStayClock(candidate, "startTime")
       : candidate.kind === "P4"
         ? text(candidate, "pickup.time")
         : candidate.kind === "P2" || candidate.kind === "P5"
@@ -94,7 +120,7 @@ export function universalV3ReviewFields(candidate: Candidate) {
           : text(candidate, "schedule.start.local_time", "activity.time");
   const endTime =
     candidate.kind === "P3"
-      ? text(candidate, "check_out.time")
+      ? reviewedStayClock(candidate, "endTime")
       : candidate.kind === "P4"
         ? text(candidate, "return.time")
         : text(candidate, "schedule.end.local_time", "destination.local_time");

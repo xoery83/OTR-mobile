@@ -9,6 +9,7 @@ import {
   type FormRequest,
 } from "@/domain/intelligence/aiFormContracts";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
+import { explicitStayTimelineClock, type StayTimelineClock } from "@/domain/intelligence/stayTimelineClock";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
 import { ApiClientError } from "../api/client";
@@ -66,22 +67,13 @@ const fields = {
 type V3Transport = Pick<ReturnType<typeof createUniversalImportTransport>,
   "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
 
-const stayTimelineLabels = {
-  startTime: /^(?:planned|actual) (?:arrival|check[ -]?in):[ \t]*((?:[01]\d|2[0-3]):[0-5]\d)$/i,
-  endTime: /^(?:planned|actual) (?:departure|check[ -]?out):[ \t]*((?:[01]\d|2[0-3]):[0-5]\d)$/i,
-};
-
 function supportsStayTimelineClock(
   source: FormRequest["materials"][number] | undefined,
-  field: keyof typeof stayTimelineLabels,
+  field: StayTimelineClock,
   clock: unknown,
 ) {
-  if (source?.kind !== "TEXT" || typeof clock !== "string") return false;
-  const exactClocks = new Set(source.text.split(/\r\n?|\n/).flatMap((line) => {
-    const match = stayTimelineLabels[field].exec(line.trim());
-    return match ? [match[1]] : [];
-  }));
-  return exactClocks.size === 1 && exactClocks.has(clock);
+  return source?.kind === "TEXT" && typeof clock === "string" &&
+    explicitStayTimelineClock(field, source.text) === clock;
 }
 
 export async function readMeteredFormAdvice(
