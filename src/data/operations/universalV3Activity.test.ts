@@ -326,7 +326,11 @@ it("Activity keeps UNKNOWN and development confirmation out of failure or semant
     expect(projectImportActivityRow(batchRow, { state, saved: 0 }).status).toBe(
       "WAITING",
     );
-  expect(projectImportActivityRow(batchRow).phase).toBe("uncertain");
+  expect(projectImportActivityRow(batchRow)).toMatchObject({
+    phase: "local", status: "WAITING", resultCount: undefined,
+  });
+  expect(projectImportActivityRow(batchRow, { state: "uncertain", saved: 0 }).phase)
+    .toBe("uncertain");
   expect(
     projectImportActivityRow(batchRow, { state: "attention", saved: 0 }).status,
   ).toBe("REVIEW");
