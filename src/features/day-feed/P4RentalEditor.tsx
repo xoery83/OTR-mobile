@@ -151,6 +151,7 @@ export function P4RentalEditor({
   embedded = false,
   registerDismissHandler,
   draftSlot,
+  draftVisible,
   draftFooter,
   itemId,
   initialDate,
@@ -166,6 +167,7 @@ export function P4RentalEditor({
   embedded?: boolean;
   localOnly?: boolean;
   draftSlot?: ManualDraftSlot;
+  draftVisible?: boolean;
   draftFooter?: ReactNode;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
@@ -594,6 +596,7 @@ export function P4RentalEditor({
                       key={JSON.stringify([tripId, generation, aiBinding])}
                       tripId={tripId}
                       family="P4"
+                      presenting={draftVisible}
                       binding={aiBinding}
                       disabled={saving || frozen || status !== "READY"}
                       fields={() => fieldsRef.current}

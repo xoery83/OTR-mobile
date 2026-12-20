@@ -149,7 +149,11 @@ function AiFormDraftAction<T extends object>({
   const structured = dedicatedFlightImport || bookingSheet;
   const isVisible = presenting && (!bookingSheet || expanded);
   const visible = useRef(isVisible);
-  useLayoutEffect(() => { visible.current = isVisible; }, [isVisible]);
+  const draftVisible = useRef(presenting);
+  useLayoutEffect(() => {
+    visible.current = isVisible;
+    draftVisible.current = presenting;
+  }, [isVisible, presenting]);
   const [booking] = useState<BookingImportEntry>(() => ({
     view: createBookingImportView(),
     title: importTitle,
@@ -174,6 +178,7 @@ function AiFormDraftAction<T extends object>({
   const [choice, setChoice] = useState<number>();
   const [used, setUsed] = useState(false);
   const [undo, setUndo] = useState<{ expected: T; previous: Partial<T> }>();
+  const [rentalReference, setRentalReference] = useState<FormSuggestion>();
   const [references, setReferences] = useState<string[]>([]);
   const [pending, setPending] = useState<{
     fields: T;
@@ -219,6 +224,7 @@ function AiFormDraftAction<T extends object>({
           ],
     });
     const suggestion = suggest(selected);
+    if (bookingSheet && family === "P4") setRentalReference(suggestion);
     const plan = planFormPopulation(snapshot, suggestion.object, touched(), {
       automatic: !!flight,
       untouchedTransportDefault:
@@ -376,14 +382,15 @@ function AiFormDraftAction<T extends object>({
       if (current()) setActivity(undefined);
     }
   };
-  const preview = async () => {
-    if (!original || working || !current()) return;
+  const preview = async (material: ManualFormOriginal, isVisible: () => boolean) => {
+    if (working || !current() || !isVisible()) return;
+    setFailure(undefined);
     setActivity("PREVIEW");
     try {
       const { previewAiFormOriginal } = await import("@/native/aiFormMaterial");
-      await previewAiFormOriginal(original, () => current() && intakeIsOpen());
+      await previewAiFormOriginal(material, () => current() && isVisible());
     } catch {
-      if (current()) setFailure(404);
+      if (current() && isVisible()) setFailure(404);
     } finally {
       if (current()) setActivity(undefined);
     }
@@ -464,7 +471,7 @@ function AiFormDraftAction<T extends object>({
           {original && (
             <>
               {structured ? (
-                <UiFormRow variant="action" compact label={original.title} value={t("manualFlight.previewMaterial")} onPress={() => void preview()} disabled={working} />
+                <UiFormRow variant="action" compact label={original.title} value={t("manualFlight.previewMaterial")} onPress={() => void preview(original, intakeIsOpen)} disabled={working} />
               ) : <UiText>{original.title}</UiText>}
               <UiButton
                 variant="text"
@@ -662,6 +669,25 @@ function AiFormDraftAction<T extends object>({
         }}
       />
       {undoAction}
+      {!expanded && presenting && rentalReference && (
+        <>
+          <AiDraftReferences suggestion={rentalReference} rentalCreate={binding.mode === "CREATE"} />
+          {rentalReference.originals.filter(({ mediaType }) => mediaType !== "text/plain").map((material) => (
+            <UiFormRow
+              key={material.title}
+              variant="action"
+              compact
+              label={material.title}
+              value={t("manualFlight.previewMaterial")}
+              disabled={disabled || working}
+              onPress={() => void preview(material, () => draftVisible.current && !intakeIsOpen())}
+            />
+          ))}
+          {failure === 404 && (
+            <UiText accessibilityRole="alert">{t("manualFlight.previewUnavailable")}</UiText>
+          )}
+        </>
+      )}
       {!expanded && failure === 409 && !advice && (
         <UiText accessibilityRole="alert">{t("aiForm.stale")}</UiText>
       )}
