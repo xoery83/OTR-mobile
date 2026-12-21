@@ -47,7 +47,7 @@ export type AnalysisDrilldown = (
     payerMemberId?: string;
     analysisState?: "INCLUDED" | "INCOMPLETE";
   },
-  origin: string,
+  origin?: string,
 ) => void;
 const chartColors = (colors: UiColors) => [
   colors.chart1,
@@ -819,9 +819,7 @@ export function AnalysisPeople({
                         : { payerMemberId: person.key }),
                       ...(category ? { categories: [category] } : {}),
                     },
-                    traveller
-                      ? t("analysis.personSpending", { name: person.label })
-                      : t("analysis.paidBy", { name: person.label }),
+                    traveller ? undefined : t("analysis.paidBy", { name: person.label }),
                   );
               }}
               style={styles.categoryRow}
@@ -875,19 +873,7 @@ export function AnalysisPeople({
                 ))}
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() =>
-                    drilldown(
-                      {
-                        ...(traveller
-                          ? { selectedMemberId: person.key }
-                          : { payerMemberId: person.key }),
-                        ...(category ? { categories: [category] } : {}),
-                      },
-                      traveller
-                        ? t("analysis.personSpending", { name: person.label })
-                        : t("analysis.paidBy", { name: person.label }),
-                    )
-                  }
+                  onPress={() => drilldown({ selectedMemberId: person.key })}
                   style={styles.linkRow}
                 >
                   <Text style={styles.link}>

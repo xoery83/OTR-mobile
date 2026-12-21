@@ -851,13 +851,22 @@ describe("Analysis UI transitions and request guardrails", () => {
     element = draw();
     expect(texts(element)).toMatch(/View\s+Alex/);
     expect(drilldown).not.toHaveBeenCalled();
+    const viewTravellerExpenses = nodes(element).find(
+      (node) =>
+        node.props.accessibilityRole === "button" &&
+        !node.props.accessibilityLabel &&
+        /View\s+Alex/.test(texts(node)),
+    );
+    expect(viewTravellerExpenses).toBeDefined();
+    press(viewTravellerExpenses!);
+    expect(drilldown).toHaveBeenCalledExactlyOnceWith({ selectedMemberId: "a" });
     props.category = "food";
     element = draw();
     expect(texts(element)).not.toMatch(/View\s+Alex/);
     press(person());
     expect(drilldown).toHaveBeenLastCalledWith(
       { selectedMemberId: "a", categories: ["food"] },
-      "Alex's spending",
+      undefined,
     );
     props.traveller = false;
     element = draw();

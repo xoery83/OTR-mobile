@@ -250,7 +250,7 @@ export function LedgerAnalysisScreen() {
         ...view?.range,
         ...rest,
         ...(categories ? { categories: JSON.stringify(categories) } : {}),
-        origin,
+        ...(origin ? { origin } : {}),
       },
     });
   };
