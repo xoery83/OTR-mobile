@@ -1,7 +1,20 @@
 import type { LedgerExpenseDatabase } from "./ledgerExpenseRepository";
 
+type ExpenseActor = { role: string | null; memberId: string | null };
+
 export function canEditLedgerExpense(role: string | null | undefined, locked: boolean) {
   return !locked && (role === "owner" || role === "group_member");
+}
+
+export function canManageLedgerExpense(
+  actor: ExpenseActor | null,
+  creatorMemberId: string | null,
+  locked: boolean,
+) {
+  return !locked && (
+    actor?.role === "owner" ||
+    (actor?.role === "group_member" && actor.memberId !== null && actor.memberId === creatorMemberId)
+  );
 }
 
 export async function hasRevokedLedgerTrip(
@@ -20,16 +33,17 @@ export async function assertLedgerExpenseEditable(
   journeyId: string,
   expenseId: string,
   serverId: string | null,
+  creatorMemberId: string | null,
 ) {
-  const actor = await database.getFirstAsync<{ role: string | null }>(
-    `SELECT role FROM ledger_actor_context actor
+  const actor = await database.getFirstAsync<ExpenseActor>(
+    `SELECT role, member_id AS memberId FROM ledger_actor_context actor
      WHERE actor.user_id = ? AND actor.journey_id = ?
        AND NOT EXISTS (SELECT 1 FROM trip_core_scopes scope
          WHERE scope.account_id = actor.user_id AND scope.trip_id = actor.journey_id AND scope.revoked = 1)`,
     userId,
     journeyId,
   );
-  if (!canEditLedgerExpense(actor?.role, false))
+  if (!canManageLedgerExpense(actor, creatorMemberId, false))
     throw new Error("Expense write access is required.");
   const frozen = await database.getFirstAsync<{ found: number }>(
     `SELECT 1 AS found FROM ledger_settlement_inputs input

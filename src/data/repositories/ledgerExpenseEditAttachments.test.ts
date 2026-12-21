@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { migrations } from "@/data/db/migrations";
 import { createLedgerReceiptRepository } from "./ledgerReceiptRepository";
-import { canEditLedgerExpense } from "./ledgerExpenseEditAccess";
+import { canEditLedgerExpense, canManageLedgerExpense } from "./ledgerExpenseEditAccess";
 import {
   createLedgerExpenseRepository,
   type LedgerExpenseCommand,
@@ -298,6 +298,51 @@ describe("Expense Edit attachment transaction", () => {
     );
     expect((await expenses.getExpense(expense.id))?.title).toBe("original");
   });
+
+  it("gates ordinary members by the existing expense creator for direct editing", async () => {
+    const { sqlite, expenses, expense } = await fixture();
+    const otherMemberId = "30000000-0000-4000-8000-000000000002";
+    sqlite.prepare(
+      "UPDATE ledger_actor_context SET role='group_member', member_id=? WHERE user_id=?",
+    ).run(otherMemberId, userId);
+    expect(canManageLedgerExpense({ role: "group_member", memberId: otherMemberId }, memberId, false))
+      .toBe(false);
+    expect(canManageLedgerExpense({ role: "group_member", memberId }, null, false)).toBe(false);
+    expect(canManageLedgerExpense({ role: "owner", memberId: otherMemberId }, memberId, false))
+      .toBe(true);
+    const outbound = sqlite.prepare("SELECT id, payload_json FROM sync_operations ORDER BY id");
+    const before = outbound.all();
+    await expect(
+      expenses.updateExpense(expense.id, command("not permitted"), "edit"),
+    ).rejects.toThrow("write access");
+    await expect(expenses.tombstoneExpense(expense.id, "delete")).rejects.toThrow("write access");
+    expect(outbound.all()).toEqual(before);
+    expect(await expenses.getExpense(expense.id)).toMatchObject({
+      title: "original", status: "ACCEPTED", revision: expense.revision,
+    });
+    sqlite.prepare(
+      "UPDATE ledger_actor_context SET member_id=? WHERE user_id=?",
+    ).run(memberId, userId);
+    await expect(expenses.updateExpense(expense.id, command("own update"), "edit"))
+      .resolves.toMatchObject({ title: "own update" });
+  });
+
+  it.each([null, "30000000-0000-4000-8000-000000000002"])(
+    "keeps the existing creator %s during an authorized Owner edit",
+    async (creatorMemberId) => {
+      const { sqlite, api } = database();
+      const expenses = createLedgerExpenseRepository(api, async () => userId);
+      const original = await expenses.createExpense({ ...command("original"), creatorMemberId });
+      await expect(expenses.updateExpense(original.id, command("owner correction"), "reviewed"))
+        .resolves.toMatchObject({ title: "owner correction", creatorMemberId });
+      expect(await expenses.getExpense(original.id)).toMatchObject({ creatorMemberId });
+      const queued = sqlite.prepare(
+        "SELECT payload_json FROM sync_operations WHERE entity_id=? AND operation_type='LEDGER_CREATE_EXPENSE'",
+      ).all(original.id);
+      expect(queued).toHaveLength(1);
+      expect(JSON.parse(String(queued[0].payload_json)).expense).not.toHaveProperty("creatorMemberId");
+    },
+  );
 
   it("fences new Expense and receipt mutations from the exact revoked Trip and retains the prior intent", async () => {
     const { sqlite, expenses, expense, receipts } = await fixture();
