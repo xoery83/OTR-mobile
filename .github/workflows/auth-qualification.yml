@@ -58,6 +58,8 @@ on:
       - "src/data/repositories/manualPlanRepository*"
       - "src/domain/auth/guestP1Draft.ts"
       - "src/features/day-feed/P1PlanEditor*"
+      - "src/features/day-feed/PlanParticipantsField*"
+      - "src/features/day-feed/participantPickerHandoff.ts"
       - "src/features/place-search/PlaceSearchSheet*"
       - "src/data/repositories/manualActivityRepository*"
       - "src/data/repositories/manualTransportRepository*"
@@ -626,7 +628,8 @@ jobs:
             'src/data/repositories/tripLocalManualReadRepository*' \
             'src/data/repositories/manualPlanRepository*' \
             src/domain/auth/guestP1Draft.ts \
-            'src/features/day-feed/P1PlanEditor*' 'src/features/place-search/PlaceSearchSheet*' \
+            'src/features/day-feed/P1PlanEditor*' 'src/features/day-feed/PlanParticipantsField*' \
+            src/features/day-feed/participantPickerHandoff.ts 'src/features/place-search/PlaceSearchSheet*' \
             'src/data/repositories/manualActivityRepository*' \
             'src/data/repositories/manualTransportRepository*' \
             'src/data/repositories/tripActorRoleRepository*' \

@@ -87,6 +87,47 @@ it("opens from persisted value, stages deselection and applies only on Done", ()
     selfPersonId: null,
   });
 });
+it("offers Only me from the authorized roster when the saved mode has no self ID", () => {
+  const value: Parameters<typeof canApplyParticipation>[0]["value"] = {
+    mode: "SELECTED_MEMBERS",
+    people: ["a", "b"],
+    selfPersonId: null,
+  };
+  const options = [
+    { personId: "a", displayName: "Alice", isCurrentActor: true },
+    { personId: "b", displayName: "Bob" },
+  ];
+  const done = vi.fn();
+  const renderPicker = (roster = options) => {
+    state.cursor = 0;
+    return nodes(PlanParticipantsField({
+      value,
+      options: roster,
+      disabled: false,
+      onChange: done,
+    }));
+  };
+  const selfOption = (tree: Element[]) =>
+    tree.find((node) => node.props.label === "tripCreate.planOnlyMe");
+  renderPicker().find((node) => node.type === "UiFormRow")!.props.onPress();
+  expect(selfOption(renderPicker())).toBeDefined();
+  selfOption(renderPicker())!.props.onPress();
+  expect(done).not.toHaveBeenCalled();
+  const withoutSelf = renderPicker(options.slice(1));
+  expect(selfOption(withoutSelf)).toBeUndefined();
+  expect(withoutSelf.find((node) => node.type === "SheetHeader")!.props.rightDisabled).toBe(true);
+
+  renderPicker().find((node) => node.type === "SheetHeader")!.props.onRight();
+  expect(done).toHaveBeenCalledExactlyOnceWith({
+    mode: "SELF",
+    people: [],
+    selfPersonId: "a",
+  });
+  expect(canApplyParticipation({ disabled: false, options, value }, {
+    mode: "SELF", people: [], selfPersonId: "b",
+  })).toBe(false);
+});
+
 it("Cancel discards staged changes and reopening restores persisted selection", () => {
   find("UiFormRow").onPress();
   render()

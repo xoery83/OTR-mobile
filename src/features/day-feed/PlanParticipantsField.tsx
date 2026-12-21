@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetHeader } from "@/components/SheetHeader";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { canApplyParticipation, OpenParticipantPickerContext, type ParticipantPickerProps, type Participation } from "./participantPickerHandoff";
+import { canApplyParticipation, OpenParticipantPickerContext, participantSelfPersonId, type ParticipantPickerProps, type Participation } from "./participantPickerHandoff";
 import { UiText } from "@/ui/controls";
 import { UiChoiceChip, UiFormRow, UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
@@ -114,6 +114,7 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
     : options;
   const count = options.filter(person => selected(draft, person.personId)).length;
   const canApply = canApplyParticipation({ disabled, options, value }, draft);
+  const selfPersonId = participantSelfPersonId({ options, value });
   return children({
     label: t("tripCreate.participantDone", { count }),
     disabled: !canApply,
@@ -138,7 +139,7 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
             setDraft({ mode: "WHOLE_GROUP", people: [], selfPersonId: null })
           }
         />
-        {value.selfPersonId ? (
+        {selfPersonId ? (
           <UiChoiceChip
             compact
             label={t("tripCreate.planOnlyMe")}
@@ -148,7 +149,7 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
               setDraft({
                 mode: "SELF",
                 people: [],
-                selfPersonId: value.selfPersonId,
+                selfPersonId,
               })
             }
           />
