@@ -812,12 +812,15 @@ export function AnalysisPeople({
                 if (traveller && !category)
                   setExpanded(expanded === person.key ? null : person.key);
                 else
-                  drilldown({
-                    ...(traveller
-                      ? { selectedMemberId: person.key }
-                      : { payerMemberId: person.key }),
-                    ...(category ? { categories: [category] } : {}),
-                  });
+                  drilldown(
+                    {
+                      ...(traveller
+                        ? { selectedMemberId: person.key }
+                        : { payerMemberId: person.key }),
+                      ...(category ? { categories: [category] } : {}),
+                    },
+                    traveller ? undefined : t("analysis.paidBy", { name: person.label }),
+                  );
               }}
               style={styles.categoryRow}
             >
@@ -870,14 +873,7 @@ export function AnalysisPeople({
                 ))}
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() =>
-                    drilldown({
-                      ...(traveller
-                        ? { selectedMemberId: person.key }
-                        : { payerMemberId: person.key }),
-                      ...(category ? { categories: [category] } : {}),
-                    })
-                  }
+                  onPress={() => drilldown({ selectedMemberId: person.key })}
                   style={styles.linkRow}
                 >
                   <Text style={styles.link}>

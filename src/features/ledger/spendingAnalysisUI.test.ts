@@ -866,6 +866,7 @@ describe("Analysis UI transitions and request guardrails", () => {
     press(person());
     expect(drilldown).toHaveBeenLastCalledWith(
       { selectedMemberId: "a", categories: ["food"] },
+      undefined,
     );
     props.traveller = false;
     element = draw();
@@ -873,6 +874,7 @@ describe("Analysis UI transitions and request guardrails", () => {
     press(person());
     expect(drilldown).toHaveBeenLastCalledWith(
       { payerMemberId: "a", categories: ["food"] },
+      "Paid by Alex",
     );
     expect(ui.projection).not.toHaveBeenCalled();
   });
