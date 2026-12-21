@@ -1,6 +1,7 @@
 import { isTripCoverAssetId } from "@/domain/trip/tripCoverAssets";
 import type * as SQLite from "expo-sqlite";
-import type { StructuredTripMetadataSnapshot } from "@/domain/trip/tripStructuredDestinationContract";
+import { tripDestinationsSchema } from "@/domain/trip/tripStructuredDestinationContract";
+import { canonicalCoreJson } from "@/domain/trip/tripCoreV2Json";
 import { createTripMetadataRepository } from "./tripMetadataRepository";
 import type { BuiltInTripCoverId } from "@/domain/trip/types";
 import {
@@ -27,19 +28,21 @@ type SummaryRow = {
   start_date: string | null;
   end_date: string | null;
   created_at: string | null;
+  destinations_json?: string | null;
+  metadata_revision?: number | null;
 };
 type LocalRow = SummaryRow & {
   accepted_at: string | null;
   selected_cover_asset_id: string | null;
 };
 
-export type TripListSummary = TripDiscoverySummary & {
+export type TripListSummary = Omit<TripDiscoverySummary, "destinations"> & {
   localStatus: "PENDING_CREATE" | "SYNCED" | null;
   selectedCoverAssetId: BuiltInTripCoverId | null;
   readonly selectedCoverAssetIdRaw?: string | null;
   readonly personalCoverRevision?: number;
   remoteListed: boolean;
-  destinations?: Readonly<StructuredTripMetadataSnapshot["metadata"]["destinations"]>;
+  destinations?: Readonly<NonNullable<TripDiscoverySummary["destinations"]>>;
 };
 export type CachedTripList = {
   cachedAt: string | null;
@@ -50,6 +53,10 @@ const summary = (row: SummaryRow): TripDiscoverySummary => ({
   id: row.id,
   name: row.name,
   destination: row.destination,
+  ...(row.destinations_json == null ? {} : {
+    destinations: tripDestinationsSchema.parse(JSON.parse(row.destinations_json)),
+  }),
+  ...(row.metadata_revision == null ? {} : { metadataRevision: row.metadata_revision }),
   startDate: row.start_date,
   endDate: row.end_date,
   createdAt: row.created_at,
@@ -97,7 +104,7 @@ export function createTripDiscoveryRepository(
           );
           for (const item of trips)
             await database.runAsync(
-              "INSERT INTO trip_discovery_summaries(account_id,id,name,destination,start_date,end_date,created_at) VALUES(?,?,?,?,?,?,?)",
+              "INSERT INTO trip_discovery_summaries(account_id,id,name,destination,start_date,end_date,created_at,destinations_json,metadata_revision) VALUES(?,?,?,?,?,?,?,?,?)",
               scope.accountId,
               item.id,
               item.name,
@@ -105,6 +112,8 @@ export function createTripDiscoveryRepository(
               item.startDate,
               item.endDate,
               item.createdAt,
+              item.destinations === undefined ? null : JSON.stringify(item.destinations),
+              item.metadataRevision ?? null,
             );
           await assertAccountRequestContext(scope, account);
         });
@@ -118,7 +127,7 @@ export function createTripDiscoveryRepository(
       );
       const remote = snapshot
         ? await database.getAllAsync<SummaryRow>(
-            "SELECT id,name,destination,start_date,end_date,created_at FROM trip_discovery_summaries WHERE account_id=?",
+            "SELECT id,name,destination,start_date,end_date,created_at,destinations_json,metadata_revision FROM trip_discovery_summaries WHERE account_id=?",
             scope.accountId,
           )
         : [];
@@ -159,6 +168,25 @@ export function createTripDiscoveryRepository(
           const retained = await metadata.readRetainedServerParentEditBase(entry.id).catch(() => null);
           await assertAccountRequestContext(scope, account);
           if (!retained) continue;
+          if (
+            entry.metadataRevision !== undefined &&
+            entry.metadataRevision > retained.snapshot.metadataRevision
+          ) {
+            const confirmed = retained.snapshot.metadata;
+            const pending = retained.displayMetadata;
+            if (pending === confirmed) continue;
+            // Project only fields changed locally over newer Discovery. The pending command keeps its original CAS preimage.
+            const destinationsChanged = pending.destination !== confirmed.destination ||
+              canonicalCoreJson(pending.destinations) !== canonicalCoreJson(confirmed.destinations);
+            const datesChanged = pending.startDate !== confirmed.startDate || pending.endDate !== confirmed.endDate;
+            entries.set(entry.id, {
+              ...entry,
+              ...(destinationsChanged ? { destination: pending.destination, destinations: pending.destinations } : {}),
+              ...(entry.id === homeTripId && pending.name !== confirmed.name ? { name: pending.name } : {}),
+              ...(entry.id === homeTripId && datesChanged ? { startDate: pending.startDate, endDate: pending.endDate } : {}),
+            });
+            continue;
+          }
           if (entry.id === homeTripId) {
             entries.set(entry.id, { ...entry, ...retained.displayMetadata });
           } else if (entry.destination === retained.snapshot.metadata.destination) {

@@ -1696,6 +1696,17 @@ it("reopens the authorized server parent offline and queues the original Metadat
   expect((await discovery.readMerged()).trips[0]).toMatchObject({
     name: staleSummary.name, destinations: request.after.destinations,
   });
+  const newerDiscovery = {
+    ...staleSummary,
+    name: "Shared revision 2",
+    destinations: [{ destinationId: randomUUID(), displayLabel: "Blenheim", source: "MANUAL" as const }],
+    metadataRevision: 2,
+  };
+  await discovery.replaceSnapshot(f.scope, [newerDiscovery]);
+  expect((await discovery.readMerged(f.trip)).trips[0]).toMatchObject(request.after);
+  expect((await discovery.readMerged()).trips[0]).toMatchObject({
+    name: newerDiscovery.name, destinations: request.after.destinations,
+  });
   f.reopen();
   await discovery.replaceSnapshot(f.scope, [{ ...staleSummary, destination: "Other destination" }]);
   expect((await discovery.readMerged()).trips[0]).toMatchObject({ destination: "Other destination" });
@@ -1706,6 +1717,9 @@ it("reopens the authorized server parent offline and queues the original Metadat
   });
   f.sql.prepare("UPDATE sync_operations SET status='CONFLICT' WHERE id=?").run(request.operationId);
   expect((await discovery.readMerged(f.trip)).trips[0]?.destinations).toEqual([]);
+  await discovery.replaceSnapshot(f.scope, [newerDiscovery]);
+  expect((await discovery.readMerged(f.trip)).trips[0]).toMatchObject(newerDiscovery);
+  await discovery.replaceSnapshot(f.scope, [{ ...staleSummary, name: "New discovery name" }]);
   f.sql.prepare("UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE id=?").run(request.operationId);
   expect(await readServerParentMetadataEditBase(f.scope, true)).toMatchObject({
     snapshot: { metadataRevision: 0, metadata }, editMetadata: request.after, pendingOperationIds: [request.operationId],
@@ -1721,6 +1735,21 @@ it("reopens the authorized server parent offline and queues the original Metadat
   expect((await discovery.readMerged()).trips[0]).toMatchObject({
     name: "New discovery name", destinations: request.after.destinations,
   });
+  await discovery.replaceSnapshot(f.scope, [newerDiscovery]);
+  expect((await discovery.readMerged(f.trip)).trips[0]).toMatchObject(newerDiscovery);
+  expect((await discovery.readMerged()).trips[0]).toMatchObject(newerDiscovery);
+  const rename = {
+    ...request,
+    operationId: randomUUID(),
+    expectedMetadataRevision: 1,
+    before: request.after,
+    after: { ...request.after, name: "Pending title only" },
+  };
+  await saveServerParentTripMetadata(f.scope, rename);
+  expect((await discovery.readMerged(f.trip)).trips[0]).toMatchObject({
+    ...newerDiscovery, name: rename.after.name,
+  });
+  expect((await discovery.readMerged()).trips[0]).toMatchObject(newerDiscovery);
   f.sql.prepare("UPDATE trip_core_scopes SET revoked=1 WHERE account_id=? AND trip_id=?").run(f.account, f.trip);
   expect((await discovery.readMerged()).trips[0]?.destinations).toBeUndefined();
   expect(

@@ -5,7 +5,7 @@ export function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
-  return isKnownGuestSqliteLayout(database, version, [91, 92, 93].includes(version));
+  return isKnownGuestSqliteLayout(database, version, [91, 92, 93, 94].includes(version));
 }
 
 async function isKnownGuestSqliteLayout(
@@ -13,6 +13,21 @@ async function isKnownGuestSqliteLayout(
   version: number,
   hasPrivateProfileOperation: boolean,
 ): Promise<boolean> {
+  if (version === 94) {
+    if (!(await isKnownGuestSqliteLayout(database, 93, hasPrivateProfileOperation))) return false;
+    const marker = await database.getFirstAsync<{ n: number }>(`
+      SELECT COUNT(*) AS n FROM pragma_table_info('trip_discovery_summaries')
+      WHERE EXISTS (
+        SELECT 1 FROM schema_migrations WHERE id=94 AND name='trip_discovery_structured_destinations'
+      )
+        AND "notnull"=0 AND pk=0 AND dflt_value IS NULL
+        AND ((name='destinations_json' AND type='TEXT')
+          OR (name='metadata_revision' AND type='INTEGER'))
+    `);
+    return marker?.n === 2 && !(await database.getFirstAsync(
+      "SELECT 1 FROM trip_discovery_summaries LIMIT 1",
+    ));
+  }
   if (version === 93) {
     if (!(await isKnownGuestSqliteLayout(database, 92, hasPrivateProfileOperation))) return false;
     const marker = await database.getFirstAsync<{ n: number }>(`

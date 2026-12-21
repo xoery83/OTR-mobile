@@ -32,6 +32,10 @@ on:
       - "src/features/day-feed/TripBasicEditor*"
       - "src/features/day-feed/tripDestinationDraft.ts"
       - "src/domain/trip/tripStructuredDestinationContract*"
+      - "src/domain/trip/tripDiscoveryContract.ts"
+      - "src/data/repositories/tripDiscoveryRepository*"
+      - "src/data/sync/tripDiscoveryTransport*"
+      - "backend/src/tripDiscovery*"
       - "src/data/places/tripDestinationSelection*"
       - "src/data/sync/tripMetadataTransport*"
       - "src/data/sync/tripNormalCoordinator*"
@@ -514,6 +518,7 @@ jobs:
             src/data/sync/personalSettlementReviewCoordinator.test.ts \
             src/data/sync/ledgerReportingCoordinator.test.ts \
             src/data/repositories/tripPreparationSetupRepository.test.ts \
+            src/data/repositories/tripDiscoveryRepository.test.ts src/data/sync/tripDiscoveryTransport.test.ts \
             src/data/repositories/tripPersonCloudCreateRepository.test.ts \
             src/features/people/ServerParentTripPeople.test.ts \
             src/features/people/PendingClaimSubmissionScreen.test.ts \

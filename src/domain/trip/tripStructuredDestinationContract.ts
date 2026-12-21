@@ -7,16 +7,15 @@ import { tripMetadataFields } from "./tripCreateContract";
 import { coreUuid } from "./tripCoreV2";
 import { canonicalCoreJson, type Json } from "./tripCoreV2Json";
 
-// Same owning values as local storage; array position is the sole ordering field.
+// Keep this schema serializable for MCP. Array position is the sole ordering field.
 export const tripDestinationsSchema = z
   .array(localTripDestinationInputSchema)
   .max(20)
-  .transform((value, ctx) => {
+  .superRefine((value, ctx) => {
     try {
-      return [...parseLocalTripDestinations(value)];
+      parseLocalTripDestinations(value);
     } catch {
       ctx.addIssue({ code: "custom", message: "TRIP_DESTINATIONS_INVALID" });
-      return z.NEVER;
     }
   });
 export const structuredTripMetadataSchema = z

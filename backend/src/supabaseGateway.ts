@@ -46,6 +46,7 @@ import {
 } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
+import { tripDestinationsSchema } from "../../src/domain/trip/tripStructuredDestinationContract";
 import { losslessSourceJson } from "./losslessSourceJson";
 import { classifyMissingEconomicDate } from "../../src/domain/ledger/economicDateEvidence";
 import { summarizeMyLedgerSnapshot, type LightweightSnapshot } from "./myLedgerSummary";
@@ -1080,16 +1081,12 @@ function createSupabaseGateway(
       const removed = new Set(revoked.data.map((row) => row.trip_id));
       const visibleIds = pageIds.filter((id) => admitted.has(id) && !removed.has(id));
       if (!visibleIds.length) return { trips: [], nextCursor };
-      const tripsTable = service.from("trips");
+      const tripDetails = service.from("trips")
+        .select("id,name,destination,destinations,start_date,end_date,created_at,lifecycle_state,metadata_revision")
+        .in("id", visibleIds);
       const details = await (lifecycle
-        ? tripsTable
-          .select("id,name,destination,start_date,end_date,created_at,lifecycle_state,metadata_revision")
-          .in("id", visibleIds)
-          .in(
-            "lifecycle_state",
-            lifecycle === "ALL" ? ["ACTIVE", "ARCHIVED"] : [lifecycle],
-          )
-        : tripsTable.select("id,name,destination,start_date,end_date,created_at").in("id", visibleIds))
+        ? tripDetails.in("lifecycle_state", lifecycle === "ALL" ? ["ACTIVE", "ARCHIVED"] : [lifecycle])
+        : tripDetails)
         .abortSignal(readSignal).retry(false);
       if (details.error) throw new Error("TRIP_DISCOVERY_UNAVAILABLE");
       readSignal.throwIfAborted();
@@ -1103,10 +1100,14 @@ function createSupabaseGateway(
                   id: row.id,
                   name: row.name,
                   destination: row.destination,
+                  ...(row.destinations == null ? {} : {
+                    destinations: tripDestinationsSchema.parse(row.destinations),
+                    metadataRevision: row.metadata_revision,
+                  }),
                   startDate: row.start_date,
                   endDate: row.end_date,
                   createdAt: row.created_at,
-                  ...(lifecycle && "lifecycle_state" in row
+                  ...(lifecycle
                     ? {
                         lifecycleState: row.lifecycle_state,
                         metadataRevision: row.metadata_revision,

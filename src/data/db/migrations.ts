@@ -1815,4 +1815,12 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 94,
+    name: "trip_discovery_structured_destinations",
+    sql: `
+      ALTER TABLE trip_discovery_summaries ADD COLUMN destinations_json TEXT;
+      ALTER TABLE trip_discovery_summaries ADD COLUMN metadata_revision INTEGER;
+    `,
+  },
 ];

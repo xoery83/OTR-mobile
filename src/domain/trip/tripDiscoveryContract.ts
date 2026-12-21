@@ -1,10 +1,15 @@
 import { z } from "zod";
 import { coreUuid } from "./tripCoreV2";
+import { tripDestinationsSchema } from "./tripStructuredDestinationContract";
+
+const metadataRevision = z.number().int().nonnegative().safe();
 
 export const tripDiscoverySummarySchema = z.object({
   id: coreUuid,
   name: z.string().min(1),
   destination: z.string().nullable(),
+  destinations: tripDestinationsSchema.optional(),
+  metadataRevision: metadataRevision.optional(),
   startDate: z.string().nullable(),
   endDate: z.string().nullable(),
   createdAt: z.string().nullable(),
@@ -22,7 +27,7 @@ export const tripDiscoveryLifecyclePageSchema = tripDiscoveryPageSchema.extend({
   trips: z
     .array(tripDiscoverySummarySchema.extend({
       lifecycleState: tripDiscoveryListedStateSchema,
-      metadataRevision: z.number().int().nonnegative().safe(),
+      metadataRevision,
     }))
     .max(25),
 });
