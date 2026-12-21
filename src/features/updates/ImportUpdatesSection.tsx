@@ -169,16 +169,18 @@ export function ImportUpdatesSection({
       if (current(ticket)) setBusy(false);
     }
   };
-  const label = (card: UniversalImportUpdate) =>
-    card.activity
-      ? t(
-          card.attention === "FAILURE"
-            ? "activity.failed"
-            : `capture.activityStatus.${card.activity.state}`,
-        )
-      : card.savedItemCount
-        ? t("updates.importSaved", { count: card.savedItemCount })
-        : t(`capture.ai.task.${card.state}`);
+  const readUnavailable = (card: UniversalImportUpdate) =>
+    card.state === "WAITING" && card.activity?.unavailable === true;
+  const label = (card: UniversalImportUpdate) => {
+    if (readUnavailable(card)) return t("capture.history.resultsUnavailable");
+    if (card.activity)
+      return t(card.attention === "FAILURE"
+        ? "activity.failed"
+        : `capture.activityStatus.${card.activity.state}`);
+    return card.savedItemCount
+      ? t("updates.importSaved", { count: card.savedItemCount })
+      : t(`capture.ai.task.${card.state}`);
+  };
   const query = filter.query.trim().toLocaleLowerCase();
   const localTitle = (job: CaptureJobReadModel) =>
     (job.batch.inputs?.length === 1 &&
@@ -283,7 +285,7 @@ export function ImportUpdatesSection({
           }
           at={at}
           isUnread={unread(card)}
-          onPress={() => void open(card, card)}
+          onPress={() => void open(card, readUnavailable(card) ? undefined : card)}
           disabled={busy}
         />
       ),
@@ -298,11 +300,13 @@ export function ImportUpdatesSection({
           {t("common.loading")}
         </UiText>
       ) : null}
-      {failed ? (
+      {failed || cards.some(readUnavailable) ? (
         <View>
-          <UiText style={styles.message} accessibilityRole="alert">
-            {t("updates.unavailable")}
-          </UiText>
+          {failed ? (
+            <UiText style={styles.message} accessibilityRole="alert">
+              {t("updates.unavailable")}
+            </UiText>
+          ) : null}
           <UiButton
             label={t("updates.refresh")}
             variant="text"

@@ -193,6 +193,9 @@ on:
       - "src/features/trip/TripHomeImportsWidget*"
       - "src/features/trip/tripHomeImportsRead*.ts"
       - "src/data/operations/universalV3Activity*.ts"
+      - "src/data/operations/universalActivityReader*.ts"
+      - "src/data/operations/universalImportUpdates*.ts"
+      - "src/features/updates/ImportUpdatesSection*"
       - "src/features/trip/TripHomeMembersWidget*"
       - "src/features/trip-search/TripSearchEntry*"
       - "src/components/TripRoute.chrome.test.ts"
@@ -536,6 +539,15 @@ jobs:
           npm test -- src/features/capture/HistoricalImportBatchDetail.test.ts \
             src/features/trip/TripHomeImportsWidget.test.ts src/features/capture/UniversalCaptureResults.test.ts \
             src/features/trip/tripHomeImportsRead.test.ts src/data/operations/universalV3Activity.test.ts
+      - name: Import Updates observation and recovery
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            'src/data/operations/universalActivityReader*' 'src/data/operations/universalImportUpdates*' \
+            'src/features/updates/ImportUpdatesSection*'; then
+            exit 0
+          fi
+          npm test -- src/data/operations/universalActivityReader.test.ts \
+            src/data/operations/universalImportUpdates.test.ts src/features/updates/ImportUpdatesSection.test.ts
       - name: Documents detail and original preview
         run: |
           if git diff --quiet HEAD^1 HEAD -- app/documents/_layout.tsx app/documents/detail.tsx \
