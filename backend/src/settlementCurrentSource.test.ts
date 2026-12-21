@@ -235,8 +235,8 @@ describe("Settlement correction-aware current source", () => {
     const after = await gateway().previewSettlementAdjustment(owner, journey, root, cutoff);
     expect(before.state).toBe(after.state);
     expect(before.inputDigest).not.toBe(after.inputDigest);
-    expect(before.memberNames[0]?.displayName).toBe("Profile before");
-    expect(after.memberNames[0]?.displayName).toBe("Profile after");
+    expect(before.memberNames?.[0]?.displayName).toBe("Profile before");
+    expect(after.memberNames?.[0]?.displayName).toBe("Profile after");
     expect(before.changedExpenses).toEqual(after.changedExpenses);
     expect(before.transfers).toEqual(after.transfers);
   });

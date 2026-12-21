@@ -157,7 +157,7 @@ it.skipIf(!modulePath)("resolves only authorized names and binds the same eviden
     await expect(confirm(commands[0], "original")).rejects.toMatchObject({ code: "42501" });
     await db.exec("RESET ROLE; DELETE FROM public.trip_sustained_dev_policy; SET ROLE service_role");
     await expect(confirm(commands[0], "unnamed", [], {
-      ...payload, inputs_value: [], balances_value: [{ memberId: unnamedMember, displayNameSnapshot: "" }],
+      ...payload, inputs_value: [], balances_value: [{ ...payload.balances_value[0], memberId: unnamedMember, displayNameSnapshot: "" }],
     })).rejects.toThrow("MISSING_MEMBER_NAME");
   } finally {
     await db.close();
