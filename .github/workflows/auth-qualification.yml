@@ -86,6 +86,8 @@ on:
       - "src/data/api/accountDeletionContracts.ts"
       - "src/domain/ledger/settlement.ts"
       - "src/domain/ledger/settlementStage7.test.ts"
+      - "src/features/ledger/expenseConflictPresentation.ts"
+      - "src/features/ledger/phaseDFoundation.test.ts"
       - "backend/src/settlementCurrentSource.test.ts"
       - "src/data/repositories/ledgerExpenseConsistency.ts"
       - "src/data/repositories/ledgerExpenseRepository.ts"
@@ -471,6 +473,7 @@ jobs:
             src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts \
             src/features/ledger/ExpenseSharingSheet.tsx src/features/ledger/LedgerExpenseEntryScreen.tsx src/features/ledger/LedgerExpenseDetailScreen.tsx \
             src/features/ledger/ledgerCurrencyPickerRoute.test.ts 'src/features/ledger/expenseEntryPresentation*' \
+            src/features/ledger/expenseConflictPresentation.ts src/features/ledger/phaseDFoundation.test.ts \
             src/components/ExperienceBottomShell.tsx src/components/ExperienceBottomShell.test.ts src/components/TripSectionFrame.tsx \
             app/expenses/_layout.tsx 'src/features/ledger/LedgerStage6*' src/features/ledger/LedgerExpenseTargetContext.ts \
             'src/features/ledger/dashboardPresentation*' \
@@ -483,6 +486,7 @@ jobs:
             src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
             src/data/repositories/ledgerExpenseEditAttachments.test.ts src/data/repositories/ledgerExpenseRepository.test.ts \
             src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts \
+            src/features/ledger/phaseDFoundation.test.ts \
             src/features/ledger/ledgerCurrencyPickerRoute.test.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts \
             src/components/ExperienceBottomShell.test.ts src/components/tripShellNavigation.test.ts \
             src/features/ledger/LedgerStage6Context.test.ts src/features/ledger/LedgerJourneyPickerRoute.test.ts \
