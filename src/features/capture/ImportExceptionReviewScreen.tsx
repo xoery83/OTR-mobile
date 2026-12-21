@@ -369,6 +369,12 @@ export function ImportExceptionReviewContent({
     (row.decision && statuses[row.candidate.candidateId] === "UNCONFIRMED"),
   );
   const confirmationOnly = canAddPlans && !exceptions.length;
+  // The recognition preview and actionable rows have different scroll anchors.
+  const reviewListKey = !owner
+    ? "recognition-preview"
+    : confirmationOnly
+      ? "batch-confirmation"
+      : "candidate-review";
   const sourceFile = (id: string) =>
     model?.inputs.find(
       (file) =>
@@ -469,7 +475,7 @@ export function ImportExceptionReviewContent({
           ) : null}
         </View>
         <ScrollView
-          key={confirmationOnly ? "batch-confirmation" : "candidate-review"}
+          key={reviewListKey}
           style={styles.screen}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"

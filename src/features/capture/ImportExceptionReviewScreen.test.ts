@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   buttons: [] as any[],
   inputs: [] as any[],
   scrolls: [] as any[],
+  reviewListKey: null as string | null,
   effects: [] as (() => void | (() => void))[],
   calendars: [] as any[],
   overlays: [] as any[],
@@ -43,7 +44,10 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   StyleSheet: { create: (s: any) => s, hairlineWidth: 1 },
   View: "div",
-  KeyboardAvoidingView: "div",
+  KeyboardAvoidingView: (p: { children: React.ReactElement[] }) => {
+    h.reviewListKey = p.children[1].key;
+    return createElement("div", {}, p.children);
+  },
   Pressable: (p: any) => {
     h.buttons.push(p);
     return createElement("button", {}, p.children);
@@ -151,7 +155,10 @@ function fixture() {
 }
 function render(
   props: Omit<Parameters<typeof ImportExceptionReviewContent>[0], keyof ReturnType<typeof fixture>> &
-    Omit<ReturnType<typeof fixture>, "owner"> & { owner?: ReturnType<typeof fixture>["owner"] },
+    Omit<ReturnType<typeof fixture>, "owner" | "rows"> & {
+      owner?: ReturnType<typeof fixture>["owner"];
+      rows: Parameters<typeof ImportExceptionReviewContent>[0]["rows"];
+    },
   drafts?: Map<string, ImportReviewDraft>,
 ) {
   h.cursor = 0;
@@ -171,6 +178,35 @@ beforeEach(() => {
   h.cursor = 0;
   vi.mocked(reopenDefaultCaptureJob).mockClear();
   setUiLocale("en");
+});
+it("starts the mixed confirmation and exception list independently of the recognition preview", () => {
+  const p = fixture();
+  const recognized = p.rows.map(({ candidate }) => candidate);
+  render({ ...p, owner: undefined, rows: [], recognized });
+  const previewKey = h.reviewListKey;
+
+  const ready = {
+    ...p,
+    rows: [
+      p.rows[0],
+      { candidate: recognized[1], members: [], disposition: "NEW" as const, decision: { action: "NEW" as const } },
+    ],
+    intent: { ...p.intent, confirmed: false },
+    statuses: { [p.rows[1].candidate.candidateId]: "UNCONFIRMED" as const },
+    onAddPlans: vi.fn(async () => {}),
+    recognized,
+  };
+  const html = render(ready);
+  expect(html).toContain(t("capture.review.remaining", { count: 1 }));
+  expect(button(t("capture.review.question.missing") + ", Museum 1")).toBeDefined();
+  expect(button(t("capture.admission.confirmBatch"))).toBeDefined();
+  expect(h.reviewListKey).not.toBe(previewKey);
+  const readyKey = h.reviewListKey;
+
+  button(t("capture.review.question.missing") + ", Museum 1").onPress();
+  render(ready);
+  expect(h.reviewListKey).toBe(readyKey);
+  expect(h.inputs).toHaveLength(1);
 });
 it.each(["en", "zh-Hans"] as const)(
   "UX-C2 uses one continuous list, one expanded row and named source panel in %s",
