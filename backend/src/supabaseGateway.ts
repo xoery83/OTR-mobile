@@ -1650,8 +1650,25 @@ function createSupabaseGateway(
     },
 
     async previewLedgerSettlement(_userId, tripId, throughTimestamp) {
-      return (await calculateSettlementPreview(service, tripId, throughTimestamp))
-        .response;
+      const { response } = await calculateSettlementPreview(
+        service,
+        tripId,
+        throughTimestamp,
+        "read",
+      );
+      const hasMissingMemberName =
+        response.balances.some(({ displayNameSnapshot }) => displayNameSnapshot === "") ||
+        response.inputs.some(({ payer, splits }) =>
+          payer.displayNameSnapshot === "" ||
+          splits.some(({ member }) => member.displayNameSnapshot === ""),
+        );
+      return hasMissingMemberName
+        ? {
+            ...response,
+            state: "PREVIEW_BLOCKED",
+            confirmationUnavailableReason: "MISSING_MEMBER_NAME",
+          }
+        : response;
     },
 
     async readPersonalSettlementReview(userId, tripId) {
@@ -5223,7 +5240,7 @@ async function calculateSettlementPreview(
   service: SupabaseClient,
   tripId: string,
   throughTimestamp: string,
-  purpose: "settlement" | "personal-review" = "settlement",
+  purpose: "financial-write" | "read" = "financial-write",
 ) {
   const latest = await service
     .from("settlements")
@@ -5350,7 +5367,7 @@ async function calculatePersonalSettlementReview(
 ) {
   const throughTimestamp = new Date().toISOString();
   const [calculated, actor, lineage, financialSource] = await Promise.all([
-    calculateSettlementPreview(service, tripId, throughTimestamp, "personal-review"),
+    calculateSettlementPreview(service, tripId, throughTimestamp, "read"),
     service
       .from("journey_members")
       .select("id, role")

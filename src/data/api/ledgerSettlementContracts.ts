@@ -70,6 +70,7 @@ export const settlementFinalizeRequestSchema = settlementPreviewRequestSchema.ex
 
 export const settlementPreviewSchema = z.object({
   state: z.enum(["PREVIEW_BLOCKED", "PREVIEW_READY"]),
+  confirmationUnavailableReason: z.literal("MISSING_MEMBER_NAME").optional(),
   journeyId: uuid,
   throughTimestamp: z.string(),
   settlementCurrency: z.string().regex(/^[A-Z]{3}$/),

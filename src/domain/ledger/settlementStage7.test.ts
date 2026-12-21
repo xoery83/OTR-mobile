@@ -65,47 +65,60 @@ function expense(id: string, payerMemberId: string): SettlementExpenseCandidate 
   };
 }
 
-function preview(expenses: SettlementExpenseCandidate[], memberOrder = members) {
-  return buildSettlementPreview({
-    journeyId: "journey",
-    throughTimestamp: "2026-09-12T00:00:00.000Z",
-    settlementCurrency: "NZD",
-    settlementScale: 2,
-    settingsRevision: 4,
-    members: memberOrder,
-    expenses,
-  });
-}
-
-describe("Stage 7.1 settlement preview", () => {
-  it("keeps blank labels only for known personal review members", () => {
-    const unnamed = members.map(({ memberId }) => ({
-      memberId,
-      displayNameSnapshot: "",
-    }));
-    const item = { ...expense("one", "a"), participants: unnamed };
-    const input = {
+function preview(
+  expenses: SettlementExpenseCandidate[],
+  memberOrder = members,
+  purpose: "financial-write" | "read" = "financial-write",
+) {
+  return buildSettlementPreview(
+    {
       journeyId: "journey",
       throughTimestamp: "2026-09-12T00:00:00.000Z",
       settlementCurrency: "NZD",
       settlementScale: 2,
       settingsRevision: 4,
-      members: unnamed,
-      expenses: [item],
-    };
-    expect(() => buildSettlementPreview(input)).toThrow(/payer/);
-    const review = buildSettlementPreview(input, "personal-review");
-    expect(review.inputs[0].payer).toEqual({ memberId: "a", displayNameSnapshot: "" });
-    expect(review.inputs[0].splits[0].member.displayNameSnapshot).toBe("");
-    expect(review.transfers).toEqual(preview([expense("one", "a")]).transfers);
-    for (const missing of ["a", "b"]) {
-      expect(() =>
-        buildSettlementPreview(
-          { ...input, members: unnamed.filter((member) => member.memberId !== missing) },
-          "personal-review",
-        ),
-      ).toThrow(/payer|Participant/);
-    }
+      members: memberOrder,
+      expenses,
+    },
+    purpose,
+  );
+}
+
+describe("Stage 7.1 settlement preview", () => {
+  it("preserves blank known-member labels without accepting unknown payer or split IDs", () => {
+    const unnamed = members.map(({ memberId }) => ({
+      memberId,
+      displayNameSnapshot: "",
+    }));
+    const item = { ...expense("one", "a"), participants: unnamed };
+    const settlement = preview([item], unnamed, "read");
+    expect(
+      settlement.members.map(({ displayNameSnapshot }) => displayNameSnapshot),
+    ).toEqual(["", "", ""]);
+    expect(settlement.inputs[0].payer).toEqual({
+      memberId: "a",
+      displayNameSnapshot: "",
+    });
+    expect(
+      settlement.inputs[0].splits.map(({ member }) => member.displayNameSnapshot),
+    ).toEqual(["", "", ""]);
+    expect(settlement.balances.map(({ netMinor }) => netMinor)).toEqual([66, -33, -33]);
+    expect(settlement.transfers).toEqual(preview([expense("one", "a")]).transfers);
+    expect(() => preview([item], unnamed)).toThrow(/payer/);
+    expect(() =>
+      preview(
+        [item],
+        unnamed.filter(({ memberId }) => memberId !== "a"),
+        "read",
+      ),
+    ).toThrow(/payer/);
+    expect(() =>
+      preview(
+        [item],
+        unnamed.filter(({ memberId }) => memberId !== "b"),
+        "read",
+      ),
+    ).toThrow(/Participant/);
   });
 
   it("reconstructs confirmed balances from immutable inputs after later changes", () => {

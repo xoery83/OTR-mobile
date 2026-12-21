@@ -3999,6 +3999,8 @@ export const en = {
     "Accepted values or expense changes are saved on this device. Waiting for sync before final confirmation.",
   "settlement.refreshDiagnostic": "Refresh diagnostic:",
   "settlement.checkReadiness": "Check final readiness",
+  "settlement.confirmationMissingMemberName":
+    "Confirmation is unavailable while a traveller name is missing.",
   "settlement.recentExpenses": "Recent expenses",
   "settlement.opensExpense": "Opens Expense detail",
   "settlement.youPaid": "You paid",
@@ -8073,6 +8075,8 @@ export const zhHans: Record<MessageKey, string> = {
     "已确认的计价或支出更改已保存在此设备，最终确认前需要等待同步。",
   "settlement.refreshDiagnostic": "刷新诊断：",
   "settlement.checkReadiness": "检查最终结算条件",
+  "settlement.confirmationMissingMemberName":
+    "有旅行成员缺少姓名，暂时无法确认最终结算。",
   "settlement.recentExpenses": "最近支出",
   "settlement.opensExpense": "打开支出详情",
   "settlement.youPaid": "你已付",

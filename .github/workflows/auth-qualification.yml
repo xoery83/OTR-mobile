@@ -84,6 +84,9 @@ on:
       - "backend/sql/accountDeletionSoleOwnerLedgerAttribution*.sql"
       - "backend/sql/accountDeletionOwnerInviteAttribution*.sql"
       - "src/data/api/accountDeletionContracts.ts"
+      - "src/domain/ledger/settlement.ts"
+      - "src/domain/ledger/settlementStage7.test.ts"
+      - "backend/src/settlementCurrentSource.test.ts"
       - "src/data/repositories/ledgerExpenseConsistency.ts"
       - "src/data/repositories/ledgerExpenseRepository.ts"
       - "src/data/repositories/ledgerExpenseRepository.test.ts"
@@ -460,6 +463,7 @@ jobs:
       - name: Native Ledger qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \
+            src/domain/ledger/settlement.ts src/domain/ledger/settlementStage7.test.ts backend/src/settlementCurrentSource.test.ts \
             src/data/repositories/ledgerExpenseConsistency.ts src/data/repositories/ledgerExpenseRepository.ts src/data/repositories/ledgerExpenseCausality.test.ts \
             src/data/repositories/ledgerExpenseEditAccess.ts src/data/repositories/ledgerExpenseEditAttachments.test.ts src/data/repositories/ledgerExpenseRepository.test.ts \
             src/data/repositories/ledgerReadRepository.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
@@ -475,7 +479,8 @@ jobs:
             'src/features/ledger/expenseSearchModel*'; then
             exit 0
           fi
-          npm test -- src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
+          npm test -- src/domain/ledger/settlementStage7.test.ts backend/src/settlementCurrentSource.test.ts \
+            src/data/repositories/ledgerExpenseCausality.test.ts src/data/repositories/ledgerReadRepository.test.ts src/data/repositories/ledgerReadRepository.convergence.test.ts \
             src/data/repositories/ledgerExpenseEditAttachments.test.ts src/data/repositories/ledgerExpenseRepository.test.ts \
             src/features/ledger/expenseEntryPresentation.test.ts src/features/ledger/expenseDraft.test.ts \
             src/features/ledger/ledgerCurrencyPickerRoute.test.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts \
