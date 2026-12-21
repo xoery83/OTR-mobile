@@ -277,8 +277,9 @@ it.each([
     const url = new URL(input);
     const table = url.pathname.split("/").at(-1);
     const filter = url.searchParams.get(table === "trips" ? "id" : "trip_id");
-    const checkingAccess = filter?.startsWith("in.") && url.searchParams.get("select") !==
-      "id,name,destination,start_date,end_date,created_at";
+    const selectingDetails = table === "trips" &&
+      url.searchParams.get("select")?.split(",").includes("destinations");
+    const checkingAccess = filter?.startsWith("in.") && !selectingDetails;
     if (new Headers(init?.headers).has("x-retry-count"))
       throw new Error("Unexpected PostgREST retry.");
     if (scenario === "discovery unavailable" ||
