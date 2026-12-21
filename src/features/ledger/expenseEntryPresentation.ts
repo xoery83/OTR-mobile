@@ -57,9 +57,14 @@ export function expenseSharingMemberLabel(
   memberId: string,
   actorId: string,
   displayName?: string,
+  rosterName?: string,
 ) {
   if (memberId === actorId) return t("common.you");
-  return displayName?.trim() ? displayName : t("common.traveller");
+  const name = [displayName, rosterName].find((candidate) => {
+    const value = candidate?.trim();
+    return value && value.toLowerCase() !== memberId.toLowerCase();
+  });
+  return name ?? t("common.traveller");
 }
 
 export function expenseSharingSummary(
@@ -71,9 +76,15 @@ export function expenseSharingSummary(
   },
   members: DraftMember[],
   actorId: string,
+  rosterNames?: ReadonlyMap<string, string>,
 ): string[] {
   const name = (id: string) =>
-    expenseSharingMemberLabel(id, actorId, members.find(member => member.id === id)?.displayName);
+    expenseSharingMemberLabel(
+      id,
+      actorId,
+      members.find((member) => member.id === id)?.displayName,
+      rosterNames?.get(id),
+    );
   const participants = draft.participantIds;
   if (
     participants.length === 1 &&

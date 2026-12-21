@@ -16,6 +16,7 @@ import {
   expenseDraftAttachmentLabel,
   expenseEntryMembers,
   expenseSettlementLabel,
+  expenseSharingMemberLabel,
   expenseSharingSummary,
   householdSharingAllocation,
   percentageSharingAllocation,
@@ -175,6 +176,21 @@ describe("New Expense compact presentation", () => {
     )).toEqual(["Traveller paid · Traveller"]);
     expect(unnamed.displayName).toBe("");
     expect(whitespace.displayName).toBe("  ");
+  });
+
+  it("keeps exact historical names and hides internal member IDs in expense labels", () => {
+    const payerId = "90702d16-ebe1-4174-8a0c-4010e51c56cd";
+    const placeholder = { ...members[1], id: payerId, displayName: payerId.toUpperCase() };
+    const expense = { ...base, payerId, participantIds: ["me", payerId] };
+    expect(expenseSharingSummary(expense, [members[0], placeholder], "me"))
+      .toEqual(["Traveller paid · 2 people", "Split equally"]);
+    const roster = new Map([[payerId, "Current name"]]);
+    expect(expenseSharingSummary(expense, [members[0], placeholder], "me", roster))
+      .toEqual(["Current name paid · 2 people", "Split equally"]);
+    expect(expenseSharingMemberLabel(payerId, "me", "Historical name", roster.get(payerId)))
+      .toBe("Historical name");
+    expect(expenseSharingMemberLabel(payerId, "me", "", payerId)).toBe("Traveller");
+    expect(expenseSharingMemberLabel(payerId, payerId, payerId)).toBe("You");
   });
 
   it("applies staged Sharing only on Done and preserves unrelated Expense fields", () => {

@@ -51,7 +51,7 @@ import { ExpenseAttachmentRow } from "./ExpenseAttachmentRow";
 import { ExpenseAttachmentViewer, type AttachmentImage } from "./ExpenseAttachmentViewer";
 import { ExpenseSettlementTag } from "./ExpenseSettlementTag";
 import { shouldShowGroupSettlement } from "./expenseDraft";
-import { expenseSharingSummary } from "./expenseEntryPresentation";
+import { expenseSharingMemberLabel, expenseSharingSummary } from "./expenseEntryPresentation";
 
 import { useOpenExpenseDateConfirmation } from "./ConfirmExpenseDateScreen";
 import { ExpenseFxDetails } from "./ExpenseFxDetails";
@@ -105,7 +105,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   );
   const [retryingSync, setRetryingSync] = useState(false);
   const [syncActionMessage, setSyncActionMessage] = useState<string | null>(null);
-  const [payerName, setPayerName] = useState("Traveller");
+  const [rosterNames, setRosterNames] = useState(() => new Map<string, string>());
   const [receipts, setReceipts] = useState<ReceiptAsset[]>([]);
   const [attachmentMessage, setAttachmentMessage] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<DisplayEstimate | null>(null);
@@ -140,18 +140,20 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
             !observedJourneyId || !event.journeyIds.includes(observedJourneyId)) return;
         active = false;
         setExpense(null);
+        setRosterNames(new Map());
         setPreviewImages([]);
         setPreviewId(null);
         setLoading(true);
         setAccessRefresh(++accessReadRevision.current);
       });
-      const unavailable = [null, false, "Traveller", [] as ReceiptAsset[], null, 0, null] as const;
+      const unavailable = [null, false, new Map<string, string>(), [] as ReceiptAsset[], null, 0, null] as const;
       let installedExpense: LedgerExpense | null = null;
       const clearExpense = () => {
         installedExpense = null;
         closeReceiptPdf.current?.();
         closeReceiptPdf.current = undefined;
         setExpense(null);
+        setRosterNames(new Map());
         setPreviewImages([]);
         setPreviewId(null);
       };
@@ -228,8 +230,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
               return [
                 nextExpense,
                 nextHasOpenConflict,
-                members.find((member) => member.id === nextExpense.payerMemberId)
-                  ?.displayName ?? "Traveller",
+                new Map(members.map((member) => [member.id, member.displayName])),
                 receipts.filter(
                   (receipt) =>
                     receipt.expenseId === nextExpense.id ||
@@ -259,7 +260,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
                 const [
                   nextExpense,
                   nextHasOpenConflict,
-                  nextPayerName,
+                  nextRosterNames,
                   nextReceipts,
                   nextEstimate,
                   nextReviewFlagCount,
@@ -271,10 +272,10 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
                 } else {
                   installedExpense = nextExpense;
                   setExpense(nextExpense);
+                  setRosterNames(nextRosterNames);
                   setDeniedTripId(null);
                 }
                 setHasOpenConflict(nextHasOpenConflict);
-                setPayerName(nextPayerName);
                 setReceipts(nextReceipts);
                 setEstimate(nextEstimate);
                 setReviewFlagCount(nextReviewFlagCount);
@@ -473,21 +474,14 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       splitMode: expense.splits[0]?.method ?? "EQUAL_PERSON",
       settlementParticipation: expense.settlementParticipation,
     },
-    [
-      ...expense.participants.map((item) => ({
-        id: item.memberId,
-        displayName: item.displayNameSnapshot,
-        householdId: item.householdIdSnapshot,
-        shareUnits: null,
-      })),
-      {
-        id: expense.payerMemberId,
-        displayName: payerName,
-        householdId: null,
-        shareUnits: null,
-      },
-    ],
+    expense.participants.map((item) => ({
+      id: item.memberId,
+      displayName: item.displayNameSnapshot,
+      householdId: item.householdIdSnapshot,
+      shareUnits: null,
+    })),
     actorId ?? "",
+    rosterNames,
   );
   const previewAttachment = async (receipt: ReceiptAsset) => {
     const revision = accessReadRevision.current;
@@ -711,9 +705,12 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
                   style={[styles.split, largeText && styles.stack]}
                 >
                   <Text style={styles.splitName}>
-                    {split.memberId === actorId
-                      ? t("common.you")
-                      : (participantNames.get(split.memberId) ?? t("common.traveller"))}
+                    {expenseSharingMemberLabel(
+                      split.memberId,
+                      actorId ?? "",
+                      participantNames.get(split.memberId),
+                      rosterNames.get(split.memberId),
+                    )}
                   </Text>
                   <MoneyText
                     style={styles.splitAmount}
