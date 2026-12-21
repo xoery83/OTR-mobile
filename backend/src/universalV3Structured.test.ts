@@ -134,6 +134,10 @@ it("preserves explicit flight zones only from the verified PDF page of each flig
     expect(fields).not.toHaveProperty(["origin.zone.source_reference"]);
     expect(fields).not.toHaveProperty(["destination.zone.source_reference"]);
   }
+  const alternative = "Departure local 2026-12-14 09:15 Pacific/Fiji";
+  const conflicting = await projectAll([`${f01Pages[0]}\n${alternative}`, f01Pages[1]], f01Output);
+  expect(conflicting.find(({ fields }) => fields.flight_number === "QA1401")?.fields)
+    .not.toHaveProperty(["origin.zone.source_reference"]);
 });
 
 it("binds a literal rental authorization to its source without producing a payable field", async () => {

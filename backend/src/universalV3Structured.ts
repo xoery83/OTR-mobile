@@ -302,16 +302,15 @@ function verifiedFlightZone(
   if (numberHeadings.length !== 1) return;
   const [flight] = numberHeadings;
   if (headings.some((heading) => heading !== flight && heading.lines === flight.lines)) return;
-  // A second flight page may have different times, but a competing endpoint
-  // with the same civil date and time makes the zone evidence ambiguous.
-  const matches = headings.flatMap((heading) =>
+  const endpoints = headings.flatMap((heading) =>
     heading.lines.slice(heading.index + 1).flatMap((line) => {
       const value = readFlightCivilZoneLine(line);
-      return value?.endpoint === endpoint && value.date === date.value && value.clock === clock.value
-        ? [{ heading, line }]
-        : [];
+      return value?.endpoint === endpoint ? [{ heading, line, value }] : [];
     }),
   );
+  // The source page must establish only one explicit row for this endpoint.
+  if (endpoints.filter(({ heading }) => heading === flight).length !== 1) return;
+  const matches = endpoints.filter(({ value }) => value.date === date.value && value.clock === clock.value);
   const [match] = matches;
   if (matches.length !== 1 || match.heading !== flight ||
       !match.line.includes(date.evidence.quote) || !match.line.includes(clock.evidence.quote)) return;
