@@ -700,6 +700,19 @@ it("uses only source-confirmed F24 zones for the matching authored endpoints", (
   expect(universalV3ReviewSummary(candidate)).toBe(
     "QA2407 · 2026-12-21 · 21:20 · Pacific/Auckland · 2026-12-21 · 12:10 · Pacific/Honolulu",
   );
+  const localLabels = {
+    ...candidate,
+    fields: {
+      ...candidate.fields,
+      [flightCivilZoneReferences.origin]: JSON.stringify({
+        documentId, quote: "Departure local 2026-12-21 21:20 Pacific/Auckland",
+      }),
+      [flightCivilZoneReferences.destination]: JSON.stringify({
+        documentId, quote: "Arrival local 2026-12-21 12:10 Pacific/Honolulu",
+      }),
+    },
+  };
+  expect(plan(localLabels).commands[1]).toEqual(result.commands[1]);
   const graph = result.commands.reduce(
     (previous, command) => applyCoreCommand(previous, command, f.actor, stamp).graph,
     emptyCoreGraph(),

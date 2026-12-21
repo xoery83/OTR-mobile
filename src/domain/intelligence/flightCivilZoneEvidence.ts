@@ -1,6 +1,6 @@
 import { civilDate, zone } from "./flightEnrichmentContracts";
 
-const endpointLine = /^(?<label>departure|arrival)(?:[ \t]*:[ \t]*|[ \t]+)(?<date>\d{4}-\d{2}-\d{2})[ \t]+(?<clock>(?:[01]\d|2[0-3]):[0-5]\d)[ \t]+(?<zone>[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)+)$/i;
+const endpointLine = /^(?<label>departure|arrival)(?:[ \t]+local)?(?:[ \t]*:[ \t]*|[ \t]+)(?<date>\d{4}-\d{2}-\d{2})[ \t]+(?<clock>(?:[01]\d|2[0-3]):[0-5]\d)[ \t]+(?<zone>[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)+)$/i;
 
 export function readFlightCivilZoneLine(line: string) {
   if (/[\r\n\f]/.test(line)) return;
