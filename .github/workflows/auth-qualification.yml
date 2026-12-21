@@ -192,6 +192,7 @@ on:
       - "src/components/TripSectionFrame.tsx"
       - "app/expenses/_layout.tsx"
       - "src/features/ledger/LedgerStage6*"
+      - "src/features/ledger/dashboardPresentation*"
       - "src/features/ledger/SettlementReadinessScreen.tsx"
       - "src/features/ledger/expenseSearchModel*"
       - "src/features/ledger/LedgerSearchScreen.tsx"
@@ -459,6 +460,7 @@ jobs:
             src/features/ledger/ledgerCurrencyPickerRoute.test.ts 'src/features/ledger/expenseEntryPresentation*' \
             src/components/ExperienceBottomShell.tsx src/components/ExperienceBottomShell.test.ts src/components/TripSectionFrame.tsx \
             app/expenses/_layout.tsx 'src/features/ledger/LedgerStage6*' src/features/ledger/LedgerExpenseTargetContext.ts \
+            'src/features/ledger/dashboardPresentation*' \
             src/features/ledger/SettlementReadinessScreen.tsx src/features/ledger/LedgerSearchScreen.tsx \
             'src/features/ledger/expenseSearchModel*'; then
             exit 0
@@ -468,7 +470,8 @@ jobs:
             src/features/ledger/ledgerCurrencyPickerRoute.test.ts src/data/db/database.test.ts backend/src/ledgerBootstrapPagination.test.ts \
             src/components/ExperienceBottomShell.test.ts src/components/tripShellNavigation.test.ts \
             src/features/ledger/LedgerStage6Context.test.ts src/features/ledger/LedgerJourneyPickerRoute.test.ts \
-            src/features/ledger/expenseSearchModel.test.ts src/features/ledger/settlementRoute.test.ts
+            src/features/ledger/expenseSearchModel.test.ts src/features/ledger/settlementRoute.test.ts \
+            src/features/ledger/dashboardPresentation.test.ts
           if ! git diff --quiet HEAD^1 HEAD -- src/data/db/migrations.ts src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts; then
             npm test -- src/data/auth/guestLocalWorkspace.test.ts
           fi

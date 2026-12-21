@@ -108,8 +108,7 @@ import {
   expenseAmountPresentation,
   journeyPickerSections,
   settlementPositionLabel,
-  shortMemberName,
-  spendingMembers,
+  spendingMemberTabs,
   spendingPercentage,
 } from "./dashboardPresentation";
 import { createLatestRequest } from "./latestRequest";
@@ -1084,13 +1083,12 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                             showsHorizontalScrollIndicator={false}
                             style={styles.memberScroller}
                           >
-                            {[
-                              { id: "", label: t("ledger.group") },
-                              ...spendingMembers(
-                                projection?.members ?? [],
-                                projection?.memberSpending ?? [],
-                              ),
-                            ].map((item) => {
+                            {spendingMemberTabs(
+                              projection?.members ?? [],
+                              projection?.memberSpending ?? [],
+                              t("ledger.group"),
+                              t("common.traveller"),
+                            ).map((item) => {
                               const selected = (categorySelection?.id ?? "") === item.id;
                               return (
                                 <Pressable
@@ -1110,10 +1108,11 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                                     numberOfLines={1}
                                     style={[
                                       styles.memberTabText,
+                                      !item.expanded && styles.memberTabCompactText,
                                       selected && styles.memberTabTextSelected,
                                     ]}
                                   >
-                                    {item.id ? shortMemberName(item.label) : item.label}
+                                    {item.visibleLabel}
                                   </Text>
                                 </Pressable>
                               );
@@ -2167,8 +2166,8 @@ const createStyles = (colors: UiColors) => {
       color: colors.textSecondary,
       fontSize: 13,
       fontWeight: "600",
-      maxWidth: 100,
     },
+    memberTabCompactText: { maxWidth: 100 },
     memberTabTextSelected: { color: colors.accent, fontWeight: "700" },
     groupCategories: { minHeight: 290 },
     categoryTotal: {

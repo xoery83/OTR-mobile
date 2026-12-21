@@ -31,6 +31,31 @@ export function shortMemberName(label: string) {
   return label.trim().split(/\s+/)[0] || "Traveller";
 }
 
+export function spendingMemberTabs(
+  members: { id: string; label: string }[],
+  spending: ReportingBucket[],
+  groupLabel: string,
+  memberFallbackLabel: string,
+) {
+  const group = { id: "", label: groupLabel, visibleLabel: groupLabel, expanded: false };
+  const sorted = spendingMembers(members, spending).map(({ id, label }) => {
+    const displayLabel = label.trim() ? label : memberFallbackLabel;
+    return { id, label: displayLabel, shortLabel: shortMemberName(displayLabel) };
+  });
+  const counts = new Map([[groupLabel.toLocaleLowerCase(), 1]]);
+  for (const { shortLabel } of sorted) {
+    const key = shortLabel.toLocaleLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [
+    group,
+    ...sorted.map(({ id, label, shortLabel }) => {
+      const expanded = (counts.get(shortLabel.toLocaleLowerCase()) ?? 0) > 1;
+      return { id, label, visibleLabel: expanded ? label : shortLabel, expanded };
+    }),
+  ];
+}
+
 export function isLedgerModeNavHidden(scrollY: number, modeNavBottom: number) {
   return modeNavBottom > 0 && scrollY >= modeNavBottom;
 }
