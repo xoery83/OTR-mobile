@@ -125,6 +125,12 @@ function render(extra: Partial<Parameters<typeof UniversalV3Activity>[0]> = {}) 
   h.effects.forEach((run) => run());
   return html;
 }
+
+it("shows actionable format guidance before any model result", () => {
+  const html = render({ execution: null, formatUnavailable: true });
+  expect(html).toContain(t("capture.ai.v3.formatUnavailable"));
+  expect(html).not.toContain(t("capture.progress.closeHint"));
+});
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();

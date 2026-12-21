@@ -24,6 +24,7 @@ export function UniversalV3ResultPresentation({
   resultReady,
   steps = false,
   statusUnavailable = false,
+  formatUnavailable = false,
   state,
   results,
   operations,
@@ -45,6 +46,7 @@ export function UniversalV3ResultPresentation({
   resultReady: boolean;
   steps?: boolean;
   statusUnavailable?: boolean;
+  formatUnavailable?: boolean;
   state: ReturnType<
     typeof import("@/data/operations/universalV3Activity").projectUniversalV3Activity
   >["state"];
@@ -111,7 +113,7 @@ export function UniversalV3ResultPresentation({
           {
             backgroundColor: uncertain
               ? colors.infoSurface
-              : reviewCount || failed.length
+            : formatUnavailable || reviewCount || failed.length
                 ? colors.warningSurface
                 : colors.accentSurface,
           },
@@ -121,7 +123,7 @@ export function UniversalV3ResultPresentation({
           name={
             uncertain
               ? "clock"
-              : reviewCount || failed.length
+              : formatUnavailable || reviewCount || failed.length
                 ? "exclamationmark.circle"
                 : noPlans || (resultReady && state === "complete")
                   ? "checkmark.circle"
@@ -153,7 +155,7 @@ export function UniversalV3ResultPresentation({
               })}
             </View>
           ) : (
-            <UiText style={styles.meta}>{t("capture.progress.closeHint")}</UiText>
+            <UiText style={styles.meta}>{t(formatUnavailable ? "capture.ai.v3.formatUnavailable" : "capture.progress.closeHint")}</UiText>
           )}
         </View>
       </View> : null}

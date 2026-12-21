@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   retainTask: vi.fn(),
   legacyContext: vi.fn(),
   stageV3: vi.fn(),
+  validateV3Formats: vi.fn(),
   consent: vi.fn(),
   sourcePrepare: vi.fn(),
   pngPrepare: vi.fn(),
@@ -86,6 +87,7 @@ vi.mock("@/data/repositories/importSubmissionRepository", () => ({
 }));
 vi.mock("@/data/operations/universalV3Capture", () => ({
   stageLocalFirstCapture: h.stageV3,
+  validateLocalFirstCaptureFormats: h.validateV3Formats,
 }));
 vi.mock("@/data/operations/universalCaptureConsumer", async (original) => ({
   ...(await original<typeof import("@/data/operations/universalCaptureConsumer")>()),
@@ -158,6 +160,7 @@ beforeEach(() => {
   h.transport.mockReset();
   h.readSubmission.mockReset().mockResolvedValue(null);
   h.retainTask.mockReset().mockResolvedValue(undefined);
+  h.validateV3Formats.mockReset().mockResolvedValue(undefined);
   h.legacyContext.mockReset().mockRejectedValue(
     new ApiClientError("missing", "http", 404, "TASK_NOT_FOUND"),
   );
@@ -689,6 +692,25 @@ it("only an explicit continuation hands retained V3 intake back to the upload pa
 });
 
 const history = () => Harness("original-batch", undefined, undefined, true, true);
+
+it.each([true, false])("reports a confirmed historical format rejection with admission available: %s", async (available) => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", confirmed: false });
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: available, existing: null }),
+    readLocalFirstExecution: async () => ({ state: "NEEDS_ACTION" }),
+    readLocalFirst: vi.fn().mockRejectedValue(
+      new ApiClientError("missing", "http", 404, "UNIVERSAL_V3_INTAKE_UNAVAILABLE"),
+    ),
+  });
+  h.validateV3Formats.mockRejectedValue(Error("UNIVERSAL_V3_FILE_FORMAT"));
+  history();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(history()).toMatchObject({ formatUnavailable: true, unavailable: false, canResumeUnstarted: false });
+  expect(h.validateV3Formats).toHaveBeenCalledOnce();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
 
 it.each(["empty", "hosted execution", "hosted intake", "legacy owner", "403", "503", "scope changed"])(
   "starts only the original historical Batch when fresh owning reads prove it empty (%s)",

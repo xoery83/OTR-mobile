@@ -6,7 +6,7 @@ import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { ApiClientError } from "../api/client";
 import { createUniversalImportTransport } from "../api/universalImportTransport";
-import { stageLocalFirstCapture } from "./universalV3Capture";
+import { stageLocalFirstCapture, validateLocalFirstCaptureFormats } from "./universalV3Capture";
 
 const mock = vi.hoisted(() => ({
   getForSourceHandoff: vi.fn(),
@@ -94,11 +94,16 @@ it.each(["image/jpeg", "image/heic"] as const)(
         transport: { startLocalFirst, uploadLocalFirst, readLocalFirst },
       });
 
+    const formatCheck = validateLocalFirstCaptureFormats(context, model, getAccount);
     if (secondType === "image/heic") {
+      await expect(formatCheck).rejects.toThrow("UNIVERSAL_V3_FILE_FORMAT");
+      expect(mock.retain).not.toHaveBeenCalled();
       await expect(start()).rejects.toThrow();
       expect(startLocalFirst).not.toHaveBeenCalled();
       expect(uploadLocalFirst).not.toHaveBeenCalled();
     } else {
+      await expect(formatCheck).resolves.toBeUndefined();
+      expect(mock.retain).not.toHaveBeenCalled();
       await expect(start()).resolves.toEqual({ analysisId: batchId, missingFiles: [] });
       expect(startLocalFirst).toHaveBeenCalledOnce();
       expect(startLocalFirst.mock.calls[0][1]).toBe(batchId);
