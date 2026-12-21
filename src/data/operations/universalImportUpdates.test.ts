@@ -597,13 +597,19 @@ it("Core read failure removes complete observation coverage while a true Task UN
   const observe = vi.fn();
   await readDefaultUniversalImportUpdates(f.tripId, () => true, observe);
   expect(observe.mock.calls.at(-1)?.[2]).toEqual([]);
-  expect(observe.mock.calls.at(-1)?.[0][0].activity.unavailable).toBe(true);
+  expect(observe.mock.calls.at(-1)?.[0][0]).toMatchObject({
+    batchId: f.batchId,
+    state: "WAITING",
+    activity: { unavailable: true },
+    unread: false,
+  });
+  expect(observe.mock.calls.at(-1)?.[0][0].savedItemCount).toBeUndefined();
   source.read.mockImplementation(async (_jobs, _current, _legacy, _result, v3) => {
     v3(f.batchId, { state: "uncertain", saved: 0 });
   });
   await readDefaultUniversalImportUpdates(f.tripId, () => true, observe);
   expect(observe.mock.calls.at(-1)?.[2]).toEqual([f.batchId]);
-  expect(observe.mock.calls.at(-1)?.[0][0].unread).toBe(false);
+  expect(observe.mock.calls.at(-1)?.[0][0]).toMatchObject({ state: "UNKNOWN", unread: false });
 });
 it("complete badge inventory reuses cursor paging and excludes other Trips while retaining personal intake", async () => {
   const f = fixture();

@@ -128,6 +128,34 @@ it("shows one original notification time in compact rows and searches existing d
   expect(render()).toContain("2026-11-01T19:38:42.000Z");
 });
 
+it("can refresh a failed result read without labelling it an unknown save", () => {
+  fixture.cards = [{
+    id: "original",
+    batchId: "original",
+    state: "WAITING",
+    sourceDisplayName: "same-name.pdf",
+    updatedAt: "2026-12-21T12:42:39Z",
+    activity: { state: "uncertain", saved: 0, unavailable: true },
+  }];
+  fixture.localJobs = [];
+  const unavailable = render();
+  expect(unavailable.match(/same-name.pdf/g)).toHaveLength(1);
+  expect(unavailable).toContain("capture.history.resultsUnavailable");
+  expect(unavailable).toContain("updates.refresh");
+  expect(unavailable).not.toContain("capture.activityStatus.uncertain");
+  expect(unavailable).not.toContain("updates.importOutcome");
+
+  fixture.cards = [{
+    ...fixture.cards[0],
+    state: "UNKNOWN",
+    activity: { state: "uncertain", saved: 0, saveOutcomeUnknown: true },
+  }];
+  const unknown = render();
+  expect(unknown).toContain("capture.activityStatus.uncertain");
+  expect(unknown).not.toContain("capture.history.resultsUnavailable");
+  expect(unknown).not.toContain("updates.refresh");
+});
+
 it("renders a reopenable local record without fabricating Task state and replaces it with the same Batch observation", () => {
   fixture.cards = [];
   fixture.loading = true;

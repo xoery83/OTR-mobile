@@ -57,15 +57,18 @@ export function projectUniversalImportUpdates(
       continue;
     const progress = v3[batch.batchId];
     if (progress) {
-      const state = progress.failedCount
-        ? "FAILED"
-        : progress.state === "uncertain"
-          ? "UNKNOWN"
-          : ["analyzing", "checking", "applying", "association"].includes(progress.state)
-            ? "PROCESSING"
-            : ["complete", "empty", "attention", "confirmation"].includes(progress.state)
-              ? "RESULTS_READY"
-              : "WAITING";
+      const readUnavailable = progress.unavailable && !progress.saveOutcomeUnknown;
+      const state = readUnavailable
+        ? "WAITING"
+        : progress.failedCount
+          ? "FAILED"
+          : progress.state === "uncertain"
+            ? "UNKNOWN"
+            : ["analyzing", "checking", "applying", "association"].includes(progress.state)
+              ? "PROCESSING"
+              : ["complete", "empty", "attention", "confirmation"].includes(progress.state)
+                ? "RESULTS_READY"
+                : "WAITING";
       const card: UniversalImportUpdate = {
         id: `universal-import:${batch.batchId}`,
         accountId,
@@ -75,12 +78,12 @@ export function projectUniversalImportUpdates(
         state,
         activity: progress,
         updatedAt: progress.updatedAt ?? batch.createdAt,
-        ...(progress.failedCount
+        ...(state === "FAILED"
           ? { attention: "FAILURE" as const }
-          : progress.state === "attention"
+          : state === "RESULTS_READY" && progress.state === "attention"
             ? { attention: "REVIEW" as const }
             : {}),
-        ...(progress.resultCount !== undefined
+        ...(!readUnavailable && progress.resultCount !== undefined
           ? { savedItemCount: progress.resultCount }
           : {}),
         ...(batch.inputs?.length === 1 && batch.inputs[0].originalFilename
