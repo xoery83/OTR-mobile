@@ -316,9 +316,13 @@ export function buildSettlementPreview(
   if (!Number.isFinite(Date.parse(input.throughTimestamp)))
     throw new Error("Settlement cutoff is invalid.");
 
-  const members = [...input.members].sort((a, b) =>
-    stableIdCompare(a.memberId, b.memberId),
-  );
+  const members = input.members
+    .map((member) =>
+      purpose === "settlement" && !member.displayNameSnapshot?.trim()
+        ? { ...member, displayNameSnapshot: "Traveller" }
+        : member,
+    )
+    .sort((a, b) => stableIdCompare(a.memberId, b.memberId));
   const memberNames = new Map(
     members.map((member) => [member.memberId, member.displayNameSnapshot]),
   );
@@ -362,9 +366,7 @@ export function buildSettlementPreview(
       throw new Error("Expense settlement currency does not match Journey.");
     }
     const payerName = memberNames.get(expense.payerMemberId);
-    // Personal reviews can have blank labels. Membership is checked by ID,
-    // and settlement snapshots still require non-empty display names.
-    if (typeof payerName !== "string" || (!payerName && purpose !== "personal-review"))
+    if (typeof payerName !== "string")
       throw new Error("Settlement payer is not a Journey member.");
 
     const participantNames = new Map(
@@ -376,9 +378,10 @@ export function buildSettlementPreview(
     const splits = [...expense.splits]
       .sort((a, b) => stableIdCompare(a.memberId, b.memberId))
       .map((split) => {
-        const name =
-          participantNames.get(split.memberId) ?? memberNames.get(split.memberId);
-        if (typeof name !== "string" || (!name && purpose !== "personal-review"))
+        let name = participantNames.get(split.memberId);
+        if (typeof name !== "string" || (purpose === "settlement" && !name.trim()))
+          name = memberNames.get(split.memberId);
+        if (typeof name !== "string")
           throw new Error("Settlement participant is not a Journey member.");
         if (split.settlementMinor === null)
           throw new Error("Settlement split is unresolved.");

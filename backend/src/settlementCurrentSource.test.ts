@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseDevGateway } from "./supabaseGateway";
+import { settlementPreviewSchema } from "../../src/data/api/ledgerSettlementContracts";
 import {
   buildSettlementPreview,
   canonicalSettlementSourceJson,
@@ -366,6 +367,43 @@ describe("Settlement correction-aware current source", () => {
       through_timestamp_value: cutoff,
     });
   });
+  it("returns a valid initial preview with an unnamed known payer", async () => {
+    const { gateway, calls } = fixture(null);
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (new URL(input).pathname.endsWith("/ledger_settlement_source_7_1")) {
+        return Response.json({
+          ...source,
+          members: [
+            { memberId: owner, displayNameSnapshot: "" },
+            { memberId: member, displayNameSnapshot: "Member" },
+          ],
+          expenses: all.slice(0, 1),
+        });
+      }
+      return originalFetch(input, init);
+    });
+
+    const preview = settlementPreviewSchema.parse(
+      await gateway().previewLedgerSettlement(owner, journey, cutoff),
+    );
+    expect(preview.state).toBe("PREVIEW_READY");
+    expect(preview.inputs[0].payer).toEqual({
+      memberId: owner,
+      displayNameSnapshot: "Traveller",
+    });
+    expect(preview.inputs[0].splits[0].member.displayNameSnapshot).toBe("Member");
+    expect(preview.transfers).toEqual([
+      {
+        fromMemberId: member,
+        toMemberId: owner,
+        amount: { minor: 101, currency: "NZD", scale: 2 },
+      },
+    ]);
+    expect(preview.confirmedSettlement).toBeNull();
+    expect(calls.map(({ path }) => path)).toEqual(["settlements"]);
+  });
+
   it("rejects a failed root source read without falling back to raw inputs", async () => {
     const { gateway, calls } = fixture("ADJUSTMENT", true);
     await expect(

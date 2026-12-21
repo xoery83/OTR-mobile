@@ -78,7 +78,7 @@ function preview(expenses: SettlementExpenseCandidate[], memberOrder = members) 
 }
 
 describe("Stage 7.1 settlement preview", () => {
-  it("keeps blank labels only for known personal review members", () => {
+  it("uses readable labels for settlement and preserves blank personal review labels", () => {
     const unnamed = members.map(({ memberId }) => ({
       memberId,
       displayNameSnapshot: "",
@@ -93,7 +93,22 @@ describe("Stage 7.1 settlement preview", () => {
       members: unnamed,
       expenses: [item],
     };
-    expect(() => buildSettlementPreview(input)).toThrow(/payer/);
+    const settlement = buildSettlementPreview(input);
+    expect(settlement.inputs[0].payer).toEqual({
+      memberId: "a",
+      displayNameSnapshot: "Traveller",
+    });
+    expect(
+      settlement.inputs[0].splits.map(({ member }) => member.displayNameSnapshot),
+    ).toEqual(["Traveller", "Traveller", "Traveller"]);
+    expect(settlement.balances.map(({ netMinor }) => netMinor)).toEqual([66, -33, -33]);
+    expect(settlement.transfers).toEqual(preview([expense("one", "a")]).transfers);
+    expect(() =>
+      buildSettlementPreview({
+        ...input,
+        members: unnamed.filter(({ memberId }) => memberId !== "a"),
+      }),
+    ).toThrow(/payer/);
     const review = buildSettlementPreview(input, "personal-review");
     expect(review.inputs[0].payer).toEqual({ memberId: "a", displayNameSnapshot: "" });
     expect(review.inputs[0].splits[0].member.displayNameSnapshot).toBe("");
