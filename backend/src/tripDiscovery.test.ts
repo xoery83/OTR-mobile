@@ -18,6 +18,10 @@ const summary = (id: string) => ({
   endDate: null,
   createdAt: "2026-10-13T00:00:00Z",
 });
+const memberDestinations = [
+  { destinationId: ids[3], displayLabel: "Nelson, New Zealand", source: "MANUAL" as const },
+  { destinationId: ids[0], displayLabel: "Blenheim, New Zealand", source: "MANUAL" as const },
+];
 
 it("authenticates before listing, validates a bounded cursor and keeps a missing port closed", async () => {
   const gateway = {
@@ -50,7 +54,15 @@ it("authenticates before listing, validates a bounded cursor and keeps a missing
   expect(gateway.discoverTrips).toHaveBeenCalledWith(actor, null, 2, "ARCHIVED", expect.any(AbortSignal));
   expect((await handle(request("/v2/trips?lifecycle=ACTIVE"))).status).toBe(503);
   expect(await (await handle(request("/v2/trips"))).json()).toEqual({
-    trips: [summary(ids[0])], nextCursor: null,
+    trips: [{ ...summary(ids[0]), metadataRevision: 6 }], nextCursor: null,
+  });
+  gateway.discoverTrips = vi.fn(async () => ({
+    trips: [{ ...summary(ids[2]), destinations: memberDestinations, metadataRevision: 4 }],
+    nextCursor: null,
+  }));
+  expect(await (await handle(request("/v2/trips"))).json()).toEqual({
+    trips: [{ ...summary(ids[2]), destinations: memberDestinations, metadataRevision: 4 }],
+    nextCursor: null,
   });
   gateway.discoverTrips = vi.fn(async () => {
     throw new Error("private database detail");
@@ -90,6 +102,9 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
             id,
             name: `Trip ${id.at(-1)}`,
             destination: null,
+            ...(id === ids[2] && url.searchParams.get("select")?.split(",").includes("destinations")
+              ? { destinations: memberDestinations, metadata_revision: 4 }
+              : {}),
             start_date: null,
             end_date: null,
             created_at: "2026-10-13T00:00:00Z",
@@ -133,7 +148,9 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
     expect(first.trips.map((trip) => trip.id)).toEqual(ids.slice(0, 2));
     expect(first.nextCursor).toBe(ids[1]);
     const second = await gateway.discoverTrips!(actor, first.nextCursor, 2);
-    expect(second.trips.map((trip) => trip.id)).toEqual([ids[2]]);
+    expect(second.trips).toEqual([
+      { ...summary(ids[2]), destinations: memberDestinations, metadataRevision: 4 },
+    ]);
     expect(second.nextCursor).toBeNull();
     const archivedEmpty = await gateway.discoverTrips!(actor, null, 1, "ARCHIVED");
     expect(archivedEmpty).toEqual({ trips: [], nextCursor: ids[0] });

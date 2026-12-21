@@ -513,18 +513,21 @@ found through the actor's creator, legacy Trip member or **linked** Journey memb
 relation. The Backend deduplicates stable UUIDs, rechecks each candidate with
 the existing `canReadTrip` rule, then returns only
 `{id,name,destination,startDate,endDate,createdAt}` and a continuation cursor.
+Trips with structured destination metadata also return the ordered canonical
+`destinations` array and `metadataRevision` under the same read admission.
+Legacy Trips keep their scalar destination. Native retains this read projection
+in the account's Discovery cache, including for offline use after sign-in.
+An authorized local pending metadata edit continues to supply its own display
+values until resolved. Discovery carries no edit authority or operation receipt.
 The default page size is 20; errors fail closed. The response is private/no-store.
 The MCP Trip List supplies `lifecycle=ACTIVE`, `ARCHIVED` or `ALL`. With this
 parameter the same actor-scoped reader returns only matching non-deleted Trips
 and includes their stored `lifecycleState` and `metadataRevision`. The cursor
 advances over candidate IDs, so a filtered page can be empty with a continuation.
 The existing `POST /v2/trips` create and per-Trip admission remain separate.
-The Backend route is local main code only, without installed DEV endpoint evidence.
-An isolated Mobile SQLite61 read projection/transport candidate now caches complete
-bounded pages under Account fencing and merges summaries by stable UUID, but the
-current My Trips UI does not consume it; all-accessible inventory remains partial.
-Local pending Trip
-rows retain their stable UUID and cannot be fabricated from this read. Any
+My Trips and Trip Home consume the account-fenced SQLite projection. The
+repository caches complete bounded pages and merges summaries by stable UUID.
+Local pending Trip rows retain their stable UUID and cannot be fabricated from this read. Any
 protected Backend installation still requires its separate approved gate.
 
 ## WP05-D Trip creation port — implemented locally, runtime closed

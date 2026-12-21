@@ -2327,6 +2327,7 @@ const guestSchemaNames = {
   91: "account_private_profile_operation",
   92: "ledger_household_share_authority",
   93: "trip_actor_role_observations",
+  94: "trip_discovery_structured_destinations",
 } as const;
 
 async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames = 80) {
@@ -2340,7 +2341,7 @@ async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames =
   cleanups.push(() => { migrations.splice(0, migrations.length, ...previous); });
 }
 
-it.each([76, 80, 83, 85, 86, 87, 88, 91, 92, 93] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
+it.each([76, 80, 83, 85, 86, 87, 88, 91, 92, 93, 94] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
   if (version === 76) await useRegisteredSchema76();
   else await useRegisteredGuestSchema(version);
   const { createAuthRepository } = await import("./authSessionRepository");
@@ -3202,7 +3203,7 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
   advanceAccountGeneration();
   noteInspectedGuestPublications(f.guestId, []);
   expect(hasGuestPublicationHold(f.guestId)).toBe(false);
-  await useRegisteredGuestSchema(93);
+  await useRegisteredGuestSchema(94);
 
   const recovery = openRecovery({ ...old.scope, generation: getAccountGeneration() });
   const reopened = await recovery.read(target.adoptionId, target.targetAccountId);
@@ -3219,7 +3220,7 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
   } else {
     const current = await f.newOpener()();
     expect(await current.trips.getTrip(trip.tripId)).toMatchObject({ id: trip.tripId, serverId: null });
-    expect(f.opened[0].sql.prepare("SELECT MAX(id) AS version FROM schema_migrations").get()).toEqual({ version: 93 });
+    expect(f.opened[0].sql.prepare("SELECT MAX(id) AS version FROM schema_migrations").get()).toEqual({ version: 94 });
     expect(queuedOperations()).toEqual(before);
     const freeze = await current.freezeForInventory();
     try {
@@ -3642,7 +3643,13 @@ it.each([
     epoch: randomUUID(), revision: 1, accessRevision: 1, generatedAt: time,
   }, [{ person_id: owner, account_id: scope.accountId, active: true, participating: true, revision: 1 }], tripCoreSha256Hex);
   const target = serializeDatabaseTransactions(await f.connect("isolated-target.db"));
-  await runMigrations(target);
+  const actual = await vi.importActual<typeof import("../db/migrations")>("../db/migrations");
+  const priorMigrations = migrations.splice(0, migrations.length, ...actual.migrations);
+  try {
+    await runMigrations(target);
+  } finally {
+    migrations.splice(0, migrations.length, ...priorMigrations);
+  }
   const targetSql = f.opened.at(-1)!.sql;
   const published = { ...request, status: "PUBLISHED" as const,
     nextAction: "READ_PUBLICATION_RECEIPT" as const, receipt: { receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256 } };

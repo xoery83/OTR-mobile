@@ -17,6 +17,10 @@ const accountB = randomUUID();
 const idA = randomUUID();
 const idB = randomUUID();
 const created = "2026-10-13T10:00:00Z";
+const sharedDestinations = [
+  { destinationId: randomUUID(), displayLabel: "Nelson, New Zealand", source: "MANUAL" as const },
+  { destinationId: randomUUID(), displayLabel: "Blenheim, New Zealand", source: "MANUAL" as const },
+];
 const remote = (id: string, name: string) => ({
   id,
   name,
@@ -55,17 +59,25 @@ it("caches a complete actor snapshot without inventing a local CREATE, and merge
   });
   try {
     sql.exec("PRAGMA foreign_keys=ON");
-    for (const migration of migrations) sql.exec(migration.sql);
+    for (const migration of migrations.filter(({ id }) => id <= 93)) sql.exec(migration.sql);
+    sql.prepare("INSERT INTO trip_discovery_snapshots(account_id,refreshed_at) VALUES(?,?)").run(accountA, created);
+    sql.prepare("INSERT INTO trip_discovery_summaries(account_id,id,name,destination) VALUES(?,?,?,?)")
+      .run(accountA, idB, "Legacy shared trip", "West Coast");
+    for (const migration of migrations.filter(({ id }) => id > 93)) sql.exec(migration.sql);
     sql
       .prepare(
         "INSERT INTO local_trip_containers(account_id,id,create_operation_id,name,created_at,updated_at,selected_cover_asset_id) VALUES(?,?,?,?,?,?,?)",
       )
       .run(accountA, idA, randomUUID(), "Local pending", created, created, "city");
     const repo = createTripDiscoveryRepository(database(), identity, () => created);
+    expect((await repo.readMerged()).trips.find(({ id }) => id === idB)).toMatchObject({
+      id: idB, destination: "West Coast", localStatus: null,
+    });
+    const sharedTrip = { ...remote(idB, "Shared Trip"), destinations: sharedDestinations, metadataRevision: 4 };
     const scope = await captureAccountScope(identity);
     await repo.replaceSnapshot(scope, [
       remote(idA, "Remote stale"),
-      remote(idB, "Shared Trip"),
+      sharedTrip,
     ]);
     expect(await repo.readMerged()).toEqual({
       cachedAt: created,
@@ -84,7 +96,7 @@ it("caches a complete actor snapshot without inventing a local CREATE, and merge
           remoteListed: true,
         },
         {
-          ...remote(idB, "Shared Trip"),
+          ...sharedTrip,
           localStatus: null,
           selectedCoverAssetId: null,
           selectedCoverAssetIdRaw: null,
@@ -152,7 +164,7 @@ it("caches a complete actor snapshot without inventing a local CREATE, and merge
     ).toMatchObject({
       trips: [
         { id: idA, name: "Local pending", localStatus: "PENDING_CREATE" },
-        { id: idB, name: "Shared Trip", localStatus: null },
+        { ...sharedTrip, localStatus: null },
       ],
     });
     await repo.replaceSnapshot(fresh, []);
@@ -160,7 +172,7 @@ it("caches a complete actor snapshot without inventing a local CREATE, and merge
       trips: [{ id: idA, name: "Local pending", remoteListed: false }],
     });
     const unaffected = randomUUID();
-    await repo.replaceSnapshot(fresh, [remote(idB, "Revoked shared"), remote(unaffected, "Still shared")]);
+    await repo.replaceSnapshot(fresh, [{ ...sharedTrip, name: "Revoked shared" }, remote(unaffected, "Still shared")]);
     const recordScope = sql.prepare(
       "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,2,1)",
     );
