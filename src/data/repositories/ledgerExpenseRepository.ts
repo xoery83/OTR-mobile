@@ -534,6 +534,7 @@ export function createLedgerExpenseRepository(
         );
         if (command.journeyId !== current.journeyId)
           throw new Error("Expense cannot move to another Journey.");
+        expense.creatorMemberId = latestBeforeWrite.creatorMemberId;
         await assertNewExpensePartiesAvailable(database, userId, expense, latestBeforeWrite);
         const labels = await readConfirmedRetiredParticipantLabels(
           database,

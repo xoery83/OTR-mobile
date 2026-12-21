@@ -1104,7 +1104,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           : null;
       const command: LedgerExpenseCommand = {
         journeyId: context.journeyId,
-        creatorMemberId: existing?.creatorMemberId ?? context.actorId,
+        creatorMemberId: existing ? existing.creatorMemberId : context.actorId,
         payerMemberId: draft.payerId,
         title: draft.title,
         description: draft.notes,
