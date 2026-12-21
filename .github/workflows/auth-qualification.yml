@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/auth-qualification.yml"
+      - "src/features/capture/ImportProgressSteps.tsx"
+      - "src/features/capture/UniversalV3ResultPresentation*"
       - "app.config.ts"
       - "eas.json"
       - "plugins/withIsolatedQaNoAppleSignIn.js"
