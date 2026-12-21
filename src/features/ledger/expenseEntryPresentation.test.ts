@@ -335,6 +335,10 @@ describe("New Expense compact presentation", () => {
     expect(detail).toContain("<LedgerExpenseDetailBody key={JSON.stringify([id, generation])}");
     expect(detail).toMatch(/<ExpenseFxDetails\s+key=\{expense.id\}\s+expense=\{expense\}\s+generation=\{generation\}/);
     expect(detail).toContain("setSharingExpanded");
+    expect(detail).toMatch(
+      /!isDeleted\s*&&\s*shouldShowGroupSettlement\([\s\S]*?\?\s*\(\s*<ExpenseSettlementTag value=\{expense.settlementParticipation\}/,
+    );
+    expect(detail).toContain('const isDeleted = expense.status === "DELETED" || Boolean(expense.deletedAt);');
     expect(detail).not.toContain("deleteExpenseAttachment(");
     expect(detail).not.toContain("PAYER EVIDENCE");
     expect(detail).not.toContain("confirmParticipation");
