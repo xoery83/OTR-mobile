@@ -10,6 +10,7 @@ const mock = vi.hoisted(() => ({
   readback: null as unknown,
   request: "loaded",
   analysisProgress: "checking",
+  localFormat: "unverified",
   expanded: false,
   buttons: new Map<string, () => void>(),
 }));
@@ -22,6 +23,8 @@ vi.mock("react", async (original) => ({
         ? mock.request
         : initial === "checking"
           ? mock.analysisProgress
+          : initial === "unverified"
+            ? mock.localFormat
           : initial === false
             ? mock.expanded
           : typeof initial === "function" ? initial() : initial,
@@ -84,8 +87,18 @@ beforeEach(() => {
   mock.buttons.clear();
   mock.request = "loaded";
   mock.analysisProgress = "checking";
+  mock.localFormat = "unverified";
   mock.expanded = false;
   vi.clearAllMocks();
+});
+
+it("explains an unsupported local original while keeping its unresolved remote status", () => {
+  mock.readback = { state: "OUTCOME_UNKNOWN", items: [] };
+  mock.localFormat = "unsupported";
+  const result = render();
+  expect(result).toContain(t("capture.ai.v3.formatUnavailable"));
+  expect([...mock.buttons.keys()]).toContain(t("capture.importStatus.check"));
+  expect(result).toContain(t("capture.importStatus.pendingHint"));
 });
 
 it("renders a verified item before its retained material and leaves the batch outcome unconfirmed", () => {

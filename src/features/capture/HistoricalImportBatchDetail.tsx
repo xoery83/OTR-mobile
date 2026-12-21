@@ -92,6 +92,7 @@ export function HistoricalImportBatchDetail({
   const canReadProgress = focused && isCurrent();
   const [analysisProgress, setAnalysisProgress] = useState<"checking" | "suggestions">("checking");
   const [analysis, setAnalysis] = useState<HistoricalAnalysisStatus>();
+  const [localFormat, setLocalFormat] = useState<"unverified" | "unsupported">("unverified");
   const onAnalysisStatus = useCallback((status: HistoricalAnalysisStatus | null) => setAnalysis(status ?? undefined), []);
   const analysisAction = analysis?.action;
   const [readback, setReadback] = useState<Readback | null>(null);
@@ -124,6 +125,36 @@ export function HistoricalImportBatchDetail({
       active = false;
     };
   }, [tripId, tripName, localOnly, activeGeneration, generation]);
+
+  useEffect(() => {
+    if (!tripId || !readResults || localOnly || !model.allInputsAccepted ||
+        !canReadProgress || activeGeneration !== generation) return;
+    let active = true;
+    const current = () =>
+      active && currentRef.current() && generation === getAccountGeneration();
+    void (async () => {
+      const { readImportSubmission } = await import("@/data/repositories/importSubmissionRepository");
+      const submission = await readImportSubmission(model);
+      if (!current() || submission?.analysisOwner !== "LOCAL_FIRST" ||
+          submission.confirmed || submission.analysisTask) return;
+      const [
+        { captureAccountRequestContext },
+        { requireAdoptedUserId },
+        { validateLocalFirstCaptureFormats },
+      ] = await Promise.all([
+        import("@/data/auth/accountRequestContext"),
+        import("@/data/auth/authRepository"),
+        import("@/data/operations/universalV3Capture"),
+      ]);
+      if (!current()) return;
+      const context = await captureAccountRequestContext(tripId, requireAdoptedUserId);
+      await validateLocalFirstCaptureFormats(context, model, requireAdoptedUserId);
+    })().catch((error: unknown) => {
+      if (current() && error instanceof Error && error.message === "UNIVERSAL_V3_FILE_FORMAT")
+        setLocalFormat("unsupported");
+    });
+    return () => { active = false; };
+  }, [model, tripId, readResults, localOnly, canReadProgress, activeGeneration, generation]);
 
   useEffect(() => {
     if (!tripId || !readResults || !canReadProgress || localOnly || activeGeneration !== generation) return;
@@ -305,6 +336,10 @@ export function HistoricalImportBatchDetail({
           </View>
         </View>
         <UiText style={styles.body}>{t(summary)}</UiText>
+        {localFormat === "unsupported" && !analysis?.formatUnavailable &&
+        [undefined, "UNAVAILABLE", "NEEDS_ACTION", "OUTCOME_UNKNOWN"].includes(readback?.state) ? (
+          <UiText style={styles.body}>{t("capture.ai.v3.formatUnavailable")}</UiText>
+        ) : null}
         {tripName || retainedTripName ? <UiText style={styles.meta}>{tripName ?? retainedTripName}</UiText> : null}
         {counters.some(([, count]) => count !== undefined) ? (
           <View style={styles.metrics}>
