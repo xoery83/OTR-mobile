@@ -390,7 +390,13 @@ describe("Settlement correction-aware current source", () => {
     expect(preview.state).toBe("PREVIEW_READY");
     expect(preview.inputs[0].payer).toEqual({
       memberId: owner,
-      displayNameSnapshot: "Traveller",
+      displayNameSnapshot: "",
+    });
+    expect(preview.members[0].displayNameSnapshot).toBe("");
+    expect(preview.balances[0]).toMatchObject({
+      memberId: owner,
+      displayNameSnapshot: "",
+      netMinor: 101,
     });
     expect(preview.inputs[0].splits[0].member.displayNameSnapshot).toBe("Member");
     expect(preview.transfers).toEqual([
