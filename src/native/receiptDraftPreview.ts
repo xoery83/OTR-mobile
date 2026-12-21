@@ -6,6 +6,7 @@ import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledg
 type ReceiptPreviewBridge = {
   previewDraft(uri: string): boolean;
   previewScopedDraft?(uri: string, token: string): boolean;
+  previewNamedScopedDraft?(uri: string, token: string, title: string): boolean;
   closeScopedDraft?(token: string): void;
 };
 
@@ -18,13 +19,22 @@ export function previewReceiptDraftPdf(uri: string) {
   if (!readPreviewBridge(uri).previewDraft(uri)) throw new Error("Local PDF preview is unavailable.");
 }
 
-export function previewSavedLedgerReceiptPdf(uri: string, journeyId: string, generation: number) {
+export function previewSavedLedgerReceiptPdf(
+  uri: string,
+  journeyId: string,
+  generation: number,
+  displayName?: string,
+) {
   if (generation !== getAccountGeneration()) return;
   const native = readPreviewBridge(uri);
   if (!native.previewScopedDraft || !native.closeScopedDraft)
     throw new Error("Local PDF preview is unavailable.");
   const token = randomUUID();
-  if (!native.previewScopedDraft(uri, token)) throw new Error("Local PDF preview is unavailable.");
+  const title = displayName?.trim();
+  const opened = title && native.previewNamedScopedDraft
+    ? native.previewNamedScopedDraft(uri, token, title)
+    : native.previewScopedDraft(uri, token);
+  if (!opened) throw new Error("Local PDF preview is unavailable.");
   let open = true;
   const close = () => {
     if (!open) return;

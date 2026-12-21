@@ -1425,7 +1425,12 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
       if (!(await reports.getActorContext(journeyId)) || !current()) return;
       if (receipt.mimeType === "application/pdf") {
         closeSavedReceiptPdf.current?.();
-        closeSavedReceiptPdf.current = previewSavedLedgerReceiptPdf(uri, journeyId, generation);
+        closeSavedReceiptPdf.current = previewSavedLedgerReceiptPdf(
+          uri,
+          journeyId,
+          generation,
+          receipt.originalFilename?.trim() || t("ui.receiptAttachment"),
+        );
       } else {
         setSavedPreviewUris((current) => ({ ...current, [receipt.id]: uri }));
         setSavedPreviewId(receipt.id);
