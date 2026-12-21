@@ -141,6 +141,40 @@ it("keeps a retired Person out of the immediate roster after creating another tr
   });
 });
 
+it("preserves a connected Traveler while a different Person waits to sync", async () => {
+  const members = props.setup!.members;
+  if (members.state !== "AVAILABLE") throw Error("Expected a roster");
+  const connected = {
+    personId: randomUUID(),
+    displayName: "Connected Traveler",
+    role: "traveler" as const,
+    connection: "CONNECTED" as const,
+    isCurrentActor: false,
+  };
+  members.people.push(connected);
+  const request = input();
+  const newPerson = {
+    personId: request.personId,
+    displayName: request.displayName,
+    localState: "LOCAL_PENDING" as const,
+  };
+  state.save.mockImplementationOnce(async (_scope, _input, qualify) => {
+    await qualify();
+    return { people: [
+      { personId: owner(), displayName: "" },
+      { personId: connected.personId, displayName: connected.displayName, connection: "NOT_CONNECTED" },
+      newPerson,
+    ] };
+  });
+
+  await render().onAddTraveler!(request);
+
+  expect(props.onSetup).toHaveBeenCalledExactlyOnceWith({
+    ...props.setup,
+    members: { ...members, people: [...members.people, { ...newPerson, isCurrentActor: false }] },
+  });
+});
+
 it("opens Add from the pending local creator proof without consulting the server", async () => {
   const current = props.setup!;
   if (current.members.state !== "AVAILABLE") throw Error("Expected a roster");
@@ -223,7 +257,7 @@ it("keeps Add mounted across a fresh setup/context object for the same identity"
   expect(state.read).not.toHaveBeenCalled();
 });
 
-it("finishes the same save across an ordinary setup refresh and preserves its latest currency context", async () => {
+it("keeps the latest setup when a refresh already includes the newly saved Person", async () => {
   render();
   const save = render().onAddTraveler!;
   let done!: (value: unknown) => void;
@@ -233,8 +267,18 @@ it("finishes the same save across an ordinary setup refresh and preserves its la
         done = resolve;
       }),
   );
-  const saving = save(input());
+  const request = input();
+  const saving = save(request);
   await Promise.resolve();
+  const members = props.setup!.members;
+  if (members.state !== "AVAILABLE") throw Error("Expected a roster");
+  const created = {
+    personId: request.personId,
+    displayName: request.displayName,
+    connection: "NOT_CONNECTED" as const,
+    isCurrentActor: false,
+  };
+  const refreshedMembers = { ...members, people: [...members.people, created] };
   const currency = {
     state: "AVAILABLE" as const,
     code: "NZD",
@@ -244,13 +288,16 @@ it("finishes the same save across an ordinary setup refresh and preserves its la
   };
   props = {
     ...props,
-    setup: { ...props.setup!, context: { ...props.setup!.context }, currency },
+    setup: { ...props.setup!, context: { ...props.setup!.context }, currency, members: refreshedMembers },
   };
   expect(render().onAddTraveler).toBeTypeOf("function");
-  done({ people: [{ personId: owner(), displayName: "" }] });
+  done({ people: [
+    { personId: owner(), displayName: "" },
+    { personId: request.personId, displayName: request.displayName, localState: "LOCAL_PENDING" },
+  ] });
   await saving;
   expect(props.onSetup).toHaveBeenCalledWith(
-    expect.objectContaining({ currency, context: props.setup!.context }),
+    expect.objectContaining({ currency, context: props.setup!.context, members: refreshedMembers }),
   );
   expect(state.read).not.toHaveBeenCalled();
 });
