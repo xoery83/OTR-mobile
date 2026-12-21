@@ -530,6 +530,7 @@ export function createLedgerExpenseRepository(
           current.journeyId,
           id,
           current.serverId,
+          latestBeforeWrite.creatorMemberId,
         );
         if (command.journeyId !== current.journeyId)
           throw new Error("Expense cannot move to another Journey.");
@@ -803,6 +804,7 @@ export function createLedgerExpenseRepository(
           current.journeyId,
           id,
           current.serverId,
+          latest.creatorMemberId,
         );
         await database.runAsync(
           `UPDATE ledger_expenses

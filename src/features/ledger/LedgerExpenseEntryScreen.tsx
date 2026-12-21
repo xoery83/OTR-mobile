@@ -51,7 +51,10 @@ import { AppIcon } from "@/components/AppIcon";
 
 import { resolveReceiptAssetUri } from "@/data/operations/openReceiptAsset";
 import type { ReceiptAsset } from "@/data/repositories/ledgerReceiptRepository";
-import { canEditLedgerExpense } from "@/data/repositories/ledgerExpenseEditAccess";
+import {
+  canEditLedgerExpense,
+  canManageLedgerExpense,
+} from "@/data/repositories/ledgerExpenseEditAccess";
 import { getDefaultLedgerSettlementRepository } from "@/data/repositories/defaultLedgerSettlementRepository";
 import { ExpenseAttachmentRow } from "./ExpenseAttachmentRow";
 import { ExpenseAttachmentViewer } from "./ExpenseAttachmentViewer";
@@ -2157,7 +2160,10 @@ async function loadEntry(
   const actorMember = rawMembers.find((item) => item.id === actor?.memberId);
   if (!journey || !actorMember) throw new Error(t("entry.contextUnavailable"));
   const access = await reporting.getActorContext(id);
-  if (!canEditLedgerExpense(access?.role, false)) throw new Error(t("extra.copy11"));
+  const canOpenEditor = existing
+    ? canManageLedgerExpense(access, existing.creatorMemberId, false)
+    : canEditLedgerExpense(access?.role, false);
+  if (!canOpenEditor) throw new Error(t("extra.copy11"));
   if (
     existing &&
     !correction &&

@@ -45,7 +45,7 @@ import { MAX_EXPENSE_ATTACHMENTS } from "@/domain/ledger/attachments";
 
 import { AppIcon } from "@/components/AppIcon";
 import { visual as cv } from "@/ui/visual";
-import { canEditLedgerExpense } from "@/data/repositories/ledgerExpenseEditAccess";
+import { canManageLedgerExpense } from "@/data/repositories/ledgerExpenseEditAccess";
 import { previewSavedLedgerReceiptPdf } from "@/native/receiptDraftPreview";
 import { ExpenseAttachmentRow } from "./ExpenseAttachmentRow";
 import { ExpenseAttachmentViewer, type AttachmentImage } from "./ExpenseAttachmentViewer";
@@ -247,7 +247,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
                   actorId: actor?.memberId ?? null,
                   currency,
                   scale,
-                  canChange: canEditLedgerExpense(actor?.role, settlement),
+                  canChange: canManageLedgerExpense(actor, nextExpense.creatorMemberId, settlement),
                   canAttach: actor?.role === "owner" || actor?.role === "group_member",
                   locked: settlement,
                 },

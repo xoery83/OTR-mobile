@@ -314,7 +314,8 @@ describe("New Expense compact presentation", () => {
     );
     expect(detail).toContain('<Stack.Toolbar placement="right">');
     expect(detail).toContain("hidden={!canEdit}");
-    expect(detail).toContain("canEditLedgerExpense(actor?.role, settlement)");
+    expect(detail).toContain("canManageLedgerExpense(actor, nextExpense.creatorMemberId, settlement)");
+    expect(source).toContain("canManageLedgerExpense(access, existing.creatorMemberId, false)");
     expect(detail).toContain("<LedgerExpenseDetailBody key={JSON.stringify([id, generation])}");
     expect(detail).toMatch(/<ExpenseFxDetails\s+key=\{expense.id\}\s+expense=\{expense\}\s+generation=\{generation\}/);
     expect(detail).toContain("setSharingExpanded");

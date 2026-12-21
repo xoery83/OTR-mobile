@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { migrations } from "@/data/db/migrations";
 import { createLedgerReceiptRepository } from "./ledgerReceiptRepository";
-import { canEditLedgerExpense } from "./ledgerExpenseEditAccess";
+import { canEditLedgerExpense, canManageLedgerExpense } from "./ledgerExpenseEditAccess";
 import {
   createLedgerExpenseRepository,
   type LedgerExpenseCommand,
@@ -297,6 +297,34 @@ describe("Expense Edit attachment transaction", () => {
       "read-only",
     );
     expect((await expenses.getExpense(expense.id))?.title).toBe("original");
+  });
+
+  it("gates ordinary members by the existing expense creator for direct editing", async () => {
+    const { sqlite, expenses, expense } = await fixture();
+    const otherMemberId = "30000000-0000-4000-8000-000000000002";
+    sqlite.prepare(
+      "UPDATE ledger_actor_context SET role='group_member', member_id=? WHERE user_id=?",
+    ).run(otherMemberId, userId);
+    expect(canManageLedgerExpense({ role: "group_member", memberId: otherMemberId }, memberId, false))
+      .toBe(false);
+    expect(canManageLedgerExpense({ role: "group_member", memberId }, null, false)).toBe(false);
+    expect(canManageLedgerExpense({ role: "owner", memberId: otherMemberId }, memberId, false))
+      .toBe(true);
+    const outbound = sqlite.prepare("SELECT id, payload_json FROM sync_operations ORDER BY id");
+    const before = outbound.all();
+    await expect(
+      expenses.updateExpense(expense.id, command("not permitted"), "edit"),
+    ).rejects.toThrow("write access");
+    await expect(expenses.tombstoneExpense(expense.id, "delete")).rejects.toThrow("write access");
+    expect(outbound.all()).toEqual(before);
+    expect(await expenses.getExpense(expense.id)).toMatchObject({
+      title: "original", status: "ACCEPTED", revision: expense.revision,
+    });
+    sqlite.prepare(
+      "UPDATE ledger_actor_context SET member_id=? WHERE user_id=?",
+    ).run(memberId, userId);
+    await expect(expenses.updateExpense(expense.id, command("own update"), "edit"))
+      .resolves.toMatchObject({ title: "own update" });
   });
 
   it("fences new Expense and receipt mutations from the exact revoked Trip and retains the prior intent", async () => {
