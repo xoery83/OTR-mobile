@@ -294,21 +294,30 @@ function verifiedFlightZone(
   const headings = pages.flatMap((page) => {
     const lines = page.split(/[\r\n]/).map((line) => line.trim());
     return lines.flatMap((line, index) => {
-      const label = /^flight(?:[ \t]+(?:number|no\.?|#))?(?:[ \t]*:[ \t]*|[ \t]+)([A-Z0-9]{2,3}\d{1,5}[A-Z]?)(?=$|[ \t,;])/i.exec(line);
+      const label = /^flight(?:[ \t]+(?:number|no\.?|#|literal))?(?:[ \t]*:[ \t]*|[ \t]+)([A-Z0-9]{2,3}\d{1,5}[A-Z]?)(?=$|[ \t,;])/i.exec(line);
       return label ? [{ lines, index, flightNumber: label[1].toUpperCase() }] : [];
     });
   });
-  if (headings.length !== 1 || headings[0].flightNumber !== number.value) return;
-  const { lines, index } = headings[0];
-  const matches = lines.slice(index + 1).filter((line) => {
-    const value = readFlightCivilZoneLine(line);
-    return value?.endpoint === endpoint && value.date === date.value && value.clock === clock.value;
-  });
-  if (matches.length !== 1 || !matches[0].includes(date.evidence.quote) ||
-      !matches[0].includes(clock.evidence.quote)) return;
+  const numberHeadings = headings.filter(({ flightNumber }) => flightNumber === number.value);
+  if (numberHeadings.length !== 1) return;
+  const [flight] = numberHeadings;
+  if (headings.some((heading) => heading !== flight && heading.lines === flight.lines)) return;
+  // A second flight page may have different times, but a competing endpoint
+  // with the same civil date and time makes the zone evidence ambiguous.
+  const matches = headings.flatMap((heading) =>
+    heading.lines.slice(heading.index + 1).flatMap((line) => {
+      const value = readFlightCivilZoneLine(line);
+      return value?.endpoint === endpoint && value.date === date.value && value.clock === clock.value
+        ? [{ heading, line }]
+        : [];
+    }),
+  );
+  const [match] = matches;
+  if (matches.length !== 1 || match.heading !== flight ||
+      !match.line.includes(date.evidence.quote) || !match.line.includes(clock.evidence.quote)) return;
   return flightCivilZoneReference.safeParse({
     documentId: manifest.files[input].documentId,
-    quote: matches[0],
+    quote: match.line,
   }).data;
 }
 
@@ -459,9 +468,14 @@ export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof 
     if (flightCivilZones) {
       for (const endpoint of ["origin", "destination"] as const) {
         const reference = flightCivilZones[endpoint];
-        if (reference && !result.items.some((other) =>
-          other !== item && other.kind === "P2" && other.documentIds.includes(reference.documentId)
-        )) fields[flightCivilZoneReferences[endpoint]] = JSON.stringify(reference);
+        if (!reference) continue;
+        const ambiguous = result.items.some((other) => {
+          if (other === item || other.kind !== "P2" || !other.documentIds.includes(reference.documentId))
+            return false;
+          const otherReference = other.flightCivilZones?.[endpoint];
+          return otherReference?.documentId !== reference.documentId || otherReference.quote === reference.quote;
+        });
+        if (!ambiguous) fields[flightCivilZoneReferences[endpoint]] = JSON.stringify(reference);
       }
     }
     if (rentalAuthorization)

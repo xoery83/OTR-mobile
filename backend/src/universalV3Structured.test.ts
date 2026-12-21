@@ -28,7 +28,7 @@ const manifest = universalV3Manifest.parse({
 });
 const fact = (path: string, value: unknown, quote: string) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } });
 
-it("preserves explicit F24 zones only from the verified PDF page of the flight", async () => {
+it("preserves explicit flight zones only from the verified PDF page of each flight", async () => {
   const departure = "Departure 2026-12-21 21:20 Pacific/Auckland";
   const arrival = "Arrival 2026-12-21 12:10 Pacific/Honolulu";
   const parsedItem = {
@@ -44,7 +44,7 @@ it("preserves explicit F24 zones only from the verified PDF page of the flight",
   const output = { items: [parsedItem], bookings: [], tickets: [] };
   const flightPage = ["Flight QA2407", departure, arrival, "Currency observation USD 35.00 quoted; no payment"].join("\n");
   const parisPage = ["Place Fixture Paris", "Arrival block 2026-10-25 02:30 Europe/Paris", "Offset unprovided; clock repeated"].join("\n");
-  const project = async (pageTexts: string[]) => {
+  const projectAll = async (pageTexts: string[], recognized = output) => {
     const original = Buffer.from("%PDF-1.7\n% verified extractor fixture");
     const inputManifest = universalV3Manifest.parse({ ...manifest, files: [{
       ...manifest.files[0], mediaType: "application/pdf", length: original.length, sha256: sha(original),
@@ -69,11 +69,12 @@ it("preserves explicit F24 zones only from the verified PDF page of the flight",
     const draft = await buildUniversalV3TaskDraft(actor, inputManifest, materials, undefined, acceptedAt, acceptedAt);
     expect(draft.providerInput.sources[0].bytes.toString("utf8")).toBe(pageTexts.join("\n"));
     expect(draft.providerInput.sources[0]).not.toHaveProperty("pdfPages");
-    const structured = projectUniversalV3Structured(output, inputManifest, draft.projectionSources);
+    const structured = projectUniversalV3Structured(recognized, inputManifest, draft.projectionSources);
     const candidates = publicUniversalV3StructuredCandidates(structured);
     expect(() => canonicalEventJson({ structured, candidates })).not.toThrow();
-    return candidates[0];
+    return candidates;
   };
+  const project = async (pageTexts: string[]) => (await projectAll(pageTexts))[0];
 
   const documentId = manifest.files[0].documentId;
   expect((await project([flightPage, parisPage])).fields).toMatchObject({
@@ -91,6 +92,47 @@ it("preserves explicit F24 zones only from the verified PDF page of the flight",
   for (const heading of ["Flight number: QA2408", "Flight no. QA2408", "Flight # QA2408"]) {
     expect((await project([flightPage.replace(arrival, `${heading}\n${arrival}`), parisPage])).fields)
       .not.toHaveProperty(["destination.zone.source_reference"]);
+  }
+
+  const f01 = [
+    ["Outbound flight", "QA1401", "2026-12-14", "09:10", "10:40"],
+    ["Return flight", "QA2202", "2026-12-22", "16:15", "17:45"],
+  ].map(([heading, number, day, depart, arrive]) => {
+    const departure = `Departure local ${day} ${depart} Pacific/Auckland`;
+    const arrival = `Arrival local ${day} ${arrive} Pacific/Auckland`;
+    return {
+      departure, arrival,
+      text: [heading, "Flight literal " + number, departure, arrival].join("\n"),
+      item: {
+        ...parsedItem, token: number,
+        fields: [
+          fact("flight_number", number, number),
+          fact("origin.local_date", day, departure),
+          fact("origin.local_time", depart, departure),
+          fact("destination.local_date", day, arrival),
+          fact("destination.local_time", arrive, arrival),
+        ],
+      },
+    };
+  });
+  const f01Output = { ...output, items: f01.map(({ item }) => item) };
+  const f01Pages = f01.map(({ text }) => text);
+  const f01Candidates = await projectAll(f01Pages, f01Output);
+  expect(f01Candidates).toHaveLength(2);
+  for (const { item, departure, arrival } of f01) {
+    expect(f01Candidates.find(({ fields }) => fields.flight_number === item.token)?.fields).toMatchObject({
+      "origin.zone.source_reference": JSON.stringify({ documentId, quote: departure }),
+      "destination.zone.source_reference": JSON.stringify({ documentId, quote: arrival }),
+    });
+  }
+  const repeated = ["Flight literal QA1401", f01[0].departure].join("\n");
+  expect((await projectAll([...f01Pages, repeated], f01Output))[0].fields)
+    .not.toHaveProperty(["origin.zone.source_reference"]);
+  const duplicate = { ...f01[0].item, token: "duplicate" };
+  const ambiguous = await projectAll(f01Pages, { ...f01Output, items: [...f01Output.items, duplicate] });
+  for (const { fields } of ambiguous.filter(({ fields }) => fields.flight_number === "QA1401")) {
+    expect(fields).not.toHaveProperty(["origin.zone.source_reference"]);
+    expect(fields).not.toHaveProperty(["destination.zone.source_reference"]);
   }
 });
 
