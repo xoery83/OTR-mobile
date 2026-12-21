@@ -95,20 +95,33 @@ it("shows only selected readable names, once each, with a count for unresolved n
   expect(render()).not.toContain("<span>Ana</span>");
 });
 
-it("keeps Everyone and Only me without fetching the roster", () => {
+it("keeps Everyone and a neutral SELF count without fetching the roster", () => {
   expect(render({ mode: "WHOLE_GROUP", tripId: "trip-a" })).toContain(
     "tripCreate.planEveryone",
   );
   state.effect?.();
-  expect(render({ mode: "SELF", tripId: "trip-a" })).toContain("tripCreate.planOnlyMe");
+  expect(render({ mode: "SELF", tripId: "trip-a" })).toContain("fidelity.people.one:1");
   state.effect?.();
   expect(state.read).not.toHaveBeenCalled();
 });
 
-it("uses the assigned person for SELF, with Only me as the offline fallback", async () => {
+it("uses the assigned person for SELF, with a neutral count before a scoped name is available", async () => {
   const self: ReadParticipation = { mode: "SELF", selfPersonId: "a", tripId: "trip-a" };
   state.read.mockResolvedValueOnce(read("trip-a", 1));
-  expect(render(self)).toContain("tripCreate.planOnlyMe");
+  expect(render(self)).toContain("fidelity.people.one:1");
+  expect(render(self)).not.toContain("tripCreate.planOnlyMe");
   state.effect?.();
   await vi.waitFor(() => expect(render(self)).toContain("<span>Ana</span>"));
+});
+
+it("does not imply the viewer participates in another person's SELF item", async () => {
+  const self: ReadParticipation = { mode: "SELF", selfPersonId: "owner", tripId: "trip-a" };
+  state.read.mockResolvedValueOnce(read("trip-a", 1));
+  render(self);
+  state.effect?.();
+  await vi.waitFor(() => expect(state.value).not.toBeNull());
+  const html = render(self);
+  expect(html).toContain("fidelity.people.one:1");
+  expect(html).not.toContain("tripCreate.planOnlyMe");
+  expect(html).not.toContain("Unselected person");
 });

@@ -123,6 +123,17 @@ it.each([
   }));
   expect(state.pending.mock.calls).toEqual([[family, !localOnly]]);
 });
+it("uses a neutral count for a SELF participant on the read-only P1 Day row", () => {
+  const html = renderToStaticMarkup(createElement(P1Row, {
+    event: event(),
+    depth: "F",
+    onDepth: vi.fn(),
+    facts: { ...facts(), participation: { mode: "SELF", selfPersonId: "owner" } },
+  }));
+  expect(html).toContain("1 person");
+  expect(html).not.toContain("Only me");
+});
+
 it.each(["FUTURE", "TODAY", "PAST"] as const)(
   "P1 %s Focus uses only the approved context facts/actions",
   (context) => {
