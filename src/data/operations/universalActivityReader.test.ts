@@ -455,6 +455,17 @@ it("preserves the exact Batch's known save UNKNOWN when a later Core read fails"
       .toMatchObject({ state: "uncertain", unavailable: true });
     expect(observe.mock.calls.filter(([batch]) => batch === withoutAttempt.batch.batchId).at(-1)?.[1])
       .not.toHaveProperty("saveOutcomeUnknown");
+
+    // A newer exact verification retires the older UNKNOWN even if the next read fails.
+    core.mockResolvedValue({
+      check: vi.fn().mockResolvedValue("VERIFIED"),
+      resultOperations: vi.fn().mockRejectedValue(new Error("CORE_READ_UNAVAILABLE")),
+    } as unknown as Awaited<ReturnType<typeof review.openUniversalV3Review>>);
+    observe.mockClear();
+    await readDefaultUniversalActivities([withUnknown], () => true, undefined, undefined, observe);
+    const latest = observe.mock.calls.at(-1)?.[1];
+    expect(latest).toMatchObject({ state: "uncertain", unavailable: true });
+    expect(latest).not.toHaveProperty("saveOutcomeUnknown");
   } finally {
     local.mockRestore();
     unknown.mockRestore();

@@ -274,7 +274,7 @@ export async function readDefaultUniversalActivities(
   if (onV3Observation) {
     const legacyIds = new Set<string>();
     const resultFacts = new Map<string, V3ActivityProgress>();
-    const confirmedUnknownBatches = new Set<string>();
+    const unresolvedSaves = new Map<string, Set<string>>();
     const verificationCandidates = new Map<string, ActivityCandidates>();
     const jobsByBatch = new Map(jobs.map((job) => [job.batch.batchId, job]));
     await readV3Activities(jobs, {
@@ -334,16 +334,16 @@ export async function readDefaultUniversalActivities(
           result.candidates.map((c) => c.candidateId),
         );
         if (!isCurrent()) return {};
-        if (unknown.size > 0) confirmedUnknownBatches.add(job.batch.batchId);
+        if (unknown.size > 0) unresolvedSaves.set(job.batch.batchId, unknown);
         const owner = await openUniversalV3Review(job);
         const observations: Record<string, V3SaveObservation> = {};
         for (const candidate of result.candidates) {
           if (!isCurrent()) break;
           const observed = await owner.check(candidate);
-          observations[candidate.candidateId] =
-            observed !== "VERIFIED" && unknown.has(candidate.candidateId)
-              ? "OUTCOME_UNKNOWN"
-              : observed;
+          if (observed === "VERIFIED") unknown.delete(candidate.candidateId);
+          observations[candidate.candidateId] = unknown.has(candidate.candidateId)
+            ? "OUTCOME_UNKNOWN"
+            : observed;
         }
         if (isCurrent()) {
           const retained = await owner.resultOperations(result.candidates);
@@ -389,7 +389,7 @@ export async function readDefaultUniversalActivities(
           ...progress,
           ...resultFacts.get(batchId),
           // A later read failure cannot erase the exact original save diagnostic.
-          ...(progress.unavailable && confirmedUnknownBatches.has(batchId)
+          ...(progress.unavailable && unresolvedSaves.get(batchId)?.size
             ? { saveOutcomeUnknown: true }
             : {}),
         };
