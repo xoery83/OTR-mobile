@@ -336,9 +336,9 @@ export function HistoricalImportBatchDetail({
           </View>
         </View>
         <UiText style={styles.body}>{t(summary)}</UiText>
-        {localFormat === "unsupported" && !analysis?.formatUnavailable &&
+        {canReadProgress && localFormat === "unsupported" && !analysis?.formatUnavailable &&
         [undefined, "UNAVAILABLE", "NEEDS_ACTION", "OUTCOME_UNKNOWN"].includes(readback?.state) ? (
-          <UiText style={styles.body}>{t("capture.ai.v3.formatUnavailable")}</UiText>
+          <UiText style={styles.body}>{t("capture.ai.v3.originalFormatUnsupported")}</UiText>
         ) : null}
         {tripName || retainedTripName ? <UiText style={styles.meta}>{tripName ?? retainedTripName}</UiText> : null}
         {counters.some(([, count]) => count !== undefined) ? (

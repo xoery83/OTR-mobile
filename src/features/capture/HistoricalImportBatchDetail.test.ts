@@ -96,9 +96,11 @@ it("explains an unsupported local original while keeping its unresolved remote s
   mock.readback = { state: "OUTCOME_UNKNOWN", items: [] };
   mock.localFormat = "unsupported";
   const result = render();
-  expect(result).toContain(t("capture.ai.v3.formatUnavailable"));
+  expect(result).toContain(t("capture.ai.v3.originalFormatUnsupported"));
+  expect(result).not.toContain(t("capture.ai.v3.formatUnavailable"));
   expect([...mock.buttons.keys()]).toContain(t("capture.importStatus.check"));
   expect(result).toContain(t("capture.importStatus.pendingHint"));
+  expect(render({ ...props, focused: false })).not.toContain(t("capture.ai.v3.originalFormatUnsupported"));
 });
 
 it("renders a verified item before its retained material and leaves the batch outcome unconfirmed", () => {
