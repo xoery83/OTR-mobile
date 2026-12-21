@@ -29,7 +29,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 
 import { visual as cv } from "@/ui/visual";
 import { openExpenseItemRelations } from "@/data/operations/ledgerExpenseTripItems";
@@ -133,6 +133,10 @@ export function LedgerSearchScreen() {
   }));
   const [queryText, setQueryText] = useState("");
   const [view, setView] = useState<SearchView | null>(null);
+  const visibleView = useRef<SearchView | null>(null);
+  useLayoutEffect(() => {
+    visibleView.current = view;
+  }, [view]);
   const [updating, setUpdating] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -198,14 +202,19 @@ export function LedgerSearchScreen() {
   }, [authoritativeOnly, linkMode, memberId, paidMemberId, params.journeyId, positiveShare, readLinkChoices, scope]);
 
   const readResults = useCallback(
-    async (filters: ReportingFilters, query: string, isCurrent?: () => boolean): Promise<SearchView | null> => {
+    async (
+      filters: ReportingFilters,
+      query: string,
+      isCurrent?: () => boolean,
+      limit = pageSize,
+    ): Promise<SearchView | null> => {
       if (!params.journeyId || (!linkMode && !memberId)) return null;
       const reportQuery = await searchQuery(filters, query);
       const repository = await getDefaultLedgerReportingRepository();
       const current = () => (!linkMode || generation === getAccountGeneration()) && (!isCurrent || isCurrent());
       if (!current()) return null;
       const [rows, summary, resultCount] = await Promise.all([
-        repository.listExpenses(reportQuery, pageSize),
+        repository.listExpenses(reportQuery, limit),
         repository.summarize(reportQuery),
         repository.countExpenses(reportQuery),
       ]);
@@ -216,7 +225,7 @@ export function LedgerSearchScreen() {
         query,
         rows,
         resultCount,
-        hasMore: rows.length === pageSize,
+        hasMore: rows.length === limit,
         summary,
         eligibilityKey: reportQuery.eligibilityKey,
       };
@@ -224,7 +233,7 @@ export function LedgerSearchScreen() {
     [authoritativeOnly, generation, linkMode, memberId, paidMemberId, params.journeyId, scope, positiveShare, searchQuery],
   );
 
-  const load = useCallback(async (filters: ReportingFilters, query: string) => {
+  const load = useCallback(async (filters: ReportingFilters, query: string, limit = pageSize) => {
     if (!params.journeyId || (!linkMode && !memberId)) return false;
     const id = request.begin();
     retryRequest.current = { filters, query };
@@ -234,7 +243,7 @@ export function LedgerSearchScreen() {
     setError(null);
     setMoreError(null);
     try {
-      const result = await readResults(filters, query);
+      const result = await readResults(filters, query, () => request.isCurrent(id), limit);
       if (!result || !request.isCurrent(id)) return false;
       committedFilters.current = result.filters;
       setView(result);
@@ -270,12 +279,19 @@ export function LedgerSearchScreen() {
     };
   }, [generation, linkMode, linkRouteCurrent, params.journeyId]);
 
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      void load(committedFilters.current, queryText);
-    }, 200);
-    return () => clearTimeout(timeout);
-  }, [load, queryText]);
+  useFocusEffect(
+    useCallback(() => {
+      const timeout = setTimeout(() => {
+        const filters = committedFilters.current;
+        const currentView = visibleView.current;
+        const limit = currentView?.filters === filters && currentView.query === queryText
+          ? Math.max(pageSize, currentView.rows.length)
+          : pageSize;
+        void load(filters, queryText, limit);
+      }, 200);
+      return () => clearTimeout(timeout);
+    }, [load, queryText]),
+  );
 
   useEffect(
     () => () => {
