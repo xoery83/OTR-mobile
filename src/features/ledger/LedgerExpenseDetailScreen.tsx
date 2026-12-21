@@ -401,6 +401,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       </View>
     );
   const needsConflictDecision = hasOpenConflict || expense.syncStatus === "CONFLICT";
+  const isDeleted = expense.status === "DELETED" || Boolean(expense.deletedAt);
   const valuation = expense.valuation;
   const participantNames = new Map(
     expense.participants.map((item) => [item.memberId, item.displayNameSnapshot]),
@@ -686,7 +687,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
           >
             <View style={styles.sharingHeading}>
               <Text style={styles.label}>{t("expense.sharing")}</Text>
-              {shouldShowGroupSettlement(
+              {!isDeleted && shouldShowGroupSettlement(
                 expense.participants.map((item) => item.memberId),
                 expense.payerMemberId,
               ) ? (
