@@ -12,11 +12,12 @@ const steps = [
   "capture.steps.add",
 ] as const;
 
-export function ImportProgressSteps({ completed, paused = false, unavailable = false, waiting = false }: {
+export function ImportProgressSteps({ completed, paused = false, unavailable = false, waiting = false, stopAfterRecognition = false }: {
   completed: number;
   paused?: boolean;
   unavailable?: boolean;
   waiting?: boolean;
+  stopAfterRecognition?: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
@@ -29,7 +30,7 @@ export function ImportProgressSteps({ completed, paused = false, unavailable = f
   };
   return (
     <View style={styles.list}>
-      {steps.map((label, index) => {
+      {(stopAfterRecognition ? steps.slice(0, 2) : steps).map((label, index) => {
         const status = index < completed ? "done" :
           index > completed ? "next" :
             paused ? "paused" :

@@ -175,6 +175,27 @@ it("manual recovery uses the existing form callback and never changes Batch resu
   expect(html).not.toContain(t("capture.ux.savedResults"));
 });
 
+it.each(["en", "zh-Hans"] as const)(
+  "ends a zero-plan import at recognition and reports no recognized plans in history (%s)",
+  (locale) => {
+    setUiLocale(locale);
+    h.recovery = true;
+    const html = renderToStaticMarkup(createElement(UniversalV3ResultPresentation, {
+      ...base, steps: true, state: "empty", results: [], reviewCount: 0, onAddManually: vi.fn(),
+    }));
+    expect(html).toContain(t("capture.steps.receive"));
+    expect(html).toContain(t("capture.steps.analyze"));
+    expect(html).toContain(t("capture.importStatus.empty"));
+    expect(html).toContain(t("capture.activityStatus.empty"));
+    expect(html).not.toContain(t("capture.steps.review"));
+    expect(html).not.toContain(t("capture.steps.add"));
+    expect(html).not.toContain(t("capture.steps.paused"));
+    expect(html).not.toContain(t("capture.steps.next"));
+    expect(html).not.toContain(t("capture.ux.recognitionReady"));
+    expect(h.buttons.has(t("capture.results.addManually"))).toBe(true);
+  },
+);
+
 it.each(["confirmation", "checking"] as const)(
   "shows a readable unsaved preview during %s",
   (state) => {

@@ -87,6 +87,7 @@ export function UniversalV3ResultPresentation({
   const uncertain =
     state === "uncertain" || results.some((item) => item.state === "unknown");
   const needsReview = reviewCount > 0 && !uncertain && state !== "checking" && state !== "applying";
+  const noPlans = resultReady && state === "empty" && !statusUnavailable && !uncertain && !needsReview;
   const canAddManually = state === "empty" || failed.length > 0;
   const stepsOnly = steps && !resultReady && (state === "waiting" || state === "analyzing");
   const statusLabel = uncertain
@@ -100,8 +101,9 @@ export function UniversalV3ResultPresentation({
     <View style={styles.body}>
       {steps ? <ImportProgressSteps
         completed={state === "complete" ? 4 : state === "applying" || state === "association" || state === "confirmation" ? 3 : resultReady ? 2 : 1}
-        paused={statusUnavailable || uncertain || needsReview || state === "confirmation" || state === "empty" || state === "attention"}
+        paused={statusUnavailable || uncertain || needsReview || state === "confirmation" || state === "attention"}
         waiting={state === "waiting" || state === "association"}
+        stopAfterRecognition={noPlans}
       /> : null}
       {!stepsOnly ? <View
         style={[
@@ -121,7 +123,7 @@ export function UniversalV3ResultPresentation({
               ? "clock"
               : reviewCount || failed.length
                 ? "exclamationmark.circle"
-                : resultReady && state === "complete"
+                : noPlans || (resultReady && state === "complete")
                   ? "checkmark.circle"
                   : "clock"
           }
@@ -164,7 +166,9 @@ export function UniversalV3ResultPresentation({
               at={lastAcceptance}
             />
           ) : null}
-          {resultReady ? <TimelineRow label={t("capture.ux.recognitionReady")} /> : null}
+          {resultReady ? (
+            <TimelineRow label={t(noPlans ? "capture.importStatus.empty" : "capture.ux.recognitionReady")} />
+          ) : null}
           {lastReceipt ? (
             <TimelineRow label={t("capture.ux.savedResults")} at={lastReceipt} />
           ) : null}
