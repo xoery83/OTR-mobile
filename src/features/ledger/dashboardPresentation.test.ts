@@ -50,12 +50,27 @@ describe("Ledger dashboard presentation", () => {
       { key: "group-named", totalMinor: 142 },
     ] as Parameters<typeof spendingMemberTabs>[1];
 
-    expect(spendingMemberTabs(members, spending, "Group")).toEqual([
+    expect(spendingMemberTabs(members, spending, "Group", "Traveller")).toEqual([
       { id: "", label: "Group", visibleLabel: "Group", expanded: false },
       { id: "atlas", label: "p26 Atlas", visibleLabel: "p26 Atlas", expanded: true },
       { id: "fern", label: "P26 Fern", visibleLabel: "P26 Fern", expanded: true },
       { id: "group-named", label: "Group Captain", visibleLabel: "Group Captain", expanded: true },
       { id: "bo", label: "Bo Chen", visibleLabel: "Bo", expanded: false },
+    ]);
+  });
+
+  it("keeps localized labels for unnamed members when their fallback collides", () => {
+    const members = [
+      { id: "blank", label: "" },
+      { id: "space", label: "   " },
+      { id: "named", label: "旅行成员 甲" },
+    ];
+
+    expect(spendingMemberTabs(members, [], "团队", "旅行成员")).toEqual([
+      { id: "", label: "团队", visibleLabel: "团队", expanded: false },
+      { id: "blank", label: "旅行成员", visibleLabel: "旅行成员", expanded: true },
+      { id: "space", label: "旅行成员", visibleLabel: "旅行成员", expanded: true },
+      { id: "named", label: "旅行成员 甲", visibleLabel: "旅行成员 甲", expanded: true },
     ]);
   });
 

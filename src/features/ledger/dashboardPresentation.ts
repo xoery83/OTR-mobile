@@ -35,12 +35,13 @@ export function spendingMemberTabs(
   members: { id: string; label: string }[],
   spending: ReportingBucket[],
   groupLabel: string,
+  memberFallbackLabel: string,
 ) {
   const group = { id: "", label: groupLabel, visibleLabel: groupLabel, expanded: false };
-  const sorted = spendingMembers(members, spending).map((member) => ({
-    ...member,
-    shortLabel: shortMemberName(member.label),
-  }));
+  const sorted = spendingMembers(members, spending).map(({ id, label }) => {
+    const displayLabel = label.trim() ? label : memberFallbackLabel;
+    return { id, label: displayLabel, shortLabel: shortMemberName(displayLabel) };
+  });
   const counts = new Map([[groupLabel.toLocaleLowerCase(), 1]]);
   for (const { shortLabel } of sorted) {
     const key = shortLabel.toLocaleLowerCase();

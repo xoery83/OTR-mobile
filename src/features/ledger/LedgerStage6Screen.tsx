@@ -1087,6 +1087,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                               projection?.members ?? [],
                               projection?.memberSpending ?? [],
                               t("ledger.group"),
+                              t("common.traveller"),
                             ).map((item) => {
                               const selected = (categorySelection?.id ?? "") === item.id;
                               return (
