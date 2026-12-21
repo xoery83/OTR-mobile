@@ -204,11 +204,12 @@ export function HistoricalImportBatchDetail({
   const reviewCandidates = (readback?.reviewCandidates ?? []).filter(({ candidateId }) => !rejectedCandidates.has(candidateId));
   const awaitingConfirmation = readback?.state === "REVIEW_READY" &&
     !allVerified && !canReview && !canConfirm && !applying && recognized !== 0 && !notAdded;
-  const canCheck = !!tripId && !localOnly && !checking &&
+  const canCheck = !!tripId && !localOnly && !checking && !analysis?.formatUnavailable &&
     (request === "failed" || uncertain || awaitingConfirmation || readback?.state === "NEEDS_ACTION");
-  const explicitFailure = !!(notAdded || activity.counts.failed);
+  const explicitFailure = !!(notAdded || activity.counts.failed || analysis?.formatUnavailable);
   let state: ImportPresentationState = "waiting";
-  if (request === "failed") state = "uncertain";
+  if (analysis?.formatUnavailable) state = "attention";
+  else if (request === "failed") state = "uncertain";
   else if (saveOutcomeUnknown) state = "saveUnconfirmed";
   else if (uncertain) state = "uncertain";
   else if (allVerified) state = "complete";
@@ -226,7 +227,8 @@ export function HistoricalImportBatchDetail({
   const analysisMounted = renderAnalysis && !!readback && !items.length &&
     (readback.state === "UNAVAILABLE" || readback.state === "NEEDS_ACTION" ||
       readback.state === "WAITING_INPUT" || readback.state === "PROCESSING");
-  const summary = request === "failed" ? "capture.history.resultsUnavailable"
+  const summary = analysis?.formatUnavailable ? "capture.ai.v3.formatUnavailable"
+    : request === "failed" ? "capture.history.resultsUnavailable"
     : checking && analysisProgress === "suggestions" ? "capture.importStatus.reviewing"
     : uncertain && items.length ? "capture.history.someUnknown"
     : saveOutcomeUnknown ? "capture.results.unknown"

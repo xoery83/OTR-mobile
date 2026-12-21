@@ -16,6 +16,52 @@ import {
   retainImportOriginal,
 } from "../files/importOriginalFileStore";
 
+async function readCaptureMaterial(
+  context: AccountRequestContext,
+  tripPrior: string | undefined,
+  input: CaptureJobReadModel["inputs"][number],
+  inbox: Awaited<ReturnType<typeof getDefaultLocalCaptureInboxRepository>>,
+) {
+  if (!input.captureId || input.state !== "ACCEPTED") throw Error("UNIVERSAL_V3_CAPTURE_PENDING");
+  const { capture, bytes } = await inbox.getForSourceHandoff(input.captureId);
+  if (
+    capture.accountId !== context.accountId ||
+    (capture.tripId !== context.tripId &&
+      !(capture.tripId === null && tripPrior === context.tripId)) ||
+    capture.id !== input.captureId ||
+    capture.payloadId !== input.payloadId ||
+    capture.sha256 !== input.contentSha256 ||
+    capture.byteCount !== input.contentByteCount
+  )
+    throw Error("UNIVERSAL_V3_CAPTURE_SCOPE");
+  const mediaType = universalV3MediaType(
+    bytes,
+    capture.kind === "TEXT" ? "text/plain" : capture.declaredContentType,
+  );
+  return { capture, bytes, mediaType };
+}
+
+// History may validate accepted originals without starting or staging an analysis.
+export async function validateLocalFirstCaptureFormats(
+  context: AccountRequestContext,
+  model: CaptureJobReadModel,
+  accountId: () => Promise<string>,
+) {
+  await assertAccountRequestContext(context, accountId);
+  const tripPrior = model.batch.context?.tripPrior?.id;
+  if (
+    context.accountId !== model.batch.accountId ||
+    context.tripId !== (tripPrior ?? model.assignedTripId)
+  )
+    throw Error("UNIVERSAL_V3_CAPTURE_SCOPE");
+  const inbox = await getDefaultLocalCaptureInboxRepository();
+  for (const input of model.inputs) {
+    await assertAccountRequestContext(context, accountId);
+    await readCaptureMaterial(context, tripPrior, input, inbox);
+  }
+  await assertAccountRequestContext(context, accountId);
+}
+
 export async function stageLocalFirstCapture(
   context: AccountRequestContext,
   model: CaptureJobReadModel,
@@ -62,22 +108,7 @@ export async function stageLocalFirstCapture(
   const inbox = await getDefaultLocalCaptureInboxRepository();
   const files: UniversalV3Manifest["files"] = [];
   for (const input of inputs) {
-    if (!input.captureId) throw Error("UNIVERSAL_V3_CAPTURE_PENDING");
-    const { capture, bytes } = await inbox.getForSourceHandoff(input.captureId);
-    if (
-      capture.accountId !== context.accountId ||
-      (capture.tripId !== context.tripId &&
-        !(capture.tripId === null && tripPrior === context.tripId)) ||
-      capture.id !== input.captureId ||
-      capture.payloadId !== input.payloadId ||
-      capture.sha256 !== input.contentSha256 ||
-      capture.byteCount !== input.contentByteCount
-    )
-      throw Error("UNIVERSAL_V3_CAPTURE_SCOPE");
-    const mediaType = universalV3MediaType(
-      bytes,
-      capture.kind === "TEXT" ? "text/plain" : capture.declaredContentType,
-    );
+    const { capture, bytes, mediaType } = await readCaptureMaterial(context, tripPrior, input, inbox);
     await current();
     await retainImportOriginal(context.accountId, capture.sha256, bytes);
     files.push(

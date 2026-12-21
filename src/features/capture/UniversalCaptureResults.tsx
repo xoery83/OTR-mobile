@@ -55,6 +55,7 @@ export type ImportProgressAction = {
 
 export type HistoricalAnalysisStatus = {
   state?: UniversalV3ExecutionStatus["state"];
+  formatUnavailable?: boolean;
   action?: { kind: "check" | "analyze"; onPress(): void };
 };
 
@@ -148,7 +149,7 @@ export function UniversalCaptureResults({
   useLayoutEffect(() => {
     resumeHistorical.current = state.resumeUnstarted;
   }, [state.resumeUnstarted]);
-  const historicalAction = !busy && (
+  const historicalAction = !busy && !state.formatUnavailable && (
     state.canResumeUnstarted ? "analyze"
       : state.unavailable || state.localFirst?.state === "OUTCOME_UNKNOWN" ||
         (localFirstSelected === false && state.attempted) ? "check" : null
@@ -159,6 +160,7 @@ export function UniversalCaptureResults({
     let active = true;
     onHistoricalAnalysisStatus({
       state: historicalState,
+      ...(state.formatUnavailable ? { formatUnavailable: true } : {}),
       action: historicalAction ? {
         kind: historicalAction,
         onPress: () => {
@@ -172,7 +174,7 @@ export function UniversalCaptureResults({
       active = false;
       onHistoricalAnalysisStatus(null);
     };
-  }, [historicalAction, historicalState, onHistoricalAnalysisStatus, originalAnalysisOnly]);
+  }, [historicalAction, historicalState, onHistoricalAnalysisStatus, originalAnalysisOnly, state.formatUnavailable]);
   const ready = state.localFirst?.state === "REVIEW_READY";
   useEffect(() => {
     onResultsReady?.(ready);
@@ -295,7 +297,7 @@ export function UniversalCaptureResults({
         {historical && state.canResumeUnstarted ? (
           <UiButton label={t("capture.ai.process")} variant="secondary" onPress={state.resumeUnstarted} />
         ) : null}
-        {processingDetails || (historical && (state.unavailable || unknown)) ? (
+        {!state.formatUnavailable && (processingDetails || (historical && (state.unavailable || unknown))) ? (
           <UiSection title={t("capture.activityStatus.analysis")}>
             <UiButton
               label={t("capture.ai.check")}
@@ -519,6 +521,7 @@ export function UniversalV3Activity({
       resultReady={!!result}
       steps={!readOnly}
       state={progressState}
+      formatUnavailable={formatUnavailable}
       statusUnavailable={unavailable || readUnavailable}
       results={savedResults}
       operations={resultOperations}

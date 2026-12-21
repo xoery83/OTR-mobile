@@ -351,6 +351,10 @@ export function useUniversalCapture(
           if (historical && !execute && v3.unstartedSubmission &&
               state?.state === "NEEDS_ACTION" && !state.taskId && !originalTask.current &&
               !taskWriteUnconfirmed.current && await noHostedIntake() && current()) {
+            const { validateLocalFirstCaptureFormats } =
+              await import("@/data/operations/universalV3Capture");
+            await validateLocalFirstCaptureFormats(v3.context, model, v3.accountId);
+            if (!current()) return;
             resumeEligible.current = true;
             setCanResumeUnstarted(true);
           }
@@ -537,10 +541,8 @@ export function useUniversalCapture(
     } catch (error) {
       // A failed status read cannot authorize its queued Analyze; keep intentional legacy read cancellation.
       if (!execute && !controller.current?.signal.aborted) deferredStart.current = false;
-      if (current())
-        setFormatUnavailable(
-          error instanceof Error && error.message === "UNIVERSAL_V3_FILE_FORMAT",
-        );
+      const invalidFormat = error instanceof Error && error.message === "UNIVERSAL_V3_FILE_FORMAT";
+      if (current()) setFormatUnavailable(invalidFormat);
       let code = "";
       try {
         code = isCaptureRequestError(error)
@@ -583,7 +585,7 @@ export function useUniversalCapture(
       }
       if (current())
         setUnavailable(
-          !needsPhotoReview &&
+          !invalidFormat && !needsPhotoReview &&
             !(
               isCaptureRequestError(error) &&
               error.status === 404 &&
