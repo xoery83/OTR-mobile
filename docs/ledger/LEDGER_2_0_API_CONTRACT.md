@@ -433,6 +433,9 @@ The preview and finalized read DTOs expose `memberNames` with `memberId`,
 finalized records can omit this field. The same policy applies to the
 `/settlements/:rootId/adjustments/preview` and `/adjustments` pair and to
 `/settlements/:rootId/corrections` and `/corrections/confirm`.
+Personal review coverage (`GET /v2/trips/:tripId/settlement-review`) displays
+the same label and source for applicable members. Coverage labels are outside
+the personal statement fingerprint and checkpoint evidence.
 The existing read-only preview remains readable with
 `PREVIEW_BLOCKED / MISSING_MEMBER_NAME` when a required name is unresolved.
 Keep Expense-specific `blockers` separate. An authorized Profile fallback

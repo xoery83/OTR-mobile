@@ -226,7 +226,8 @@ export const personalSettlementReviewResponseSchema = z.object({
   coverage: z.array(
     z.object({
       memberId: uuid,
-      displayName: z.string().max(200),
+      displayName: settlementDisplayName,
+      displayNameSource: settlementMemberNameSchema.shape.source.optional(),
       reviewedAt: z.string().nullable(),
       reviewState: personalSettlementCoverageStateSchema,
     }),

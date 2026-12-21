@@ -1577,7 +1577,9 @@ function GroupReviewStatus({
             {coverage.map((member) => (
               <View key={member.memberId} style={styles.reviewMemberRow}>
                 <UiText style={[styles.body, styles.reviewMemberName]}>
-                  {member.displayName || t("common.traveller")}
+                  {member.displayNameSource === "ACCOUNT_PROFILE"
+                    ? t("settlement.profileDisplayName", { name: member.displayName })
+                    : member.displayName || t("common.traveller")}
                   {member.memberId === actorMemberId ? t("settlement.youSuffix") : ""}
                 </UiText>
                 <UiText

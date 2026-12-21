@@ -17,6 +17,8 @@ import {
 it("does not use a Stage 4B guard fixture as the canonical Settlement head", async () => {
   const id = "10000000-0000-4000-8000-000000000001";
   const headQueries: URL[] = [];
+  const profileName = "旅".repeat(256);
+  let tripName = "Owner";
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input);
     let body: unknown = [];
@@ -27,13 +29,18 @@ it("does not use a Stage 4B guard fixture as the canonical Settlement head", asy
         settlementCurrency: "NZD",
         settlementScale: 2,
         settingsRevision: 1,
-        members: [{ memberId: id, displayNameSnapshot: "Owner" }],
+        members: [{ memberId: id, displayNameSnapshot: tripName }],
         expenses: [],
       };
+    } else if (url.pathname.endsWith("/rpc/ledger_settlement_member_names")) {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        actor_user: id, target_journey: id, target_members: [id],
+      });
+      body = [{ memberId: id, displayName: profileName, source: "ACCOUNT_PROFILE" }];
     } else if (url.pathname.endsWith("/rpc/ledger_personal_financial_source_3b")) {
       body = {};
     } else if (url.pathname.endsWith("/journey_members")) {
-      body = [{ id, role: "owner", display_name: "Owner" }];
+      body = [{ id, role: "owner", display_name: tripName }];
     } else if (url.pathname.endsWith("/settlements")) {
       if (url.searchParams.has("limit")) headQueries.push(url);
       body = url.searchParams.has("algorithm_version")
@@ -51,6 +58,14 @@ it("does not use a Stage 4B guard fixture as the canonical Settlement head", asy
     const review = await gateway.readPersonalSettlementReview(id, id);
     expect(personalSettlementReviewResponseSchema.safeParse(review).success).toBe(true);
     expect(review.statement.settlementId).toBeNull();
+    tripName = "";
+    const fallbackReview = personalSettlementReviewResponseSchema.parse(
+      await gateway.readPersonalSettlementReview(id, id),
+    );
+    expect(fallbackReview.coverage).toMatchObject([
+      { memberId: id, displayName: profileName, displayNameSource: "ACCOUNT_PROFILE" },
+    ]);
+    expect(fallbackReview.statementFingerprint).toBe(review.statementFingerprint);
     expect(
       (await gateway.previewLedgerSettlement(id, id, "2026-09-28T00:00:00Z"))
         .confirmedSettlement,

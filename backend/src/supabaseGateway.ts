@@ -5502,14 +5502,19 @@ async function calculatePersonalSettlementReview(
   for (const item of checkpoints.data ?? [])
     if (!latest.has(String(item.reviewer_member_id)))
       latest.set(String(item.reviewer_member_id), item);
+  const settlementNames = new Map(
+    calculated.response.memberNames.map((name) => [name.memberId, name]),
+  );
   const coverage = (members.data ?? []).map((member) => {
     const memberId = String(member.id);
+    const name = settlementNames.get(memberId);
     const checkpoint = latest.get(memberId);
     const currentFingerprint = hashPayload(buildStatement(memberId));
     const explicit = checkpoint?.review_state ?? "LOOKS_GOOD";
     return {
       memberId,
-      displayName: String(member.display_name),
+      displayName: name?.displayName ?? String(member.display_name),
+      displayNameSource: name?.source,
       reviewedAt: checkpoint ? String(checkpoint.reviewed_at) : null,
       reviewState: projectPersonalSettlementReviewState(
         checkpoint
