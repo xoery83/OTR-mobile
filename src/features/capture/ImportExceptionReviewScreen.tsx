@@ -643,7 +643,9 @@ export function ImportExceptionReviewContent({
                         fields.startTime,
                         fields.startZone,
                         fields.end,
-                        ...(candidate.kind === "P2" ? [fields.endTime, fields.endZone] : []),
+                        ...(candidate.kind === "P2" || candidate.kind === "P5"
+                          ? [fields.endTime, fields.endZone]
+                          : []),
                         fields.place,
                         fields.endPlace,
                       ]
@@ -737,7 +739,9 @@ export function ImportExceptionReviewContent({
                         {targets.map((target) => (
                           <UiChoiceChip
                             key={target.id}
-                            label={t("capture.admission.link", { title: target.title })}
+                            label={t("capture.admission.link", {
+                              title: [target.title, target.route].filter(Boolean).join(" · "),
+                            })}
                             selected={
                               choice?.action === "LINK" && choice.itemId === target.id
                             }

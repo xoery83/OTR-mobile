@@ -175,7 +175,8 @@ export function universalV3ReviewFields(candidate: Candidate) {
 
 export function universalV3ReviewSummary(candidate: Candidate) {
   const { title, start, startTime, startZone, end, endTime, endZone } = universalV3ReviewFields(candidate);
-  return [title, start, startTime, startZone, ...(candidate.kind === "P2" ? [end, endTime, endZone] : [])]
+  const hasDestination = candidate.kind === "P2" || candidate.kind === "P5";
+  return [title, start, startTime, startZone, ...(hasDestination ? [end, endTime, endZone] : [])]
     .filter(Boolean).join(" · ");
 }
 
@@ -1040,18 +1041,35 @@ export async function openUniversalV3Review(
       };
     },
     targets(candidate: Candidate) {
-      return accepted.graph.itinerary_events
-        .filter(
-          (row) =>
-            row.owner_account_id === accepted.actor.accountId &&
-            row.experience_family === candidate.kind &&
-            coreCanManage(accepted.graph, accepted.actor, "ITEM", row),
-        )
-        .map((row) => ({
-          id: String(row.id),
-          title: String(row.title),
-          revision: Number(row.semantic_revision),
-        }));
+      const targets = accepted.graph.itinerary_events.filter(
+        (row) =>
+          row.owner_account_id === accepted.actor.accountId &&
+          row.experience_family === candidate.kind &&
+          coreCanManage(accepted.graph, accepted.actor, "ITEM", row),
+      );
+      return targets.map((row) => {
+        const title = String(row.title);
+        const sameName =
+          candidate.kind === "P5" &&
+          targets.some((other) => other.id !== row.id && other.title === row.title);
+        const route = sameName
+          ? ["ORIGIN", "DESTINATION"]
+              .flatMap((role) => {
+                const endpoint = accepted.graph.itinerary_transport_endpoints.find(
+                  (entry) => entry.event_id === row.id && entry.role === role,
+                );
+                if (!endpoint) return [];
+                return [
+                  endpoint.local_date,
+                  typeof endpoint.local_time === "string" ? endpoint.local_time.slice(0, 5) : null,
+                  endpoint.authored_label,
+                ];
+              })
+              .filter(Boolean)
+              .join(" · ")
+          : "";
+        return { id: String(row.id), title, route, revision: Number(row.semantic_revision) };
+      });
     },
     check,
     async resultOperations(candidates: Candidate[]) {
