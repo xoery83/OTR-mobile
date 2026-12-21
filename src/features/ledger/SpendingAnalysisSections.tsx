@@ -47,7 +47,7 @@ export type AnalysisDrilldown = (
     payerMemberId?: string;
     analysisState?: "INCLUDED" | "INCOMPLETE";
   },
-  origin: string,
+  origin?: string,
 ) => void;
 const chartColors = (colors: UiColors) => [
   colors.chart1,
@@ -812,17 +812,12 @@ export function AnalysisPeople({
                 if (traveller && !category)
                   setExpanded(expanded === person.key ? null : person.key);
                 else
-                  drilldown(
-                    {
-                      ...(traveller
-                        ? { selectedMemberId: person.key }
-                        : { payerMemberId: person.key }),
-                      ...(category ? { categories: [category] } : {}),
-                    },
-                    traveller
-                      ? t("analysis.personSpending", { name: person.label })
-                      : t("analysis.paidBy", { name: person.label }),
-                  );
+                  drilldown({
+                    ...(traveller
+                      ? { selectedMemberId: person.key }
+                      : { payerMemberId: person.key }),
+                    ...(category ? { categories: [category] } : {}),
+                  });
               }}
               style={styles.categoryRow}
             >
@@ -876,17 +871,12 @@ export function AnalysisPeople({
                 <Pressable
                   accessibilityRole="button"
                   onPress={() =>
-                    drilldown(
-                      {
-                        ...(traveller
-                          ? { selectedMemberId: person.key }
-                          : { payerMemberId: person.key }),
-                        ...(category ? { categories: [category] } : {}),
-                      },
-                      traveller
-                        ? t("analysis.personSpending", { name: person.label })
-                        : t("analysis.paidBy", { name: person.label }),
-                    )
+                    drilldown({
+                      ...(traveller
+                        ? { selectedMemberId: person.key }
+                        : { payerMemberId: person.key }),
+                      ...(category ? { categories: [category] } : {}),
+                    })
                   }
                   style={styles.linkRow}
                 >
