@@ -2062,7 +2062,7 @@ Descriptor-free P5 NAME service commands retain the existing legal exact-empty s
 
 ### Native Settlement response display labels — 2026-11-21
 
-Existing unnamed canonical People may produce empty display labels in Settlement read/preview/finalized/adjustment/coverage responses. Native preserves these exact strings and all Member IDs, money and digests; only presentation uses the existing localized Traveller fallback. Response label bounds remain 200 characters. Financial write-input name, UUID, amount, precision, authorization and digest validation are unchanged; historical Expense names are not copied into Person records.
+Existing unnamed canonical People may produce empty display labels in Settlement read/preview/finalized/adjustment/coverage responses. Native preserves these exact strings and all Member IDs, money and digests; only presentation uses the existing localized Traveller fallback. Response label bounds remain 200 characters. Financial write-input name, UUID, amount, precision, authorization and digest validation are unchanged; historical Expense names are not copied into Person records. If an empty label in the projected inputs or balances fails the existing finalization name requirement, the public preview includes the readable amounts with status `PREVIEW_BLOCKED` and `confirmationUnavailableReason: "MISSING_MEMBER_NAME"`.
 
 ## P2–P5 AI Form and Flight Search candidate
 

@@ -1650,8 +1650,25 @@ function createSupabaseGateway(
     },
 
     async previewLedgerSettlement(_userId, tripId, throughTimestamp) {
-      return (await calculateSettlementPreview(service, tripId, throughTimestamp, "read"))
-        .response;
+      const { response } = await calculateSettlementPreview(
+        service,
+        tripId,
+        throughTimestamp,
+        "read",
+      );
+      const hasMissingMemberName =
+        response.balances.some(({ displayNameSnapshot }) => displayNameSnapshot === "") ||
+        response.inputs.some(({ payer, splits }) =>
+          payer.displayNameSnapshot === "" ||
+          splits.some(({ member }) => member.displayNameSnapshot === ""),
+        );
+      return hasMissingMemberName
+        ? {
+            ...response,
+            state: "PREVIEW_BLOCKED",
+            confirmationUnavailableReason: "MISSING_MEMBER_NAME",
+          }
+        : response;
     },
 
     async readPersonalSettlementReview(userId, tripId) {

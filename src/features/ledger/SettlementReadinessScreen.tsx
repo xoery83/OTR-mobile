@@ -939,6 +939,12 @@ function SummarySection({
             ))}
         </View>
       ) : null}
+      {settlement.isOrganizer &&
+      settlement.preview?.confirmationUnavailableReason === "MISSING_MEMBER_NAME" ? (
+        <Text style={styles.message}>
+          {t("settlement.confirmationMissingMemberName")}
+        </Text>
+      ) : null}
       {settlement.hasPendingFinancialOperations ? (
         <Text style={styles.message}>{t("settlement.waitingConfirmation")}</Text>
       ) : null}

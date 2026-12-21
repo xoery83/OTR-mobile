@@ -357,6 +357,8 @@ describe("Settlement correction-aware current source", () => {
   it("retains the initial-settlement source when there is no confirmed root", async () => {
     const { gateway, calls } = fixture(null);
     const preview = await gateway().previewLedgerSettlement(owner, journey, cutoff);
+    expect(preview.state).toBe("PREVIEW_READY");
+    expect(preview.confirmationUnavailableReason).toBeUndefined();
     expect(preview.inputs).toHaveLength(12);
     expect(preview.confirmedSettlement).toBeNull();
     expect(calls.some((c) => c.path === "ledger_adjustment_source_current_7_2c")).toBe(
@@ -367,7 +369,7 @@ describe("Settlement correction-aware current source", () => {
       through_timestamp_value: cutoff,
     });
   });
-  it("returns a valid initial preview with an unnamed known payer", async () => {
+  it("returns readable amounts and blocks confirmation for an unnamed known payer", async () => {
     const { gateway, calls } = fixture(null);
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
@@ -387,7 +389,8 @@ describe("Settlement correction-aware current source", () => {
     const preview = settlementPreviewSchema.parse(
       await gateway().previewLedgerSettlement(owner, journey, cutoff),
     );
-    expect(preview.state).toBe("PREVIEW_READY");
+    expect(preview.state).toBe("PREVIEW_BLOCKED");
+    expect(preview.confirmationUnavailableReason).toBe("MISSING_MEMBER_NAME");
     expect(preview.inputs[0].payer).toEqual({
       memberId: owner,
       displayNameSnapshot: "",
