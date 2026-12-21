@@ -23,6 +23,7 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { transportMapUrl } from "./transportReadPresentation";
+import { participationLabel } from "./bookingReadPresentation";
 import { eventLocation, type Depth } from "./presentation";
 import {
   currentP1Facts,
@@ -167,21 +168,7 @@ export function P1Row({
     expenses: distinctP1Count(facts?.expenseIds),
   };
   const participation = facts?.participation;
-  const people = participation
-    ? t(
-        participation.mode === "WHOLE_GROUP"
-          ? "tripCreate.planEveryone"
-          : participation.mode === "SELF"
-            ? "tripCreate.planOnlyMe"
-            : "fidelity.people",
-        {
-          count:
-            participation.mode === "SELECTED_MEMBERS"
-              ? new Set(participation.personIds).size
-              : 0,
-        },
-      )
-    : null;
+  const people = participationLabel(participation);
   const today = context === "TODAY";
   const activeDay = today || context === "FUTURE";
   const place = { place: facts?.place };

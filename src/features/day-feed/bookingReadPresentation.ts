@@ -135,9 +135,8 @@ export function readItemParticipation(value?: { mode: unknown; personIds: readon
 export function participationLabel(value?: ReadParticipation) {
   if (!value) return null;
   if (value.mode === "WHOLE_GROUP") return t("tripCreate.planEveryone");
-  if (value.mode === "SELF") return t("tripCreate.planOnlyMe");
-  const count = new Set(value.personIds).size;
-  return count ? t("fidelity.people", { count }) : null;
+  const count = value.mode === "SELF" ? 1 : new Set(value.personIds).size;
+  return count ? t(count === 1 ? "fidelity.people.one" : "fidelity.people", { count }) : null;
 }
 export function stayNights(stay: Pick<StayRead, "start" | "end">) {
   const n =
