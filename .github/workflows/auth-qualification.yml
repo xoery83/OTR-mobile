@@ -100,6 +100,11 @@ on:
       - "src/native/receiptDraftPreview.test.ts"
       - "modules/receipt-ocr/ios/ReceiptOcrModule.swift"
       - "backend/src/settlementCurrentSource.test.ts"
+      - "backend/src/supabaseGateway.test.ts"
+      - "backend/src/settlementMemberNames*.ts"
+      - "backend/sql/ledgerSettlementMemberNames.sql"
+      - "src/data/api/ledgerSettlementContracts*.ts"
+      - "src/features/ledger/SettlementUpdateScreen.tsx"
       - "src/data/repositories/ledgerExpenseConsistency.ts"
       - "src/data/repositories/ledgerExpenseRepository.ts"
       - "src/data/repositories/ledgerExpenseRepository.test.ts"
@@ -483,6 +488,20 @@ jobs:
             src/components/TripQuickAddMenu.test.ts src/components/ExperienceBottomShell.test.ts \
             src/features/day-feed/TripMemberNameRoute.test.ts \
             src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts src/features/day-feed/hostedTripMembers.test.ts
+      - name: Settlement name qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/auth-qualification.yml \
+            'backend/src/settlementMemberNames*.ts' backend/sql/ledgerSettlementMemberNames.sql \
+            backend/src/settlementCurrentSource.test.ts backend/src/supabaseGateway.test.ts \
+            'src/data/api/ledgerSettlementContracts*.ts'; then
+            exit 0
+          fi
+          settlement_fixture_deps="$RUNNER_TEMP/otr-settlement-profile-pglite"
+          npm install --prefix "$settlement_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
+          export OTR_SETTLEMENT_PGLITE_MODULE="$settlement_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+          npm test -- backend/src/settlementMemberNames.sql.test.ts backend/src/settlementCurrentSource.test.ts \
+            backend/src/supabaseGateway.test.ts src/data/api/ledgerSettlementContracts.test.ts
       - name: Native Ledger qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \

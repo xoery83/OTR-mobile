@@ -114,6 +114,11 @@ never silently rebase. Keep applied prefix and unresolved suffix separately.
 Read back actual saved objects/relationships. Report applied, conflict, unknown,
 blocked and not-submitted distinctly. Claim iOS visibility only if observed.
 Never log secrets/access codes or expose private profiles beyond the caller ACL.
+Settlement previews report authorized member names in memberNames. ACCOUNT_PROFILE
+means the backend supplied the permitted display name because the Trip name was
+empty. MISSING_MEMBER_NAME blocks confirmation if no authorized name is available.
+Personal settlement review coverage uses displayNameSource for the same evidence.
+This preview never confirms a Settlement.
 `;
 
 export const fieldGuide = {

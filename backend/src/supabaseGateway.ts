@@ -130,6 +130,10 @@ import type {
   UpdatePersonalSettlementPaymentRequest,
 } from "../../src/data/api/ledgerSettlementContracts";
 import {
+  restoreSettlementMemberNames,
+  settlementMemberNameSourcesSchema,
+} from "../../src/data/api/ledgerSettlementContracts";
+import {
   analyzeReporting,
   matchesReportingFilters,
   summarizeReporting,
@@ -153,6 +157,12 @@ import {
   ledgerExpenseMutationResponseSchema,
 } from "../../src/data/api/ledgerMutationContracts";
 import { allocateSettlementFromOriginal } from "../../src/domain/ledger/allocation";
+import {
+  nameSettlementInputs,
+  resolveSettlementMemberNames,
+  settlementInputMemberIds,
+  type SettlementMemberName,
+} from "./settlementMemberNames";
 import {
   balancesFromSettlementInputs,
   buildOutstandingBalanceVector,
@@ -1650,26 +1660,14 @@ function createSupabaseGateway(
       };
     },
 
-    async previewLedgerSettlement(_userId, tripId, throughTimestamp) {
+    async previewLedgerSettlement(userId, tripId, throughTimestamp) {
       const { response } = await calculateSettlementPreview(
         service,
+        userId,
         tripId,
         throughTimestamp,
-        "read",
       );
-      const hasMissingMemberName =
-        response.balances.some(({ displayNameSnapshot }) => displayNameSnapshot === "") ||
-        response.inputs.some(({ payer, splits }) =>
-          payer.displayNameSnapshot === "" ||
-          splits.some(({ member }) => member.displayNameSnapshot === ""),
-        );
-      return hasMissingMemberName
-        ? {
-            ...response,
-            state: "PREVIEW_BLOCKED",
-            confirmationUnavailableReason: "MISSING_MEMBER_NAME",
-          }
-        : response;
+      return response;
     },
 
     async readPersonalSettlementReview(userId, tripId) {
@@ -1691,7 +1689,7 @@ function createSupabaseGateway(
     },
 
     async previewSettlementAdjustment(
-      _userId,
+      userId,
       tripId,
       rootSettlementId,
       throughTimestamp,
@@ -1699,6 +1697,7 @@ function createSupabaseGateway(
       return (
         await calculateSettlementAdjustmentPreview(
           service,
+          userId,
           tripId,
           rootSettlementId,
           undefined,
@@ -1724,9 +1723,10 @@ function createSupabaseGateway(
       );
     },
 
-    async previewSettlementCorrection(_userId, tripId, rootSettlementId, input) {
+    async previewSettlementCorrection(userId, tripId, rootSettlementId, input) {
       return calculateSettlementCorrectionPreview(
         service,
+        userId,
         tripId,
         rootSettlementId,
         input,
@@ -5239,9 +5239,9 @@ function settlementReviewReadFailure(
 
 async function calculateSettlementPreview(
   service: SupabaseClient,
+  userId: string,
   tripId: string,
   throughTimestamp: string,
-  purpose: "financial-write" | "read" = "financial-write",
 ) {
   const latest = await service
     .from("settlements")
@@ -5294,15 +5294,25 @@ async function calculateSettlementPreview(
   let preview: SettlementPreview;
   try {
     source = normalizeSettlementSource(result.data as SettlementPreviewInput);
-    preview = buildSettlementPreview(source, purpose);
+    preview = buildSettlementPreview(source, "read");
   } catch (error) {
     throw settlementReviewReadFailure(
       "settlement_review_preview_projection",
       error instanceof Error ? error.message : "Supabase Dev settlement projection failed.",
     );
   }
+  const names = await resolveSettlementMemberNames(service, userId, tripId, source.members, [
+    ...preview.balances.map((balance) => balance.memberId),
+    ...settlementInputMemberIds(preview.inputs),
+  ]);
+  preview = {
+    ...preview,
+    members: preview.members.map(names.label),
+    inputs: nameSettlementInputs(preview.inputs, names.label),
+    balances: preview.balances.map(names.label),
+  };
   const inputDigest = createHash("sha256")
-    .update(canonicalSettlementJson(preview))
+    .update(JSON.stringify([canonicalSettlementJson(preview), names.evidence]))
     .digest("hex");
   const sourceFingerprint = createHash("sha256")
     .update(canonicalSettlementSourceJson(source))
@@ -5315,7 +5325,7 @@ async function calculateSettlementPreview(
     confirmed?.kind === "ADJUSTMENT"
       ? balancesFromSettlementInputs(
           confirmed.inputs,
-          source.members,
+        confirmed.adjustmentDeltas ?? confirmed.balances,
           confirmed.settlementCurrency,
           confirmed.settlementScale,
         )
@@ -5325,6 +5335,11 @@ async function calculateSettlementPreview(
     preview,
     response: {
       ...preview,
+      ...(names.unresolved ? {
+        state: "PREVIEW_BLOCKED" as const,
+        confirmationUnavailableReason: "MISSING_MEMBER_NAME" as const,
+      } : {}),
+      memberNames: names.evidence,
       inputDigest,
       sourceAsOf: source.throughTimestamp,
       sourceFingerprintPolicy: SETTLEMENT_SOURCE_FINGERPRINT_POLICY,
@@ -5368,7 +5383,7 @@ async function calculatePersonalSettlementReview(
 ) {
   const throughTimestamp = new Date().toISOString();
   const [calculated, actor, lineage, financialSource] = await Promise.all([
-    calculateSettlementPreview(service, tripId, throughTimestamp, "read"),
+    calculateSettlementPreview(service, userId, tripId, throughTimestamp),
     service
       .from("journey_members")
       .select("id, role")
@@ -5487,14 +5502,19 @@ async function calculatePersonalSettlementReview(
   for (const item of checkpoints.data ?? [])
     if (!latest.has(String(item.reviewer_member_id)))
       latest.set(String(item.reviewer_member_id), item);
+  const settlementNames = new Map(
+    calculated.response.memberNames.map((name) => [name.memberId, name]),
+  );
   const coverage = (members.data ?? []).map((member) => {
     const memberId = String(member.id);
+    const name = settlementNames.get(memberId);
     const checkpoint = latest.get(memberId);
     const currentFingerprint = hashPayload(buildStatement(memberId));
     const explicit = checkpoint?.review_state ?? "LOOKS_GOOD";
     return {
       memberId,
-      displayName: String(member.display_name),
+      displayName: name?.displayName ?? String(member.display_name),
+      displayNameSource: name?.source,
       reviewedAt: checkpoint ? String(checkpoint.reviewed_at) : null,
       reviewState: projectPersonalSettlementReviewState(
         checkpoint
@@ -5621,6 +5641,57 @@ export function normalizeSettlementSource(
   };
 }
 
+type SettlementConfirmationCommand =
+  | "FINALIZE_SETTLEMENT"
+  | "FINALIZE_ADJUSTMENT"
+  | "FINALIZE_CORRECTION";
+
+function confirmSettlementWithNames(
+  service: SupabaseClient,
+  command: SettlementConfirmationCommand,
+  userId: string,
+  tripId: string,
+  names: SettlementMemberName[],
+  parameters: Record<string, unknown>,
+) {
+  return service.rpc("ledger_confirm_settlement_with_names", {
+    command_value: command,
+    actor_user: userId,
+    target_journey: tripId,
+    parameters_value: parameters,
+    member_names_value: names,
+  });
+}
+
+async function readSettlementConfirmationReplay(
+  service: SupabaseClient,
+  userId: string,
+  tripId: string,
+  command: SettlementConfirmationCommand,
+  idempotencyKey: string,
+  payloadHash: string,
+) {
+  const replay = await service.rpc("ledger_settlement_confirmation_replay", {
+    command_value: command,
+    actor_user: userId,
+    target_journey: tripId,
+    idempotency_key_value: idempotencyKey,
+    payload_hash_value: payloadHash,
+  });
+  if (replay.error?.code === "42501")
+    throw new BackendError(403, "TRIP_WRITE_FORBIDDEN", "Organizer access is required.");
+  if (replay.error?.message.includes("IDEMPOTENCY_CONFLICT"))
+    throw new BackendError(409, "IDEMPOTENCY_CONFLICT", "The idempotency key conflicts.");
+  if (replay.error) throw new Error("Settlement replay lookup failed.");
+  if (!replay.data) return null;
+  const receipt = z.object({
+    settlementId: coreUuid, successorExpenseId: coreUuid.optional(),
+  }).parse(replay.data);
+  const entity = await readOneFinalizedSettlement(service, tripId, receipt.settlementId);
+  if (!entity) throw new Error("Canonical Settlement was not found during replay.");
+  return { entity, idempotentReplay: true, successorExpenseId: receipt.successorExpenseId };
+}
+
 async function finalizeLedgerSettlement(
   service: SupabaseClient,
   userId: string,
@@ -5628,8 +5699,15 @@ async function finalizeLedgerSettlement(
   idempotencyKey: string,
   input: { throughTimestamp: string; inputDigest: string },
 ): Promise<SettlementFinalizeResponse> {
+  const payloadHash = hashPayload(input);
+  const replay = await readSettlementConfirmationReplay(
+    service, userId, tripId, "FINALIZE_SETTLEMENT", idempotencyKey, payloadHash,
+  );
+  if (replay) return replay;
+
   const calculated = await calculateSettlementPreview(
     service,
+    userId,
     tripId,
     input.throughTimestamp,
   );
@@ -5638,7 +5716,10 @@ async function finalizeLedgerSettlement(
       409,
       "FINANCIAL_INVARIANT_FAILED",
       "Settlement blockers must be resolved before finalization.",
-      { blockers: calculated.response.blockers },
+      {
+        blockers: calculated.response.blockers,
+        confirmationUnavailableReason: calculated.response.confirmationUnavailableReason,
+      },
     );
   }
   if (calculated.response.inputDigest !== input.inputDigest) {
@@ -5649,9 +5730,7 @@ async function finalizeLedgerSettlement(
     );
   }
 
-  const result = await service.rpc("ledger_finalize_settlement_7_1", {
-    actor_user: userId,
-    target_journey: tripId,
+  const result = await confirmSettlementWithNames(service, "FINALIZE_SETTLEMENT", userId, tripId, calculated.response.memberNames, {
     through_timestamp_value: input.throughTimestamp,
     input_digest_value: input.inputDigest,
     expected_source_value: calculated.source,
@@ -5659,10 +5738,14 @@ async function finalizeLedgerSettlement(
     balances_value: calculated.preview.balances,
     transfers_value: calculated.preview.transfers,
     idempotency_key_value: idempotencyKey,
-    payload_hash_value: hashPayload(input),
+    payload_hash_value: payloadHash,
   });
   assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
+  if (message.includes("MISSING_MEMBER_NAME"))
+    throw new BackendError(409, "FINANCIAL_INVARIANT_FAILED", "A Settlement member name is missing.", {
+      confirmationUnavailableReason: "MISSING_MEMBER_NAME",
+    });
   if (message.includes("SETTLEMENT_INPUT_STALE"))
     throw new BackendError(
       409,
@@ -5701,6 +5784,7 @@ const SETTLEMENT_ELIGIBILITY_VERSION = "ledger-settlement-eligibility-v1";
 
 async function calculateSettlementAdjustmentPreview(
   service: SupabaseClient,
+  userId: string,
   tripId: string,
   rootSettlementId: string,
   correction?: {
@@ -5755,7 +5839,7 @@ async function calculateSettlementAdjustmentPreview(
         correction.successor,
       )
     : canonicalSource;
-  const current = buildSettlementPreview(source);
+  const current = buildSettlementPreview(source, "read");
   const adjustmentRows = await service
     .from("settlements")
     .select("id, input_digest, lineage_sequence")
@@ -5788,6 +5872,10 @@ async function calculateSettlementAdjustmentPreview(
     priorDeltaVectors,
     currentBalances: current.balances,
   });
+  const names = await resolveSettlementMemberNames(service, userId, tripId, source.members, [
+    ...vectors.balances.map((balance) => balance.memberId),
+    ...settlementInputMemberIds(current.inputs),
+  ]);
   const headRow = adjustmentRows.data?.at(-1) ?? null;
   const head = headRow
     ? await readOneFinalizedSettlement(service, tripId, String(headRow.id))
@@ -5820,7 +5908,10 @@ async function calculateSettlementAdjustmentPreview(
       )
       .digest("hex");
   const priorInputDigest = head?.inputDigest ?? digestValue(root.inputs);
-  const inputDigest = digestValue(current.inputs);
+  const financialInputDigest = digestValue(current.inputs);
+  const inputDigest = createHash("sha256")
+    .update(JSON.stringify([financialInputDigest, names.evidence]))
+    .digest("hex");
   const previousById = new Map(priorInputs.map((item) => [item.expenseId, item]));
   const currentById = new Map(current.inputs.map((item) => [item.expenseId, item]));
   const changedExpenses: SettlementAdjustmentPreviewResponse["changedExpenses"] = [
@@ -5838,12 +5929,13 @@ async function calculateSettlementAdjustmentPreview(
           : [{ expenseId, change: "CHANGED" }];
       },
     );
-  const state = current.blockers.length
+  const state = current.blockers.length || names.unresolved
     ? "PREVIEW_BLOCKED"
-    : inputDigest === priorInputDigest
+    : financialInputDigest === priorInputDigest
       ? "PREVIEW_UNCHANGED"
       : "PREVIEW_READY";
   return {
+    financialInputDigest,
     // Preview calculations are unchanged; SQL receives the exact original numeric tokens.
     source: correction
       ? replaceSettlementExpenseSource(
@@ -5856,14 +5948,16 @@ async function calculateSettlementAdjustmentPreview(
         : sourceResult.data,
     response: {
       state,
+      ...(names.unresolved ? { confirmationUnavailableReason: "MISSING_MEMBER_NAME" as const } : {}),
+      memberNames: names.evidence,
       rootSettlementId,
       throughTimestamp: source.throughTimestamp,
       expectedHeadId: head?.id ?? null,
       priorInputDigest,
       inputDigest,
       zeroTransfer: vectors.transfers.length === 0,
-      inputs: current.inputs,
-      balances: vectors.balances,
+      inputs: nameSettlementInputs(current.inputs, names.label),
+      balances: vectors.balances.map(names.label),
       transfers: vectors.transfers,
       blockers: current.blockers,
       exclusions: current.exclusions,
@@ -5880,8 +5974,15 @@ async function finalizeSettlementAdjustment(
   idempotencyKey: string,
   input: SettlementAdjustmentFinalizeRequest,
 ): Promise<SettlementAdjustmentMutationResponse> {
+  const payloadHash = hashPayload(input);
+  const replay = await readSettlementConfirmationReplay(
+    service, userId, tripId, "FINALIZE_ADJUSTMENT", idempotencyKey, payloadHash,
+  );
+  if (replay) return replay;
+
   const calculated = await calculateSettlementAdjustmentPreview(
     service,
+    userId,
     tripId,
     rootSettlementId,
     undefined,
@@ -5889,13 +5990,13 @@ async function finalizeSettlementAdjustment(
     true,
   );
   const preview = calculated.response;
-  const result = await service.rpc("ledger_finalize_adjustment_7_2b", {
-    actor_user: userId,
-    target_journey: tripId,
+  if (input.inputDigest !== preview.inputDigest)
+    throw new BackendError(409, "SETTLEMENT_INPUT_STALE", "The Adjustment preview is stale.");
+  const result = await confirmSettlementWithNames(service, "FINALIZE_ADJUSTMENT", userId, tripId, preview.memberNames, {
     target_root: rootSettlementId,
     expected_head: input.expectedHeadId,
-    input_digest_value: input.inputDigest,
-    computed_input_digest_value: preview.inputDigest,
+    input_digest_value: calculated.financialInputDigest,
+    computed_input_digest_value: calculated.financialInputDigest,
     prior_input_digest_value: preview.priorInputDigest,
     expected_source_value: calculated.source,
     inputs_value: preview.inputs,
@@ -5906,10 +6007,14 @@ async function finalizeSettlementAdjustment(
     allow_zero_transfer: input.allowZeroTransfer,
     blocked_value: preview.state === "PREVIEW_BLOCKED",
     idempotency_key_value: idempotencyKey,
-    payload_hash_value: hashPayload(input),
+    payload_hash_value: payloadHash,
   });
   assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
+  if (message.includes("MISSING_MEMBER_NAME"))
+    throw new BackendError(409, "FINANCIAL_INVARIANT_FAILED", "A Settlement member name is missing.", {
+      confirmationUnavailableReason: "MISSING_MEMBER_NAME",
+    });
   if (message.includes("SETTLEMENT_INPUT_STALE"))
     throw new BackendError(
       409,
@@ -5992,12 +6097,14 @@ function settlementCorrectionCandidate(
 
 async function calculateSettlementCorrectionPreview(
   service: SupabaseClient,
+  userId: string,
   tripId: string,
   rootSettlementId: string,
   input: SettlementCorrectionPreviewRequest,
 ): Promise<SettlementCorrectionPreviewResponse> {
   const calculated = await calculateSettlementAdjustmentPreview(
     service,
+    userId,
     tripId,
     rootSettlementId,
     {
@@ -6021,36 +6128,16 @@ async function finalizeSettlementCorrection(
   input: SettlementCorrectionConfirmRequest,
 ): Promise<SettlementCorrectionMutationResponse> {
   const payloadHash = hashPayload(input);
-  const replay = await service
-    .from("ledger_idempotency_keys")
-    .select("payload_hash, response_body")
-    .eq("actor_user_id", userId)
-    .eq("journey_id", tripId)
-    .eq("command_type", "FINALIZE_CORRECTION")
-    .eq("idempotency_key", idempotencyKey)
-    .maybeSingle();
-  if (replay.error) throw new Error("Supabase Dev correction replay lookup failed.");
-  if (replay.data) {
-    if (replay.data.payload_hash !== payloadHash)
-      throw new BackendError(
-        409,
-        "IDEMPOTENCY_CONFLICT",
-        "The idempotency key conflicts.",
-      );
-    const stored = replay.data.response_body as {
-      settlementId: string;
-      successorExpenseId: string;
-    };
-    const entity = await readOneFinalizedSettlement(service, tripId, stored.settlementId);
-    if (!entity) throw new Error("Corrected Settlement replay was not found.");
-    return {
-      entity,
-      successorExpenseId: stored.successorExpenseId,
-      idempotentReplay: true,
-    };
+  const replay = await readSettlementConfirmationReplay(
+    service, userId, tripId, "FINALIZE_CORRECTION", idempotencyKey, payloadHash,
+  );
+  if (replay) {
+    if (!replay.successorExpenseId) throw new Error("Correction replay successor was not found.");
+    return { ...replay, successorExpenseId: replay.successorExpenseId };
   }
   const calculated = await calculateSettlementAdjustmentPreview(
     service,
+    userId,
     tripId,
     rootSettlementId,
     {
@@ -6059,6 +6146,8 @@ async function finalizeSettlementCorrection(
     },
   );
   const preview = calculated.response;
+  if (input.inputDigest !== preview.inputDigest)
+    throw new BackendError(409, "SETTLEMENT_INPUT_STALE", "The correction preview is stale.");
   const successorResponse = buildLedgerExpenseCreateResponse(
     userId,
     tripId,
@@ -6070,15 +6159,13 @@ async function finalizeSettlementCorrection(
     ...successorResponse.entity,
     status: successorResponse.entity.businessStatus,
   });
-  const result = await service.rpc("ledger_finalize_correction_4a", {
-    actor_user: userId,
-    target_journey: tripId,
+  const result = await confirmSettlementWithNames(service, "FINALIZE_CORRECTION", userId, tripId, preview.memberNames, {
     target_root: rootSettlementId,
     source_expense: input.sourceExpenseId,
     successor_response: successorResponse,
     expected_head: input.expectedHeadId,
-    input_digest_value: input.inputDigest,
-    computed_input_digest_value: preview.inputDigest,
+    input_digest_value: calculated.financialInputDigest,
+    computed_input_digest_value: calculated.financialInputDigest,
     prior_input_digest_value: preview.priorInputDigest,
     expected_source_value: calculated.source,
     inputs_value: preview.inputs,
@@ -6093,6 +6180,10 @@ async function finalizeSettlementCorrection(
   });
   assertLedgerPersistenceOutcome(result.error);
   const message = result.error?.message ?? "";
+  if (message.includes("MISSING_MEMBER_NAME"))
+    throw new BackendError(409, "FINANCIAL_INVARIANT_FAILED", "A Settlement member name is missing.", {
+      confirmationUnavailableReason: "MISSING_MEMBER_NAME",
+    });
   if (
     message.includes("SETTLEMENT_INPUT_STALE") ||
     message.includes("CORRECTION_SOURCE_STALE")
@@ -6463,7 +6554,7 @@ async function readFinalizedSettlements(
   let settlementQuery = service
     .from("settlements")
     .select(
-      "id, journey_id, settlement_kind, root_settlement_id, parent_adjustment_id, lineage_sequence, prior_input_digest, adjustment_reason, eligibility_version, status, through_timestamp, settlement_currency, settlement_scale, settings_revision, algorithm_version, input_digest, revision, finalized_by, finalized_at",
+      "id, journey_id, settlement_kind, root_settlement_id, parent_adjustment_id, lineage_sequence, prior_input_digest, adjustment_reason, eligibility_version, status, through_timestamp, settlement_currency, settlement_scale, settings_revision, algorithm_version, input_digest, revision, finalized_by, finalized_at, settlement_member_name_evidence(evidence)",
     )
     .eq("journey_id", tripId)
     .eq("algorithm_version", SETTLEMENT_ALGORITHM_VERSION)
@@ -6553,11 +6644,31 @@ async function readFinalizedSettlements(
 
   return (settlements.data ?? []).map((row) => {
     const id = String(row.id);
+    const evidenceRow: unknown = row.settlement_member_name_evidence;
+    const savedNames = z.object({
+      evidence: settlementMemberNameSourcesSchema,
+    }).nullish().parse(Array.isArray(evidenceRow) ? evidenceRow[0] : evidenceRow);
+    const savedInputs = (inputs.data ?? [])
+      .filter((item) => String(item.settlement_id) === id)
+      .map((item) => item.normalized_snapshot as SettlementInputSnapshot)
+      .sort((left, right) => left.expenseId.localeCompare(right.expenseId));
     const correction = (correctionLinks.data ?? []).find(
       (item) => String(item.correction_settlement_id) === id,
     );
     return {
       id,
+      ...(savedNames ? {
+        memberNames: restoreSettlementMemberNames(
+          savedNames.evidence,
+          savedInputs,
+          [...(balances.data ?? []), ...(adjustmentDeltas.data ?? [])]
+            .filter((item) => String(item.settlement_id) === id)
+            .map((item) => ({
+              memberId: String(item.member_id),
+              displayNameSnapshot: String(item.display_name_snapshot),
+            })),
+        ),
+      } : {}),
       journeyId: String(row.journey_id),
       kind: (row.settlement_kind ?? "ROOT") as "ROOT" | "ADJUSTMENT",
       rootSettlementId: row.root_settlement_id ? String(row.root_settlement_id) : null,
@@ -6584,12 +6695,7 @@ async function readFinalizedSettlements(
       revision: Number(row.revision),
       finalizedBy: String(row.finalized_by),
       finalizedAt: String(row.finalized_at),
-      inputs: (inputs.data ?? [])
-        .filter((item) => String(item.settlement_id) === id)
-        .map(
-          (item) => item.normalized_snapshot as FinalizedSettlementDto["inputs"][number],
-        )
-        .sort((left, right) => left.expenseId.localeCompare(right.expenseId)),
+      inputs: savedInputs,
       balances: (balances.data ?? [])
         .filter((item) => String(item.settlement_id) === id)
         .map((item) => ({
@@ -6756,6 +6862,7 @@ async function readFinalizedSettlements(
 
 async function decorateSettlementLineages(
   service: SupabaseClient,
+  userId: string,
   tripId: string,
   settlements: FinalizedSettlementDto[],
 ) {
@@ -6766,7 +6873,7 @@ async function decorateSettlementLineages(
         async (root) =>
           [
             root.id,
-            (await calculateSettlementAdjustmentPreview(service, tripId, root.id))
+            (await calculateSettlementAdjustmentPreview(service, userId, tripId, root.id))
               .response,
           ] as const,
       ),
@@ -7067,6 +7174,7 @@ async function readLedgerBootstrap(
   );
   const finalizedSettlements = await decorateSettlementLineages(
     service,
+    userId,
     tripId,
     await readFinalizedSettlements(service, tripId),
   );
@@ -7332,6 +7440,7 @@ async function readLedgerChanges(
   const settlements = includeLineageProjection
     ? await decorateSettlementLineages(
         service,
+        userId,
         tripId,
         await readFinalizedSettlements(service, tripId),
       )

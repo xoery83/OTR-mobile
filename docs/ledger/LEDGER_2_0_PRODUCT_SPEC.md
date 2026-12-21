@@ -346,6 +346,14 @@ the recipient's **Received** confirmation applies its settlement-currency
 discharge. Partial payments keep the transfer open. Rejected or disputed
 payments remain auditable and never reduce the confirmed balance.
 
+Formal Settlement confirmation requires a name for every member represented in
+the new Settlement. Use their Trip name when present, then their eligible
+server-synchronized Account Profile display name when the Trip name is empty.
+This covers Owners who never set a Trip name. Preview remains readable if a
+name is still missing and explains why confirmation is unavailable. The name
+resolution does not alter money or financial identity. See the
+[Settlement member-name API contract](LEDGER_2_0_API_CONTRACT.md#settlement-member-names--owner-approved-2026-12-22).
+
 ### Explainability
 
 Each member can open:

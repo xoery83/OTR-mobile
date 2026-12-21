@@ -6,6 +6,10 @@ import type {
   SettlementAdjustmentFinalizeRequest,
 } from "@/data/api/ledgerSettlementContracts";
 import {
+  restoreSettlementMemberNames,
+  settlementMemberNameSourcesSchema,
+} from "@/data/api/ledgerSettlementContracts";
+import {
   assertRepaymentProposition,
   deriveTransferPaymentState,
   type RepaymentProposition,
@@ -505,8 +509,8 @@ export async function applyFinalizedSettlement(
       parent_adjustment_id, lineage_sequence, prior_input_digest,
       adjustment_reason, eligibility_version, adjustment_state,
       lineage_head_id, outstanding_balances_json,
-      correction_source_expense_id, correction_successor_expense_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      correction_source_expense_id, correction_successor_expense_id, member_name_sources_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     settlement.id,
     settlement.journeyId,
     settlement.status,
@@ -533,6 +537,9 @@ export async function applyFinalizedSettlement(
       : null,
     settlement.correctionSourceExpenseId ?? null,
     settlement.correctionSuccessorExpenseId ?? null,
+    settlement.memberNames
+      ? JSON.stringify(settlement.memberNames.map(({ memberId, source }) => ({ memberId, source })))
+      : null,
   );
   for (const table of [
     "ledger_settlement_inputs",
@@ -739,6 +746,7 @@ async function readSettlement(
     outstandingBalancesJson: string | null;
     correctionSourceExpenseId: string | null;
     correctionSuccessorExpenseId: string | null;
+    memberNameSourcesJson: string | null;
   }>(
     `SELECT id, journey_id AS journeyId, status,
       through_timestamp AS throughTimestamp,
@@ -755,7 +763,8 @@ async function readSettlement(
       adjustment_state AS adjustmentState, lineage_head_id AS lineageHeadId,
       outstanding_balances_json AS outstandingBalancesJson,
       correction_source_expense_id AS correctionSourceExpenseId,
-      correction_successor_expense_id AS correctionSuccessorExpenseId
+      correction_successor_expense_id AS correctionSuccessorExpenseId,
+      member_name_sources_json AS memberNameSourcesJson
      FROM ledger_settlements WHERE id = ?`,
     id,
   );
@@ -980,15 +989,24 @@ async function readSettlement(
       payments,
     };
   });
+  const { memberNameSourcesJson, ...settlementRow } = settlement;
+  const inputSnapshots = inputs.map((row) => JSON.parse(row.snapshot));
   return {
-    ...settlement,
+    ...settlementRow,
+    memberNames: memberNameSourcesJson
+      ? restoreSettlementMemberNames(
+          settlementMemberNameSourcesSchema.parse(JSON.parse(memberNameSourcesJson)),
+          inputSnapshots,
+          [...balances, ...adjustmentDeltas],
+        )
+      : undefined,
     adjustmentState: settlement.adjustmentState ?? undefined,
     correctionSourceExpenseId: settlement.correctionSourceExpenseId,
     correctionSuccessorExpenseId: settlement.correctionSuccessorExpenseId,
     outstandingBalances: settlement.outstandingBalancesJson
       ? JSON.parse(settlement.outstandingBalancesJson)
       : undefined,
-    inputs: inputs.map((row) => JSON.parse(row.snapshot)),
+    inputs: inputSnapshots,
     balances,
     adjustmentDeltas,
     transfers: mappedTransfers,

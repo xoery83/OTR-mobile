@@ -186,6 +186,15 @@ export function SettlementUpdateScreen() {
         {!settlement.confirmationVerified ? (
           <Text style={styles.meta}>{t("reviewFlow.copy55")}</Text>
         ) : null}
+        {settlement.adjustmentPreview?.memberNames?.filter(({ source }) => source === "ACCOUNT_PROFILE")
+          .map(({ memberId, displayName }) => (
+            <Text key={memberId} style={styles.meta}>
+              {t("settlement.profileDisplayName", { name: displayName })}
+            </Text>
+          ))}
+        {settlement.adjustmentPreview?.confirmationUnavailableReason === "MISSING_MEMBER_NAME" ? (
+          <Text style={styles.meta}>{t("settlement.confirmationMissingMemberName")}</Text>
+        ) : null}
       </View>
 
       <View style={styles.section}>

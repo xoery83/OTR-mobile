@@ -212,6 +212,35 @@ describe("Settlement correction-aware current source", () => {
     );
   });
 
+  it("binds Profile name changes into Adjustment approval while preserving the financial comparison", async () => {
+    const { gateway } = fixture("ADJUSTMENT");
+    const originalFetch = globalThis.fetch;
+    let displayName = "Profile before";
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path.endsWith("/ledger_settlement_member_names"))
+        return Response.json([{ memberId: owner, displayName, source: "ACCOUNT_PROFILE" }]);
+      if (path.endsWith("/ledger_adjustment_source_current_7_2c")) {
+        return Response.json({
+          ...source,
+          throughTimestamp: cutoff,
+          expenses: effective,
+          members: [{ memberId: owner, displayNameSnapshot: "" }, source.members[1]],
+        });
+      }
+      return originalFetch(input, init);
+    });
+    const before = await gateway().previewSettlementAdjustment(owner, journey, root, cutoff);
+    displayName = "Profile after";
+    const after = await gateway().previewSettlementAdjustment(owner, journey, root, cutoff);
+    expect(before.state).toBe(after.state);
+    expect(before.inputDigest).not.toBe(after.inputDigest);
+    expect(before.memberNames?.[0]?.displayName).toBe("Profile before");
+    expect(after.memberNames?.[0]?.displayName).toBe("Profile after");
+    expect(before.changedExpenses).toEqual(after.changedExpenses);
+    expect(before.transfers).toEqual(after.transfers);
+  });
+
   it("preserves an unrelated FX rate as a JSON number in a correction proof", async () => {
     const { gateway } = fixture("ADJUSTMENT");
     const originalFetch = globalThis.fetch;
@@ -226,8 +255,8 @@ describe("Settlement correction-aware current source", () => {
         return Response.json(rawSource);
       if (path.endsWith("/journey_members"))
         return Response.json([{ id: owner }, { id: member }]);
-      if (path.endsWith("/ledger_idempotency_keys")) return Response.json(null);
-      if (path.endsWith("/ledger_finalize_correction_4a")) {
+      if (path.endsWith("/ledger_settlement_confirmation_replay")) return Response.json(null);
+      if (path.endsWith("/ledger_confirm_settlement_with_names")) {
         proofRequest = String(init?.body);
         return Response.json({ message: "SETTLEMENT_INPUT_STALE" }, { status: 400 });
       }
@@ -266,7 +295,8 @@ describe("Settlement correction-aware current source", () => {
         return Response.json(rawSource);
       if (path.endsWith("/ledger_adjustment_source_current_7_2c"))
         return Response.json(JSON.parse(rawSource));
-      if (path.endsWith("/ledger_finalize_adjustment_7_2b")) {
+      if (path.endsWith("/ledger_settlement_confirmation_replay")) return Response.json(null);
+      if (path.endsWith("/ledger_confirm_settlement_with_names")) {
         proofRequest = String(init?.body);
         return Response.json({ settlementId: head, idempotentReplay: false });
       }
@@ -286,10 +316,16 @@ describe("Settlement correction-aware current source", () => {
       allowZeroTransfer: true,
     });
     expect(proofRequest).toContain('"decimalRate":0.011189760712298275');
-    const proof = JSON.parse(proofRequest);
+    const request = JSON.parse(proofRequest);
+    expect(request.command_value).toBe("FINALIZE_ADJUSTMENT");
+    expect(request.member_names_value).toEqual([
+      { memberId: owner, displayName: "Owner", source: "TRIP_MEMBER" },
+      { memberId: member, displayName: "Member", source: "TRIP_MEMBER" },
+    ]);
+    const proof = request.parameters_value;
     expect(proof.expected_head).toBe(head);
-    expect(proof.input_digest_value).toBe(ready.inputDigest);
-    expect(proof.computed_input_digest_value).toBe(ready.inputDigest);
+    expect(proof.input_digest_value).not.toBe(ready.inputDigest);
+    expect(proof.computed_input_digest_value).toBe(proof.input_digest_value);
     expect(proof.expected_source_value.expenses).toHaveLength(9);
   });
   it.each(["ROOT", "ADJUSTMENT"] as const)(
@@ -369,11 +405,20 @@ describe("Settlement correction-aware current source", () => {
       through_timestamp_value: cutoff,
     });
   });
-  it("returns readable amounts and blocks confirmation for an unnamed known payer", async () => {
+  it.each([false, true])("keeps exact amounts with or without an authorized Profile name (%s)", async (profileAvailable) => {
     const { gateway, calls } = fixture(null);
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
-      if (new URL(input).pathname.endsWith("/ledger_settlement_source_7_1")) {
+      const path = new URL(input).pathname;
+      if (path.endsWith("/ledger_settlement_member_names")) {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          actor_user: owner, target_journey: journey, target_members: [owner],
+        });
+        return Response.json(profileAvailable
+          ? [{ memberId: owner, displayName: "Owner Profile", source: "ACCOUNT_PROFILE" }]
+          : []);
+      }
+      if (path.endsWith("/ledger_settlement_source_7_1")) {
         return Response.json({
           ...source,
           members: [
@@ -389,16 +434,19 @@ describe("Settlement correction-aware current source", () => {
     const preview = settlementPreviewSchema.parse(
       await gateway().previewLedgerSettlement(owner, journey, cutoff),
     );
-    expect(preview.state).toBe("PREVIEW_BLOCKED");
-    expect(preview.confirmationUnavailableReason).toBe("MISSING_MEMBER_NAME");
+    const ownerName = profileAvailable ? "Owner Profile" : "";
+    expect(preview.state).toBe(profileAvailable ? "PREVIEW_READY" : "PREVIEW_BLOCKED");
+    expect(preview.confirmationUnavailableReason).toBe(
+      profileAvailable ? undefined : "MISSING_MEMBER_NAME",
+    );
     expect(preview.inputs[0].payer).toEqual({
       memberId: owner,
-      displayNameSnapshot: "",
+      displayNameSnapshot: ownerName,
     });
-    expect(preview.members[0].displayNameSnapshot).toBe("");
+    expect(preview.members[0].displayNameSnapshot).toBe(ownerName);
     expect(preview.balances[0]).toMatchObject({
       memberId: owner,
-      displayNameSnapshot: "",
+      displayNameSnapshot: ownerName,
       netMinor: 101,
     });
     expect(preview.inputs[0].splits[0].member.displayNameSnapshot).toBe("Member");

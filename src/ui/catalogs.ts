@@ -4004,6 +4004,7 @@ export const en = {
   "settlement.checkReadiness": "Check final readiness",
   "settlement.confirmationMissingMemberName":
     "Confirmation is unavailable while a traveller name is missing.",
+  "settlement.profileDisplayName": "Name from Account Profile: {name}",
   "settlement.recentExpenses": "Recent expenses",
   "settlement.opensExpense": "Opens Expense detail",
   "settlement.youPaid": "You paid",
@@ -8083,6 +8084,7 @@ export const zhHans: Record<MessageKey, string> = {
   "settlement.checkReadiness": "检查最终结算条件",
   "settlement.confirmationMissingMemberName":
     "有旅行成员缺少姓名，暂时无法确认最终结算。",
+  "settlement.profileDisplayName": "来自账户资料的姓名：{name}",
   "settlement.recentExpenses": "最近支出",
   "settlement.opensExpense": "打开支出详情",
   "settlement.youPaid": "你已付",
