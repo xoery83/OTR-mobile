@@ -160,6 +160,11 @@ public class ReceiptOcrModule: Module {
       return self.previewDraft(uri, token: token)
     }
 
+    Function("previewNamedScopedDraft") { (uri: String, token: String, title: String) -> Bool in
+      guard UUID(uuidString: token) != nil else { return false }
+      return self.previewDraft(uri, token: token, title: String(title.prefix(255)))
+    }
+
     Function("closeScopedDraft") { (token: String) in
       DispatchQueue.main.async {
         self.closeScopedDraft(token)
@@ -177,7 +182,7 @@ public class ReceiptOcrModule: Module {
     }
   }
 
-  private func previewDraft(_ uri: String, token: String?) -> Bool {
+  private func previewDraft(_ uri: String, token: String?, title: String? = nil) -> Bool {
     guard let url = URL(string: uri), url.isFileURL,
       url.pathExtension.lowercased() == "pdf",
       let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -203,7 +208,7 @@ public class ReceiptOcrModule: Module {
         let previewWindow = UIWindow(windowScene: scene)
         previewWindow.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
         previewWindow.overrideUserInterfaceStyle = window.overrideUserInterfaceStyle
-        let preview = DraftPreviewController(file: file) { [weak self] in self?.closeScopedDraft(token) }
+        let preview = DraftPreviewController(file: file, title: title) { [weak self] in self?.closeScopedDraft(token) }
         previewWindow.rootViewController = UINavigationController(rootViewController: preview)
         // Keep Quick Look outside the route stack so dismissal cannot interrupt its modal transition.
         self.scopedDraft = (token, previewWindow, window)
@@ -320,11 +325,11 @@ public class ReceiptOcrModule: Module {
 }
 
 private final class DraftPreviewSource: NSObject, QLPreviewControllerDataSource {
-  private let file: URL
-  init(_ file: URL) { self.file = file }
+  private let item: FilePreviewItem
+  init(_ file: URL, title: String?) { item = FilePreviewItem(file: file, title: title) }
   func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
   func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-    file as NSURL
+    item
   }
 }
 
@@ -332,8 +337,8 @@ private final class DraftPreviewController: QLPreviewController {
   private let source: DraftPreviewSource
   private let onClose: (() -> Void)?
 
-  init(file: URL, onClose: (() -> Void)? = nil) {
-    source = DraftPreviewSource(file)
+  init(file: URL, title: String? = nil, onClose: (() -> Void)? = nil) {
+    source = DraftPreviewSource(file, title: title)
     self.onClose = onClose
     super.init(nibName: nil, bundle: nil)
     dataSource = source
@@ -352,7 +357,7 @@ private final class DraftPreviewController: QLPreviewController {
   }
 }
 
-private final class ImportOriginalPreviewItem: NSObject, QLPreviewItem {
+private final class FilePreviewItem: NSObject, QLPreviewItem {
   let previewItemURL: URL?
   let previewItemTitle: String?
   init(file: URL, title: String?) {
@@ -364,7 +369,7 @@ private final class ImportOriginalPreviewItem: NSObject, QLPreviewItem {
 
 // Owns only the disposable preview copy; the durable Capture original remains in its repository.
 private final class ImportOriginalPreviewController: QLPreviewController, QLPreviewControllerDataSource {
-  private let item: ImportOriginalPreviewItem
+  private let item: FilePreviewItem
   private var finish: ((Bool) -> Void)?
   private var presented = false
   private var closeRequested = false
@@ -372,7 +377,7 @@ private final class ImportOriginalPreviewController: QLPreviewController, QLPrev
   private let presentationStartedAt = ProcessInfo.processInfo.systemUptime
 #endif
   init(file: URL, title: String? = nil, finish: @escaping (Bool) -> Void) {
-    self.item = ImportOriginalPreviewItem(file: file, title: title)
+    self.item = FilePreviewItem(file: file, title: title)
     self.finish = finish
     super.init(nibName: nil, bundle: nil)
     dataSource = self

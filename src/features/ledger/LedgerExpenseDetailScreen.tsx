@@ -495,7 +495,12 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       if (!(await reports.getActorContext(expense.journeyId)) || !current()) return;
       if (receipt.mimeType === "application/pdf") {
         closeReceiptPdf.current?.();
-        closeReceiptPdf.current = previewSavedLedgerReceiptPdf(uri, expense.journeyId, generation);
+        closeReceiptPdf.current = previewSavedLedgerReceiptPdf(
+          uri,
+          expense.journeyId,
+          generation,
+          receipt.originalFilename?.trim() || t("ui.receiptAttachment"),
+        );
       } else {
         setReceipts((current) =>
           current.map((item) =>

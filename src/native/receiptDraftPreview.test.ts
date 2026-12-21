@@ -6,6 +6,7 @@ const mocked = vi.hoisted(() => ({
   bridge: {
     previewDraft: vi.fn(() => true),
     previewScopedDraft: vi.fn(() => true),
+    previewNamedScopedDraft: vi.fn(() => true),
     closeScopedDraft: vi.fn(),
   },
   ledgerListeners: new Set<(event: {
@@ -66,4 +67,18 @@ it("closes a saved receipt at Account change and keeps unsaved drafts on the exi
   advanceAccountGeneration();
   expect(mocked.bridge.closeScopedDraft).toHaveBeenCalledTimes(1);
   expect(mocked.ledgerListeners.size).toBe(0);
+});
+
+it("passes the visible original filename without changing the PDF URL or scope token", () => {
+  const close = previewSavedLedgerReceiptPdf(
+    uri, "trip-a", getAccountGeneration(), "  23-shared-original.pdf  ",
+  );
+  const token = "00000000-0000-4000-8000-000000000001";
+  expect(mocked.bridge.previewNamedScopedDraft).toHaveBeenCalledExactlyOnceWith(
+    uri, token, "23-shared-original.pdf",
+  );
+  expect(mocked.bridge.previewScopedDraft).not.toHaveBeenCalled();
+  advanceAccountGeneration();
+  close?.();
+  expect(mocked.bridge.closeScopedDraft).toHaveBeenCalledExactlyOnceWith(token);
 });
