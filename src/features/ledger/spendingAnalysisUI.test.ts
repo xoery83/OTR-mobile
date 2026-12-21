@@ -3,7 +3,7 @@ import { AnalysisPickerFields } from "./AnalysisPickerFields";
 import { completeAnalysisPicker, readAnalysisPicker, type AnalysisPicker } from "./analysisPickerInvocation";
 import type { ComponentProps, ReactElement } from "react";
 import { MoneyText } from "./MoneyText";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   analysisPresetBounds,
@@ -11,6 +11,7 @@ import {
   type AnalysisDataset,
 } from "@/domain/ledger/spendingAnalysis";
 import { LedgerAnalysisScreen } from "./LedgerAnalysisScreen";
+import { LedgerSearchScreen } from "./LedgerSearchScreen";
 import {
   AnalysisCategories,
   AnalysisCategoryMenu,
@@ -31,7 +32,9 @@ const ui = vi.hoisted(() => ({
   cleanup: null as null | (() => void),
   initial: {} as Record<number, unknown>,
   projection: vi.fn(),
-  params: { journeyId: "j", memberId: "a", scope: "MINE" },
+  reportRows: vi.fn(),
+  reportSummary: vi.fn(),
+  params: { journeyId: "j", memberId: "a", scope: "MINE", category: undefined as string | undefined },
   options: vi.fn(),
   fontScale: 1,
   push: vi.fn(),
@@ -65,6 +68,10 @@ vi.mock("react", async (importOriginal) => {
               : value;
         },
       ];
+    },
+    useEffect() {},
+    useSyncExternalStore(_subscribe: unknown, getSnapshot: () => unknown) {
+      return getSnapshot();
     },
     useLayoutEffect(callback: () => void, deps: unknown[]) {
       const index = ui.cursor++;
@@ -107,6 +114,7 @@ vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@react-native-community/datetimepicker", () => ({ default: "date-picker" }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "spinner",
+  FlatList: "flat-list",
   Modal: "modal",
   Platform: { OS: "ios" },
   Pressable: "button",
@@ -120,7 +128,7 @@ vi.mock("react-native", () => ({
 vi.mock("expo-router", () => ({
   Stack: {
     Screen: "stack",
-    Toolbar: Object.assign("toolbar", { Button: "toolbar-button" }),
+    Toolbar: Object.assign("toolbar", { Button: "toolbar-button", Badge: "toolbar-badge" }),
   },
   router: { push: ui.push },
   useLocalSearchParams: () => ui.params,
@@ -141,9 +149,15 @@ vi.mock("expo-glass-effect", () => ({
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "icon" }));
 vi.mock("@/components/OverlayDismissAction", () => ({ OverlayDismissAction: "dismiss" }));
 vi.mock("@/components/SheetHeader", () => ({ SheetHeader: "sheet-header" }));
+vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "sheet-panel" }));
+vi.mock("@/ui/forms", () => ({ UiTextInput: "input" }));
+vi.mock("@/data/operations/ledgerExpenseTripItems", () => ({ openExpenseItemRelations: vi.fn() }));
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({
   getDefaultLedgerReportingRepository: async () => ({
     loadSpendingAnalysisProjection: ui.projection,
+    listExpenses: ui.reportRows,
+    summarize: ui.reportSummary,
+    countExpenses: async () => 51,
   }),
 }));
 
@@ -219,12 +233,69 @@ beforeEach(() => {
   ui.focus = null;
   ui.cleanup = null;
   ui.projection.mockReset();
+  ui.reportRows.mockReset();
+  ui.reportSummary.mockReset();
   ui.options.mockClear();
   ui.push.mockClear();
   ui.params.scope = "MINE";
+  ui.params.category = undefined;
   ui.fontScale = 1;
   ui.hosted = false;
   ui.focused = true;
+});
+
+afterEach(() => {
+  ui.cleanup?.();
+  ui.cleanup = null;
+  vi.useRealTimers();
+});
+
+it("refreshes the original query, filtered rows and total when Expense Search regains focus", async () => {
+  vi.useFakeTimers();
+  ui.params.scope = "GROUP";
+  ui.params.category = "hotel";
+  let amount = 70000;
+  ui.reportRows.mockImplementation(async (_query, limit: number, offset = 0) =>
+    Array.from({ length: 51 }, (_, index) => ({ id: String(index), originalMinor: amount })).slice(offset, offset + limit),
+  );
+  ui.reportSummary.mockImplementation(async () => ({
+    totalMinor: amount,
+    expenseCount: 51,
+    includedExpenseIds: [],
+    unresolvedRateCount: 0,
+    openConflictCount: 0,
+  }));
+  const renderSearch = () => {
+    ui.cursor = 0;
+    return nodes(LedgerSearchScreen());
+  };
+  const input = renderSearch().find(node => node.props.accessibilityLabel === "Search Expenses")!;
+  (input.props.onChangeText as (query: string) => void)("Motel");
+  renderSearch();
+  await vi.advanceTimersByTimeAsync(200);
+  const list = () => renderSearch().find(node => node.type === "flat-list")!;
+  expect(list().props.data).toHaveLength(50);
+  (list().props.onEndReached as () => void)();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(list().props.data).toHaveLength(51);
+
+  // Pushing the Expense route leaves this search instance mounted.
+  ui.cleanup?.();
+  ui.focused = false;
+  amount = 70700;
+  const callsWhileHidden = ui.reportRows.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(ui.reportRows).toHaveBeenCalledTimes(callsWhileHidden);
+
+  ui.focused = true;
+  ui.cleanup = ui.focus?.() ?? null;
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ui.reportRows).toHaveBeenLastCalledWith(
+    expect.objectContaining({ journeyId: "j", scope: "GROUP", category: "hotel", query: "Motel" }), 51,
+  );
+  expect(list().props.data).toHaveLength(51);
+  expect(list().props.data).toEqual(expect.arrayContaining([expect.objectContaining({ originalMinor: 70700 })]));
+  await expect(ui.reportSummary.mock.results.at(-1)?.value).resolves.toMatchObject({ totalMinor: 70700 });
 });
 
 describe("Analysis UI transitions and request guardrails", () => {
