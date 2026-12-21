@@ -693,11 +693,11 @@ it("only an explicit continuation hands retained V3 intake back to the upload pa
 
 const history = () => Harness("original-batch", undefined, undefined, true, true);
 
-it("reports a confirmed format rejection for an unstarted historical batch without offering Analyze", async () => {
+it.each([true, false])("reports a confirmed historical format rejection with admission available: %s", async (available) => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", confirmed: false });
   h.transport.mockReturnValue({
-    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    localFirstCapability: async () => ({ localFirst: available, existing: null }),
     readLocalFirstExecution: async () => ({ state: "NEEDS_ACTION" }),
     readLocalFirst: vi.fn().mockRejectedValue(
       new ApiClientError("missing", "http", 404, "UNIVERSAL_V3_INTAKE_UNAVAILABLE"),

@@ -139,6 +139,30 @@ export function useUniversalCapture(
     }
   }
 
+  async function noHostedIntake(
+    transport: UniversalCaptureBackend,
+    context: AccountRequestContext,
+    analysis: string,
+  ) {
+    // A pre-attempt status can describe retained intake. Require both owning stores to report absence.
+    try {
+      await transport.readLocalFirst(context, analysis);
+      return false;
+    } catch (error) {
+      if (!isCaptureRequestError(error) || error.status !== 404 ||
+          error.code !== "UNIVERSAL_V3_INTAKE_UNAVAILABLE") throw error;
+    }
+    if (!current()) return false;
+    try {
+      await transport.context(context, analysis);
+      return false;
+    } catch (error) {
+      if (!isCaptureRequestError(error) || error.status !== 404 ||
+          error.code !== "TASK_NOT_FOUND") throw error;
+    }
+    return current();
+  }
+
   async function run(execute: boolean, resumeUnstarted = false) {
     if (!current() || (execute && !model.batch.context?.tripPrior?.id)) return;
     if (resumeUnstarted && (!historical || !localFirstEnabled || !resumeEligible.current ||
@@ -207,9 +231,10 @@ export function useUniversalCapture(
           if (!current()) return;
           originalTask.current ??= pinned?.analysisTask;
           let legacyTaskObserved = consumer.current?.taskObserved === true;
-          const unstartedSubmission = pinned?.analysisOwner === "LOCAL_FIRST" &&
+          const unboundSubmission = pinned?.analysisOwner === "LOCAL_FIRST" &&
             !pinned.confirmed && !originalTask.current && !taskWriteUnconfirmed.current &&
-            !legacyTaskObserved && localFirstEnabled && capability.localFirst && !capability.existing;
+            !legacyTaskObserved && localFirstEnabled && !capability.existing;
+          const unstartedSubmission = unboundSubmission && capability.localFirst;
           if (resumeUnstarted && !unstartedSubmission) {
             const state = await transport.readLocalFirstExecution(context, analysis);
             if (!current() || !matchesRetainedUniversalV3Task(originalTask.current, state)) return;
@@ -223,6 +248,16 @@ export function useUniversalCapture(
             if (pinned?.analysisOwner === "LOCAL_FIRST") {
               if (!localFirstEnabled || !capability.localFirst) {
                 setAnalysisPath("LOCAL_FIRST");
+                if (historical && !execute && unboundSubmission) {
+                  const proof = await transport.readLocalFirstExecution(context, analysis);
+                  if (!current()) return;
+                  if ((proof === null || (proof.state === "NEEDS_ACTION" && !proof.taskId)) &&
+                      await noHostedIntake(transport, context, analysis) && current()) {
+                    const { validateLocalFirstCaptureFormats } =
+                      await import("@/data/operations/universalV3Capture");
+                    await validateLocalFirstCaptureFormats(context, model, accountId);
+                  }
+                }
                 throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
               }
             } else if (localFirstEnabled && capability.localFirst) {
@@ -276,31 +311,13 @@ export function useUniversalCapture(
             await rememberOriginalTask(state, v3.hasSubmission);
             return state;
           };
-          const noHostedIntake = async () => {
-            // A pre-attempt status can still describe retained intake. Require both original stores to report absence.
-            try {
-              await v3.transport.readLocalFirst(v3.context, model.batch.batchId);
-              return false;
-            } catch (error) {
-              if (!isCaptureRequestError(error) || error.status !== 404 ||
-                  error.code !== "UNIVERSAL_V3_INTAKE_UNAVAILABLE") throw error;
-            }
-            if (!current()) return false;
-            try {
-              await v3.transport.context(v3.context, model.batch.batchId);
-              return false;
-            } catch (error) {
-              if (!isCaptureRequestError(error) || error.status !== 404 ||
-                  error.code !== "TASK_NOT_FOUND") throw error;
-            }
-            return current();
-          };
           if (resumeUnstarted) {
             const proof = await readOriginal();
             if (!current()) return;
             localFirstState.current = proof;
             setLocalFirst(proof);
-            if (proof?.state !== "NEEDS_ACTION" || proof.taskId || !(await noHostedIntake()) || !current()) return;
+            if (proof?.state !== "NEEDS_ACTION" || proof.taskId ||
+                !(await noHostedIntake(v3.transport, v3.context, analysis)) || !current()) return;
           }
           let stageFailure: ApiClientError | undefined;
           let stage = localFirstState.current?.state;
@@ -350,7 +367,8 @@ export function useUniversalCapture(
           setLocalFirst(state);
           if (historical && !execute && v3.unstartedSubmission &&
               state?.state === "NEEDS_ACTION" && !state.taskId && !originalTask.current &&
-              !taskWriteUnconfirmed.current && await noHostedIntake() && current()) {
+              !taskWriteUnconfirmed.current &&
+              await noHostedIntake(v3.transport, v3.context, analysis) && current()) {
             const { validateLocalFirstCaptureFormats } =
               await import("@/data/operations/universalV3Capture");
             await validateLocalFirstCaptureFormats(v3.context, model, v3.accountId);
