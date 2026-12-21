@@ -206,6 +206,11 @@ on:
       - "src/features/updates/ImportUpdatesSection*"
       - "src/features/trip/TripHomeMembersWidget*"
       - "src/features/trip-search/TripSearchEntry*"
+      - "src/features/day-feed/TripScreen.tsx"
+      - "src/features/day-feed/TripScreen.homeWidgets.test.ts"
+      - "src/features/day-feed/TodaysJourneyWidget*"
+      - "src/data/repositories/tripTodaysJourneyRepository*"
+      - "src/domain/trip/todaysJourney*"
       - "src/components/TripRoute.chrome.test.ts"
       - "app/(tabs)/trip/index.tsx"
       - "app/search-trip.tsx"
@@ -673,6 +678,18 @@ jobs:
             exit 0
           fi
           npm test -- src/features/trip-search/TripSearchEntry.test.ts src/components/TripRoute.chrome.test.ts
+      - name: Today row navigation qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            '.github/workflows/auth-qualification.yml' \
+            src/features/day-feed/TripScreen.tsx src/features/day-feed/TripScreen.homeWidgets.test.ts \
+            'src/features/day-feed/TodaysJourneyWidget*' 'src/data/repositories/tripTodaysJourneyRepository*' \
+            'src/domain/trip/todaysJourney*'; then
+            exit 0
+          fi
+          npm test -- src/features/day-feed/TripScreen.homeWidgets.test.ts \
+            src/features/day-feed/TodaysJourneyWidget.test.ts src/data/repositories/tripTodaysJourneyRepository.test.ts \
+            src/domain/trip/todaysJourney.test.ts
       - name: Local Trip metadata and private cover qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \

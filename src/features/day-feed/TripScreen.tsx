@@ -837,7 +837,10 @@ function TripContent({
     const current = await freshLocalRead(resolved);
     setTrip(current);
     if (resolved.item.family === "P1") {
-      router.push({ pathname: "/p1-detail", params: { tripId: requested, itemId: id } });
+      router.push({
+        pathname: "/p1-detail",
+        params: { tripId: requested, itemId: id, occurrence: occurrence?.role === "END" ? "END" : "START" },
+      });
       return;
     }
     if (resolved.item.family === "P2") {
@@ -1040,6 +1043,7 @@ function TripContent({
     itemId: string,
     expectedRevision: number,
     knownRead?: TripRead,
+    occurrence?: { role: string; date: string },
   ) => {
     const ticket = request.current;
     const result = knownRead ?? (await (await readTripDayFeed()).trip(requested));
@@ -1064,7 +1068,14 @@ function TripContent({
     if (ticket !== request.current || generation !== getAccountGeneration()) return;
     setTrip(result);
     setPlanEditError(false);
-    router.push({ pathname: "/p1-detail", params: { tripId: requested, itemId } });
+    router.push({
+      pathname: "/p1-detail",
+      params: {
+        tripId: requested,
+        itemId,
+        ...(occurrence ? { occurrence: occurrence.role === "END" ? "END" : "START" } : {}),
+      },
+    });
   };
   const openHomeItem = async (value: SnapshotItem, occurrence?: { role: string; date: string }) => {
     if (guest) {
@@ -1099,7 +1110,7 @@ function TripContent({
     );
     if (!current) throw new Error("HOME_RENDERER_UNAVAILABLE");
     if (current.family === "P1")
-      return openAcceptedPlan(current.itemId, itemRevision, result);
+      return openAcceptedPlan(current.itemId, itemRevision, result, occurrence);
     if (current.family === "P6") {
       if (current.hidden || ["cancelled", "skipped"].includes(String(current.status)))
         throw new Error("HOME_ITEM_UNAVAILABLE");
