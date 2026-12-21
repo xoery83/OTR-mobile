@@ -98,28 +98,26 @@ export function useServerParentTripPeople({
         if (latest.current.actorId !== owner) return;
         latest.current.onTravelerSaved?.();
         const currentSetup = latest.current.current!;
-        const roles = new Map(currentSetup.members.state === "AVAILABLE"
-          ? currentSetup.members.people.map(person => [person.personId, person.role]) : []);
+        if (currentSetup.members.state !== "AVAILABLE") return;
+        const people = currentSetup.members.people;
+        // The Ledger roster returned by Save does not carry current membership
+        // authority for existing People. Project only the Person this save added.
+        const created = result.people.find(
+          (person) => person.personId === input.personId && person.displayName.trim(),
+        );
         latest.current.onSetup({
           ...currentSetup,
           members: {
             ...currentSetup.members,
-            state: "AVAILABLE",
-            // The save returns the Ledger roster, including retained historical
-            // identities. Only this create can add a row to the scoped People view.
-            people: result.people
-              .filter((person) =>
-                (roles.has(person.personId) || person.personId === input.personId) &&
-                (person.displayName.trim() || person.personId === owner),
-              )
-              .map(({ personId, displayName, localState, connection }) => ({
-                personId,
-                displayName,
-                ...(localState ? { localState } : {}),
-                ...(connection ? { connection } : {}),
-                ...(roles.get(personId) ? { role: roles.get(personId) } : {}),
-                isCurrentActor: personId === owner,
-              })),
+            people: created && !people.some((person) => person.personId === created.personId)
+              ? [...people, {
+                personId: created.personId,
+                displayName: created.displayName,
+                ...(created.localState ? { localState: created.localState } : {}),
+                ...(created.connection ? { connection: created.connection } : {}),
+                isCurrentActor: false,
+              }]
+              : people,
           },
         });
       }
