@@ -212,6 +212,35 @@ it("reuses one Document across two Items and changes only the explicit UPDATE ti
     }),
   ).toThrow("UNIVERSAL_V3_REVIEW_CHANGED");
 });
+
+it("distinguishes same-name water taxi link targets without widening the eligible set", async () => {
+  const f = fixture();
+  const title = "Nelson Fixture Water Taxi";
+  const [minimal, full, unrelated] = [randomUUID(), randomUUID(), randomUUID()];
+  const graph = emptyCoreGraph();
+  graph.itinerary_events = [minimal, full, unrelated].map((id) => ({
+    id,
+    title,
+    trip_id: f.actor.tripId,
+    owner_account_id: id === unrelated ? randomUUID() : f.actor.accountId,
+    experience_family: "P5",
+    visibility: "GROUP",
+    semantic_revision: 1,
+  }));
+  graph.itinerary_transport_endpoints = [
+    { event_id: minimal, role: "ORIGIN", local_date: "2026-12-16", authored_label: "Marahau QA Wharf" },
+    { event_id: full, role: "ORIGIN", local_date: "2026-12-16", local_time: "08:30:00", authored_label: "Marahau QA Wharf" },
+    { event_id: full, role: "DESTINATION", local_date: "2026-12-16", local_time: "09:20:00", authored_label: "Anchorage QA Jetty" },
+  ];
+  native.account.mockResolvedValue(f.actor.accountId);
+  native.snapshot.mockResolvedValue(f.snapshot(graph));
+  native.capabilities.mockResolvedValue({ ...f.capabilities, enabledFamilies: ["P5"] });
+  const owner = await openUniversalV3Review(f.model);
+  expect(owner.targets({ ...f.candidate, kind: "P5", subtype: "WATER_TAXI" })).toEqual([
+    { id: minimal, title, revision: 1, route: "2026-12-16 · Marahau QA Wharf" },
+    { id: full, title, revision: 1, route: "2026-12-16 · 08:30 · Marahau QA Wharf · 2026-12-16 · 09:20 · Anchorage QA Jetty" },
+  ]);
+});
 it("does not confuse an independently saved Item with unknown or rejected relationship", () => {
   const saved = { itemOutcome: "APPLIED" as const, itemReadback: true };
   expect(

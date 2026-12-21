@@ -208,6 +208,36 @@ it("starts the mixed confirmation and exception list independently of the recogn
   expect(h.reviewListKey).toBe(readyKey);
   expect(h.inputs).toHaveLength(1);
 });
+it("keeps the source arrival time visible when reviewing a water taxi match", () => {
+  const p = fixture();
+  const candidate = {
+    ...p.rows[0].candidate,
+    kind: "P5" as const,
+    subtype: "WATER_TAXI",
+    fields: {
+      title: "Nelson Fixture Water Taxi",
+      "origin.local_date": "2026-12-16",
+      "origin.local_time": "08:30",
+      "origin.place_label": "Marahau QA Wharf",
+      "destination.local_date": "2026-12-16",
+      "destination.local_time": "09:20",
+      "destination.place_label": "Anchorage QA Jetty",
+    },
+  };
+  const props = {
+    ...p,
+    rows: [{ ...p.rows[0], candidate, reason: "conflict" as const }],
+    recognized: [candidate],
+  };
+  expect(render({ ...props, owner: undefined })).toContain("09:20");
+  render(props);
+  button(t("capture.review.question.conflict") + ", Nelson Fixture Water Taxi").onPress();
+  const html = render(props);
+  expect(html).toContain("08:30");
+  expect(html).toContain("09:20");
+  expect(html).toContain("Anchorage QA Jetty");
+  expect(p.onConfirm).not.toHaveBeenCalled();
+});
 it.each(["en", "zh-Hans"] as const)(
   "UX-C2 uses one continuous list, one expanded row and named source panel in %s",
   (locale) => {
