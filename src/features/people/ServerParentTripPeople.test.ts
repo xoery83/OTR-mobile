@@ -118,6 +118,29 @@ it("offers Add immediately from the scoped cache and reads the owning contract o
   }));
 });
 
+it("keeps a retired Person out of the immediate roster after creating another traveler", async () => {
+  const members = props.setup!.members;
+  if (members.state !== "AVAILABLE") throw Error("Expected a roster");
+  const actor = { ...members.people[0], role: "owner" as const, connection: "CONNECTED" as const };
+  const active = { personId: randomUUID(), displayName: "Active Traveler", isCurrentActor: false };
+  const retired = { personId: randomUUID(), displayName: "Retired Traveler" };
+  members.people = [actor, active];
+  const request = input();
+  const newPerson = { personId: request.personId, displayName: request.displayName,
+    localState: "LOCAL_PENDING" as const };
+  state.save.mockImplementationOnce(async (_scope, _input, qualify) => {
+    await qualify();
+    return { people: [actor, active, retired, newPerson] };
+  });
+
+  await render().onAddTraveler!(request);
+
+  expect(props.onSetup).toHaveBeenCalledExactlyOnceWith({
+    ...props.setup,
+    members: { ...members, people: [actor, active, { ...newPerson, isCurrentActor: false }] },
+  });
+});
+
 it("opens Add from the pending local creator proof without consulting the server", async () => {
   const current = props.setup!;
   if (current.members.state !== "AVAILABLE") throw Error("Expected a roster");
