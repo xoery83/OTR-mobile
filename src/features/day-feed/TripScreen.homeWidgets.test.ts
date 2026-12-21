@@ -1032,6 +1032,46 @@ function localRead() {
     rows: () => [],
   };
 }
+
+it.each(["refreshed local", "accepted"])(
+  "opens the tapped P1 END occurrence from Today with %s provenance",
+  async (source) => {
+    const item = {
+      ...localRead().items[0],
+      itemId: "plan",
+      itemRevision: 2,
+      family: "P1",
+    };
+    state.result.localManual = { ...localRead(), items: [item] };
+    state.result.observed.projection.items = [item];
+    const workspace = find(await loaded(), LocalTripWorkspace);
+    const today = workspace.widgetsForHome(reference, "Active")[0].content.props;
+    const occurrence = { role: "END", date: "2026-10-17" };
+    if (source === "refreshed local") {
+      const current = {
+        ...state.result.localManual,
+        source: { ...state.result.localManual.source, fingerprint: "refreshed" },
+      };
+      state.result = { ...state.result, localManual: current };
+      state.resolveLocalItem.mockResolvedValue({ ...current, item });
+      await today.onOpenLocalItem({ ...current, item }, occurrence);
+      expect(state.resolveLocalItem).toHaveBeenCalledWith(
+        reference, item.itemId, expect.objectContaining({ source: current.source }),
+      );
+    } else {
+      await today.onOpenItem({
+        scope: state.snapshot.scope,
+        certificate: { epoch: "epoch" },
+        item,
+      }, occurrence);
+    }
+    expect(state.push).toHaveBeenCalledWith({
+      pathname: "/p1-detail",
+      params: { tripId: reference, itemId: item.itemId, occurrence: "END" },
+    });
+  },
+);
+
 it("a genuine local read selects explicit Floating context and connects actual reading", async () => {
   state.result.observed = null;
   state.result.localManual = localRead();

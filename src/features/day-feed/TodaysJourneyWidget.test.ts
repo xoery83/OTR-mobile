@@ -216,6 +216,83 @@ async function loadReady() {
   expect(JSON.stringify(renderRefresh())).toContain("Sky City Hotel");
   return reader;
 }
+
+it.each(["same occurrence", "changed occurrence", "changed account"])(
+  "revalidates a tapped secondary plan after local sync promotion: %s",
+  async (change) => {
+    const { readTripTodaysJourney } =
+      await import("@/data/repositories/tripTodaysJourneyRepository");
+    const row = {
+      itemRef: "plan",
+      title: "Secondary plan",
+      family: "P1",
+      rowKey: { projectionRole: "START", localDate: "2026-10-16" },
+    };
+    const original = {
+      ...snapshot(),
+      scope: { tripId: "trip", accountId: "owner", generation: 1 },
+      source: { kind: "LOCAL_MANUAL_COMMITTED", fingerprint: "pending" },
+      today: { ...snapshot().today, later: [row] },
+    };
+    const current = {
+      ...original,
+      scope: {
+        ...original.scope,
+        accountId: change === "changed account" ? "other" : "owner",
+      },
+      source: { epoch: "accepted" },
+      today: {
+        ...original.today,
+        later: [{
+          ...row,
+          rowKey: {
+            ...row.rowKey,
+            projectionRole: change === "changed occurrence" ? "END" : "START",
+          },
+        }],
+      },
+    };
+    const resolved = { item: { itemId: row.itemRef } };
+    const reader = {
+      readLocal: vi.fn().mockResolvedValueOnce(original).mockResolvedValue(null),
+      read: vi.fn().mockResolvedValue(current),
+      resolveLocalItem: vi.fn().mockResolvedValue(null),
+      resolveItem: vi.fn().mockResolvedValue(resolved),
+    };
+    vi.mocked(readTripTodaysJourney).mockResolvedValue(reader);
+    const onOpenLocalItem = vi.fn();
+    const onOpenItem = vi.fn();
+    const props = { onOpenLocalItem, onOpenItem };
+    renderRefresh(props);
+    runEffect();
+    await settle();
+    const findPress = (node: ReactNode): (() => void) | undefined => {
+      for (const child of Children.toArray(node)) {
+        if (!isValidElement<{ accessibilityLabel?: string; onPress?: () => void; children?: ReactNode }>(child)) continue;
+        if (child.props.accessibilityLabel === row.title) return child.props.onPress;
+        const nested = findPress(child.props.children);
+        if (nested) return nested;
+      }
+    };
+    const press = findPress(renderRefresh(props));
+    expect(press).toBeTypeOf("function");
+    press?.();
+    await settle();
+    expect(reader.resolveLocalItem).toHaveBeenCalledWith("trip", "plan", original);
+    expect(onOpenLocalItem).not.toHaveBeenCalled();
+    if (change === "same occurrence") {
+      expect(reader.resolveItem).toHaveBeenCalledWith("trip", "plan", current, expect.any(Object));
+      expect(onOpenItem).toHaveBeenCalledWith(resolved, { role: "START", date: "2026-10-16" });
+    } else {
+      expect(reader.resolveItem).not.toHaveBeenCalled();
+      expect(onOpenItem).not.toHaveBeenCalled();
+    }
+    expect(JSON.stringify(renderRefresh(props)).includes(row.title)).toBe(
+      change !== "changed account",
+    );
+  },
+);
+
 it("keeps the mounted same-scope projection while an explicit refresh is pending and refreshes on foreground without a timer", async () => {
   const reader = await loadReady();
   reader.readLocal.mockImplementation(() => new Promise(() => {}));

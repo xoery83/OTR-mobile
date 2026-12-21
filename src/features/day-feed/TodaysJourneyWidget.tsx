@@ -34,6 +34,13 @@ import { transportMode } from "./ScheduledTransportRow";
 import { durationLabel } from "./FlightRows";
 
 type Reader = ReturnType<typeof createTripTodaysJourneyReader>;
+async function readToday(
+  reader: Reader,
+  tripId: string,
+  clock: Parameters<Reader["read"]>[1],
+) {
+  return (await reader.readLocal(tripId, clock)) ?? reader.read(tripId, clock);
+}
 export type TodaysJourneyRead = NonNullable<Awaited<ReturnType<Reader["read"]>>>;
 export type LocalTodaysJourneyRead = NonNullable<
   Awaited<ReturnType<Reader["readLocal"]>>
@@ -249,9 +256,7 @@ export function TodaysJourneyWidget({
     try {
       const reader = await loadReader();
       const [value, debugMode] = await Promise.all([
-        reader
-          .readLocal(tripId, clock())
-          .then<AnyTodayRead | null>((local) => local ?? reader.read(tripId, clock())),
+        readToday(reader, tripId, clock()),
         readDiagnosticsDebugMode().catch(() => false),
       ]);
       if (ticket !== request.current || generation !== getAccountGeneration()) return;
@@ -297,6 +302,8 @@ export function TodaysJourneyWidget({
     async (row?: CoreDayRow, targetDate?: string) => {
       if (!visible || generation !== getAccountGeneration()) return;
       const ticket = request.current;
+      const isCurrent = () =>
+        ticket === request.current && generation === getAccountGeneration();
       try {
         const reader = await loadReader();
         if (row) {
@@ -305,16 +312,43 @@ export function TodaysJourneyWidget({
             role: row.rowKey.projectionRole,
             date: row.rowKey.localDate,
           };
-          if (localRead(visible)) {
-            const item = await reader.resolveLocalItem(tripId, itemId, visible);
-            if (!item || !onOpenLocalItem) throw new Error("TODAY_ITEM_UNAVAILABLE");
-            if (ticket === request.current && generation === getAccountGeneration())
-              await onOpenLocalItem(item, occurrence);
-          } else {
-            const item = await reader.resolveItem(tripId, itemId, visible, clock());
-            if (!item) throw new Error("TODAY_ITEM_UNAVAILABLE");
-            if (ticket === request.current && generation === getAccountGeneration())
-              await onOpenItem(item, occurrence);
+          const openRow = async (candidate: AnyTodayRead) => {
+            if (localRead(candidate)) {
+              const item = await reader.resolveLocalItem(tripId, itemId, candidate);
+              if (!item || !onOpenLocalItem) throw new Error("TODAY_ITEM_UNAVAILABLE");
+              if (isCurrent()) await onOpenLocalItem(item, occurrence);
+            } else {
+              const item = await reader.resolveItem(tripId, itemId, candidate, clock());
+              if (!item) throw new Error("TODAY_ITEM_UNAVAILABLE");
+              if (isCurrent()) await onOpenItem(item, occurrence);
+            }
+          };
+          try {
+            await openRow(visible);
+          } catch {
+            if (!isCurrent()) return;
+            // The visible row can outlive a sync promotion or a projection refresh.
+            const current = await readToday(reader, tripId, clock());
+            if (!isCurrent()) return;
+            if (
+              !current ||
+              current.scope.tripId !== tripId ||
+              current.scope.accountId !== visible.scope.accountId ||
+              current.scope.generation !== generation ||
+              current.today.zone !== visible.today.zone
+            )
+              throw new Error("TODAY_ITEM_UNAVAILABLE");
+            setRead(current);
+            if (current.today.date !== visible.today.date) return;
+            const { primary, later, tonight } = current.today;
+            if ([primary, ...later, tonight].some((next) =>
+              next?.itemRef === itemId &&
+              next.rowKey.projectionRole === occurrence.role &&
+              next.rowKey.localDate === occurrence.date
+            )) {
+              // Resolve again using fresh provenance and the same authorized occurrence.
+              await openRow(current);
+            }
           }
         } else {
           const current = localRead(visible)
@@ -328,14 +362,14 @@ export function TodaysJourneyWidget({
             JSON.stringify(current.source) !== JSON.stringify(visible.source)
           )
             throw new Error("TODAY_HEADER_UNAVAILABLE");
-          if (ticket === request.current && generation === getAccountGeneration()) {
+          if (isCurrent()) {
             const date = targetDate ?? current.today.date;
             if (localRead(current)) await onOpenLocalToday?.(current, date);
             else await onOpenToday(current, date);
           }
         }
       } catch {
-        if (ticket === request.current && generation === getAccountGeneration()) {
+        if (isCurrent()) {
           setRead(null);
           setStatus("UNAVAILABLE");
         }
