@@ -195,6 +195,58 @@ it("localizes conflict evidence without changing choices, Money or human fields"
   expect(JSON.stringify({ expense, conflict })).toBe(snapshot);
 });
 
+it("uses readable names for both versions of expense conflict evidence", () => {
+  const known = "90702d16-ebe1-4174-8a0c-4010e51c56cd";
+  const unnamed = "f31cafbf-cbdd-4bb7-ba8a-236daccb57e3";
+  const participants = [
+    { memberId: known, displayNameSnapshot: known },
+    { memberId: unnamed, displayNameSnapshot: " " },
+  ];
+  const splits = participants.map(({ memberId }) => ({
+    memberId,
+    method: "EQUAL_PERSON",
+    originalMinor: 217,
+    percentageUnits: null,
+    weightUnits: null,
+  }));
+  const expense = {
+    title: "Ferry",
+    category: "transport",
+    businessStatus: "ACCEPTED",
+    payerMemberId: known,
+    settlementParticipation: "INCLUDED",
+    original: { minor: 434, currency: "NZD", scale: 2 },
+    participants,
+    splits,
+  } as unknown as LedgerExpenseDto;
+  const conflict = {
+    submittedIntent: {
+      type: "UPDATE",
+      patch: {
+        financial: { payerMemberId: known },
+        participantSplit: { participants, splits },
+      },
+    },
+  } as ExpenseConflictChainResponse["conflicts"][number];
+  const before = JSON.stringify({ expense, conflict });
+
+  for (const locale of ["en", "zh-Hans"] as const) {
+    setUiLocale(locale);
+    const roster = { [known]: "Ferry Guest", [unnamed]: unnamed };
+    for (const lines of [
+      canonicalConflictLines(expense, roster),
+      conflictIntentLines(conflict, expense, roster),
+    ]) {
+      expect(lines.filter((line) => line.includes("Ferry Guest"))).toHaveLength(3);
+      expect(lines.join("\n")).toContain(t("common.traveller"));
+      expect(lines.join("\n")).toContain("2.17");
+      expect(lines.join("\n")).not.toContain(known);
+      expect(lines.join("\n")).not.toContain(unnamed);
+    }
+  }
+  expect(JSON.stringify({ expense, conflict })).toBe(before);
+});
+
 it("keeps each finding explanation attached to its original concept", () => {
   for (const locale of ["en", "zh-Hans"] as const) {
     setUiLocale(locale);

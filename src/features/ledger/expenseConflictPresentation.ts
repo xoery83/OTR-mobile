@@ -1,4 +1,4 @@
-import { splitMethodLabel } from "./expenseEntryPresentation";
+import { expenseMemberLabel, splitMethodLabel } from "./expenseEntryPresentation";
 import { t } from "@/ui/locale";
 import { categoryLabel, domainLabel } from "@/ui/domainLabels";
 import type {
@@ -74,15 +74,17 @@ export function conflictIntentLines(
     );
   const participants =
     intent.patch.participantSplit?.participants ?? latest?.participants ?? [];
+  const label = (id: string) =>
+    expenseMemberLabel(
+      id,
+      participants.find((participant) => participant.memberId === id)?.displayNameSnapshot,
+      memberNames[id],
+    );
   if (financial?.payerMemberId)
     lines.push(
       t("conflict.field", {
         label: t("conflict.payer"),
-        value:
-          participants.find((p) => p.memberId === financial.payerMemberId)
-            ?.displayNameSnapshot ??
-          memberNames[financial.payerMemberId] ??
-          t("ledgerMigration.copy59"),
+        value: label(financial.payerMemberId),
       }),
     );
   if (financial?.settlementParticipation)
@@ -99,16 +101,14 @@ export function conflictIntentLines(
     lines.push(
       t("conflict.field", {
         label: t("search.participant"),
-        value: participant.displayNameSnapshot,
+        value: label(participant.memberId),
       }),
     );
   const money = financial?.original ?? latest?.original;
   for (const split of intent.patch.participantSplit?.splits ?? [])
     lines.push(
       splitLine(
-        participants.find((p) => p.memberId === split.memberId)?.displayNameSnapshot ??
-          memberNames[split.memberId] ??
-          t("search.participant"),
+        label(split.memberId),
         money
           ? formatLedgerMoney(split.originalMinor, money.currency, money.scale)
           : t("reviewFlow.copy58"),
@@ -146,6 +146,13 @@ export function canonicalConflictLines(
   expense: LedgerExpenseDto,
   memberNames: Record<string, string> = {},
 ) {
+  const label = (id: string) =>
+    expenseMemberLabel(
+      id,
+      expense.participants.find((participant) => participant.memberId === id)
+        ?.displayNameSnapshot,
+      memberNames[id],
+    );
   return [
     expense.title,
     formatLedgerMoney(
@@ -163,11 +170,7 @@ export function canonicalConflictLines(
     }),
     t("conflict.field", {
       label: t("conflict.payer"),
-      value:
-        expense.participants.find((p) => p.memberId === expense.payerMemberId)
-          ?.displayNameSnapshot ??
-        memberNames[expense.payerMemberId] ??
-        t("ledgerMigration.copy59"),
+      value: label(expense.payerMemberId),
     }),
     t("conflict.field", {
       label: t("conflict.groupTotals"),
@@ -198,15 +201,12 @@ export function canonicalConflictLines(
     ...expense.participants.map((p) =>
       t("conflict.field", {
         label: t("search.participant"),
-        value: p.displayNameSnapshot,
+        value: label(p.memberId),
       }),
     ),
     ...expense.splits.map((split) =>
       splitLine(
-        expense.participants.find((p) => p.memberId === split.memberId)
-          ?.displayNameSnapshot ??
-          memberNames[split.memberId] ??
-          t("search.participant"),
+        label(split.memberId),
         formatLedgerMoney(
           split.originalMinor,
           expense.original.currency,

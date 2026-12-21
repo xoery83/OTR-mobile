@@ -60,6 +60,14 @@ export function expenseSharingMemberLabel(
   rosterName?: string,
 ) {
   if (memberId === actorId) return t("common.you");
+  return expenseMemberLabel(memberId, displayName, rosterName);
+}
+
+export function expenseMemberLabel(
+  memberId: string,
+  displayName?: string,
+  rosterName?: string,
+) {
   const name = [displayName, rosterName].find((candidate) => {
     const value = candidate?.trim();
     return value && value.toLowerCase() !== memberId.toLowerCase();
