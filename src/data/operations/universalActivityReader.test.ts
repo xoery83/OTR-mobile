@@ -420,6 +420,49 @@ it("failed Core observation is unavailable coverage rather than a known Task UNK
   });
 });
 
+it("preserves the exact Batch's known save UNKNOWN when a later Core read fails", async () => {
+  const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+  const activity = await import("./universalV3Activity");
+  const review = await import("./universalV3Review");
+  const { jobs } = fixture();
+  const [withUnknown, withoutAttempt] = jobs;
+  const knownCandidate = randomUUID();
+  const otherCandidate = randomUUID();
+  adapter.account.mockResolvedValue(withUnknown.batch.accountId);
+  adapter.capability.mockReset().mockImplementation(async (_scope, batchId) => ({
+    localFirst: true,
+    existing: {
+      state: "REVIEW_READY",
+      taskId: randomUUID(),
+      candidates: [{
+        candidateId: batchId === withUnknown.batch.batchId ? knownCandidate : otherCandidate,
+      }],
+    },
+  }));
+  const local = vi.spyOn(activity, "readRetainedUniversalV3Results").mockResolvedValue(null);
+  const unknown = vi.spyOn(activity, "readV3UnknownCandidates").mockImplementation(async (job) =>
+    new Set(job === withUnknown ? [knownCandidate] : []));
+  const core = vi.spyOn(review, "openUniversalV3Review").mockRejectedValue(new Error("CORE_READ_UNAVAILABLE"));
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+  try {
+    const observe = vi.fn();
+    await readDefaultUniversalActivities(jobs, () => true, undefined, undefined, observe);
+    expect(core).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledWith(withUnknown.batch.batchId, expect.objectContaining({
+      state: "uncertain", unavailable: true, saveOutcomeUnknown: true,
+    }));
+    expect(observe.mock.calls.filter(([batch]) => batch === withoutAttempt.batch.batchId).at(-1)?.[1])
+      .toMatchObject({ state: "uncertain", unavailable: true });
+    expect(observe.mock.calls.filter(([batch]) => batch === withoutAttempt.batch.batchId).at(-1)?.[1])
+      .not.toHaveProperty("saveOutcomeUnknown");
+  } finally {
+    local.mockRestore();
+    unknown.mockRestore();
+    core.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
 it.each([undefined, "false", "true"])(
   "reads an existing V3 Task with local-first flag %s",
   async (flag) => {
