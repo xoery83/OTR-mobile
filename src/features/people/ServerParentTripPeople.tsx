@@ -105,8 +105,13 @@ export function useServerParentTripPeople({
           members: {
             ...currentSetup.members,
             state: "AVAILABLE",
+            // The save returns the Ledger roster, including retained historical
+            // identities. Only this create can add a row to the scoped People view.
             people: result.people
-              .filter((person) => person.displayName.trim() || person.personId === owner)
+              .filter((person) =>
+                (roles.has(person.personId) || person.personId === input.personId) &&
+                (person.displayName.trim() || person.personId === owner),
+              )
               .map(({ personId, displayName, localState, connection }) => ({
                 personId,
                 displayName,
