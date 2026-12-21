@@ -160,6 +160,11 @@ describe("Stage 7.1 Settlement repository", () => {
   it("reads the same digest, balances and transfers written by Backend", async () => {
     const entity: FinalizedSettlementDto = {
       ...settlement,
+      memberNames: [{
+        memberId: settlement.balances[0].memberId,
+        displayName: "Member",
+        source: "ACCOUNT_PROFILE",
+      }],
       transfers: [
         {
           id: "72000000-0000-4000-8000-000000000001",
@@ -207,6 +212,9 @@ describe("Stage 7.1 Settlement repository", () => {
               revision: entity.revision,
               finalizedBy: entity.finalizedBy,
               finalizedAt: entity.finalizedAt,
+              memberNameSourcesJson: JSON.stringify(entity.memberNames?.map(
+                ({ memberId, source }) => ({ memberId, source }),
+              )),
             }
           : null,
       ),
@@ -219,6 +227,7 @@ describe("Stage 7.1 Settlement repository", () => {
       activeUser,
     ).listFinalized(entity.journeyId);
     expect(local.inputDigest).toBe(entity.inputDigest);
+    expect(local.memberNames).toEqual(entity.memberNames);
     expect(local.balances).toEqual(entity.balances);
     expect(local.transfers).toEqual(entity.transfers);
   });

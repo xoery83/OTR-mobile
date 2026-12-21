@@ -189,6 +189,12 @@ export function SettlementStatementScreen() {
           : t("reviewFlow.copy105")}
       </Text>
       <Text style={styles.body}>{t("reviewFlow.copy106")}</Text>
+      {(selected ?? finalized).memberNames?.filter(({ source }) => source === "ACCOUNT_PROFILE")
+        .map(({ memberId, displayName }) => (
+          <Text key={memberId} style={styles.body}>
+            {t("settlement.profileDisplayName", { name: displayName })}
+          </Text>
+        ))}
       {settlement.message ? (
         <Text accessibilityLiveRegion="polite" style={styles.message}>
           {systemMessage(settlement.message)}

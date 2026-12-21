@@ -150,6 +150,49 @@ it.each([resource, publicMcpResource])("advertises and retains the bounded FX di
   expect(f.confirm).not.toHaveBeenCalled();
 });
 
+it("returns settlement name provenance through the existing read-only capability", async () => {
+  const f = fixture(true);
+  f.auth.scopes = ["otr.trips.read"];
+  const tripId = randomUUID();
+  const throughTimestamp = "2026-10-31T10:59:59Z";
+  const body = {
+    state: "PREVIEW_READY",
+    journeyId: tripId,
+    throughTimestamp,
+    sourceAsOf: throughTimestamp,
+    sourceFingerprintPolicy: "SETTLEMENT_SOURCE_V1",
+    sourceFingerprint: "a".repeat(64),
+    inputDigest: "b".repeat(64),
+    settlementCurrency: "NZD",
+    settlementScale: 2,
+    algorithmVersion: "ledger-settlement-greedy-v1",
+    settingsRevision: 1,
+    memberNames: [{
+      source: "ACCOUNT_PROFILE", memberId: randomUUID(), displayName: "Synthetic Profile Name",
+    }],
+    members: [],
+    inputs: [],
+    blockers: [],
+    exclusions: [],
+    balances: [],
+    transfers: [],
+    confirmedSettlement: null,
+    confirmationDiff: [],
+  };
+  f.backend.mockResolvedValueOnce(Response.json(body));
+  const response = await f.tool("settlement_preview", {
+    call: {
+      capabilityId: "otr.settlement.preview",
+      toolName: "settlement_preview",
+      pathParams: { tripId },
+      query: {},
+      request: { throughTimestamp },
+    },
+  });
+  expect(response.structuredContent).toMatchObject({ result: body });
+  expect(f.confirm).not.toHaveBeenCalled();
+});
+
 it("passes the default Trip List through the authenticated discovery contract", async () => {
   const f = fixture();
   const trip = {

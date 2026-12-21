@@ -1166,6 +1166,10 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           correction,
         );
         if (!current()) return;
+        if (preview.confirmationUnavailableReason === "MISSING_MEMBER_NAME") {
+          Alert.alert(t("ui.settlementChanges"), t("settlement.confirmationMissingMemberName"));
+          return;
+        }
         const changes = preview.balances
           .filter((balance) => balance.deltaMinor !== 0)
           .map(
@@ -1179,7 +1183,12 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           .join("\n");
         Alert.alert(
           t("ui.settlementChanges"),
-          t("entry.correction", { changes: changes || t("ui.noMemberBalanceChanges") }),
+          [
+            t("entry.correction", { changes: changes || t("ui.noMemberBalanceChanges") }),
+            ...(preview.memberNames ?? [])
+              .filter(({ source }) => source === "ACCOUNT_PROFILE")
+              .map(({ displayName }) => t("settlement.profileDisplayName", { name: displayName })),
+          ].join("\n"),
           [
             { text: t("ui.keepEditing2"), style: "cancel" },
             {

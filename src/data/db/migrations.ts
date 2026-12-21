@@ -1823,4 +1823,9 @@ export const migrations: Migration[] = [
       ALTER TABLE trip_discovery_summaries ADD COLUMN metadata_revision INTEGER;
     `,
   },
+  {
+    id: 95,
+    name: "ledger_settlement_member_name_sources",
+    sql: `ALTER TABLE ledger_settlements ADD COLUMN member_name_sources_json TEXT;`,
+  },
 ];

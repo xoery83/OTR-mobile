@@ -10,15 +10,16 @@ export const settlementMoneySchema = z
     scale: z.number().int().min(0).max(4),
   })
   .refine((value) => isIso4217Money(value.currency, value.scale));
+const settlementDisplayName = z.string().refine((name) => [...name].length <= 256);
 const member = z.object({
   memberId: uuid,
-  displayNameSnapshot: z.string().max(200),
+  displayNameSnapshot: settlementDisplayName,
 });
 const balance = z.object({
   memberId: uuid,
   currency: z.string().regex(/^[A-Z]{3}$/),
   scale: z.number().int().min(0).max(4),
-  displayNameSnapshot: z.string().max(200),
+  displayNameSnapshot: settlementDisplayName,
   paidMinor: z.number().int().nonnegative(),
   owedMinor: z.number().int().nonnegative(),
   transferredMinor: z.literal(0),
@@ -68,9 +69,38 @@ export const settlementFinalizeRequestSchema = settlementPreviewRequestSchema.ex
   inputDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
+export const settlementMemberNameSchema = z.strictObject({
+  memberId: uuid,
+  displayName: z.string().trim().min(1).refine((name) => [...name].length <= 256),
+  source: z.enum(["TRIP_MEMBER", "ACCOUNT_PROFILE"]),
+});
+const settlementMemberNames = z.array(settlementMemberNameSchema);
+export const settlementMemberNameSourcesSchema = z.array(
+  settlementMemberNameSchema.omit({ displayName: true }),
+);
+
+export function restoreSettlementMemberNames(
+  sources: z.infer<typeof settlementMemberNameSourcesSchema>,
+  inputs: z.infer<typeof input>[],
+  balances: z.infer<typeof member>[],
+) {
+  const labels = new Map<string, string>();
+  for (const { payer, splits } of inputs) {
+    labels.set(payer.memberId, payer.displayNameSnapshot);
+    for (const { member: recipient } of splits)
+      labels.set(recipient.memberId, recipient.displayNameSnapshot);
+  }
+  for (const balance of balances) labels.set(balance.memberId, balance.displayNameSnapshot);
+  return sources.flatMap((source) => {
+    const displayName = labels.get(source.memberId);
+    return displayName ? [{ ...source, displayName }] : [];
+  });
+}
+
 export const settlementPreviewSchema = z.object({
   state: z.enum(["PREVIEW_BLOCKED", "PREVIEW_READY"]),
   confirmationUnavailableReason: z.literal("MISSING_MEMBER_NAME").optional(),
+  memberNames: settlementMemberNames.optional(),
   journeyId: uuid,
   throughTimestamp: z.string(),
   settlementCurrency: z.string().regex(/^[A-Z]{3}$/),
@@ -284,6 +314,7 @@ export const finalizedSettlementTransferSchema = z.object({
 });
 
 export const finalizedSettlementSchema = z.object({
+  memberNames: settlementMemberNames.optional(),
   id: uuid,
   journeyId: uuid,
   kind: z.enum(["ROOT", "ADJUSTMENT"]).optional(),
@@ -315,7 +346,7 @@ export const finalizedSettlementSchema = z.object({
     .array(
       z.object({
         memberId: uuid,
-        displayNameSnapshot: z.string().max(200),
+        displayNameSnapshot: settlementDisplayName,
         deltaMinor: z.number().int(),
         currency: z.string().regex(/^[A-Z]{3}$/),
         scale: z.number().int().min(0).max(4),
@@ -330,7 +361,7 @@ export const finalizedSettlementSchema = z.object({
     .array(
       z.object({
         memberId: uuid,
-        displayNameSnapshot: z.string().max(200),
+        displayNameSnapshot: settlementDisplayName,
         amount: settlementMoneySchema,
       }),
     )
@@ -369,7 +400,7 @@ export const settlementFinalizeResponseSchema = z.object({
 
 const adjustmentVector = z.object({
   memberId: uuid,
-  displayNameSnapshot: z.string().max(200),
+  displayNameSnapshot: settlementDisplayName,
   currency: z.string().regex(/^[A-Z]{3}$/),
   scale: z.number().int().min(0).max(4),
   sealedMinor: z.number().int(),
@@ -378,6 +409,8 @@ const adjustmentVector = z.object({
 });
 
 export const settlementAdjustmentPreviewSchema = z.object({
+  confirmationUnavailableReason: z.literal("MISSING_MEMBER_NAME").optional(),
+  memberNames: settlementMemberNames.optional(),
   state: z.enum(["PREVIEW_BLOCKED", "PREVIEW_UNCHANGED", "PREVIEW_READY"]),
   rootSettlementId: uuid,
   throughTimestamp: z.iso.datetime({ offset: true }),

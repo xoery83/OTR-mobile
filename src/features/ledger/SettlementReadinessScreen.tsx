@@ -145,6 +145,12 @@ export function SettlementReadinessScreen({
     embedded ? ledgerChangeSeq : undefined,
   );
   const { updatePayments } = sections;
+  const nameEvidence = displayedFinal ? displayedFinal.memberNames : settlement.preview?.memberNames;
+  const resolvedNames = new Map(nameEvidence?.map((member) => [member.memberId, member.displayName]));
+  const settlementMembers = sections.members.map((member) => ({
+    ...member,
+    label: resolvedNames.get(member.id) ?? member.label,
+  }));
   const handlePersonalPaymentChange = useCallback(
     async (changedJourneyId: string) => {
       if (changedJourneyId !== (settlement.journeyId ?? journeyId)) return;
@@ -254,6 +260,7 @@ export function SettlementReadinessScreen({
           reviewCount={sections.reviewCount}
           review={review}
           settlement={settlement}
+          nameEvidence={nameEvidence}
           debugMode={debugMode}
         />
       ) : section === "Paid" ? (
@@ -267,7 +274,7 @@ export function SettlementReadinessScreen({
           key="Paid"
           historicalSnapshot={Boolean(displayedFinal)}
           memberId={sections.spendingMemberId}
-          members={sections.members}
+          members={settlementMembers}
           onExpand={setExpandedSpending}
           onMember={sections.setSpendingMemberId}
           organizer={settlement.isOrganizer}
@@ -276,7 +283,7 @@ export function SettlementReadinessScreen({
             name:
               sections.spendingMemberId === settlement.actorMemberId
                 ? t("common.me")
-                : memberName(sections.members, sections.spendingMemberId),
+                : memberName(settlementMembers, sections.spendingMemberId),
           })}
         />
       ) : section === "Shares" ? (
@@ -290,7 +297,7 @@ export function SettlementReadinessScreen({
           key="Shares"
           historicalSnapshot={Boolean(displayedFinal)}
           memberId={sections.sharesMemberId}
-          members={sections.members}
+          members={settlementMembers}
           onExpand={setExpandedShares}
           onMember={sections.setSharesMemberId}
           organizer={settlement.isOrganizer}
@@ -300,7 +307,7 @@ export function SettlementReadinessScreen({
             sections.sharesMemberId === settlement.actorMemberId
               ? t("settlement.myShare")
               : t("settlement.memberShare", {
-                  name: memberName(sections.members, sections.sharesMemberId),
+                  name: memberName(settlementMembers, sections.sharesMemberId),
                 })
           }
         />
@@ -312,7 +319,7 @@ export function SettlementReadinessScreen({
           expandedTransfer={expandedTransfer}
           fxSnapshots={sections.fxSnapshots}
           journeyId={settledJourneyId}
-          members={sections.members}
+          members={settlementMembers}
           onEveryone={setEveryone}
           onExpandTransfer={setExpandedTransfer}
           onPaymentsChanged={sections.updatePayments}
@@ -558,6 +565,7 @@ function SummarySection({
   reviewCount,
   review,
   settlement,
+  nameEvidence,
 }: {
   debugMode: boolean;
   expenses: ReturnType<typeof useSettlementSections>["expenses"];
@@ -565,6 +573,7 @@ function SummarySection({
   reviewCount: number;
   review: ReturnType<typeof usePersonalSettlementReview>;
   settlement: ReturnType<typeof useStage7Settlement>;
+  nameEvidence: NonNullable<ReturnType<typeof useStage7Settlement>["preview"]>["memberNames"];
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -939,6 +948,12 @@ function SummarySection({
             ))}
         </View>
       ) : null}
+      {nameEvidence?.filter(({ source }) => source === "ACCOUNT_PROFILE")
+        .map(({ memberId, displayName }) => (
+          <Text key={memberId} style={styles.meta}>
+            {t("settlement.profileDisplayName", { name: displayName })}
+          </Text>
+        ))}
       {settlement.isOrganizer &&
       settlement.preview?.confirmationUnavailableReason === "MISSING_MEMBER_NAME" ? (
         <Text style={styles.message}>

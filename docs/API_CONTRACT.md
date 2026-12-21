@@ -1040,6 +1040,10 @@ financial projection. Review and needs-attention coverage remain separate respon
 The read-only Preview requires Journey read access; FX preflight and finalization retain
 their existing organizer capability checks.
 
+Settlement Preview and confirmation resolve names under the
+[Settlement member-name API contract](ledger/LEDGER_2_0_API_CONTRACT.md#settlement-member-names--owner-approved-2026-12-22),
+including the authorized Account Profile fallback when the Trip name is empty.
+
 ## Settlement review refinement — 2026-09-28
 
 `settlement-review` statements may include optional `unresolvedSource` (a stable

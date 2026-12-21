@@ -407,6 +407,68 @@ balances; awaiting Payments remain separate reservations.
 member balances, deterministic suggested transfers, `algorithmVersion`, and a
 SHA-256 `inputDigest`. Preview creates no Settlement row or business audit event.
 
+#### Settlement member names · Owner-approved 2026-12-22
+
+Every person represented in a new Settlement's input, balance or transfer
+snapshots must have a nonblank, authorized display name. The server resolves
+that name for the existing Journey Member ID in this order:
+
+1. The nonblank Journey Member name.
+2. The nonblank, server-synchronized Account Profile display name of the exact
+   currently linked account, using the same visibility and eligibility rules as
+   the authorized Trip member display-name projection.
+
+This applies to the Owner and all other eligible linked members, including
+legacy Trips and accounts whose members have never saved a Trip name. The
+fallback reads only the authorized display name, has no account-matching role,
+and must not update the Profile, Trip member, or historical Expense snapshots.
+An unlinked, removed, inaccessible or unnamed person without a valid Trip name
+has no fallback. A role label, email, identifier, device-only value or caller
+input cannot satisfy the requirement.
+
+Mobile, API and MCP Settlement Preview use the owning server resolution and
+label the source as Trip name or Profile wherever they present the fallback.
+The preview and finalized read DTOs expose `memberNames` with `memberId`,
+`displayName`, and `TRIP_MEMBER` or `ACCOUNT_PROFILE` provenance. Older
+finalized records can omit this field. The same policy applies to the
+`/settlements/:rootId/adjustments/preview` and `/adjustments` pair and to
+`/settlements/:rootId/corrections` and `/corrections/confirm`.
+The existing read-only preview remains readable with
+`PREVIEW_BLOCKED / MISSING_MEMBER_NAME` when a required name is unresolved.
+Keep Expense-specific `blockers` separate. An authorized Profile fallback
+satisfies the name requirement for formal confirmation. Other confirmation
+checks retain their existing decisions.
+
+Preview and confirmation use the same name resolution for the same Journey
+Member IDs. Bind the resolved name and source to the approval evidence that
+confirmation revalidates against current canonical state. If a bound name or
+its eligibility changes before the write, require a fresh preview and approval.
+The confirmed name and source are immutable historical evidence. An idempotent
+replay returns the original receipt and evidence. This also applies when a new
+Adjustment captures names. A later name change alone cannot create a financial
+Adjustment or rewrite confirmed Settlement or Expense history.
+For Adjustments and corrections the wire approval digest binds the names to
+the financial digest. The stored lineage continues to compare financial
+digests without the name provenance, so a later Profile edit does not become
+an Adjustment.
+
+Resolve display names independently of financial identity, Expense facts,
+splits, FX, balances and the transfer algorithm. Preserve the meaning of
+`SETTLEMENT_SOURCE_V1` and its Mobile/Backend parity. Changing only fallback
+name data must not change the financial projection, transfers or eligibility of
+the underlying Expense. A Profile lookup failure cannot become a confirmation
+with a substituted placeholder.
+
+The release applies `backend/sql/ledgerSettlementMemberNames.sql` after the
+existing Account Private Profile and Trip membership policy contracts. It
+ships the Backend and MCP response schema together with a Native candidate
+that supports the 256-character Trip display-name projection limit and the SQLite name-source
+cache. Previously released Native clients enforce a 200-character snapshot
+limit, so the release must verify client compatibility before exposing names
+beyond that limit. The SQL is additive for existing confirmed records. A
+rollback of the server must preserve committed name-source evidence and
+existing historical snapshot values.
+
 `POST /v2/trips/:tripId/settlements` accepts `throughTimestamp` and the preview
 `inputDigest` with an `Idempotency-Key`. It is organizer-only. The backend locks
 the Journey, rereads and recomputes canonical server state, and returns
