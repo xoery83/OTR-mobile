@@ -469,6 +469,24 @@ it.each(["APPEND_INSTRUCTION", "RECONCILE_ITEM_DOCUMENTS"] as const)(
       expect(JSON.stringify(command)).toBe(original);
       accepted.graph.itinerary_events[0].semantic_revision = 2;
       expect(await f.ready!(tripId, command)).toBe(false);
+
+      accepted.graph.itinerary_events[0].semantic_revision = 4;
+      const losingRelation = {
+        ...command,
+        operationId: previous.operationId,
+        baseVector: [command.baseVector[0], { kind: "ITEM", id: itemId, revision: 2 }],
+      };
+      f.pendingRows = [
+        { command: losingRelation, state: "CONFLICT" },
+        { ...current, command: {
+          ...command,
+          baseVector: [command.baseVector[0], { kind: "ITEM", id: itemId, revision: 4 }],
+        } },
+      ];
+      const replacement = f.pendingRows[1].command;
+      expect(await f.ready!(tripId, replacement)).toBe(true);
+      f.retainedReceipt.mockResolvedValue(null);
+      expect(await f.ready!(tripId, replacement)).toBe(false);
     }
     expect(f.submit).not.toHaveBeenCalled();
   },

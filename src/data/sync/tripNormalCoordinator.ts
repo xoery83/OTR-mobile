@@ -638,10 +638,11 @@ export function createNativeNormalTripSyncRunner(
           if (blockers.length) {
             // A fresh command may use the accepted Item after an earlier edit's
             // receipted CAS loss. Its original base and dependencies still apply.
-            const manualDocumentRelation =
-              command.command === "RECONCILE_ITEM_DOCUMENTS" &&
-              command.admission.mode === "MANUAL" &&
-              isManualLocalDocumentCommand(command);
+            const isManualDocumentRelation = (candidate: typeof command) =>
+              candidate.command === "RECONCILE_ITEM_DOCUMENTS" &&
+              candidate.admission.mode === "MANUAL" &&
+              isManualLocalDocumentCommand(candidate);
+            const manualDocumentRelation = isManualDocumentRelation(command);
             const itemEdit =
               command.target.kind === "ITEM" &&
               (isManualAcceptedEditCommand(command) || manualDocumentRelation);
@@ -665,7 +666,8 @@ export function createNativeNormalTripSyncRunner(
                 (base) => base.kind === "ITEM" && base.id === itemId,
               )?.revision;
               if (blocker.state !== "CONFLICT" || losing.target.kind !== "ITEM" ||
-                  losing.target.id !== itemId || !isManualAcceptedEditCommand(losing) ||
+                  losing.target.id !== itemId ||
+                  !(isManualAcceptedEditCommand(losing) || isManualDocumentRelation(losing)) ||
                   losingRevision == null || losingRevision >= acceptedRevision) return false;
               const receipt = await core.retainedReceipt(context, losing);
               if (receipt?.outcome !== "CONFLICT" || receipt.errorCode !== "REVISION_CONFLICT")
