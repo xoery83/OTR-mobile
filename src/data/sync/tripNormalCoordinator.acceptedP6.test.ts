@@ -406,6 +406,68 @@ it("leaves an unsent instruction in the queue when Core does not publish the cap
   expect(f.recordCoreDispatch).not.toHaveBeenCalled();
 });
 
+it.each(["APPEND_INSTRUCTION", "RECONCILE_ITEM_DOCUMENTS"] as const)(
+  "admits a fresh %s after a receipted earlier Item conflict, without bypassing a live dependency",
+  async (kind) => {
+    await prepareInstructionCoordinator();
+    const accepted = await f.accepted();
+    accepted.graph.itinerary_events[0].semantic_revision = 3;
+    const previous = {
+      ...f.command,
+      operationId: "10000000-0000-4000-8000-000000000009",
+      command: "SET_ITEM_TEXT",
+      target: { kind: "ITEM", id: itemId },
+      baseVector: [{ kind: "ITEM", id: itemId, revision: 2 }],
+      payload: { title: "Older edit" },
+    };
+    const documentId = "10000000-0000-4000-8000-000000000010";
+    const command = kind === "APPEND_INSTRUCTION"
+      ? {
+          ...f.command,
+          baseVector: [f.command.baseVector[0], { kind: "ITEM", id: itemId, revision: 3 }],
+        }
+      : {
+          ...f.command,
+          command: kind,
+          target: { kind: "ITEM", id: itemId },
+          baseVector: [
+            { kind: "DOCUMENT", id: documentId, revision: 1 },
+            { kind: "ITEM", id: itemId, revision: 3 },
+          ],
+          payload: { add: [documentId], remove: [] },
+        };
+    f.receipt.mockResolvedValue({
+      projection: "FULL",
+      domainReceiptId: operationId,
+      receipt: { outcome: "APPLIED" },
+    });
+    await runInstruction();
+
+    const earlier = { command: previous, state: "CONFLICT" };
+    const current = { command, state: "BLOCKED", dependency_operation_id: null as string | null };
+    f.pendingRows = [earlier, current];
+    f.retainedReceipt.mockResolvedValue({ outcome: "CONFLICT", errorCode: "REVISION_CONFLICT" });
+    expect(await f.ready!(tripId, command)).toBe(true);
+
+    current.dependency_operation_id = previous.operationId;
+    expect(await f.ready!(tripId, command)).toBe(false);
+    current.dependency_operation_id = null;
+    earlier.state = "IN_FLIGHT";
+    expect(await f.ready!(tripId, command)).toBe(false);
+    earlier.state = "CONFLICT";
+    f.retainedReceipt.mockResolvedValue(null);
+    expect(await f.ready!(tripId, command)).toBe(false);
+
+    f.retainedReceipt.mockResolvedValue({ outcome: "CONFLICT", errorCode: "REVISION_CONFLICT" });
+    accepted.graph.itinerary_events[0].semantic_revision = 4;
+    if (kind === "APPEND_INSTRUCTION") {
+      await expect(f.ready!(tripId, command)).rejects.toThrow("CORE_INSTRUCTION_SCOPE_UNRESOLVED");
+    } else {
+      expect(await f.ready!(tripId, command)).toBe(false);
+    }
+    expect(f.submit).not.toHaveBeenCalled();
+  },
+);
 it("normal Coordinator keeps dependent mixed-batch Instruction behind an earlier parent mutation", async () => {
   await prepareInstructionCoordinator();
   // Capture the normal consumer callbacks without starting a new instruction POST.

@@ -636,23 +636,32 @@ export function createNativeNormalTripSyncRunner(
               ))),
           );
           if (blockers.length) {
-            // A separately authored edit can follow a receipted CAS loss on a newer
-            // accepted Item. Its base and dependencies remain immutable.
-            if (pending[index].dependency_operation_id || command.target.kind !== "ITEM" ||
-                !isManualAcceptedEditCommand(command)) return false;
-            const accepted = await acceptedEditableItem(context, command.target.id);
+            // A fresh command may use the accepted Item after an earlier edit's
+            // receipted CAS loss. Its original base and dependencies still apply.
+            const manualDocumentRelation =
+              command.command === "RECONCILE_ITEM_DOCUMENTS" &&
+              command.admission.mode === "MANUAL" &&
+              isManualLocalDocumentCommand(command);
+            const itemEdit =
+              command.target.kind === "ITEM" &&
+              (isManualAcceptedEditCommand(command) || manualDocumentRelation);
+            const instructionItemId =
+              command.command === "APPEND_INSTRUCTION" ? instruction?.parentItemId : undefined;
+            const itemId = instructionItemId ?? (itemEdit ? command.target.id : undefined);
+            if (!itemId || pending[index].dependency_operation_id) return false;
+            const accepted = await acceptedEditableItem(context, itemId);
             const acceptedRevision = command.baseVector.find(
-              (base) => base.kind === "ITEM" && base.id === command.target.id,
+              (base) => base.kind === "ITEM" && base.id === itemId,
             )?.revision;
             if (!accepted || acceptedRevision == null ||
                 acceptedRevision !== accepted.semantic_revision) return false;
             for (const blocker of blockers) {
               const losing = blocker.command;
               const losingRevision = losing.baseVector.find(
-                (base) => base.kind === "ITEM" && base.id === command.target.id,
+                (base) => base.kind === "ITEM" && base.id === itemId,
               )?.revision;
               if (blocker.state !== "CONFLICT" || losing.target.kind !== "ITEM" ||
-                  losing.target.id !== command.target.id || !isManualAcceptedEditCommand(losing) ||
+                  losing.target.id !== itemId || !isManualAcceptedEditCommand(losing) ||
                   losingRevision == null || losingRevision >= acceptedRevision) return false;
               const receipt = await core.retainedReceipt(context, losing);
               if (receipt?.outcome !== "CONFLICT" || receipt.errorCode !== "REVISION_CONFLICT")
