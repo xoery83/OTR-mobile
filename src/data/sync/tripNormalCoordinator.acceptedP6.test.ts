@@ -463,6 +463,11 @@ it.each(["APPEND_INSTRUCTION", "RECONCILE_ITEM_DOCUMENTS"] as const)(
     if (kind === "APPEND_INSTRUCTION") {
       await expect(f.ready!(tripId, command)).rejects.toThrow("CORE_INSTRUCTION_SCOPE_UNRESOLVED");
     } else {
+      // R14 still submits its original base so Core can record a durable CAS result.
+      const original = JSON.stringify(command);
+      expect(await f.ready!(tripId, command)).toBe(true);
+      expect(JSON.stringify(command)).toBe(original);
+      accepted.graph.itinerary_events[0].semantic_revision = 2;
       expect(await f.ready!(tripId, command)).toBe(false);
     }
     expect(f.submit).not.toHaveBeenCalled();

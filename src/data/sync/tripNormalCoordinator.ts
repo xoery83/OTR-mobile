@@ -653,8 +653,12 @@ export function createNativeNormalTripSyncRunner(
             const acceptedRevision = command.baseVector.find(
               (base) => base.kind === "ITEM" && base.id === itemId,
             )?.revision;
-            if (!accepted || acceptedRevision == null ||
-                acceptedRevision !== accepted.semantic_revision) return false;
+            if (!accepted || acceptedRevision == null) return false;
+            // R14's worker already admits an older observed base for server CAS.
+            // A newer accepted read must not hide that original conflict outcome.
+            if (manualDocumentRelation
+              ? acceptedRevision > accepted.semantic_revision
+              : acceptedRevision !== accepted.semantic_revision) return false;
             for (const blocker of blockers) {
               const losing = blocker.command;
               const losingRevision = losing.baseVector.find(
