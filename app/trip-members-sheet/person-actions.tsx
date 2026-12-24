@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { usePreventRemove, useRoute } from "expo-router/react-navigation";
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
@@ -28,15 +28,16 @@ export default function TripMemberActionsRoute() {
   const { isExitPending } = useSheetMotion();
   const read = () => tripMembersInvocations.read(invocation);
   const entry = useSyncExternalStore(tripMembersInvocations.subscribe, read);
-  const owningStack = () => {
+  const owningStack = useCallback(() => {
     const state = navigation.getState();
     return rosterKey && state?.routes[state.index]?.key === key &&
       state.routes[state.index - 1]?.key === rosterKey ? state : undefined;
-  };
-  const routeCurrent = () => Boolean(owningStack() && navigation.isFocused() && !isExitPending());
+  }, [key, navigation, rosterKey]);
+  const routeCurrent = useCallback(() => Boolean(owningStack() && navigation.isFocused() && !isExitPending()),
+    [isExitPending, navigation, owningStack]);
   const current = () => routeCurrent() && Boolean(read());
   const approvedReturn = useRef(false);
-  const close = () => {
+  const close = useCallback(() => {
     const state = owningStack();
     if (!state || !routeCurrent()) return;
     approvedReturn.current = true;
@@ -45,13 +46,18 @@ export default function TripMemberActionsRoute() {
     } finally {
       approvedReturn.current = false;
     }
-  };
+  }, [key, navigation, owningStack, routeCurrent]);
   const roster = entry?.members?.state === "AVAILABLE" ? entry.members : null;
   const person = roster?.people.find((candidate) => candidate.personId === personId);
   const unlinked = person?.connection === "NOT_CONNECTED" && !!entry?.onInvitePerson;
   const linked = person?.connection === "CONNECTED" && roster?.canManageLinkedMembers;
+  const canShowActions = Boolean(person && !person.isCurrentActor && !person.localState && (unlinked || linked));
+  const shouldReturnToRoster = roster !== null && !canShowActions;
+  useFocusEffect(useCallback(() => {
+    if (shouldReturnToRoster) close();
+  }, [close, shouldReturnToRoster]));
   const outgoing = useOutgoingPersonInvitations(owningStack() && entry?.onInvitePerson ? entry.tripId : undefined);
-  if (!owningStack() || !entry?.tripId || !person || person.isCurrentActor || person.localState || (!unlinked && !linked))
+  if (!owningStack() || !entry?.tripId || !person || !canShowActions)
     return <SheetRoutePanel title={t("people.title")} leadingIcon="close" onBack={owningStack() ? close : undefined}>{null}</SheetRoutePanel>;
 
   const invitations = outgoing.invites?.filter((invitation) => invitation.personId === person.personId);
