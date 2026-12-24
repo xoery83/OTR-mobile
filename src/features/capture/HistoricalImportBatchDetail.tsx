@@ -7,6 +7,7 @@ import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/ac
 import type { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import type { projectCaptureActivity } from "@/domain/capture/captureActivityProjection";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
+import type { CoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { manualItineraryTypes } from "@/features/day-feed/manualItineraryTypes";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
@@ -34,6 +35,16 @@ function factLabel(kind: FactKind) {
   if (kind === "SUBMISSION_RECORDED") return t("capture.importStatus.materialsReceived");
   if (kind === "INPUT_ACCEPTANCE_RECORDED") return t("capture.history.materialsRetained");
   return t(`capture.processing.${kind}`);
+}
+
+function receiptHistoryLabel(receipt: CoreReceipt) {
+  if (receipt.outcome === "REJECTED") return t("capture.importStatus.notAdded");
+  if (receipt.outcome === "CONFLICT") return t("capture.importStatus.reviewed");
+  if (receipt.outcome === "NO_CHANGE") return t("capture.history.noChange");
+  if (receipt.command === "RECONCILE_ITEM_DOCUMENTS") return t("capture.history.documentLinksUpdated");
+  return receipt.result.created.some(({ kind }) => kind === "ITEM")
+    ? t("capture.history.itemAdded")
+    : t("capture.history.itemUpdated");
 }
 
 function materialMediaType(input: Input) {
@@ -305,8 +316,7 @@ export function HistoricalImportBatchDetail({
     ...activity.recordedFacts.map((fact) => ({ id: fact.id, at: fact.at, label: factLabel(fact.kind) })),
     ...(readback?.operations ?? []).flatMap(({ receipt }) => receipt ? [{
       id: receipt.operationId, at: receipt.committedAt,
-      label: t(receipt.outcome === "REJECTED" ? "capture.importStatus.notAdded"
-        : receipt.outcome === "CONFLICT" ? "capture.importStatus.reviewed" : "capture.importStatus.addToTrip"),
+      label: receiptHistoryLabel(receipt),
       warning: receipt.outcome === "REJECTED" || receipt.outcome === "CONFLICT",
     }] : []),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

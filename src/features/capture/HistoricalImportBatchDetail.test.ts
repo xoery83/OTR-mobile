@@ -245,6 +245,29 @@ it("puts expanded recorded events immediately under the disclosure", () => {
   }
 });
 
+it.each(["en", "zh-Hans"] as const)("keeps item creation and document reconciliation distinct in %s import history", (locale) => {
+  setUiLocale(locale);
+  mock.expanded = true;
+  const item = { kind: "ITEM", id: saved.itemId };
+  const operation = (operationId: string, command: string, outcome: string, created: typeof item[] = [], changed: typeof item[] = []) => ({
+    command: { command, target: item },
+    receipt: { operationId, committedAt: props.activity.recordedAt, command, outcome, result: { created, changed } },
+  });
+  mock.readback = {
+    state: "REVIEW_READY", items: [saved],
+    operations: [
+      operation("create-stay", "CREATE_ITEM", "APPLIED", [item]),
+      operation("link-original", "RECONCILE_ITEM_DOCUMENTS", "APPLIED", [], [item]),
+      operation("update-details", "SET_ITEM_TEXT", "APPLIED", [], [item]),
+      operation("same-links", "RECONCILE_ITEM_DOCUMENTS", "NO_CHANGE"),
+    ],
+  };
+  const result = render();
+  expect(result).not.toContain(`>${t("capture.importStatus.addToTrip")}<`);
+  for (const label of ["capture.history.itemAdded", "capture.history.documentLinksUpdated", "capture.history.itemUpdated", "capture.history.noChange"] as const)
+    expect(result.split(`>${t(label)}<`)).toHaveLength(2);
+});
+
 it("keeps confirmed rows and a read-only Retry after a later read fails", () => {
   mock.readback = { state: "REVIEW_READY", items: [saved] };
   mock.request = "failed";
