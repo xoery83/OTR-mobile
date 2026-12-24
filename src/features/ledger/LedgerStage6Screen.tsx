@@ -672,6 +672,11 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
 
   const network = useNetworkState();
   const syncStatus = useLedgerActiveSync(journey?.journeyId ?? null, handleLedgerChanged);
+  const syncNotice = journey && (syncStatus === "OFFLINE" || syncStatus === "SYNC_FAILED" || syncStatus === "CHANGES_WAITING") ? (
+    <UiText accessibilityLiveRegion="polite" style={styles.syncNotice}>
+      {t(syncStatusCopy[syncStatus])}
+    </UiText>
+  ) : null;
 
   useFocusEffect(
     useCallback(() => {
@@ -1624,6 +1629,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                         size={15}
                       />
                     </Pressable>
+                    {syncNotice}
                   </View>
                   <View style={styles.settlementModeNav}>
                     <Segment
@@ -1707,6 +1713,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                           size={15}
                         />
                       </Pressable>
+                      {syncNotice}
                     </View>
                     <View style={styles.settlementModeNav}>
                       <Segment
@@ -2049,6 +2056,7 @@ const createStyles = (colors: UiColors) => {
       backgroundColor: colors.groupedBackground,
       paddingHorizontal: 16,
     },
+    syncNotice: { ...cv.type.meta, color: colors.textSecondary, paddingBottom: 8 },
     topControls: { gap: 14 },
     settlementShell: { flex: 1 },
     settlementHeader: {
