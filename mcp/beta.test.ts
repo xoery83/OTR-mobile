@@ -92,6 +92,60 @@ function fixture(
   return { backend, confirm, auth, rpc, tool, handle };
 }
 
+it("identifies invalid P2 create inputs in the read-only preview helper without dispatching", async () => {
+  const { tool, backend, confirm } = fixture(true);
+  const tripId = randomUUID();
+  const valid = (operationId: string) => {
+    const id = randomUUID();
+    return {
+      capabilityId: "otr.p2.create",
+      toolName: "create_trip_item",
+      pathParams: { tripId },
+      query: {},
+      request: {
+        contractVersion: 2,
+        intentVersion: 2,
+        operationId,
+        tripId,
+        command: "CREATE_SPARSE_FLIGHT",
+        target: { kind: "ITEM", id },
+        baseVector: [{ kind: "ITEM", id, revision: null }],
+        admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+        payload: {
+          flightNumberLiteral: "QA220",
+          departureDate: "2026-12-26",
+          participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
+          acl: { visibility: "GROUP", people: [] },
+        },
+      },
+    };
+  };
+  const invalid = [
+    { field: "request.command", input: valid(randomUUID()) },
+    { field: "request.payload.departureDate", input: valid(randomUUID()) },
+    { field: "request.payload.participation.mode", input: valid(randomUUID()) },
+  ];
+  const rejectedLiteral = "K22_UNSUPPORTED_INPUT";
+  invalid[0].input.request.command = rejectedLiteral;
+  Reflect.deleteProperty(invalid[1].input.request.payload, "departureDate");
+  invalid[2].input.request.payload.participation.mode = rejectedLiteral;
+  for (const { field, input } of invalid) {
+    const args = { call: input, idempotencyKey: input.request.operationId };
+    const preview = await tool("preview_otr_write", args);
+    expect(preview.structuredContent).toMatchObject({
+      outcome: "REJECTED",
+      error: { code: "INVALID_OR_UNAVAILABLE_CALL", field, guidance: expect.any(String) },
+    });
+    expect(JSON.stringify(preview.structuredContent)).not.toContain(rejectedLiteral);
+    expect(preview.structuredContent).not.toHaveProperty("previewDigest");
+  }
+  const idempotencyKey = randomUUID();
+  const accepted = await tool("preview_otr_write", { call: valid(idempotencyKey), idempotencyKey });
+  expect(accepted.structuredContent).toMatchObject({ outcome: "PREVIEW", previewDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(backend).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
 it.each([
   ["otr.settlement.preview", "settlement_preview", "/settlements/preview",
     { throughTimestamp: "2026-10-31T10:59:59Z" }],
