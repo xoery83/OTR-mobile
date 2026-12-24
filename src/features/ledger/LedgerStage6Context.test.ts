@@ -26,6 +26,40 @@ function find(node: ts.Node) {
 }
 find(ast);
 
+it("renders actionable Journey sync status in both ordinary Ledger headers", () => {
+  let notice = "";
+  let headers = 0;
+  function visit(node: ts.Node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === "syncNotice")
+      notice = node.initializer?.getText(ast) ?? "";
+    if (ts.isJsxElement(node) && node.openingElement.attributes.getText(ast) === "style={styles.stickyContext}" &&
+        node.children.some(child => ts.isJsxExpression(child) && child.expression?.getText(ast) === "syncNotice"))
+      headers++;
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  expect(headers).toBe(2);
+  expect(notice).not.toBe("");
+  const compiled = ts.transpileModule(`(${notice})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+  }).outputText;
+  const render = (syncStatus: string | null, journey: object | null = {}) => runInNewContext(compiled, {
+    React: { createElement: (_type: unknown, _props: unknown, copy: string) => copy },
+    UiText: "UiText",
+    styles: { syncNotice: {} },
+    journey,
+    syncStatus,
+    syncStatusCopy: { OFFLINE: "ledger.offline", SYNC_FAILED: "ledger.syncUnavailable", CHANGES_WAITING: "ledger.changesWaiting" },
+    t: (key: string) => key,
+  });
+  expect(render("OFFLINE")).toBe("ledger.offline");
+  expect(render("SYNC_FAILED")).toBe("ledger.syncUnavailable");
+  expect(render("CHANGES_WAITING")).toBe("ledger.changesWaiting");
+  for (const quiet of [null, "SYNCING", "UP_TO_DATE"])
+    expect(render(quiet)).toBeNull();
+  expect(render("OFFLINE", null)).toBeNull();
+});
+
 // Execute the screen's actual context callback and state setters, as in mountedMyLedgerProbe.
 function mountedContext() {
   const a = { journeyId: "A", title: "Trip A" };
