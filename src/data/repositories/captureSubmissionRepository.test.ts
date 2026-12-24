@@ -1591,11 +1591,14 @@ it.each([false, true])(
       "local_capture_payloads",
       "trip_sources",
       "local_capture_source_bindings",
-      "sync_operations",
       "capture_processing_events",
     ];
-    const snapshot = () =>
-      tables.map((t) => f.sql.prepare(`SELECT rowid,* FROM ${t} ORDER BY rowid`).all());
+    const snapshot = () => ({
+      capture: tables.map((table) =>
+        f.sql.prepare(`SELECT rowid,* FROM ${table} ORDER BY rowid`).all(),
+      ),
+      queue: f.sql.prepare("SELECT rowid,* FROM sync_operations ORDER BY rowid").all(),
+    });
     const before = snapshot();
     const adapter = {
       ...f.db,
@@ -1608,7 +1611,17 @@ it.each([false, true])(
     if (rollback)
       await expect(runMigrations(adapter)).rejects.toThrow("INJECTED_MIGRATION_FAILURE");
     else await runMigrations(adapter);
-    expect(snapshot()).toEqual(before);
+    const after = snapshot();
+    expect(after.capture).toEqual(before.capture);
+    // Later dispatch migrations add nullable columns to the old Capture queue row.
+    const expectedQueue = rollback
+      ? before.queue
+      : before.queue.map((row) => ({
+          ...row,
+          personal_payment_wire_json: null,
+          trip_delete_dispatched_at: null,
+        }));
+    expect(after.queue).toEqual(expectedQueue);
     expect(f.sql.prepare("PRAGMA foreign_keys").get()!.foreign_keys).toBe(1);
     expect(f.sql.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(f.sql.prepare("SELECT MAX(id) AS id FROM schema_migrations").get()!.id).toBe(
