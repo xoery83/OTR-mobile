@@ -55,7 +55,7 @@ export function CoreDocumentDetail({
   batchId,
   informationInitially = false,
   informationOnly = false,
-  previewInitially = false,
+  claimInitialPreview,
   onInformationVerified,
   openInformation,
 }: {
@@ -67,7 +67,7 @@ export function CoreDocumentDetail({
   batchId?: string;
   informationInitially?: boolean;
   informationOnly?: boolean;
-  previewInitially?: boolean;
+  claimInitialPreview?: () => boolean;
   onInformationVerified?(): (() => void) | undefined;
   openInformation?(): boolean;
 }) {
@@ -205,6 +205,7 @@ export function CoreDocumentDetail({
         if (selected.length !== 1) throw Error("IMPORT_ORIGINAL_MISMATCH");
         await reader.restoreOriginalFromUri(entry.id, selected[0].temporaryUri);
         if (!current.current()) return;
+        claimInitialPreview?.();
         setAvailable(true);
         restoring = false;
       }
@@ -230,13 +231,15 @@ export function CoreDocumentDetail({
       openingOriginal.current = false;
       setOpening(false);
     }
-  }, [entry.id, generation, tripId]);
-  const previewed = useRef(false);
+  }, [claimInitialPreview, entry.id, generation, tripId]);
   useEffect(() => {
-    if (!previewInitially || !available || previewed.current || !current.current()) return;
-    previewed.current = true;
-    void openOriginal(false, "PREVIEW");
-  }, [available, openOriginal, previewInitially]);
+    if (!available || !claimInitialPreview) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && claimInitialPreview()) return openOriginal(false, "PREVIEW");
+    });
+    return () => { active = false; };
+  }, [available, claimInitialPreview, openOriginal]);
   const at = (date: string) =>
     formatUiDate(new Date(date), { dateStyle: "medium", timeStyle: "short" });
   const submittedText = t("capture.ai.submittedText");

@@ -95,6 +95,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
   const id = typeof params.documentId === "string" ? params.documentId : "";
   const scope = JSON.stringify([generation, tripId, id, params.origin, params.captureId]);
   const deniedScope = useRef<string | undefined>(undefined);
+  const previewedScope = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (!tripId) return;
     let alive = true;
@@ -190,6 +191,13 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
   const visible = focused || showBackdrop;
   const current = () => mounted.current && focused && Boolean(loadedScope) &&
     navigation.isFocused() && generation === getAccountGeneration() && deniedScope.current !== scope;
+  // The detail body can unmount while its native route remains in the stack.
+  const claimInitialPreview = () => {
+    if (informationOnly || params.preview !== "1" || !current() || previewedScope.current === scope)
+      return false;
+    previewedScope.current = scope;
+    return true;
+  };
   const openInformation = () => current() && Boolean(entry) && openHostedDocumentInformation({
     documentId: id,
     tripId,
@@ -225,7 +233,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
           batchId={params.batchId}
           informationInitially={params.information === "true"}
           informationOnly={informationOnly}
-          previewInitially={!informationOnly && params.preview === "1"}
+          claimInitialPreview={claimInitialPreview}
           onInformationVerified={informationOnly ? verifyInformation : undefined}
           openInformation={openInformation}
         />
@@ -241,7 +249,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
           detailActions
           informationInitially={params.information === "true"}
           informationOnly={informationOnly}
-          previewInitially={!informationOnly && params.preview === "1"}
+          claimInitialPreview={claimInitialPreview}
           onInformationVerified={informationOnly ? verifyInformation : undefined}
           openInformation={openInformation}
           isCurrent={current}
