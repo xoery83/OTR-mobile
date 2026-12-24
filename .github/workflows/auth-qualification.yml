@@ -116,6 +116,9 @@ on:
       - "src/data/repositories/ledgerReadRepository.convergence.test.ts"
       - "src/data/api/ledgerReadContracts.ts"
       - "src/data/db/migrations.ts"
+      - "src/data/db/migrationRunner.ts"
+      - "src/data/db/fourLaneMigrationCompatibility.test.ts"
+      - "src/data/repositories/captureSubmissionRepository.test.ts"
       - "src/data/db/database.test.ts"
       - "backend/src/ledgerBootstrapPagination.test.ts"
       - "backend/src/ledgerHouseholdShareChanges.sql.test.ts"
@@ -562,6 +565,16 @@ jobs:
       # This fixture launches isolated Node processes with an existing 30-second child deadline.
       - name: Guest Capture adoption recovery
         run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts --testTimeout=30000
+      - name: SQLite Capture queue upgrade compatibility
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            src/data/db/migrations.ts src/data/db/migrationRunner.ts src/data/auth/guestSqliteSchema.ts \
+            src/data/db/fourLaneMigrationCompatibility.test.ts \
+            src/data/repositories/captureSubmissionRepository.test.ts; then
+            exit 0
+          fi
+          npm test -- src/data/db/fourLaneMigrationCompatibility.test.ts \
+            src/data/repositories/captureSubmissionRepository.test.ts
       - name: Guest Import saved status
         run: |
           if git diff --quiet HEAD^1 HEAD -- \

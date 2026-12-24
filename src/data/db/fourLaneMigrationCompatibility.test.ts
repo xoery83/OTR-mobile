@@ -54,8 +54,9 @@ it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("prese
       expect(db.prepare("SELECT * FROM local_trip_metadata_confirmations").all()).toEqual(
         proof,
       );
+      const latestVersion = migrations.at(-1)!.id;
       expect(db.prepare("SELECT MAX(id) AS id FROM schema_migrations").get()).toEqual({
-        id: 91,
+        id: latestVersion,
       });
       expect(
         db
@@ -76,9 +77,9 @@ it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("prese
         "INSERT INTO local_trip_metadata_confirmations VALUES('A','server-trip','remote-proof','SNAPSHOT',2,'{}','{}')",
       );
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-      expect(await isKnownGuestSqliteSchema(adapter(), 91)).toBe(true);
+      expect(await isKnownGuestSqliteSchema(adapter(), latestVersion)).toBe(true);
       db.exec("UPDATE schema_migrations SET name='unknown' WHERE id=76");
-      expect(await isKnownGuestSqliteSchema(adapter(), 91)).toBe(false);
+      expect(await isKnownGuestSqliteSchema(adapter(), latestVersion)).toBe(false);
       expect(() => db.exec("UPDATE local_trip_containers SET id='other'")).toThrow(
         "TRIP_METADATA_PARENT_IDENTITY_IMMUTABLE",
       );
