@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { stayTimelineClockOnLine, type StayTimelineClock } from "../../domain/intelligence/stayTimelineClock";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
+import { readActivityCivilZoneLine } from "../../domain/intelligence/activityCivilZoneEvidence";
 import { readFlightCivilZoneLine } from "../../domain/intelligence/flightCivilZoneEvidence";
 import {
   coreDefaults,
@@ -26,6 +27,8 @@ import {
 import { getAccountGeneration } from "../auth/accountGeneration";
 import { assertAccountRequestContext, captureAccountRequestContext } from "../auth/accountRequestContext";
 import {
+  activityCivilZoneReferenceKey,
+  civilZoneSourceReference,
   flightCivilZoneReference,
   flightCivilZoneReferences,
   matchesRetainedUniversalV3Task,
@@ -93,6 +96,20 @@ function reviewedFlightZone(
     const value = readFlightCivilZoneLine(reference.data.quote);
     if (value?.endpoint === endpoint && value.date === day && value.clock === clock)
       return value.zone;
+  } catch {
+    return;
+  }
+}
+
+function reviewedActivityZone(candidate: Candidate, title?: string, day?: string, clock?: string) {
+  if (candidate.kind !== "P1" || !title || !day || !clock) return;
+  const raw = candidate.fields[activityCivilZoneReferenceKey];
+  if (typeof raw !== "string") return;
+  try {
+    const reference = civilZoneSourceReference.safeParse(JSON.parse(raw));
+    if (!reference.success || !candidate.documentIds.includes(reference.data.documentId)) return;
+    const value = readActivityCivilZoneLine(reference.data.quote);
+    if (value?.title === title && value.date === day && value.clock === clock) return value.zone;
   } catch {
     return;
   }
@@ -168,7 +185,9 @@ export function universalV3ReviewFields(candidate: Candidate) {
   );
   return {
     title, start, end, startTime, endTime, place, endPlace,
-    startZone: reviewedFlightZone(candidate, "origin", date(text(candidate, "origin.local_date")), startTime),
+    startZone: candidate.kind === "P1"
+      ? reviewedActivityZone(candidate, title, start, startTime)
+      : reviewedFlightZone(candidate, "origin", date(text(candidate, "origin.local_date")), startTime),
     endZone: reviewedFlightZone(candidate, "destination", date(text(candidate, "destination.local_date")), endTime),
   };
 }
@@ -444,7 +463,7 @@ export function planUniversalV3Review(input: {
                 family: candidate.kind,
                 core: { title },
                 schedule: {
-                  start: boundary(start, startTime),
+                  start: boundary(start, startTime, startZone),
                   ...(end ? { end: boundary(end, endTime) } : {}),
                 },
                 ...owned,

@@ -631,6 +631,41 @@ it("date-only facts remain genuinely date-only and malformed clocks are rejected
   expect(() => plan({ ...f.candidate.fields, "activity.time": "25:30" })).toThrow();
 });
 
+it("admits a P1 source zone with its matching confirmed start and keeps the instant unresolved", () => {
+  const f = fixture();
+  const title = "集合 / Meet";
+  const day = "2026-12-21";
+  const clock = "09:15";
+  const quote = `${title}: ${day} ${clock} Pacific/Auckland`;
+  const documentId = f.candidate.documentIds[0];
+  const reference = (line: string, id = documentId) => JSON.stringify({ documentId: id, quote: line });
+  const candidate = {
+    ...f.candidate,
+    fields: { "activity.name": title, "activity.date": day, "activity.time": clock },
+  };
+  const plan = (raw?: string) => planUniversalV3Review({
+    ...f,
+    candidate: raw ? { ...candidate, fields: {
+      ...candidate.fields, "reference.activity.start_civil_zone": raw,
+    } } : candidate,
+    snapshot: f.snapshot(),
+    decision: { action: "NEW" },
+    admissionMode: "IMPORT",
+    capabilities: { ...f.capabilities, enabledAdmissionModes: ["IMPORT"] },
+  }).commands[0];
+  const admitted = plan(reference(quote));
+  expect(admitted.payload).toMatchObject({ schedule: { start: {
+    local_date: day, local_time: clock, zone_id: "Pacific/Auckland", civil_resolution: "PENDING",
+    resolution_offset_seconds: null, source_instant: null, instant: null,
+  } } });
+  const row = applyCoreCommand(emptyCoreGraph(), admitted, f.actor, stamp, true).graph.itinerary_events[0];
+  expect(row).toMatchObject({ start_zone_id: "Pacific/Auckland", start_civil_resolution: "PENDING", planned_start: null });
+  for (const unqualified of [undefined, "invalid JSON", reference(quote, randomUUID()),
+    reference(quote.replace(title, "Other meeting")), reference(quote.replace(clock, "10:15"))]) {
+    expect(plan(unqualified).payload).toMatchObject({ schedule: { start: { zone_id: null, local_date: day, local_time: clock } } });
+  }
+});
+
 it("preserves P2 flight facts through the existing authored command when enabled", () => {
   const f = fixture();
   const candidate = {

@@ -220,6 +220,13 @@ to the matching endpoint and saves it through `SET_AUTHORED_FLIGHT_DETAILS`.
 These tuples remain pending until the existing time resolution contract can
 qualify an instant. The source document continues to carry the literal evidence.
 
+For an imported activity, the Worker can publish one document-linked reference
+when a source line uniquely identifies the activity and states its start date,
+clock and IANA zone. Review binds the reference to the same document and values.
+The ordinary create command retains that zone with pending civil resolution and
+no inferred instant or offset. Existing candidates without a reference retain
+their floating time.
+
 ## Auth Task02 simplification — local repository changes, 29 November 2026
 
 No new network route, version or service. Capture recovery/4 now uses the existing
