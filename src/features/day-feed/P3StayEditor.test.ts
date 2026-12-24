@@ -1986,3 +1986,44 @@ it("rechecks formal eligibility before invoking an already selected material", a
   expect(sourceScan).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledOnce();
 });
+
+it.each([
+  ["tripCreate.stayName", "title", 200],
+  ["tripCreate.stayNotes", "description", 5000],
+  ["p3.instructions", "checkInInstruction", 5000],
+  ["p3.checkoutInstructions", "checkOutInstruction", 5000],
+] as const)("preserves whole Unicode scalars in %s and blocks the first excess character", async (label, field, limit) => {
+  const editingInstruction = field === "checkInInstruction" || field === "checkOutInstruction";
+  const p = { ...props(), itemId: editingInstruction ? "stay" : undefined };
+  const initial = { ...fields(), title: "Original stay", startDate: "2027-12-30", endDate: "2028-01-02" };
+  const draft = {
+    mode: editingInstruction ? "EDIT" : "CREATE",
+    itemId: "stay",
+    fields: initial,
+    participantOptions: [],
+    ...(editingInstruction ? {
+      baseRevision: 1,
+      instructions: {
+        checkInInstruction: { entries: [], editable: true, value: "" },
+        checkOutInstruction: { entries: [], editable: true, value: "" },
+      },
+    } : {}),
+  };
+  const save = vi.fn();
+  await open(p, { createDraft: vi.fn(async () => draft), read: vi.fn(async () => draft), save });
+  const prefix = "Ābel · 湖畔 🚆 ";
+  const valid = prefix + "q".repeat(limit - 1 - Array.from(prefix).length) + "Z";
+  expect(Array.from(valid)).toHaveLength(limit);
+  expect(node(label).maxLength).toBeUndefined();
+  node(label).onChangeText(valid + "X");
+  expect(render(p)).toContain("tripCreate.planTextLimit");
+  expect(node(label).value).toBe(valid + "X");
+  expect(node("headerSave").disabled).toBe(true);
+  await node("headerSave").onPress();
+  expect(save).not.toHaveBeenCalled();
+  node(label).onChangeText(valid);
+  expect(render(p)).not.toContain("tripCreate.planTextLimit");
+  expect(node("headerSave").disabled).toBe(false);
+  await node("headerSave").onPress();
+  expect(save.mock.calls[0][1][field]).toBe(valid);
+});
