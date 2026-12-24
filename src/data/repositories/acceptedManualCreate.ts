@@ -1,7 +1,7 @@
 import type { AccountRequestContext } from "../auth/accountRequestContext";
 import { coreFieldState } from "@/domain/trip/tripCoreV2";
 import type { CoreDatabase, createTripCoreV2Repository } from "./tripCoreV2Repository";
-import { validateCoreCommand, type CoreCommand } from "@/domain/trip/tripCoreV2Commands";
+import { isNormalManualCoreCommand, validateCoreCommand, type CoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
@@ -114,24 +114,35 @@ export async function hasFreshAcceptedItem(
     if (command.target.kind !== "ITEM" || command.admission.mode !== "MANUAL" || state === "REVIEW")
       return false;
     if (state === "CONFLICT") {
-      const [base] = command.baseVector;
-      if (command.baseVector.length !== 1 || base.kind !== "ITEM" || base.id !== itemId || base.revision === null)
-        return false;
+      const baseVector = command.baseVector;
+      const itemBase = baseVector.find((base) => base.kind === "ITEM" && base.id === itemId);
+      if (!itemBase || itemBase.revision === null) return false;
+      if (baseVector.length > 1) {
+        if (command.command !== "RECONCILE_ITEM_DOCUMENTS" || !isNormalManualCoreCommand(command))
+          return false;
+        const { add, remove } = command.payload as { add: string[]; remove: string[] };
+        if (
+          baseVector.length !== 1 + add.length + remove.length ||
+          baseVector.some((base) => base !== itemBase && (base.kind !== "DOCUMENT" || base.revision === null))
+        ) return false;
+      }
       const receipt = await core.retainedReceipt(context, command);
-      const target = receipt?.targetVector[0];
       if (
         receipt?.command !== command.command ||
         receipt.outcome !== "CONFLICT" ||
         receipt.errorCode !== "REVISION_CONFLICT" ||
-        receipt.targetVector.length !== 1 ||
-        target?.kind !== "ITEM" ||
-        target.id !== itemId ||
-        target.baseRevision !== base.revision
+        receipt.targetVector.length !== baseVector.length ||
+        receipt.targetVector.some((target, index) => (
+          target.kind !== baseVector[index].kind ||
+          target.id !== baseVector[index].id ||
+          target.baseRevision !== baseVector[index].revision ||
+          target.committedRevision !== null
+        ))
       ) return false;
-      // A new edit can use a newer certified base while the losing intent stays durable.
+      // A new edit can use a newer certified item while the losing intent stays durable.
       if (accepted === undefined) accepted = await core.readAcceptedSnapshotWithinTransaction(context);
       const item = accepted?.graph.itinerary_events.find((row) => row.id === itemId);
-      if (typeof item?.semantic_revision !== "number" || item.semantic_revision <= base.revision)
+      if (typeof item?.semantic_revision !== "number" || item.semantic_revision <= itemBase.revision)
         return false;
       continue;
     }
