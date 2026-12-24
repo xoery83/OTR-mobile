@@ -2649,28 +2649,28 @@ it.each(["TYPED_BOTH", "GENERIC_FIRST", "GENERIC_SECOND"] as const)(
   },
 );
 
-it("reopens a fresh accepted Stay after a receipted conflict without resending the losing edit", async () => {
+it.each(["text", "attachment", "attachment with unused base"] as const)("checks a fresh accepted Stay after a receipted %s conflict without resending the losing operation", async (conflictKind) => {
   const f = await acceptedPlanFixture(false, false, "P3", true);
   forgetSyntheticItemHistory(f);
   const repo = createManualStayRepository(f.coreDatabase, f.identity, f.core);
-  const draft = await repo.read(f.tripId, f.itemId, f.revision);
-  const { operationIds: [loserId] } = await repo.save(draft, {
-    ...draft.fields,
-    title: "Losing device",
-  });
   const context = await f.core.captureContext(f.tripId);
-  const [{ command: losing }] = await f.core.pending(context);
   const { executeCoreCommandV2 } = await import("../../../backend/src/tripCoreV2Commands");
   const { buildCoreActorCollection } = await import("../../../backend/src/tripCoreV2Collection");
   const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   let graph = f.acceptedGraph;
-  const execute = (command: typeof losing) => executeCoreCommandV2({
+  const commandBase = {
+    contractVersion: 2,
+    intentVersion: 2,
+    tripId: f.tripId,
+    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+  } as const;
+  const execute = (command: unknown) => executeCoreCommandV2({
     withLockedCommand: async (_scope, work) => work({
       actor: f.acceptedActor,
       readReceipt: async () => null,
       hasLegacyOperation: async () => false,
       canReadReceipt: async () => true,
-      enabledCommands: async () => ["SET_ITEM_TEXT"],
+      enabledCommands: async () => ["SET_ITEM_TEXT", "CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"],
       readLockedGraph: async () => graph,
       verifyAdmission: async () => {},
       lifecycleGraphHash: async () => undefined,
@@ -2680,31 +2680,77 @@ it("reopens a fresh accepted Stay after a receipted conflict without resending t
       },
     }),
   }, f.originalAccount, f.tripId, command, hash);
+  const publish = async (revision: number) => {
+    const collection = await buildCoreActorCollection(
+      graph,
+      f.acceptedActor,
+      {
+        epoch: f.acceptedEpoch,
+        revision,
+        accessRevision: 1,
+        generatedAt: "2026-10-20T00:00:00.000Z",
+      },
+      [{ person_id: f.acceptedActor.personId!, account_id: f.originalAccount, active: true, participating: true, revision: 1 }],
+      hash,
+    );
+    await f.core.refresh(context, { collection: async () => collection });
+  };
+  let scopeRevision = f.revision;
+  const withUnusedBase = conflictKind === "attachment with unused base";
+  if (conflictKind !== "text") {
+    const documentId = randomUUID();
+    const documentIds = withUnusedBase ? [documentId, randomUUID()].sort() : [documentId];
+    for (const [index, id] of documentIds.entries()) {
+      await execute({
+        ...commandBase,
+        operationId: randomUUID(),
+        command: "CREATE_DOCUMENT_METADATA",
+        target: { kind: "DOCUMENT", id },
+        baseVector: [{ kind: "DOCUMENT", id, revision: null }],
+        payload: { title: "Retained QA original", media_type: "application/pdf", sha256: String(index).repeat(64), byte_size: 16 },
+      });
+    }
+    await publish(++scopeRevision);
+    await f.core.enqueue(context, {
+      ...commandBase,
+      operationId: randomUUID(),
+      command: "RECONCILE_ITEM_DOCUMENTS",
+      target: { kind: "ITEM", id: f.itemId },
+      baseVector: [
+        ...documentIds.map((id) => ({ kind: "DOCUMENT", id, revision: 1 })),
+        { kind: "ITEM", id: f.itemId, revision: f.revision },
+      ],
+      payload: { add: [documentId], remove: [] },
+    });
+  } else {
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    await repo.save(draft, { ...draft.fields, title: "Losing device" });
+  }
+  const [{ command: losing }] = await f.core.pending(context);
+  const loserId = losing.operationId;
   await execute({
-    ...losing,
+    ...commandBase,
     operationId: randomUUID(),
+    command: "SET_ITEM_TEXT",
+    target: { kind: "ITEM", id: f.itemId },
+    baseVector: [{ kind: "ITEM", id: f.itemId, revision: f.revision }],
     payload: { title: "Winning device" },
   });
   const result = await execute(losing);
   if (result.projection !== "FULL") throw Error("TEST_RECEIPT");
   expect(result.receipt).toMatchObject({ operationId: loserId, outcome: "CONFLICT", errorCode: "REVISION_CONFLICT" });
+  expect(result.receipt.targetVector).toHaveLength(losing.baseVector.length);
   await f.core.applyReceipt(context, result.receipt);
   await expect(repo.read(f.tripId, f.itemId)).rejects.toThrow("MANUAL_PLAN_UNAVAILABLE");
-  const collection = await buildCoreActorCollection(
-    graph,
-    f.acceptedActor,
-    {
-      epoch: f.acceptedEpoch,
-      revision: f.revision + 1,
-      accessRevision: 1,
-      generatedAt: "2026-10-20T00:00:00.000Z",
-    },
-    [{ person_id: f.acceptedActor.personId!, account_id: f.originalAccount, active: true, participating: true, revision: 1 }],
-    hash,
-  );
-  await f.core.refresh(context, { collection: async () => collection });
+  await publish(++scopeRevision);
   const retained = f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(loserId);
   f.reopenDatabase();
+  if (withUnusedBase) {
+    await expect(repo.read(f.tripId, f.itemId, f.revision + 1)).rejects.toThrow("MANUAL_PLAN_UNAVAILABLE");
+    expect(f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(loserId)).toEqual(retained);
+    expect(await f.core.retainedReceipt(context, losing)).toEqual(result.receipt);
+    return;
+  }
   const latest = await repo.read(f.tripId, f.itemId, f.revision + 1);
   expect(latest.fields.title).toBe("Winning device");
   const { operationIds: [freshId] } = await repo.save(latest, { ...latest.fields, title: "New deliberate edit" });
