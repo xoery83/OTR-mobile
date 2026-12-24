@@ -7,6 +7,8 @@ import { publishQualifiedFileInfo } from "./documentFileInfoReadback";
 
 const state = vi.hoisted(() => ({
   focused: false,
+  preview: undefined as string | undefined,
+  previewScope: { current: null as string | null },
   generation: 2,
   documentId: "test-pdf",
   foreground: "document-file-info",
@@ -40,7 +42,8 @@ vi.mock("react", async (load) => ({
     state.stop?.();
     state.stop = register();
   },
-  useRef: (current: unknown) => current === undefined ? state.deniedScope : { current },
+  useRef: (current: unknown) => current === undefined ? state.deniedScope
+    : current === null ? state.previewScope : { current },
   useState: (initial: unknown) => [
     initial === null && !state.loadedRemoved ? {
       scope: JSON.stringify([2, state.tripId, "test-pdf", "CAPTURE", undefined]),
@@ -62,7 +65,7 @@ vi.mock("expo-router", () => ({
   router: { push: vi.fn() },
   useFocusEffect: () => {},
   useIsFocused: () => state.focused,
-  useLocalSearchParams: () => ({ tripId: state.tripId, documentId: state.documentId, origin: "CAPTURE", originRouteKey: state.originRouteKey }),
+  useLocalSearchParams: () => ({ tripId: state.tripId, documentId: state.documentId, origin: "CAPTURE", originRouteKey: state.originRouteKey, preview: state.preview }),
   useNavigation: () => ({ isFocused: () => state.focused, getState: () => routeState() }),
 }));
 vi.mock("expo-router/react-navigation", () => ({
@@ -101,7 +104,7 @@ function render() {
     accessibilityElementsHidden: boolean;
     pointerEvents: string;
     style: (false | { display?: string })[];
-    children: [ReactElement, ReactElement<{ isCurrent: () => boolean }> | null];
+    children: [ReactElement, ReactElement<{ isCurrent: () => boolean; claimInitialPreview?: () => boolean }> | null];
   };
 }
 
@@ -109,6 +112,8 @@ beforeEach(() => {
   state.stop?.();
   state.stop = undefined;
   state.focused = false;
+  state.preview = undefined;
+  state.previewScope.current = null;
   state.generation = 2;
   state.documentId = "test-pdf";
   state.foreground = "document-file-info";
@@ -269,4 +274,33 @@ it("retains an inert hosted Detail only once its root File Information proves th
   } finally {
     release();
   }
+});
+
+it("consumes the widget preview once across linked-item navigation", () => {
+  state.focused = true;
+  state.foreground = "document-detail";
+  state.preview = "1";
+  const route = render().children[1];
+  expect(route?.props.claimInitialPreview?.()).toBe(true);
+
+  state.focused = false;
+  state.foreground = "p3-detail";
+  expect(render().children[1]).toBeNull();
+
+  state.focused = true;
+  state.foreground = "document-detail";
+  expect(render().children[1]?.props.claimInitialPreview?.()).toBe(false);
+});
+
+it("does not spend the initial preview while the document route is covered", () => {
+  state.focused = true;
+  state.foreground = "document-detail";
+  state.preview = "1";
+  const route = render().children[1];
+  state.focused = false;
+  state.foreground = "p3-detail";
+  expect(route?.props.claimInitialPreview?.()).toBe(false);
+  state.focused = true;
+  state.foreground = "document-detail";
+  expect(render().children[1]?.props.claimInitialPreview?.()).toBe(true);
 });

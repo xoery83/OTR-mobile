@@ -26,7 +26,7 @@ type Props = {
   detailActions?: boolean;
   informationInitially?: boolean;
   informationOnly?: boolean;
-  previewInitially?: boolean;
+  claimInitialPreview?: () => boolean;
   onInformationVerified?(): (() => void) | undefined;
   openInformation?(): boolean;
   showBackdrop?: boolean;
@@ -220,12 +220,15 @@ function ScopedDocuments(props: Props) {
       if (scopeCurrent()) setOpening(false);
     }
   }
-  const previewed = useRef(false);
+  const { claimInitialPreview } = props;
   useEffect(() => {
-    if (!props.previewInitially || !document?.localAvailable || loading || error || previewed.current || !visible) return;
-    previewed.current = true;
-    void openOriginal(document.captureId, "PREVIEW");
-  }, [document, error, loading, openOriginal, props.previewInitially, visible]);
+    if (!document?.localAvailable || loading || error || !visible || !claimInitialPreview) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && claimInitialPreview()) return openOriginal(document.captureId, "PREVIEW");
+    });
+    return () => { active = false; };
+  }, [document, error, loading, openOriginal, claimInitialPreview, visible]);
   useEffect(() => {
     alive.current = true;
     void Promise.resolve().then(() => {

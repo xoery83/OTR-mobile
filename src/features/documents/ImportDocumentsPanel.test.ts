@@ -102,7 +102,7 @@ function Harness(
   originalBatchId?: string,
   onOriginalDismiss?: () => void,
   informationOnly = false,
-  previewInitially = false,
+  previewInitially?: () => boolean,
 ) {
   h.cursor = 0;
   h.effects = [];
@@ -115,8 +115,8 @@ function Harness(
     originalBatchId,
     onOriginalDismiss,
     informationOnly,
-    detailActions: informationOnly || previewInitially,
-    previewInitially,
+    detailActions: informationOnly || Boolean(previewInitially),
+    claimInitialPreview: previewInitially,
     isCurrent,
     onOpenDocument: vi.fn(),
     onOpenActivity: vi.fn(),
@@ -623,7 +623,8 @@ it("opens a scoped, available widget original in preview only once", async () =>
   h.read.mockResolvedValue(tripDoc);
   h.original.mockResolvedValue({ document: tripDoc, bytes: new TextEncoder().encode("retained original") });
   h.preview.mockResolvedValue(undefined);
-  const draw = () => Harness(doc.captureId, () => true, "TRIP", false, undefined, undefined, false, true);
+  const claimInitialPreview = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  const draw = () => Harness(doc.captureId, () => true, "TRIP", false, undefined, undefined, false, claimInitialPreview);
   draw();
   await settle();
   draw();
