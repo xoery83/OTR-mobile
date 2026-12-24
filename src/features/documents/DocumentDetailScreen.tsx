@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   Stack,
@@ -69,6 +69,13 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
     preview?: string;
     originRouteKey?: string;
   }>();
+  const headerTitle = t(params.jobId ? "documents.importBatch" : "documents.documentTitle");
+  // Stack.Screen reapplies options when their reference changes, including during preview focus updates.
+  const headerOptions = useMemo(() => ({
+    headerShown: true,
+    title: headerTitle,
+    headerBackVisible: true,
+  }), [headerTitle]);
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -215,13 +222,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
       importantForAccessibility={focused ? "auto" : "no-hide-descendants"}
       pointerEvents={focused ? "auto" : "none"}
     >
-      {!informationOnly && !hosted ? <Stack.Screen
-        options={{
-          headerShown: true,
-          title: t(params.jobId ? "documents.importBatch" : "documents.documentTitle"),
-          headerBackVisible: true,
-        }}
-      /> : null}
+      {!informationOnly && !hosted ? <Stack.Screen options={headerOptions} /> : null}
       {!(focused || (loadedScope && (fileInfoKey || isHosted))) ? null : entry?.origin === "CORE" && tripId ? (
         <CoreDocumentDetail
           key={`${generation}:${tripId}:${id}:${params.jobId ?? ""}`}

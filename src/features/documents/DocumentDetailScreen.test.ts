@@ -8,6 +8,8 @@ import { publishQualifiedFileInfo } from "./documentFileInfoReadback";
 const state = vi.hoisted(() => ({
   focused: false,
   preview: undefined as string | undefined,
+  jobId: undefined as string | undefined,
+  memo: undefined as { dependencies: readonly unknown[]; value: unknown } | undefined,
   previewScope: { current: null as string | null },
   generation: 2,
   documentId: "test-pdf",
@@ -38,6 +40,12 @@ vi.mock("react", async (load) => ({
   ...await load<typeof import("react")>(),
   useCallback: (callback: unknown) => callback,
   useEffect: () => {},
+  useMemo: (compute: () => unknown, dependencies: readonly unknown[]) => {
+    if (!state.memo || dependencies.some((dependency, index) => !Object.is(dependency, state.memo?.dependencies[index]))) {
+      state.memo = { dependencies, value: compute() };
+    }
+    return state.memo.value;
+  },
   useLayoutEffect: (register: () => (() => void) | undefined) => {
     state.stop?.();
     state.stop = register();
@@ -65,7 +73,7 @@ vi.mock("expo-router", () => ({
   router: { push: vi.fn() },
   useFocusEffect: () => {},
   useIsFocused: () => state.focused,
-  useLocalSearchParams: () => ({ tripId: state.tripId, documentId: state.documentId, origin: "CAPTURE", originRouteKey: state.originRouteKey, preview: state.preview }),
+  useLocalSearchParams: () => ({ tripId: state.tripId, documentId: state.documentId, origin: "CAPTURE", originRouteKey: state.originRouteKey, preview: state.preview, jobId: state.jobId }),
   useNavigation: () => ({ isFocused: () => state.focused, getState: () => routeState() }),
 }));
 vi.mock("expo-router/react-navigation", () => ({
@@ -104,7 +112,10 @@ function render() {
     accessibilityElementsHidden: boolean;
     pointerEvents: string;
     style: (false | { display?: string })[];
-    children: [ReactElement, ReactElement<{ isCurrent: () => boolean; claimInitialPreview?: () => boolean }> | null];
+    children: [
+      ReactElement<{ options: { headerShown: boolean; headerBackVisible: boolean; title: string } }>,
+      ReactElement<{ isCurrent: () => boolean; claimInitialPreview?: () => boolean }> | null,
+    ];
   };
 }
 
@@ -113,6 +124,8 @@ beforeEach(() => {
   state.stop = undefined;
   state.focused = false;
   state.preview = undefined;
+  state.jobId = undefined;
+  state.memo = undefined;
   state.previewScope.current = null;
   state.generation = 2;
   state.documentId = "test-pdf";
@@ -303,4 +316,27 @@ it("does not spend the initial preview while the document route is covered", () 
   state.focused = true;
   state.foreground = "document-detail";
   expect(render().children[1]?.props.claimInitialPreview?.()).toBe(true);
+});
+
+it("keeps native header options stable while the document preview and navigation state update", () => {
+  state.focused = true;
+  state.preview = "1";
+  const initial = render().children[0].props.options;
+  expect(initial).toEqual({
+    headerShown: true,
+    headerBackVisible: true,
+    title: "documents.documentTitle",
+  });
+
+  expect(render().children[1]?.props.claimInitialPreview?.()).toBe(true);
+  state.focused = false;
+  render();
+  state.focused = true;
+  expect(render().children[0].props.options).toBe(initial);
+
+  state.jobId = "import-batch-job";
+  const batch = render().children[0].props.options;
+  expect(batch).not.toBe(initial);
+  expect(batch.title).toBe("documents.importBatch");
+  expect(render().children[0].props.options).toBe(batch);
 });
