@@ -28,6 +28,51 @@ const manifest = universalV3Manifest.parse({
 });
 const fact = (path: string, value: unknown, quote: string) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } });
 
+it("publishes the explicit source zone for the bilingual meeting, without giving the model a zone field", () => {
+  const title = "集合 / Meet";
+  const date = "2026-12-21";
+  const clock = "09:15";
+  const line = `${title}: ${date} ${clock} Pacific/Auckland`;
+  const candidate = {
+    token: "meet", kind: "P1", subtype: "ACTIVITY",
+    fields: [
+      fact("activity.name", title, title),
+      fact("activity.date", date, date),
+      fact("activity.time", clock, clock),
+      fact("activity.location", "Nelson QA Gate", "Nelson QA Gate"),
+    ],
+  };
+  const project = (body: string, item = candidate) => {
+    const bytes = Buffer.from(body);
+    const source = { ...sources[0], bytes, sha256: sha(bytes) };
+    const input = universalV3Manifest.parse({ ...manifest, files: [{
+      ...manifest.files[0], length: bytes.length, sha256: source.sha256,
+    }] });
+    return publicUniversalV3StructuredCandidates(projectUniversalV3Structured({
+      items: [item], bookings: [], tickets: [],
+    }, input, [source]))[0];
+  };
+  const sourceBody = `SYNTHETIC QA · 无效行程\n${line}\n地点: Nelson QA Gate\n明天上午 / tomorrow morning (anchor unspecified)`;
+  const key = "reference.activity.start_civil_zone";
+  const candidates = project(sourceBody);
+  expect(candidates.fields[key]).toBe(JSON.stringify({ documentId: manifest.files[0].documentId, quote: line }));
+  expect(candidates.fields["activity.date"]).toBe(date);
+  expect(candidates.fields["activity.time"]).toBe(clock);
+  for (const disallowed of [
+    sourceBody.replace(" Pacific/Auckland", "\nTZ: Pacific/Auckland"),
+    sourceBody.replace("Pacific/Auckland", "Pacific/NoSuchZone"),
+    sourceBody.replace("Pacific/Auckland", "Pacific/Auckland or Australia/Sydney"),
+    `${sourceBody}\n${title}: ${date} ${clock} Australia/Sydney`,
+    sourceBody.replace(`${title}:`, `${title}\nAnother meeting:`),
+  ]) {
+    expect(project(disallowed).fields[key]).toBeUndefined();
+  }
+  const invented = fact(key, "Pacific/Auckland", "Pacific/Auckland");
+  expect(project(sourceBody.replace(" Pacific/Auckland", "\nTZ: Pacific/Auckland"), {
+    ...candidate, fields: [...candidate.fields, invented],
+  }).fields[key]).toBeUndefined();
+});
+
 it("preserves explicit flight zones only from the verified PDF page of each flight", async () => {
   const departure = "Departure 2026-12-21 21:20 Pacific/Auckland";
   const arrival = "Arrival 2026-12-21 12:10 Pacific/Honolulu";

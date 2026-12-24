@@ -142,10 +142,12 @@ export const flightCivilZoneReferences = {
   origin: "origin.zone.source_reference",
   destination: "destination.zone.source_reference",
 } as const;
-export const flightCivilZoneReference = z.strictObject({
+export const activityCivilZoneReferenceKey = "reference.activity.start_civil_zone";
+export const civilZoneSourceReference = z.strictObject({
   documentId: z.uuid(),
   quote: z.string().trim().min(1).max(320),
 });
+export const flightCivilZoneReference = civilZoneSourceReference;
 
 export const universalV3TaskBindingQuery = "bindTask";
 export const universalV3ExecutionStatus = z.discriminatedUnion("state", [

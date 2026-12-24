@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { imageDimensions, subtypes } from "../frozen-workbench/scripts/import-workbench/llm-first";
 import {
+  activityCivilZoneReferenceKey,
+  civilZoneSourceReference,
   flightCivilZoneReference,
   flightCivilZoneReferences,
   rentalAuthorizationReference,
@@ -9,6 +11,7 @@ import {
   stayTimelineClockReference,
   type UniversalV3Manifest,
 } from "../../src/data/api/universalV3Contracts";
+import { readActivityCivilZoneLine } from "../../src/domain/intelligence/activityCivilZoneEvidence";
 import {
   explicitStayTimelineClock,
   stayTimelineClockOnLine,
@@ -268,6 +271,31 @@ function verifiedStayClock(
   }
 }
 
+function verifiedActivityZone(facts: Fact[], manifest: UniversalV3Manifest, sources: UniversalV3Material[]) {
+  const title = facts.find(({ path }) => path === "title") ?? facts.find(({ path }) => path === "activity.name");
+  const day = facts.find(({ path }) => aliasGroups[0].includes(path));
+  const clock = facts.find(({ path }) => aliasGroups[1].includes(path));
+  if (!title || !day || !clock || day.dateBasis || typeof title.value !== "string") return;
+
+  const matches = sources.flatMap((source, input) => {
+    const file = manifest.files[input];
+    if (!file || source.modality !== "TEXT" || (file.mediaType === "application/pdf" && !source.pdfPages?.length))
+      return [];
+    return source.bytes.toString("utf8").split(/[\r\n\f]/).flatMap((line) => {
+      const value = readActivityCivilZoneLine(line);
+      return value?.title === title.value && value.date === day.value && value.clock === clock.value
+        ? [{ input, quote: line.trim(), documentId: file.documentId }]
+        : [];
+    });
+  });
+  if (matches.length !== 1) return;
+  const { input, quote, documentId } = matches[0];
+  if (![title, day, clock].every(({ evidence }) =>
+    evidence.kind === "TEXT" && evidence.input === input && quote.includes(evidence.quote.trim())
+  )) return;
+  return civilZoneSourceReference.safeParse({ documentId, quote }).data;
+}
+
 function verifiedFlightZone(
   facts: Fact[],
   endpoint: keyof typeof flightCivilZoneReferences,
@@ -407,10 +435,12 @@ export function projectUniversalV3Structured(
     const reference = references[0];
     const startTime = item.kind === "P3" ? verifiedStayClock(evidence, "startTime", manifest, sources) : undefined;
     const endTime = item.kind === "P3" ? verifiedStayClock(evidence, "endTime", manifest, sources) : undefined;
+    const activityZone = item.kind === "P1" ? verifiedActivityZone(evidence, manifest, sources) : undefined;
     const originZone = item.kind === "P2" ? verifiedFlightZone(evidence, "origin", manifest, sources) : undefined;
     const destinationZone = item.kind === "P2" ? verifiedFlightZone(evidence, "destination", manifest, sources) : undefined;
     return [{ token: item.token, kind: item.kind, subtype: item.subtype, evidence,
       fields: Object.fromEntries(evidence.map(({ path, value }) => [path, String(value)])),
+      ...(activityZone && { activityZone }),
       ...((startTime || endTime) && {
         stayTimelineClocks: {
           ...(startTime && { startTime }),
@@ -449,7 +479,7 @@ export function projectUniversalV3Structured(
 
 export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof projectUniversalV3Structured>) {
   return result.items.map((item) => {
-    const { kind, subtype, documentIds, rentalAuthorization, stayTimelineClocks, flightCivilZones } = item;
+    const { kind, subtype, documentIds, rentalAuthorization, stayTimelineClocks, flightCivilZones, activityZone } = item;
     const fields = { ...item.fields };
     if (kind === "P3") {
       for (const field of ["startTime", "endTime"] as const) {
@@ -477,6 +507,9 @@ export function publicUniversalV3StructuredCandidates(result: ReturnType<typeof 
         if (!ambiguous) fields[flightCivilZoneReferences[endpoint]] = JSON.stringify(reference);
       }
     }
+    if (activityZone && !result.items.some((other) =>
+      other !== item && other.activityZone?.documentId === activityZone.documentId && other.activityZone.quote === activityZone.quote
+    )) fields[activityCivilZoneReferenceKey] = JSON.stringify(activityZone);
     if (rentalAuthorization)
       fields[rentalAuthorizationReferenceKey] = JSON.stringify(rentalAuthorization);
     return { kind, subtype, documentIds, fields };
