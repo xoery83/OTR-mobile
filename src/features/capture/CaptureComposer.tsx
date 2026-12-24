@@ -173,7 +173,7 @@ export function CaptureComposer({
     }
   };
   const [preview, setPreview] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState(false);
+  const [failedPreviewId, setFailedPreviewId] = useState<number | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [inputHeight, setInputHeight] = useState(44);
   const [menu, setMenu] = useState(false);
@@ -266,7 +266,7 @@ export function CaptureComposer({
   const showPreview = async (id: number) => {
     if (!onPreview || previewBusy || locked) return;
     setPreviewBusy(true);
-    setPreviewError(false);
+    setFailedPreviewId(null);
     try {
       const text = await onPreview(id);
       if (text !== null) {
@@ -274,7 +274,7 @@ export function CaptureComposer({
         setPage("preview");
       }
     } catch {
-      setPreviewError(true);
+      setFailedPreviewId(id);
     } finally {
       setPreviewBusy(false);
     }
@@ -723,7 +723,7 @@ export function CaptureComposer({
               {errorMessage}
             </UiText>
           ) : null}
-          {previewError ? (
+          {snapshot.items.some(item => item.stagingId === failedPreviewId) ? (
             <UiText accessibilityRole="alert" style={styles.error}>
               {t("capture.unavailable")}
             </UiText>
