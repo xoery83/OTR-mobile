@@ -5,6 +5,7 @@ import { AppIcon } from "@/components/AppIcon";
 import { captureAccountScope } from "@/data/auth/accountRequestContext";
 import { readLocalTripPrincipal } from "@/data/auth/localTripAccess";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { coreText } from "@/domain/trip/tripCoreV2";
 import {
   readApplePlaceProvider,
   type ApplePlaceCandidate,
@@ -40,6 +41,9 @@ type Props = {
   onKeepName(): void;
 };
 const empty: PlaceSearchState = { status: "IDLE", rows: [], more: false };
+const stayName = coreText(200);
+const stayAddress = coreText(500);
+const isValidAddress = (address: string) => stayAddress.safeParse(address.trim()).success;
 
 // P3 presentation only: both inline and full-screen search use the existing Apple session.
 export function P3StayLocationField(props: Props) {
@@ -102,7 +106,7 @@ export function P3StayLocationField(props: Props) {
       generation === getAccountGeneration() &&
       latest.current.nameQuery === nameQuery &&
       latest.current.value === value;
-    if (disabled || !nameQuery?.trim() || search) return;
+    if (disabled || !nameQuery?.trim() || !stayName.safeParse(nameQuery.trim()).success || search) return;
     void (async () => {
       const account = await captureAccountScope(async () => {
         const principal = await readLocalTripPrincipal();
@@ -166,7 +170,7 @@ export function P3StayLocationField(props: Props) {
     queryKey,
   ]);
   const apply = (text: string) => {
-    if (!current() || text.length > 500) return;
+    if (!current() || !isValidAddress(text)) return;
     controller.current?.close();
     controller.current = null;
     latest.current.onKeepName();
@@ -187,7 +191,7 @@ export function P3StayLocationField(props: Props) {
       return;
     const title = result.title.trim(),
       address = result.address?.trim();
-    if (!title || title.length > 200 || !address || address.length > 500) {
+    if (!title || !stayName.safeParse(title).success || !address || !isValidAddress(address)) {
       setInvalidSelection(snapshot.nameQuery);
       return;
     }
@@ -240,7 +244,7 @@ export function P3StayLocationField(props: Props) {
     const text = result.kind === "MANUAL" ? result.text : result.place.address;
     if (
       text === undefined ||
-      text.length > 500 ||
+      !isValidAddress(text) ||
       (result.kind === "SELECTED" && !text.trim())
     )
       return;
@@ -314,7 +318,6 @@ export function P3StayLocationField(props: Props) {
             accessibilityLabel={t("tripCreate.stayLocation")}
             placeholder={t("tripCreate.stayLocation")}
             value={value ?? ""}
-            maxLength={500}
             editable={!disabled}
             style={styles.locationInput}
             onFocus={() => void openSearch()}
@@ -344,6 +347,7 @@ export function P3StayLocationField(props: Props) {
           initialQuery={search.query}
           nameChoice={false}
           selectionMode="immediate"
+          isValidAddress={isValidAddress}
           onCancel={closeSearch}
           onConfirm={confirm}
         />

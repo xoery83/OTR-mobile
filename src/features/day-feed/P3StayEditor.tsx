@@ -562,6 +562,12 @@ export function P3StayEditor({
     return () => subscription.remove();
   }, []);
   const valid = manualStayFieldsSchema.safeParse(fields).success;
+  const textFields = manualStayFieldsSchema.shape;
+  const textLimitHint = (label: string, limit: number) => (
+    <Text accessibilityRole="alert" style={styles.meta}>
+      {t("tripCreate.planTextLimit", { field: label, limit })}
+    </Text>
+  );
   const saveDisabled =
     loadedScope?.key !== JSON.stringify([tripId, itemId ?? null, generation]) ||
     !valid ||
@@ -723,7 +729,6 @@ export function P3StayEditor({
                       accessibilityLabel={t("tripCreate.stayName")}
                       placeholder={t("tripCreate.stayName")}
                       value={fields.title}
-                      maxLength={200}
                       editable={!saving && !frozen}
                       onChangeText={(title) => {
                         if (!current() || busyRef.current || frozenRef.current) return;
@@ -731,6 +736,9 @@ export function P3StayEditor({
                         setNameQuery(title);
                       }}
                     />
+                    {fields.title.trim() && !textFields.title.safeParse(fields.title).success
+                      ? textLimitHint(t("tripCreate.stayName"), 200)
+                      : null}
                   </View>
                   <P3StayLocationField
                     tripId={tripId}
@@ -839,7 +847,6 @@ export function P3StayEditor({
                                   accessibilityLabel={label}
                                   placeholder={label}
                                   value={fields[field] ?? ""}
-                                  maxLength={5000}
                                   multiline
                                   style={styles.notes}
                                   editable={
@@ -860,6 +867,9 @@ export function P3StayEditor({
                                   }}
                                 />
                               )}
+                              {instruction.editable && !textFields[field].safeParse(fields[field]).success
+                                ? textLimitHint(label, 5000)
+                                : null}
                             </View>
                           );
                         },
@@ -871,7 +881,6 @@ export function P3StayEditor({
                       accessibilityLabel={t("tripCreate.stayNotes")}
                       placeholder={t("tripCreate.addNote")}
                       value={fields.description ?? ""}
-                      maxLength={5000}
                       multiline
                       style={styles.notes}
                       onFocus={() => {
@@ -886,6 +895,9 @@ export function P3StayEditor({
                         change({ description: description || null })
                       }
                     />
+                    {!textFields.description.safeParse(fields.description).success
+                      ? textLimitHint(t("tripCreate.stayNotes"), 5000)
+                      : null}
                   </View>
                   <PlanParticipantsField
                     compact

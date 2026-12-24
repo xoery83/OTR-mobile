@@ -324,3 +324,22 @@ it("binds Guest MapKit to the real committed local principal without requiring a
     accountGeneration: 1,
   });
 });
+
+it("uses the same Unicode scalar limit in the address sheet and the P3 handoff", async () => {
+  const p = { ...props(), value: "Original address" };
+  const prefix = "Ābel · 湖畔 🚆 ";
+  const valid = prefix + "q".repeat(499 - Array.from(prefix).length) + "Z";
+  render(p);
+  node("tripCreate.stayLocation").onFocus();
+  await tick();
+  render(p);
+  const sheet = node("searchSheet");
+  expect(sheet.isValidAddress(valid)).toBe(true);
+  expect(sheet.isValidAddress(valid + "X")).toBe(false);
+  sheet.onConfirm({ kind: "MANUAL", text: valid + "X" });
+  render(p);
+  expect(node("searchSheet")).toBeDefined();
+  expect(p.onChange).not.toHaveBeenCalled();
+  node("searchSheet").onConfirm({ kind: "MANUAL", text: valid });
+  expect(p.onChange).toHaveBeenCalledExactlyOnceWith(valid);
+});

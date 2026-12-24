@@ -94,8 +94,8 @@ export const manualStayDetailsSchema = z.strictObject({
 export const manualStayFieldsSchema = manualPlanFieldsSchema.safeExtend({
   endDate: z.string().min(1),
   stayDetails: manualStayDetailsSchema,
-  checkInInstruction: z.string().max(5000).optional(),
-  checkOutInstruction: z.string().max(5000).optional(),
+  checkInInstruction: coreText(5000).optional(),
+  checkOutInstruction: coreText(5000).optional(),
 });
 export type ManualStayFields = z.infer<typeof manualStayFieldsSchema>;
 export const manualRentalDetailsSchema = z.strictObject({
