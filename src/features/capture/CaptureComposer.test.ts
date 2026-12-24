@@ -350,6 +350,37 @@ it("blocks an over-limit or unavailable V3 roster without discarding selections"
   expect(button("capture.composer.submit").disabled).toBe(true);
   expect(rendered.html).toContain(t("capture.unavailable"));
 });
+it("shows a preview failure only while the affected original is staged", async () => {
+  const original = {
+    source: "files" as const,
+    stagingId: 1,
+    name: "existing.pdf",
+    temporaryUri: "file:///existing.pdf",
+    typeHint: "application/pdf",
+    availability: "unverified" as const,
+  };
+  const invalid = { ...original, stagingId: 2, name: "corrupt.pdf" };
+  const onPreview = vi.fn().mockRejectedValue(new Error("unavailable"));
+  const unavailable = t("capture.unavailable");
+
+  render({ ...empty, items: [original, invalid] }, 2, { onPreview });
+  state.nodes.find((node) =>
+    node.accessibilityLabel === t("capture.composer.preview", { name: invalid.name }),
+  ).onPress();
+  await vi.waitFor(() => {
+    const { html } = render({ ...empty, items: [original, invalid] }, 2, { onPreview });
+    expect(html).toContain(unavailable);
+  });
+  expect(onPreview).toHaveBeenCalledExactlyOnceWith(invalid.stagingId);
+
+  const remainingInvalid = render({ ...empty, items: [invalid] }, 1, { onPreview });
+  expect(remainingInvalid.html).toContain(unavailable);
+
+  const restoredDraft = render({ ...empty, items: [original] }, 1, { onPreview });
+  expect(restoredDraft.html).not.toContain(unavailable);
+  expect(restoredDraft.html).toContain(original.name);
+  expect(restoredDraft.props.onSubmit).not.toHaveBeenCalled();
+});
 it("native paste retains text exactly; explicit submit supports mixed batch intake", () => {
   const { props, html } = render({ ...empty, editorText: "Original note" }, 1);
   const input = state.nodes.find((n) => n.multiline);
