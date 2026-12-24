@@ -237,6 +237,26 @@ function responseFailure(status: number, body: unknown) {
   return { body: { error: { code } }, code };
 }
 
+const sparseFlightGuidance = new Map([
+  ["request.command", "Use CREATE_SPARSE_FLIGHT for P2 flight creation."],
+  ["request.payload.departureDate", "Provide the flight departure date in YYYY-MM-DD format."],
+  ["request.payload.participation.mode", "Use WHOLE_GROUP, SELECTED_MEMBERS, or SELF."],
+]);
+
+function sparseFlightValidationFailure(error: unknown, call: unknown) {
+  if (
+    !(error instanceof z.ZodError) || typeof call !== "object" || call === null ||
+    !("capabilityId" in call) || call.capabilityId !== "otr.p2.create"
+  ) return;
+
+  for (const issue of error.issues) {
+    const path = issue.path.map(String).join(".");
+    const field = issue.path[0] === "request" ? path : `request.${path}`;
+    const guidance = sparseFlightGuidance.get(field);
+    if (guidance) return { code: "INVALID_OR_UNAVAILABLE_CALL", field, guidance };
+  }
+}
+
 function callFailure(error: unknown, sent: boolean, currencyApproval = false) {
   const message = error instanceof Error ? error.message : undefined;
   if (!sent && currencyApproval && error instanceof Error && "status" in error && "code" in error) {
@@ -791,7 +811,8 @@ export function createBetaMcpHandler(
               call,
             });
           } catch (error) {
-            return result({ outcome: "REJECTED", error: callFailure(error, false) }, true);
+            const failure = sparseFlightValidationFailure(error, input.call) ?? callFailure(error, false);
+            return result({ outcome: "REJECTED", error: failure }, true);
           }
         },
       );
