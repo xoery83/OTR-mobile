@@ -3,9 +3,9 @@ import { router, useFocusEffect } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
-import { formatUiNumber, t } from "@/ui/locale";
+import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
-import { coreDocumentDisplayTitle, documentFormat, documentFormatLabel } from "@/features/documents/documentListPresentation";
+import { coreDocumentDisplayTitle, documentFormat, documentFormatLabel, formatDocumentSize } from "@/features/documents/documentListPresentation";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 
@@ -215,7 +215,7 @@ function ItemOriginals({
         {documents.map(document => {
           const format = documentFormat(document);
           const kind = t(documentFormatLabel[format]);
-          const size = t("documents.byteSize", { count: formatUiNumber(document.byteCount) });
+          const size = formatDocumentSize(document.byteCount);
           return (
             <ImmersiveSectionRow key={document.id} title={title(document)}
               meta={[kind, size, !document.canPreview && t("documents.originalUnavailable")].filter(Boolean).join(" · ")}

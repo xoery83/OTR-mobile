@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useIsFocused, usePreventRemove } from "expo-router/react-navigation";
-import { StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { readItemDocumentLinkPicker, type ItemOriginalSource } from "@/data/operations/p1DocumentLinks";
-import { DocumentLinkChoices } from "@/features/day-feed/P1DocumentLinkPicker";
+import { DocumentLinkChoices, DocumentLinkProgress } from "@/features/day-feed/P1DocumentLinkPicker";
 import {
   beginP1DocumentLink, finishP1DocumentLink, p1DocumentLinkVersion, readP1DocumentLink, subscribeP1DocumentLink,
 } from "@/features/day-feed/p1DocumentLinkSheet";
@@ -94,6 +94,7 @@ export default function P1DocumentLinkRoute() {
   const visible = current() && owner?.revisionCurrent() === true;
   const disabled = saving || exitPending || queued;
   return <SheetRoutePanel title={t("ui.addAttachment")} leadingDisabled={saving}
+    footer={saving && visible ? <DocumentLinkProgress /> : undefined}
     action={visible && picker && !queued ? {
       label: t("ui.save"), disabled: !selected || disabled, onPress: () => { void save(); },
     } : undefined}
@@ -106,7 +107,8 @@ export default function P1DocumentLinkRoute() {
           if (current() && owner?.revisionCurrent() && !owner.busy && !owner.queued && !isExitPending())
             setSelected(document);
         }}
-      /> : failed ? <UiText accessibilityRole="alert">{t("documents.linkFailed")}</UiText> : null}
+      /> : failed ? <UiText accessibilityRole="alert">{t("documents.linkFailed")}</UiText>
+        : !queued ? <ActivityIndicator accessibilityLabel={t("common.loading")} /> : null}
     </View> : null}
   </SheetRoutePanel>;
 }

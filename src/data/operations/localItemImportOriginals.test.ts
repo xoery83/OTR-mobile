@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   accountId: "",
   generation: 4,
   snapshot: null as CoreAcceptedSnapshot | null,
+  pendingDocuments: [] as Awaited<ReturnType<ReturnType<typeof import("../repositories/tripCoreV2Repository")["createTripCoreV2Repository"]>["readItemDocumentPresentation"]>>["pending"],
   files: new Map<string, Uint8Array>(),
   read: vi.fn(),
   jobs: [] as CaptureJobReadModel[],
@@ -48,7 +49,7 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
       tripId,
     }),
     acceptedSnapshot: async () => h.snapshot,
-    readItemDocumentPresentation: async () => ({ accepted: h.snapshot, pending: [] }),
+    readItemDocumentPresentation: async () => ({ accepted: h.snapshot, pending: h.pendingDocuments }),
     pending: h.pending,
     retainedReceipt: async () => null,
   }),
@@ -155,6 +156,7 @@ beforeEach(() => {
   h.accountId = account;
   h.generation = 4;
   h.files.clear();
+  h.pendingDocuments = [];
   h.jobs = [];
   h.retained.mockReset();
   h.task.mockReset().mockResolvedValue({
@@ -652,4 +654,31 @@ it("retains the first Task on an existing submission before showing document bat
   const scoped = await localItemImportOriginals(trip, undefined, 4);
   expect(await scoped.batchResults(jobId, batchId)).toMatchObject({ state: "OUTCOME_UNKNOWN" });
   expect(h.retainTask).toHaveBeenCalledExactlyOnceWith(job, original, expect.any(Function));
+});
+
+it("shows the original in the Trip directory and its Item offline, then deduplicates accepted metadata", async () => {
+  const graph = h.snapshot!.graph;
+  const [accepted] = graph.trip_operational_documents.splice(0);
+  const [acceptedLink] = graph.trip_item_document_links.splice(0);
+  h.pendingDocuments = [{
+    id, title: "retained.txt", mediaType: "text/plain", sha256: digest, byteCount: bytes.length,
+    originalFilename: "retained.txt", recordedAt: "2026-12-14T01:00:00.000Z",
+    titleChanged: false, linkedItemCount: 1, canOpenOriginal: true,
+    visibility: "PRIVATE", pendingItemIds: [item],
+  }];
+  const directory = await localItemImportOriginals(trip, undefined, 4);
+  expect(await directory.metadata()).toEqual([]);
+  h.files.set(path, bytes);
+  expect(await (await reader()).metadata()).toMatchObject([{ id, localAvailable: true }]);
+  expect(await directory.metadata()).toMatchObject([{ id, localAvailable: true, linkedItemCount: 1 }]);
+  expect(await directory.relationships(id)).toMatchObject([{ id: item }]);
+  expect(await directory.original(id)).toMatchObject({ document: { id }, bytes });
+
+  graph.trip_operational_documents.push(accepted);
+  expect(await directory.metadata()).toMatchObject([{ id, linkedItemCount: 1 }]);
+  graph.trip_item_document_links.push(acceptedLink);
+  h.pendingDocuments = [];
+  expect(await directory.metadata()).toMatchObject([{ id, linkedItemCount: 1 }]);
+  expect(await directory.relationships(id)).toMatchObject([{ id: item }]);
+  expect(h.task).not.toHaveBeenCalled();
 });

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Modal, ScrollView, StyleSheet } from "react-native";
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -17,6 +17,18 @@ import { visual } from "@/ui/visual";
 import { hostedP1DocumentLinkEnabled, notifyP1DocumentLink, releaseP1DocumentLink, stageP1DocumentLink } from "./p1DocumentLinkSheet";
 
 type Picker = NonNullable<Awaited<ReturnType<typeof readItemDocumentLinkPicker>>>;
+
+export function DocumentLinkProgress() {
+  const styles = useThemedStyles(createStyles);
+  const label = t("documents.linkSaving");
+  return (
+    <View style={styles.progress} accessible accessibilityRole="progressbar"
+      accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      <ActivityIndicator color={styles.progressText.color} />
+      <UiText style={styles.progressText} accessibilityLiveRegion="polite">{label}</UiText>
+    </View>
+  );
+}
 
 export function DocumentLinkChoices({ picker, selected, disabled, failed, onSelect, onPickOriginal }: {
   picker: Picker;
@@ -224,6 +236,7 @@ export function useItemDocumentLinks(
               onPickOriginal={source => { void save(source); }}
             />
           </ScrollView>
+          {saving ? <DocumentLinkProgress /> : null}
         </SafeAreaView>
       </Modal>
     ) : null,
@@ -234,6 +247,8 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     content: { padding: visual.space.page, gap: visual.space.heading },
+    progress: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: visual.space.heading, padding: visual.space.page, backgroundColor: colors.background },
+    progressText: { ...visual.type.row, color: colors.textSecondary, flexShrink: 1 },
     notice: { ...visual.type.meta, color: colors.textSecondary, margin: visual.space.page },
     error: { ...visual.type.row, color: colors.destructive },
   });

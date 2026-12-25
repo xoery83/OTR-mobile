@@ -1,3 +1,12 @@
+## Immersive attachment feedback
+
+P1–P6 share the attachment sheet. It shows an indeterminate saving indicator
+while preparing and queuing the selected attachment. The Immersive Documents
+card and Trip Documents directory show the locally retained original before
+sync. Accepted metadata replaces its pending projection under the same Document
+ID. Attachment and Documents rows
+use the same localized byte, kB and MB formatter as Document details.
+
 ## Manage Account and Profile
 
 The current Manage Account row opens Profile. Profile uses the large avatar

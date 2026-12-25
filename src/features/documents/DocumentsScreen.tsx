@@ -53,7 +53,7 @@ import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { UiButton, UiEmptyMessage, UiText } from "@/ui/controls";
 import { UiGlassSurface } from "@/ui/UiGlassSurface";
 import { UiChoiceChip, UiFilterChipRow, UiTextInput } from "@/ui/forms";
-import { t, formatUiDate, formatUiNumber } from "@/ui/locale";
+import { t, formatUiDate } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { visual } from "@/ui/visual";
@@ -63,6 +63,7 @@ import {
   coreDocumentDisplayTitle,
   documentFormat,
   documentFormatLabel,
+  formatDocumentSize,
   filterDocumentRows,
   documentChromeAfterScroll,
   documentReadFailure,
@@ -1157,10 +1158,8 @@ function DocumentDirectory({
                   <UiText style={styles.meta}>
                     {t("documents.rowMetadata", {
                       format: t(documentFormatLabel[documentFormat(entry)]),
-                      size: entry.byteCount
-                        ? t("documents.byteSize", {
-                            count: formatUiNumber(entry.byteCount),
-                          })
+                      size: entry.byteCount != null
+                        ? formatDocumentSize(entry.byteCount)
                         : t("documents.sizeUnknown"),
                       date: entry.recordedAt
                         ? formatUiDate(new Date(entry.recordedAt), {

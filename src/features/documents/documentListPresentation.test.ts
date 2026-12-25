@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   coreDocumentDisplayTitle,
   documentFormat,
+  formatDocumentSize,
   documentReadFailure,
   documentChromeAfterScroll,
   searchDocumentRows,
@@ -152,4 +153,15 @@ it("uses the readable name only for the imported Core text fallback", () => {
   expect(coreDocumentDisplayTitle(original, "Submitted text")).toBe("Submitted text");
   expect(original.title).toBe("text/plain");
   expect(coreDocumentDisplayTitle(row("Travel note.txt", "text/plain"), "Submitted text")).toBe("Travel note.txt");
+});
+
+
+it.each([
+  [512, /512.*(bytes|字节)/],
+  [1_000, /1\s*kB/i],
+  [2_700, /2[.,]7\s*kB/i],
+  [1_000_000, /1\s*MB/i],
+  [2_450_000, /2[.,]5\s*MB/i],
+] as const)("formats document sizes for %s bytes", (bytes, expected) => {
+  expect(formatDocumentSize(bytes)).toMatch(expected);
 });
