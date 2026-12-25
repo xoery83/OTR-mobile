@@ -261,6 +261,13 @@ and keeps both predecessors during cleanup. The existing accepted graph and
 server CAS still authorize the link. Previously attempted links continue through
 their original receipt recovery.
 
+After retention and queuing succeed, the owning device can show the original
+in both the Item attachment card and the Trip Documents directory from the
+same scoped pending link. An accepted document with the same identity
+replaces its pending row. Other devices only read metadata their access permits
+after sync. A pending row requires locally retained bytes; conflict and review
+states do not supply a pending projection.
+
 ## Read-only Data Health Scan
 
 Phase B adds one account-scoped `DataHealthCoordinator`. A manual Settings check builds a

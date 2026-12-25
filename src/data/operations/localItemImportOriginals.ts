@@ -145,16 +145,28 @@ export async function localItemImportOriginals(
     await assertAccountRequestContext(scope, requireAdoptedUserId);
     return assignment;
   };
-  const documents = async (metadataOnly = false) => {
+  const presentation = async (metadataOnly = false) => {
     await assertAccountRequestContext(scope, requireAdoptedUserId);
-    if (!itemId)
-      return localItemImportDocuments(scope, await repository.acceptedSnapshot(scope), undefined, metadataOnly);
     const { accepted: snapshot, pending } = await repository.readItemDocumentPresentation(scope, itemId);
+    if (!itemId && metadataOnly && !snapshot) throw Error("DOCUMENTS_LOCAL_STATE_UNKNOWN");
     const accepted = localItemImportDocuments(scope, snapshot, itemId, metadataOnly);
+    const local = new Map(pending.filter(({ sha256, byteCount }) =>
+      hasImportOriginal(scope.accountId, sha256, byteCount),
+    ).map((row) => [row.id, row]));
     const ids = new Set(accepted.map(({ id }) => id));
-    return [...accepted, ...pending.filter(({ id, sha256, byteCount }) =>
-      !ids.has(id) && hasImportOriginal(scope.accountId, sha256, byteCount))];
+    return {
+      snapshot,
+      local,
+      rows: [
+        ...accepted.map((row) => {
+          const pendingCount = local.get(row.id)?.linkedItemCount ?? 0;
+          return pendingCount ? { ...row, linkedItemCount: row.linkedItemCount + pendingCount } : row;
+        }),
+        ...[...local.values()].filter(({ id }) => !ids.has(id)),
+      ],
+    };
   };
+  const documents = async (metadataOnly = false) => (await presentation(metadataOnly)).rows;
   const retainedFilename = async (document: { id: string; sha256: string; byteCount: number }) => {
     const original = await database.getFirstAsync<{ title: string }>(
       `SELECT json_extract(canonical_intent_text,'$.payload.title') AS title
@@ -191,8 +203,6 @@ export async function localItemImportOriginals(
       return available;
     },
     async metadata() {
-      if (!itemId && !(await repository.acceptedSnapshot(scope)))
-        throw Error("DOCUMENTS_LOCAL_STATE_UNKNOWN");
       const rows = await documents(true);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       return rows.map((row) => ({
@@ -203,21 +213,12 @@ export async function localItemImportOriginals(
       }));
     },
     async relationships(id: string) {
-      if (!(await documents(true)).some((row) => row.id === id)) return [];
-      const snapshot = await repository.acceptedSnapshot(scope);
+      const { rows, snapshot, local } = await presentation(true);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
-      if (
-        !snapshot ||
-        !localItemImportDocuments(scope, snapshot, undefined, true).some(
-          (row) => row.id === id,
-        ) ||
-        snapshot.actor.accountId !== scope.accountId ||
-        snapshot.actor.tripId !== scope.tripId
-      )
-        return [];
+      if (!snapshot || !rows.some((row) => row.id === id)) return [];
       const { graph, actor } = snapshot;
-      const links = new Set(
-        graph.trip_item_document_links
+      const links = new Set([
+        ...graph.trip_item_document_links
           .filter(
             (link) =>
               link.active === true &&
@@ -225,7 +226,8 @@ export async function localItemImportOriginals(
               link.document_id === id,
           )
           .map((link) => link.item_id),
-      );
+        ...(local.get(id)?.pendingItemIds ?? []),
+      ]);
       return graph.itinerary_events
         .filter(
           (item) =>

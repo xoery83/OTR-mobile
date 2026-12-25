@@ -2,8 +2,9 @@
 
 P1–P6 share the attachment sheet. It shows an indeterminate saving indicator
 while preparing and queuing the selected attachment. The Immersive Documents
-card can show the locally queued original immediately. The Trip Documents
-directory reads accepted document metadata. Attachment and Documents rows
+card and Trip Documents directory show the locally retained original before
+sync. Accepted metadata replaces its pending projection under the same Document
+ID. Attachment and Documents rows
 use the same localized byte, kB and MB formatter as Document details.
 
 ## Manage Account and Profile

@@ -4282,6 +4282,10 @@ it("queues new original metadata and the exact dependent attachment atomically a
 
   const saved = await f.repo.enqueueItemDocumentLink(ctx, item, document, expected, () => true, original);
   const [parent, child] = await f.repo.pending(ctx);
+  const projected = expect.objectContaining({ id: document, title: original.title, pendingItemIds: [item] });
+  expect((await f.repo.readItemDocumentPresentation(ctx)).pending).toEqual([projected]);
+  expect((await f.repo.readItemDocumentPresentation(ctx, item)).pending).toEqual([projected]);
+  expect((await f.repo.readItemDocumentPresentation(ctx, randomUUID())).pending).toEqual([]);
   expect(parent.command).toMatchObject({ command: "CREATE_DOCUMENT_METADATA", target: { id: document } });
   expect(child.command).toMatchObject({ command: "RECONCILE_ITEM_DOCUMENTS", operationId: saved.operationId });
   expect(child.dependency_operation_id).toBe(parent.command.operationId);
@@ -4342,6 +4346,7 @@ it("queues new original metadata and the exact dependent attachment atomically a
 
   const cold = fixture(path, false);
   const coldCtx = await cold.repo.captureContext(trip);
+  expect((await cold.repo.readItemDocumentPresentation(coldCtx)).pending).toEqual([projected]);
   expect(await cold.repo.enqueueItemDocumentLink(coldCtx, item, document, expected, () => true, original))
     .toEqual({ operationId: child.command.operationId, enqueued: false });
   await sync(cold);
@@ -4381,6 +4386,13 @@ it("queues new original metadata and the exact dependent attachment atomically a
     id: document, title: original.title, custody: "LOCAL_ONLY", visibility: "PRIVATE",
   }]);
   expect(graph.trip_item_document_links).toMatchObject([{ item_id: item, document_id: document, active: true }]);
+  const acceptedGraph = await collection(true, graph, true, {
+    epoch: bundle.manifest.epoch, revision: 3, accessRevision: 1, generatedAt: stamp,
+  });
+  await cold.repo.install(await cold.repo.beginRefresh(coldCtx, 1), acceptedGraph.manifest, acceptedGraph.pages);
+  const directory = await cold.repo.readItemDocumentPresentation(coldCtx);
+  expect(directory.pending).toEqual([]);
+  expect(directory.accepted?.graph.trip_operational_documents).toMatchObject([{ id: document }]);
 });
 
 it("reuses scoped original metadata only when its digest, byte size and durable predecessor match", async () => {

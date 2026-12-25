@@ -48,6 +48,7 @@ import {
   emptyCoreGraph,
   applyCoreCommand,
   coreCanManage,
+  coreCanRead,
   type CoreActor,
   type CoreGraph,
   type CoreRow,
@@ -1441,23 +1442,26 @@ export function createTripCoreV2Repository(
     announceLedgerQueueWorkAvailable();
     return commands.map(({ operationId }) => operationId);
   }
+  function canManageItemDocuments(
+    ctx: AccountRequestContext, { graph, actor }: CoreAcceptedSnapshot, row: CoreRow,
+  ) {
+    return row.trip_id === ctx.tripId &&
+      row.owner_account_id === ctx.accountId &&
+      row.business_contract_version === 2 &&
+      itinerary_eventsSchema.shape.experience_family.safeParse(row.experience_family).success &&
+      !row.hidden_at &&
+      coreCanManage(graph, actor, "ITEM", row);
+  }
+
   async function itemDocumentLinkStateWithinTransaction(
     ctx: AccountRequestContext,
     itemId: string,
-    snapshot?: CoreAcceptedSnapshot | null,
   ) {
-    const accepted = snapshot === undefined ? await acceptedWithinTransaction(ctx) : snapshot;
+    const accepted = await acceptedWithinTransaction(ctx);
     if (!accepted) return null;
     const { graph, actor } = accepted;
     const item = graph.itinerary_events.find(
-      (row) =>
-        row.id === itemId &&
-        row.trip_id === ctx.tripId &&
-        row.owner_account_id === ctx.accountId &&
-        row.business_contract_version === 2 &&
-        itinerary_eventsSchema.shape.experience_family.safeParse(row.experience_family).success &&
-        !row.hidden_at &&
-        coreCanManage(graph, actor, "ITEM", row),
+      (row) => row.id === itemId && canManageItemDocuments(ctx, accepted, row),
     );
     if (!item) return null;
     const existing = new Map(
@@ -1530,30 +1534,48 @@ export function createTripCoreV2Repository(
       return null;
     return { itemRevision: Number(projected.semantic_revision), itemPredecessor: predecessor };
   }
-  async function readItemDocumentPresentation(ctx: AccountRequestContext, itemId: string) {
-    coreUuid.parse(itemId);
+  async function readItemDocumentPresentation(ctx: AccountRequestContext, itemId?: string) {
+    if (itemId !== undefined) coreUuid.parse(itemId);
     return withAccountApplyGate(async () => {
-      let accepted!: CoreAcceptedSnapshot | null;
-      let state!: Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>;
+      let snapshot!: CoreAcceptedSnapshot | null;
+      let retained: Awaited<ReturnType<typeof pending>> = [];
       await database.withTransactionAsync(async () => {
-        accepted = await acceptedWithinTransaction(ctx);
-        state = await itemDocumentLinkStateWithinTransaction(ctx, itemId, accepted);
+        snapshot = await acceptedWithinTransaction(ctx);
+        if (snapshot) retained = await pending(ctx);
       });
       await assertContext(ctx);
-      if (!state) return { accepted, pending: [] };
-      const { pendingItem, documents, retained } = state;
-      const links = new Set(pendingItem.flatMap(({ command }) =>
-        command.command === "RECONCILE_ITEM_DOCUMENTS" && command.admission.mode === "MANUAL"
-          ? (command.payload as { add: string[] }).add : [],
-      ));
-      const pending = [...links].flatMap((id) => {
-        const existing = documents.find(row => row.id === id);
-        const metadata = retained.find(({ command, state }) =>
-          command.target.id === id && command.command === "CREATE_DOCUMENT_METADATA" &&
-          command.admission.mode === "MANUAL" && state !== "CONFLICT" && state !== "REVIEW",
-        );
+      const accepted = snapshot;
+      if (!accepted) return { accepted, pending: [] };
+      const { graph, actor } = accepted;
+      const items = new Set(graph.itinerary_events.filter((row) =>
+        (itemId === undefined || row.id === itemId) && canManageItemDocuments(ctx, accepted, row),
+      ).map(({ id }) => id));
+      const activeLinks = new Set(graph.trip_item_document_links
+        .filter((link) => link.trip_id === ctx.tripId && link.active === true)
+        .map((link) => `${link.item_id}:${link.document_id}`));
+      const documents = new Map(graph.trip_operational_documents.map((row) => [row.id, row]));
+      const documentCreates = new Map<string, (typeof retained)[number]>();
+      const links = new Map<string, Set<string>>();
+      for (const entry of retained) {
+        const { command, state } = entry;
+        if (command.admission.mode !== "MANUAL" || state === "CONFLICT" || state === "REVIEW") continue;
+        if (command.command === "CREATE_DOCUMENT_METADATA") {
+          documentCreates.set(command.target.id, entry);
+        } else if (command.command === "RECONCILE_ITEM_DOCUMENTS" && items.has(command.target.id)) {
+          for (const id of (command.payload as { add: string[] }).add) {
+            if (activeLinks.has(`${command.target.id}:${id}`)) continue;
+            let pendingItems = links.get(id);
+            if (!pendingItems) links.set(id, pendingItems = new Set());
+            pendingItems.add(command.target.id);
+          }
+        }
+      }
+      const pendingDocuments = [...links].flatMap(([id, pendingItems]) => {
+        const existing = documents.get(id);
+        const metadata = documentCreates.get(id);
         if (existing && (existing.trip_id !== ctx.tripId || existing.owner_account_id !== ctx.accountId ||
-            existing.visibility !== "PRIVATE" || existing.custody !== "LOCAL_ONLY" || existing.hidden_at))
+            existing.visibility !== "PRIVATE" || existing.custody !== "LOCAL_ONLY" || existing.hidden_at ||
+            !coreCanRead(graph, actor, "DOCUMENT", existing)))
           return [];
         const value = existing ?? metadata?.command.payload as CoreRow | undefined;
         if (!value || typeof value.title !== "string" || typeof value.media_type !== "string" ||
@@ -1563,10 +1585,11 @@ export function createTripCoreV2Repository(
           id, title: value.title, sha256: value.sha256, byteCount: value.byte_size,
           mediaType: value.media_type, originalFilename: value.title,
           recordedAt: metadata?.created_at ?? null,
-          titleChanged: false, linkedItemCount: 1, canOpenOriginal: true, visibility: "PRIVATE" as const,
+          titleChanged: false, linkedItemCount: pendingItems.size, canOpenOriginal: true,
+          visibility: "PRIVATE" as const, pendingItemIds: [...pendingItems],
         }];
       });
-      return { accepted, pending };
+      return { accepted, pending: pendingDocuments };
     });
   }
   async function readItemDocumentLinkChoices(ctx: AccountRequestContext, itemId: string) {
