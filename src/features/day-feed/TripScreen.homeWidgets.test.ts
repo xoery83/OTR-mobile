@@ -83,6 +83,7 @@ const state = vi.hoisted(() => ({
   localMetadata: null as any,
   snapshot: null as any,
   snapshotRead: vi.fn(),
+  resolveSnapshotItem: vi.fn(),
   resolveLocalItem: vi.fn(),
   resolveDay: vi.fn(),
   select: vi.fn(),
@@ -126,6 +127,11 @@ vi.mock("@/data/sync/ledgerOperationalSync", () => ({
       state.syncCompletion = null;
     };
   },
+}));
+vi.mock("@/data/auth/guestLocalWorkspace", () => ({
+  openGuestLocalWorkspace: async () => ({
+    trips: { getTrip: async () => state.localMetadata },
+  }),
 }));
 vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
   readLocalTripDiscoveryRepository: async () => ({
@@ -285,6 +291,7 @@ vi.mock("@/data/repositories/tripJourneySnapshotRepository", () => ({
   readTripJourneySnapshot: async () => ({
     read: state.snapshotRead,
     resolveDayContext: state.resolveDay,
+    resolveItem: state.resolveSnapshotItem,
   }),
 }));
 vi.mock("./LocalCoreItemPreview", () => ({ LocalCoreItemPreview: "LocalItemPreview" }));
@@ -408,7 +415,8 @@ beforeEach(() => {
         accountId: actor,
         tripId: reference,
         generation: 1,
-        source: { epoch: "epoch" },
+        source: { epoch: "epoch", revision: "revision", accessRevision: 1, actorPersonBindingHash: "actor",
+          participatingRosterHash: "roster", manifestSha256: "manifest" },
         events: [],
         items: [],
         flightFacts: {},
@@ -456,6 +464,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 const page = (node: ReactNode) =>
   find(node, LocalTripWorkspace)?.widgetsForHome(reference, "Past")[0];
+async function openHomeFixtureItem<T extends { item: { itemId: string }; certificate: { epoch: string } | null }>(value: T) {
+  state.resolveSnapshotItem.mockResolvedValueOnce(value);
+  await find(render(), LocalTripWorkspace).onOpenHomeItem(reference, value.item.itemId, value.certificate?.epoch ?? null);
+}
 it("pushes Home without replacing My Trips params and returns through the native stack", async () => {
   state.view.tripId = "";
   const workspace = find(await loaded(), LocalTripWorkspace);
@@ -486,7 +498,13 @@ it("marks the Today destination explicitly so the ordinary root stays My Trips",
   });
   expect(state.saveReading).not.toHaveBeenCalled();
 });
+function usePastDiscovery() {
+  state.result.observed.projection.generation = state.liveGeneration;
+  state.discovery = [{ id: reference, name: "Synthetic Past Trip",
+    localStatus: "SYNCED", startDate: "2026-01-01", endDate: "2026-01-03" }];
+}
 it("opens a verified past itinerary in Floating mode when no named zone is known", async () => {
+  usePastDiscovery();
   state.resolveDay.mockResolvedValueOnce({
     scope: state.snapshot.scope,
     date: "2026-01-01",
@@ -496,6 +514,7 @@ it("opens a verified past itinerary in Floating mode when no named zone is known
   const p = page(await loaded());
   expect(p.id).toBe("journey-snapshot");
   expect(p.content.type).toBe(JourneySnapshotWidget);
+  expect(state.snapshotRead).not.toHaveBeenCalled();
   await p.content.props.onReviewItinerary(state.snapshot);
   expect(state.resolveDay).toHaveBeenCalledWith(reference, "epoch", "2026-01-01", {
     zone: null,
@@ -514,13 +533,15 @@ it("opens a verified past itinerary in Floating mode when no named zone is known
 it.each(["null", "epoch", "foreign"])(
   "omits the Snapshot when owning data is %s",
   async (kind) => {
-    if (kind === "null") state.snapshot = null;
-    if (kind === "epoch") state.snapshot.epoch = "stale";
-    if (kind === "foreign") state.snapshot.scope.accountId = "other";
+    usePastDiscovery();
+    if (kind === "null") state.result.observed = null;
+    if (kind === "epoch") state.result.observed.sourceStatus = "HISTORICAL_ACCEPTED_PROJECTION";
+    if (kind === "foreign") state.result.observed.projection.tripId = "other";
     expect(page(await loaded())).toBeUndefined();
   },
 );
 it("Review rechecks whole candidate graph and enters its first qualified header without writing Day reading", async () => {
+  usePastDiscovery();
   state.resume = { tripId: reference, zone: "Asia/Tokyo", generation: 5 };
   const p = page(await loaded());
   await p.content.props.onReviewItinerary(state.snapshot);
@@ -551,8 +572,8 @@ it("direct current P5 Item uses owning native Details without changing Home or D
     timed: [{ event }],
     nonComparable: [],
   });
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item: { itemId: "item", itemRevision: 1 },
@@ -568,13 +589,13 @@ it("direct current P5 Item uses owning native Details without changing Home or D
   expect(state.params).not.toHaveBeenCalled();
 });
 it("a generation drift after async target read refuses an old tag without navigation", async () => {
-  const p = page(await loaded());
+  await loaded();
   state.read.mockImplementation(async () => {
     state.liveGeneration = 6;
     return state.result;
   });
   await expect(
-    p.content.props.onOpenItem({
+    openHomeFixtureItem({
       scope: state.snapshot.scope,
       certificate: { epoch: "epoch" },
       item: { itemId: "item", itemRevision: 1 },
@@ -597,8 +618,8 @@ it("reviewer: current same-epoch access/item removal closes the Home direct Imme
     timed: [{ event }],
     nonComparable: [],
   });
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item: { itemId: "item", itemRevision: 1 },
@@ -638,8 +659,8 @@ it.each(["revision", "hidden", "historical"])(
       timed: [{ event }],
       nonComparable: [],
     });
-    const p = page(await loaded());
-    await p.content.props.onOpenItem({
+    await loaded();
+    await openHomeFixtureItem({
       scope: state.snapshot.scope,
       certificate: { epoch: "epoch" },
       item: { itemId: "item", itemRevision: 1 },
@@ -685,8 +706,8 @@ it("same-epoch authorized overlay uses the refreshed owning projection and servi
     timed: [{ event }],
     nonComparable: [],
   });
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item: { itemId: "item", itemRevision: 1 },
@@ -721,8 +742,8 @@ it("opens a cross-date civil-only fallback item using the same-Trip saved presen
     timed: [],
     nonComparable: date === "2027-02-07" && zone === "Asia/Tokyo" ? [{ event }] : [],
   });
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item: { itemId: "booking", itemRevision: 1 },
@@ -751,9 +772,9 @@ it.each([
     };
     state.result.observed.projection.events = [event];
     state.result.observed.projection.items = [{ itemId: "booking", itemRevision: 1 }];
-    const p = page(await loaded());
+    await loaded();
     await expect(
-      p.content.props.onOpenItem({
+      openHomeFixtureItem({
         scope: state.snapshot.scope,
         certificate: { epoch: "epoch" },
         item: { itemId: "booking", itemRevision: 1 },
@@ -1737,8 +1758,8 @@ it("accepted date-only P1 opens native detail without a fabricated zone", async 
   const draft = { mode: "EDIT", itemId: item.itemId, fields: {}, participantOptions: [] };
   const repository = { read: vi.fn(async () => draft) };
   vi.mocked(createDefaultManualPlanRepository).mockResolvedValue(repository as any);
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item,
@@ -1766,8 +1787,8 @@ it("accepted readable P1 routes without opening an editor even when Creator edit
       throw new Error("MANUAL_PLAN_UNAVAILABLE");
     }),
   } as any);
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item,
@@ -1957,8 +1978,8 @@ it.each([
       { itemId: "sparse", itemRevision: 3, family, status: "planned", hidden: false },
     ];
     state.result.observed.projection.events = [];
-    const p = page(await loaded());
-    await p.content.props.onOpenItem({
+    await loaded();
+    await openHomeFixtureItem({
       scope: state.snapshot.scope,
       certificate: { epoch: "epoch" },
       item: { itemId: "sparse", itemRevision: 3 },
@@ -1993,8 +2014,8 @@ it.each([
       timed: [{ event }],
       nonComparable: [],
     });
-    const p = page(await loaded());
-    await p.content.props.onOpenItem({
+    await loaded();
+    await openHomeFixtureItem({
       scope: state.snapshot.scope,
       certificate: { epoch: "epoch" },
       item: { itemId: "current", itemRevision: 3 },
@@ -2017,8 +2038,8 @@ it("routes current accepted P6 Home directly without requiring a comparable cloc
       hidden: false,
     },
   ];
-  const p = page(await loaded());
-  await p.content.props.onOpenItem({
+  await loaded();
+  await openHomeFixtureItem({
     scope: state.snapshot.scope,
     certificate: { epoch: "epoch" },
     item: { itemId: "activity", itemRevision: 3 },
@@ -2043,9 +2064,9 @@ it.each([{ hidden: true }, { status: "cancelled" }, { status: "skipped" }])(
         ...changes,
       },
     ];
-    const p = page(await loaded());
+    await loaded();
     await expect(
-      p.content.props.onOpenItem({
+      openHomeFixtureItem({
         scope: state.snapshot.scope,
         certificate: { epoch: "epoch" },
         item: { itemId: "activity", itemRevision: 3 },
@@ -2460,19 +2481,20 @@ it("publishes an acknowledged remote revision before an unrelated Home snapshot 
 function guestPastRead() {
   const local = guestRead();
   state.view.zone = "";
+  state.localMetadata = { id: reference, name: "Guest Trip", startDate: "2026-10-16", endDate: "2026-10-17" };
   state.snapshot = {
-    scope: local.scope, trip: { id: reference, name: "Guest Trip", startDate: "2026-10-16", endDate: "2026-10-17" },
+    scope: local.scope, trip: state.localMetadata,
     epoch: null, localSource: { scope: local.scope, source: local.source },
     candidateDays: ["2026-10-16", "2026-10-17"],
     snapshot: { days: 2, activities: 1, places: null, itemCount: 1, tags: [{ itemId: "guest-plan", family: "P1", title: "Guest saved plan", slot: 0 }] },
   };
   return local;
 }
-it("Guest Past mounts the original Snapshot and uses normal local P1 and Floating Day callbacks", async () => {
+it("Guest Past mounts Journey Recap and uses normal local P1 and Floating Day callbacks", async () => {
   const local = guestPastRead();
   const p = page(await loaded());
   expect(p.content.type).toBe(JourneySnapshotWidget);
-  await p.content.props.onOpenItem({ scope: local.scope, certificate: null, localSource: { scope: local.scope, source: local.source }, item: local.items[0] });
+  await openHomeFixtureItem({ scope: local.scope, certificate: null, localSource: { scope: local.scope, source: local.source }, item: local.items[0] });
   expect(state.push).toHaveBeenCalledWith({ pathname: "/p1-detail", params: { tripId: reference, itemId: "guest-plan", occurrence: "START" } });
   await p.content.props.onReviewItinerary({ scope: local.scope, epoch: null, localSource: { scope: local.scope, source: local.source }, candidateDays: state.snapshot.candidateDays });
   expect(state.push).toHaveBeenCalledWith({
@@ -2483,22 +2505,24 @@ it("Guest Past mounts the original Snapshot and uses normal local P1 and Floatin
 });
 it.each(["fingerprint", "revision", "removed", "generation"])("Guest Past rejects stale %s detail callbacks", async (kind) => {
   const local = guestPastRead();
-  const p = page(await loaded());
+  await loaded();
   const value = { scope: { ...local.scope }, certificate: null, localSource: { scope: { ...local.scope }, source: { ...local.source } }, item: { ...local.items[0] } };
   state.result = { ...state.result, localManual: { ...local, source: { ...local.source }, items: local.items.map((item: any) => ({ ...item })) } };
   if (kind === "fingerprint") state.result.localManual.source.fingerprint = "new-source";
   if (kind === "revision") state.result.localManual.items[0].itemRevision++;
   if (kind === "removed") state.result.localManual.items = [];
   if (kind === "generation") state.liveGeneration++;
-  await expect(p.content.props.onOpenItem(value)).rejects.toThrow();
+  if (kind === "generation") await openHomeFixtureItem(value);
+  else await expect(openHomeFixtureItem(value)).rejects.toThrow();
   expect(state.push).not.toHaveBeenCalled();
 });
 it.each(["foreign", "fingerprint", "generation"])("Guest Past withholds an unbound %s snapshot", async (kind) => {
   guestPastRead();
-  if (kind === "foreign") state.snapshot.localSource.scope = { ...state.snapshot.scope, accountId: "foreign" };
-  if (kind === "fingerprint") state.snapshot.localSource.source = { ...state.snapshot.localSource.source, fingerprint: "wrong" };
-  if (kind === "generation") state.snapshot.scope = { ...state.snapshot.scope, generation: 4 };
-  expect(page(await loaded())).toBeUndefined();
+  if (kind === "foreign") state.result.localManual.scope = { ...state.snapshot.scope, accountId: "foreign" };
+  if (kind === "fingerprint") state.result.localManual.source = { ...state.snapshot.localSource.source, fingerprint: "" };
+  if (kind === "generation") state.result.scope = { ...state.result.scope, generation: 4 };
+  const recap = page(await loaded())?.content.props.recap;
+  expect(recap == null).toBe(true);
 });
 
 it("keeps the retained trip home viewport when Documents covers its Bottom Shell", async () => {
@@ -2600,6 +2624,8 @@ it("refreshes retained Day range and calendar from local metadata commit while a
   const tree = render();
   const feed = find(tree, DayFeed);
   expect(feed.dates).toEqual([
+    "2026-10-16",
+    "2026-10-17",
     "2026-11-02",
     "2026-11-03",
     "2026-11-04",
@@ -2755,10 +2781,13 @@ it("keeps the owning Day header and phase transition when the Trip has no start 
   expect(heading.previousColor).toBeDefined();
 });
 
-it("does not qualify a snapshot from an older access revision in the same epoch", async () => {
+it("Past Recap attests the active access revision without invoking the legacy Snapshot reader", async () => {
+  usePastDiscovery();
   state.snapshot.coreSource = { ...state.snapshot.coreSource, accessRevision: 3 };
   state.result.observed.projection.source = { ...state.result.observed.projection.source, accessRevision: 4 };
-  expect(page(await loaded())).toBeUndefined();
+  const context = page(await loaded()).content.props.recap;
+  expect(JSON.parse(context.sourceStamp)[4]).toBe(4);
+  expect(state.snapshotRead).not.toHaveBeenCalled();
 });
 
 it("does not retire the displayed Trip when a different Trip loses access", async () => {

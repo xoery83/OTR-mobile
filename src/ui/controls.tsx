@@ -32,6 +32,7 @@ export function UiButton({
   disabled = false,
   size = "regular",
   icon,
+  iconOnly = false,
 }: {
   label: string;
   accessibilityLabel?: string;
@@ -41,6 +42,7 @@ export function UiButton({
   disabled?: boolean;
   size?: "regular" | "large" | "tile" | "row" | "compact" | "tag";
   icon?: ReactNode;
+  iconOnly?: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
   const row = size === "row";
@@ -71,11 +73,12 @@ export function UiButton({
         size === "compact" && styles.compactButton,
         row ? styles.rowButton : tag ? styles.tagTarget : styles[variant],
         size === "tile" && variant === "secondary" && styles.tileSurface,
+        iconOnly && styles.iconOnly,
         disabled && styles.disabled,
       ]}
     >
       {!tag && icon}
-      {row ? (
+      {iconOnly ? null : row ? (
         <View style={styles.rowCopy}>
           {title}
           {detail ? <UiText style={styles.rowDetail}>{detail}</UiText> : null}
@@ -114,6 +117,7 @@ const createStyles = (colors: UiColors) =>
       paddingVertical: 12,
       borderRadius: visual.radius.control,
     },
+    iconOnly: { width: 44, minWidth: 44 },
     compactButton: { flexDirection: "row", gap: 6, paddingHorizontal: 8 },
     compactLabel: { ...visual.type.action, flexShrink: 1, textAlign: "center" },
     tagTarget: { minWidth: 44, paddingHorizontal: 0, paddingVertical: 0, flexShrink: 1 },

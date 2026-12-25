@@ -1,7 +1,7 @@
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { createTripJourneySnapshotReader } from "@/data/repositories/tripJourneySnapshotRepository";
 
-type Read = NonNullable<Awaited<ReturnType<ReturnType<typeof createTripJourneySnapshotReader>["read"]>>>;
+type Read = Omit<NonNullable<Awaited<ReturnType<ReturnType<typeof createTripJourneySnapshotReader>["read"]>>>, "snapshot">;
 const maxEntries = 8;
 
 // Presentation only. Authority and action destinations always come from fresh repository reads.

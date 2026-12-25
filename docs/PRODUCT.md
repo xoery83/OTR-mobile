@@ -268,7 +268,11 @@ pillar direction above. See BD49 and the Shell S0 contract for this bounded
 implementation and its remaining accepted-Day Native limit.
 
 Trip Home uses the [V1.3 Widget contract](trip/OTR_TRIP_HOME_WIDGETS_V1_3_2026-12-04.md)
-for the six widget types, local ordering, and native role-scoped entry points.
+for local ordering and native role-scoped entry points. Past replaces Journey
+Snapshot with Journey Recap under the same widget identity. It displays
+authorized itinerary counts and available group destination evidence. A user
+chooses when to generate or replace the local recap. Review Full Itinerary
+uses current access and does not depend on creating a recap.
 
 Within a Trip, the native return hierarchy is My Trips → Trip Home → one
 primary section. Day Feed, Ledger, and Updates use the same interactive
