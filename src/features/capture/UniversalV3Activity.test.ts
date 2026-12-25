@@ -131,6 +131,12 @@ it("shows actionable format guidance before any model result", () => {
   expect(html).toContain(t("capture.ai.v3.formatUnavailable"));
   expect(html).not.toContain(t("capture.progress.closeHint"));
 });
+
+it("shows the specific instruction after the backend rejects the retained PDF", () => {
+  const html = render({ execution: { state: "NEEDS_ACTION", materialFailure: "PDF_REJECTED" }, formatUnavailable: true });
+  expect(html).toContain(t("capture.ai.v3.pdfRejected"));
+  expect(html).not.toContain(t("capture.ai.v3.formatUnavailable"));
+});
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();

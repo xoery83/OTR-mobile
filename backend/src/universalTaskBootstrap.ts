@@ -123,6 +123,8 @@ export function initializeUniversalTaskDatabase(sql: DatabaseSync, { readOnly = 
     sql.exec("ALTER TABLE universal_material_intake ADD COLUMN v3_manifest_json TEXT");
   if (!sql.prepare("PRAGMA table_info(universal_material_intake)").all().some((c) => c.name === "v3_accepted_at"))
     sql.exec("ALTER TABLE universal_material_intake ADD COLUMN v3_accepted_at TEXT");
+  if (!sql.prepare("PRAGMA table_info(universal_material_intake)").all().some((c) => c.name === "v3_material_failure"))
+    sql.exec("ALTER TABLE universal_material_intake ADD COLUMN v3_material_failure TEXT CHECK(v3_material_failure IS NULL OR v3_material_failure='PDF_REJECTED')");
   sql.exec("PRAGMA foreign_keys=ON");
   return universalTaskDatabase(sql);
 }
