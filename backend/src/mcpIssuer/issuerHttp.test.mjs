@@ -12,6 +12,7 @@ import createMountedCandidate from "../../../deploy/mcp-issuer-candidate/config.
 import { startMcpIssuerCandidateListeners } from "./listener.mjs";
 
 import { createMcpIssuerHttp } from "./issuerHttp.mjs";
+import { applyChatGptPortalDefaults, publicMcpResource } from "./publicBinding.mjs";
 
 const issuer = "https://issuer.example.invalid";
 const resume = issuer + "/auth/verified-interaction";
@@ -551,4 +552,53 @@ test("mounted isolated Consent uses only the pinned TTL and checks the database 
   existingStore = {};
   await assert.rejects(() => createMountedCandidate(api), /pinned policy and isolated database endpoint/);
   assert.equal(opened, 2);
+});
+
+test("only the pinned ChatGPT code request can select its registered resource and scopes", () => {
+  const redirect = "https://chatgpt.com/connector/oauth/test-client";
+  const registration = {
+    client_id: "portal",
+    token_endpoint_auth_method: "client_secret_basic",
+    redirect_uris: [redirect],
+  };
+  const scopes = ["openid", "offline_access"];
+  const input = {
+    response_type: "code", client_id: "portal", redirect_uri: redirect,
+    code_challenge: "a".repeat(43), code_challenge_method: "S256",
+    state: "test-state", ui_locales: "zh-CN",
+  };
+  const accepted = new URLSearchParams(input);
+  applyChatGptPortalDefaults(accepted, registration, "portal", scopes);
+  assert.deepEqual(Object.fromEntries(accepted), {
+    ...input, resource: publicMcpResource, scope: "openid offline_access",
+  });
+
+  function unchanged(params, client = registration, id = "portal", pin = scopes) {
+    const before = params.toString();
+    applyChatGptPortalDefaults(params, client, id, pin);
+    assert.equal(params.toString(), before);
+  }
+  unchanged(new URLSearchParams(input), registration, "other");
+  unchanged(new URLSearchParams(input), registration, "portal", [...scopes, "email"]);
+  unchanged(new URLSearchParams(input), { ...registration, token_endpoint_auth_method: "none" });
+  unchanged(new URLSearchParams(input), { ...registration, redirect_uris: [redirect, redirect] });
+  const foreign = "https://chatgpt.com.example.invalid/connector/oauth/test-client";
+  unchanged(new URLSearchParams({ ...input, redirect_uri: foreign }), {
+    ...registration, redirect_uris: [foreign],
+  });
+  for (const change of [
+    { client_id: "other" }, { redirect_uri: redirect + "/other" }, { response_type: "token" },
+    { prompt: "none" }, { scope: "" }, { scope: "openid" }, { resource: publicMcpResource },
+    { resource: "https://other.example.invalid/mcp" }, { state: "" },
+    { code_challenge_method: "plain" }, { code_challenge: "malformed" },
+  ]) unchanged(new URLSearchParams({ ...input, ...change }));
+  for (const key of Object.keys(input)) {
+    const params = new URLSearchParams(input);
+    params.append(key, input[key]);
+    unchanged(params);
+    if (key !== "ui_locales") {
+      params.delete(key);
+      unchanged(params);
+    }
+  }
 });

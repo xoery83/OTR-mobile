@@ -168,6 +168,7 @@ export function createMcpIssuerCandidate({
     issuer,
     resource,
     identityScopes: pin.identityScopes,
+    publicChatGptClientId: isPublicResource ? nativeClients.chatgpt : undefined,
     adapter: store,
     clients,
     jwks: signing.jwks,
