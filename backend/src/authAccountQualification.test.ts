@@ -181,3 +181,27 @@ it.each(["ANONYMOUS", "UNKNOWN", undefined] as const)(
     ).rejects.toThrow();
   },
 );
+
+it("projects Contact Email only for a verified Google identity owned by the requested Account", () => {
+  const id = randomUUID();
+  const identity = {
+    user_id: id,
+    provider: "google",
+    last_sign_in_at: "2026-12-06T06:00:00+00:00",
+    identity_data: { email: "google@example.test", email_verified: true },
+  };
+  const user = { id, is_anonymous: false, identities: [identity] };
+  expect(classifySupabaseAuthAccount(user)?.googleContact).toBeUndefined();
+  expect(classifySupabaseAuthAccount(user, true)?.googleContact).toEqual({
+    email: "google@example.test", verifiedAt: "2026-12-06T06:00:00.000Z",
+  });
+  for (const identities of [
+    [{ ...identity, user_id: randomUUID() }],
+    [{ ...identity, identity_data: { ...identity.identity_data, email_verified: false } }],
+    [{ ...identity, provider: "apple" }],
+    [identity, identity],
+  ]) {
+    expect(classifySupabaseAuthAccount({ ...user, identities }, true)?.googleContact).toBeUndefined();
+  }
+  expect(classifySupabaseAuthAccount({ ...user, is_anonymous: true }, true)?.googleContact).toBeUndefined();
+});

@@ -370,3 +370,17 @@ it.each([
     expect(state.back).toHaveBeenCalledOnce();
   }
 });
+
+it("opens Profile from the active Manage Account row and rejects a stale tap", async () => {
+  const active = { userId: "active-account", displayName: "Active", active: true };
+  state.listAccounts.mockResolvedValue([active]);
+  await loadFocused(false);
+  const row = render(false).find((node) => node.props.account === active);
+  const button = nodes(row.type(row.props)).find((node) => node.props.accessibilityRole === "button");
+
+  button.props.onPress();
+  expect(state.push).toHaveBeenCalledExactlyOnceWith("/profile");
+  state.generation += 1;
+  button.props.onPress();
+  expect(state.push).toHaveBeenCalledTimes(1);
+});

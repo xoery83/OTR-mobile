@@ -965,10 +965,10 @@ function createSupabaseGateway(
         return { disposition: "UNAVAILABLE" };
       }
     },
-    async validateAccessToken(token) {
+    async validateAccessToken(token, options) {
       if (isOAuthResourceToken(token)) return null;
       const { data, error } = await auth.auth.getUser(token);
-      return error || !data.user ? null : classifySupabaseAuthAccount(data.user);
+      return error || !data.user ? null : classifySupabaseAuthAccount(data.user, options?.includeGoogleContact);
     },
 
     async readImportTripCalendar(userId, tripId) {

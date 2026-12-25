@@ -1,3 +1,13 @@
+## Manage Account and Profile
+
+The current Manage Account row opens Profile. Profile uses the large avatar
+variant, and Settings presents the public privacy policy in the system's in-app
+browser. Contact Email reads the Account's verified Google identity when no
+explicitly verified Contact Email exists. After a successful online read,
+Profile can show the last verified address offline from Account-scoped secure
+storage. Editing still requires the online verification flow. Device and
+Shared DEV qualification are tracked separately.
+
 ## Personal Inbox PDF details — Nelson N26-D025
 
 Opening a retained Personal Inbox PDF stays inside Documents. The detail checks

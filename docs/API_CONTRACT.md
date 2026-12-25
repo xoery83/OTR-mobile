@@ -54,12 +54,18 @@ committed registered Account matched by its QA build configuration. The server
 independently applies its own Account authorization and rollout scope.
 
 Contact Email is an optional, Account-private server fact and its verification
-has a distinct purpose from Email OTP login. An add/change verifies an exact
-Account, challenge and new address. Until that succeeds, existing verified
-contact remains current. Where initial contact is provisioned from authoritative
-auth evidence, require actual verified Email OTP, verified Google/Apple or a
-legitimate verified Apple relay. Later sign-ins must preserve a user's contact
-choice, including when Apple omits email on subsequent sign-ins.
+has a distinct purpose from Email OTP login. While no separately verified
+Contact Email exists, the normal Account's single verified Google identity
+supplies the current Contact Email. The Backend uses the authenticated Auth
+user read, requiring the identity to belong to that Account, the provider's
+verified email claim, and Auth's Google sign-in or connection timestamp. The
+fallback does not create a verification operation, send a code, or override
+an explicitly verified address. An add/change verifies the exact Account,
+challenge and new address. Until it succeeds, the effective verified contact
+remains current. Apple relay handling and Email OTP retain their existing
+semantics. The app may display the last server-verified address from its
+Account-scoped secure cache while offline. It does not cache pending
+challenges or allow email changes from that cache.
 
 The Contact Email source candidate uses `GET /v1/account/contact-email`,
 `POST /v1/account/contact-email/operations`, and

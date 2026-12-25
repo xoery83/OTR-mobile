@@ -154,7 +154,7 @@ export function createAccountContactEmailAuthority({
       }
 
       if (input.kind === "REQUEST_VERIFICATION") {
-        if (state.verified?.email === input.email)
+        if ((state.verified ?? account.googleContact)?.email === input.email)
           return { receipt: await record({ status: "ALREADY_VERIFIED" }) };
         if (
           (state.lastRequestedAt &&
@@ -266,7 +266,7 @@ export function createAccountContactEmailAuthority({
         const { verified, pending } = await tx.read();
         return accountContactEmailSnapshotSchema.parse({
           accountId,
-          verified,
+          verified: verified ?? account.googleContact ?? null,
           pending:
             pending &&
             pending.delivery !== "SEND_REJECTED" &&

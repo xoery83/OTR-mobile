@@ -280,7 +280,7 @@ export type DevBackendGateway = {
     tripId: string,
     operationKey: string,
   ): Promise<EventOperationReceipt | null>;
-  validateAccessToken(token: string): Promise<AuthenticatedUser | null>;
+  validateAccessToken(token: string, options?: { includeGoogleContact: true }): Promise<AuthenticatedUser | null>;
   canReadTrip(userId: string, tripId: string): Promise<boolean>;
   canWriteTrip(userId: string, tripId: string): Promise<boolean>;
   canFinalizeSettlement(userId: string, tripId: string): Promise<boolean>;
@@ -1256,8 +1256,13 @@ async function readPublicationBoundary(request: Request, gateway: DevBackendGate
   }
 }
 
-export async function authenticate(request: Request, gateway: DevBackendGateway) {
-  const user = await gateway.validateAccessToken(getBearerToken(request));
+export async function authenticate(
+  request: Request,
+  gateway: DevBackendGateway,
+  options?: { includeGoogleContact: true },
+) {
+  const token = getBearerToken(request);
+  const user = await (options ? gateway.validateAccessToken(token, options) : gateway.validateAccessToken(token));
   if (!user) throw new HttpError(401, "INVALID_SESSION", "The session is invalid.");
   return user;
 }
@@ -1265,8 +1270,9 @@ export async function authenticate(request: Request, gateway: DevBackendGateway)
 export async function authenticateNormalAccount(
   request: Request,
   gateway: DevBackendGateway,
+  options?: { includeGoogleContact: true },
 ) {
-  const user = await authenticate(request, gateway);
+  const user = await authenticate(request, gateway, options);
   if (!isNormalAccount(user))
     throw new HttpError(
       403,
@@ -2886,7 +2892,7 @@ export function createDevBackendHandler({
         response = await accountDeletionBoundary(request, actor.id, getBearerToken(request), accountDeletionPort);
       } else if (isAccountContactEmailPath(url.pathname)) {
         route = accountContactEmailPath;
-        const actor = await authenticateNormalAccount(request, gateway);
+        const actor = await authenticateNormalAccount(request, gateway, { includeGoogleContact: true });
         response = await accountContactEmailBoundary(request, actor, accountContactEmailPort);
       } else if (isPrivateAccountProfilePath(url.pathname)) {
         route = privateAccountProfilePath;

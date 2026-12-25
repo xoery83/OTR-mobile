@@ -28,12 +28,13 @@ export function PersonStatus({ person }: { person: PersonPresentation }) {
   return value ? <UiText style={styles.meta}>{value}</UiText> : null;
 }
 
-export function PersonAvatar({ name, connected, hidden, literal, stack }: {
+export function PersonAvatar({ name, connected, hidden, literal, stack, size = "row" }: {
   name: string;
   connected?: boolean;
   hidden?: boolean;
   literal?: boolean;
   stack?: "first" | "overlap";
+  size?: "row" | "hero";
 }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
@@ -41,6 +42,7 @@ export function PersonAvatar({ name, connected, hidden, literal, stack }: {
   return (
     <View style={[
       styles.avatar,
+      size === "hero" && styles.heroAvatar,
       connected && styles.connectedAvatar,
       stack && styles.stackedAvatar,
       stack === "overlap" && styles.overlap,
@@ -49,8 +51,8 @@ export function PersonAvatar({ name, connected, hidden, literal, stack }: {
       accessible={!hidden} accessibilityLabel={hidden ? undefined : name}
       accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? "no-hide-descendants" : undefined}>
       {initial
-        ? <UiText style={styles.initial} numberOfLines={1} maxFontSizeMultiplier={1.2}>{initial}</UiText>
-        : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
+        ? <UiText style={[styles.initial, size === "hero" && styles.heroInitial]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{initial}</UiText>
+        : <AppIcon name="person.fill" size={size === "hero" ? 28 : 16} color={colors.textSecondary} />}
     </View>
   );
 }
@@ -91,6 +93,8 @@ const createStyles = (c: UiColors) => StyleSheet.create({
     paddingVertical: visual.space.heading, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.separator },
   avatar: { height: 38, width: 38, borderRadius: visual.radius.pill, backgroundColor: c.controlTrack,
     alignItems: "center", justifyContent: "center" },
+  heroAvatar: { width: 72, height: 72 },
+  heroInitial: visual.type.tripHeroTitle,
   stackedAvatar: { borderWidth: 2, borderColor: c.surface },
   overlap: { marginStart: -8 },
   overflowAvatar: { minWidth: 38, width: "auto", paddingHorizontal: 5 },

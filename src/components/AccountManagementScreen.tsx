@@ -470,6 +470,11 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
             <AccountRow
               account={active}
               active
+              disabled={busy}
+              onPress={manageMethods ? () => {
+                if (!busy && navigation.isFocused() && current?.generation === getAccountGeneration())
+                  router.push("/profile");
+              } : undefined}
               displayName={current?.displayName}
               emailLabel={manageMethods ? maskEmail(loginSnapshot?.currentMethodEmail ?? null) : undefined}
               signInLabel={manageMethods && signInMethod ? t(accountSignInLabels[signInMethod]) : undefined}
@@ -660,11 +665,14 @@ function AccountRow({
     .filter(Boolean)
     .join(" · ");
   const initials = personInitials(presentationName);
+  const action = active
+    ? onPress ? "privateProfile.title" : "account.activeAccount"
+    : onPress ? "account.switchTo" : "account.remembered";
   return (
     <View style={styles.accountRow}>
       <Pressable
         accessibilityLabel={t("account.rowAccessibility", {
-          action: t(active ? "account.activeAccount" : onPress ? "account.switchTo" : "account.remembered"),
+          action: t(action),
           name,
           detail: detail ? `, ${detail}` : "",
         })}
@@ -687,6 +695,9 @@ function AccountRow({
           <Text style={active ? styles.activeLabel : styles.switchLabel}>
             {t(active ? "account.active" : "account.switch")}
           </Text>
+        ) : null}
+        {active && onPress ? (
+          <AppIcon color={colors.textTertiary} name="chevron.right" size={14} />
         ) : null}
       </Pressable>
       {onRemove ? (
