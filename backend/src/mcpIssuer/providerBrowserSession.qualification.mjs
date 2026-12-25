@@ -78,8 +78,9 @@ const { default: MemoryAdapter } = await import(
 const { default: Keygrip } = await import(
   new URL("./node_modules/keygrip/index.js", candidatePath)
 );
-const resource = "https://resource.example.invalid/mcp";
-const issuer = "https://127.0.0.1";
+const portal = production && process.argv[4] === "--portal";
+const resource = portal ? publicResource : isolatedResource;
+const issuer = portal ? publicIssuer : "https://127.0.0.1";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const previousClientId = randomUUID();
 const nextClientId = randomUUID();
@@ -111,6 +112,7 @@ const provider = createMcpIssuer({
   issuer,
   resource,
   identityScopes,
+  publicChatGptClientId: portal ? nextClientId : undefined,
   connectionLifetimeProfile: production ? "production" : "development",
   adapter: store,
   clients: [
@@ -241,14 +243,13 @@ try {
     assert.deepEqual(payload.scopes_supported.sort(), [...identityScopes].sort());
   }
   seenNonSessionCookies.length = 0;
-  const start = (redirect, prompt) => {
+  const start = (redirect, prompt, omitPair = false) => {
     const url = new URL("http://127.0.0.1:" + server.address().port + "/auth");
     url.search = new URLSearchParams({
       response_type: "code",
       client_id: nextClientId,
       redirect_uri: redirect,
-      resource,
-      scope,
+      ...(omitPair ? {} : { resource, scope }),
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
       state,
@@ -271,7 +272,15 @@ try {
   assert.deepEqual(silent.headers.getSetCookie(), []);
   await silent.body?.cancel();
 
-  const accepted = await start(callback);
+  const omitted = await start(callback, portal ? "none" : undefined, true);
+  assert.equal(omitted.status, 303);
+  const rejected = new URL(omitted.headers.get("location"));
+  assert.equal(rejected.origin + rejected.pathname, callback);
+  assert.equal(rejected.searchParams.get("error"), "invalid_target");
+  await omitted.body?.cancel();
+  assert.equal(seenNonSessionCookies.pop(), true);
+
+  const accepted = await start(callback, undefined, portal);
   assert.equal(accepted.status, 303);
   const location = accepted.headers.get("location");
   assert.match(location, /^\/oauth\/interaction\/[A-Za-z0-9_-]+$/);
@@ -282,6 +291,7 @@ try {
   assert.equal(interaction.params.client_id, nextClientId);
   assert.equal(interaction.params.prompt, "consent");
   assert.equal(interaction.params.scope, scope);
+  assert.equal(interaction.params.resource, resource);
   const setCookies = accepted.headers.getSetCookie();
   assert.ok(
     setCookies.some(

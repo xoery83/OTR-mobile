@@ -151,6 +151,13 @@ review, public release or Shared DEV deployment was executed.
 See the [TestFlight packet](ops/testflight-shared-dev/README.md).
 
 
+## Public MCP draft connection
+
+OpenAI draft 0.1.4 omits both resource and scope on Connect. The
+[public ChatGPT request qualification](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#public-chatgpt-authorization-request)
+covers a client-specific login fix. The public edge is closed. Candidate
+deployment, real callback, token exchange and Portal scan remain pending.
+
 ## Production MCP authorization lifetime
 
 The opt-in production candidate uses 15-minute access tokens, 30-day rotating

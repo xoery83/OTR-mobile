@@ -31,6 +31,21 @@ Use `node deploy/mcp-issuer-candidate/render-isolated-managed-authority.mjs` fro
 
 **Simplification.** The two archived reader stages and pinned owning SQL cover ordinary reads, writes and approval with the existing roles. They require no restored historical Source Review or Claim authority. The only direct Core writer grant on the dormant Guest helper schema is execution of its existing mutation fence.
 
+## Public ChatGPT authorization request
+
+The plugin dashboard can send a code request without both resource and scope.
+For the public issuer's registered ChatGPT confidential client only, that
+request shape selects the same single resource and identity scopes as the
+plugin manifest. The exact callback, state and S256 challenge are mandatory.
+Explicit, partial and duplicate inputs never receive these defaults. A fresh
+login and the existing consent decision precede any grant. Client authentication,
+PKCE verification, token audience checks and revocation remain in force.
+
+Run the existing browser qualification with `--production-lifetimes --portal`
+after the bundle path to exercise this request over loopback. Before activation,
+verify the actual saved draft connects, exchanges a code and discovers tools
+in a controlled window. Stop and restore the previous candidate if it fails.
+
 ## Candidate configuration record
 
 Capture the issuer and exact MCP Resource URIs, published discovery and protected-resource-metadata addresses, immutable registration IDs, exact callbacks, client authentication methods and scope sets. Record secret references and key IDs only. Inventory OAuth state DB role, restore generation, redacted log sink and health probe. The issuer uses a separate HTTPS listener. A build or local port cannot provide a public connector address.

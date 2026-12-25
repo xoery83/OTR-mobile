@@ -1,6 +1,7 @@
 import { Provider, errors } from "oidc-provider";
 import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
+import { applyChatGptPortalDefaults, publicMcpIssuer, publicMcpResource } from "./publicBinding.mjs";
 
 const devAccessTokenMaxSeconds = 300;
 const secondsPerDay = 24 * 60 * 60;
@@ -45,6 +46,7 @@ export function createMcpIssuer({
   issuer,
   resource,
   identityScopes,
+  publicChatGptClientId,
   adapter,
   clients,
   jwks,
@@ -270,6 +272,9 @@ export function createMcpIssuer({
 
     const incoming = new URLSearchParams(ctx.querystring);
     const registration = registrations.get(incoming.get("client_id"));
+    if (production && issuer === publicMcpIssuer && resource === publicMcpResource) {
+      applyChatGptPortalDefaults(incoming, registration, publicChatGptClientId, identityScopes);
+    }
     const requested = incoming.get("scope")?.split(" ") ?? [];
     // The provider drops offline_access without a consent prompt. An
     // admitted client that omits prompt still has to obtain formal Consent.
