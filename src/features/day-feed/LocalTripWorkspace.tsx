@@ -43,7 +43,7 @@ import {
 } from "./tripCoverSheet";
 import { captureActiveChildRoutes } from "@/features/sheet-navigation/captureActiveChildRoutes";
 import { useTripPersonalCover } from "./useTripPersonalCover";
-import { isTripCoverAssetId, tripPhotoCoverRef } from "@/domain/trip/tripCoverAssets";
+import { isTripCoverAssetId, parseTripPhotoCoverRef, tripPhotoCoverRef } from "@/domain/trip/tripCoverAssets";
 import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRepository";
 import { useTripPreparationWidget } from "./useTripPreparationWidget";
 import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
@@ -107,6 +107,7 @@ import { visual } from "@/ui/visual";
 import { boundaryZone } from "./presentation";
 import { groupLocalTrips, possibleTodayTrips } from "./tripListPresentation";
 import { warmTripCoverThumbnails } from "./useTripCoverPhoto";
+import { readTripHomeDiscovery } from "./tripHomeDiscoveryRead";
 import { TripInvitationsNotice } from "@/features/people/TripInvitationsNotice";
 import { MyTripsList, type TodayEntry } from "./MyTripsList";
 import { MyTripsListSkeleton } from "./MyTripsListSkeleton";
@@ -636,6 +637,10 @@ function LocalTripContent({
       }
       const repo = await readLocalTripRepository();
       const local = tripId ? await repo.getTrip(tripId) : null;
+      if (local && isGuest && alive.current && ticket === request.current &&
+          captured === getAccountGeneration()) {
+        setSelected(local);
+      }
       const qaAccountId = session?.identity?.userId ?? null;
       const list = tripId
         ? []
@@ -662,15 +667,15 @@ function LocalTripContent({
               .catch(() => null)
           : null;
       // A local Repository result already wins; discovery is only needed for list/remote fallback.
-      const discovery =
-        local || isGuest
-          ? null
-          : await readLocalTripDiscoveryRepository()
-              .then((reader) => reader.readMerged(tripId ?? undefined))
-              .catch(() => {
-                discoveryReadFailed = true;
-                return null;
-              });
+      const discovery = local || isGuest
+        ? null
+        : await (tripId
+            ? readTripHomeDiscovery(tripId, captured)
+            : readLocalTripDiscoveryRepository().then(reader => reader.readMerged(undefined))
+          ).catch(() => {
+            discoveryReadFailed = true;
+            return null;
+          });
       const cached =
         tripId && !local
           ? (discovery?.trips.find(
@@ -2035,7 +2040,7 @@ function LocalTripContent({
             widgetScope={widgetScope}
             tripId={selected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
-            personalCoverLoading={personalCover.loading}
+            personalCoverLoading={personalCover.loading && !!parseTripPhotoCoverRef(displayCover?.selectedCoverAssetIdRaw)}
             personalPhotoUri={personalCover.selection?.photo === undefined
               ? undefined : personalCover.selection.photo?.localUri ?? null}
             title={selected.name}
@@ -2339,7 +2344,7 @@ function LocalTripContent({
             widgetScope={widgetScope}
             tripId={remoteSelected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
-            personalCoverLoading={personalCover.loading}
+            personalCoverLoading={personalCover.loading && !!parseTripPhotoCoverRef(displayCover?.selectedCoverAssetIdRaw)}
             personalPhotoUri={personalCover.selection?.photo === undefined
               ? undefined : personalCover.selection.photo?.localUri ?? null}
             title={remoteSelected.name}

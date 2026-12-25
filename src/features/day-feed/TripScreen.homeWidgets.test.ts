@@ -965,7 +965,10 @@ it("shows the iOS wordmark until the My Trips body heading leaves and restores i
 it("keeps status information readable after the measured Hero scrolls away and on return", async () => {
   state.discovery = [{ id: reference, name: "Actual saved Trip" }];
   const node = await loaded();
+  expect(state.setOptions.mock.lastCall?.[0].statusBarStyle).toBe("dark");
   find(node, LocalTripWorkspace).onHomeHeroHeight(300);
+  state.mount = true;
+  render();
   const scroll = find(node, "ScrollView");
   expect(find(node, "View").style).toContainEqual({ paddingBottom: 90 });
   expect(scroll.scrollIndicatorInsets).toEqual({ bottom: 0 });
