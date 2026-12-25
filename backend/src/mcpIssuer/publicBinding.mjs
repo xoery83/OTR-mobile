@@ -5,17 +5,22 @@ const publicHosts = new Set([new URL(publicMcpIssuer).hostname, new URL(publicMc
 const usesPublicHost = (url) => typeof url === "string" &&
   publicHosts.has(new URL(url).hostname.replace(/\.$/, ""));
 
-// The saved ChatGPT draft can omit both fields when opening the login page.
+export function isPublicChatGptRegistration(registration, chatGptClientId, scopes) {
+  return Boolean(
+    chatGptClientId &&
+    registration?.client_id === chatGptClientId &&
+    registration.token_endpoint_auth_method === "client_secret_basic" &&
+    registration.redirect_uris.length === 1 &&
+    /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(registration.redirect_uris[0]) &&
+    scopes.length === 2 && scopes.includes("openid") && scopes.includes("offline_access")
+  );
+}
+
 // Never repair a supplied target, a partial scope request or a silent request.
 export function applyChatGptPortalDefaults(params, registration, chatGptClientId, scopes) {
   if (
-    !chatGptClientId ||
-    registration?.client_id !== chatGptClientId ||
-    registration.token_endpoint_auth_method !== "client_secret_basic" ||
-    registration.redirect_uris.length !== 1 ||
+    !isPublicChatGptRegistration(registration, chatGptClientId, scopes) ||
     params.get("redirect_uri") !== registration.redirect_uris[0] ||
-    !/^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(registration.redirect_uris[0]) ||
-    scopes.length !== 2 || !scopes.includes("openid") || !scopes.includes("offline_access") ||
     params.get("response_type") !== "code" ||
     params.get("client_id") !== chatGptClientId ||
     !params.get("state")?.trim() ||

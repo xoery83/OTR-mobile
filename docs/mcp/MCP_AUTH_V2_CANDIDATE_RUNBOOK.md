@@ -41,8 +41,20 @@ Explicit, partial and duplicate inputs never receive these defaults. A fresh
 login and the existing consent decision precede any grant. Client authentication,
 PKCE verification, token audience checks and revocation remain in force.
 
+At code exchange the public ChatGPT registration may recover an absent
+form resource only from the exact matching code and single approved Grant.
+This requires authenticated Basic client credentials, verified S256 PKCE
+and the registered callback in both the code and the request. An empty,
+duplicate or different target is never repaired. The existing issuer resource
+policy still requires the canonical URI. Record only the HTTP status, a fixed
+error category and field presence for this client. Never log form values.
+
 Run the existing browser qualification with `--production-lifetimes --portal`
-after the bundle path to exercise this request over loopback. Before activation,
+after the bundle path to exercise this request over loopback. Append one case
+per run. Use `explicit` and `omitted` for successful exchange and `empty`,
+`wrong`, `duplicate`, `other-client` and `no-callback` for rejection.
+Run `--production-lifetimes --regular omitted` for the non-public control.
+Before activation,
 verify the actual saved draft connects, exchanges a code and discovers tools
 in a controlled window. Stop and restore the previous candidate if it fails.
 

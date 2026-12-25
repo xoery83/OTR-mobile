@@ -1,7 +1,7 @@
 import { Provider, errors } from "oidc-provider";
 import { isMcpOidcScopeSet } from "../../../src/data/auth/mcpOAuthConsentContract.ts";
 import { isExactMcpResource, permitsMcpTokenResource } from "./resourcePolicy.ts";
-import { applyChatGptPortalDefaults, publicMcpIssuer, publicMcpResource } from "./publicBinding.mjs";
+import { applyChatGptPortalDefaults, isPublicChatGptRegistration, publicMcpIssuer, publicMcpResource } from "./publicBinding.mjs";
 
 const devAccessTokenMaxSeconds = 300;
 const secondsPerDay = 24 * 60 * 60;
@@ -106,6 +106,9 @@ export function createMcpIssuer({
   ) {
     throw new TypeError("OAuth registrations, signing and cookie keys required");
   }
+
+  const publicPortal = production && issuer === publicMcpIssuer && resource === publicMcpResource &&
+    isPublicChatGptRegistration(registrations.get(publicChatGptClientId), publicChatGptClientId, identityScopes);
 
   const provider = new Provider(issuer, {
     adapter: adapter.Adapter,
@@ -215,6 +218,20 @@ export function createMcpIssuer({
         return undefined;
 
       const params = ctx.oidc.params;
+      // oidc-provider has authenticated the client and verified the code and PKCE.
+      // Its Params collapses an empty value to undefined, so check the parsed form too.
+      if (
+        publicPortal && clientId === publicChatGptClientId &&
+        params.grant_type === "authorization_code" && params.resource === undefined &&
+        ctx.oidc.body && !Object.hasOwn(ctx.oidc.body, "resource") &&
+        source.codeChallengeMethod === "S256" && source.clientId === clientId &&
+        params.redirect_uri === registration.redirect_uris[0] &&
+        source.redirectUri === params.redirect_uri &&
+        isExactMcpResource(source.resource, resource) &&
+        grant.getResourceScope(resource) === "openid" && Object.keys(grant.resources ?? {}).length === 1
+      ) {
+        params.resource = resource;
+      }
       if (
         !permitsMcpTokenResource(
           params,
@@ -272,7 +289,7 @@ export function createMcpIssuer({
 
     const incoming = new URLSearchParams(ctx.querystring);
     const registration = registrations.get(incoming.get("client_id"));
-    if (production && issuer === publicMcpIssuer && resource === publicMcpResource) {
+    if (publicPortal) {
       applyChatGptPortalDefaults(incoming, registration, publicChatGptClientId, identityScopes);
     }
     const requested = incoming.get("scope")?.split(" ") ?? [];
@@ -342,6 +359,20 @@ export function createMcpIssuer({
       ctx.body = { error: "temporarily_unavailable" };
     } finally {
       ctx.res.off("close", disconnected);
+      if (
+        publicPortal && ctx.path === "/token" && ctx.oidc?.client?.clientId === publicChatGptClientId &&
+        ctx.oidc.params?.grant_type === "authorization_code"
+      ) {
+        const error = ctx.body?.error;
+        console.info(JSON.stringify({
+          event: "mcp_portal_code_exchange",
+          status: ctx.status,
+          error: ["invalid_target", "invalid_grant", "invalid_request", "temporarily_unavailable"].includes(error)
+            ? error : undefined,
+          resourceProvided: Object.hasOwn(ctx.oidc.body ?? {}, "resource"),
+          callbackProvided: Object.hasOwn(ctx.oidc.body ?? {}, "redirect_uri"),
+        }));
+      }
     }
   });
   return provider;
