@@ -4,6 +4,9 @@ Trip Home reserves the cover, tabs and main-card positions while local
 readers prepare a coherent widget batch. A confirmed Trip's identity can
 appear in the reserved hero before the batch. A missing or still-loading cover
 does not block the workspace. Returning from a child route preserves selection.
+The initial Home shell uses a quiet placeholder in the same positions, with
+status bar contrast appropriate to the base theme until the real hero mounts.
+Day and Home share an in-flight read for the current account and Trip metadata.
 
 Trip Home derives Past navigation candidates and Today from the existing
 authorized Day projection. Past Journey Recap opens without sorting or sampling

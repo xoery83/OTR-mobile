@@ -265,7 +265,8 @@ vi.mock("react-native", () => ({
     return p.visible ? createElement("div", null, p.children) : null;
   },
   ScrollView: (p: any) => createElement("div", null, p.children),
-  View: (p: any) => createElement("div", null, p.children),
+  View: (p: any) => createElement("div", p.accessibilityRole === "progressbar"
+    ? { role: p.accessibilityRole, "aria-label": p.accessibilityLabel } : null, p.children),
   Text: (p: any) => createElement("span", null, p.children),
   StyleSheet: { create: (styles: unknown) => styles },
   AppState: {
@@ -3666,9 +3667,9 @@ it("keeps the Trip Home skeleton until its own workspace metadata resolves", asy
   props.tripId = "waiting-trip";
   const request = deferred<ReturnType<typeof repository>>();
   state.repo.mockReturnValue(request.promise);
-  expect(render()).toContain("dayFeed.loading");
+  expect(render()).toContain('aria-label="dayFeed.loading"');
   await flush();
-  expect(render()).toContain("dayFeed.loading");
+  expect(render()).toContain('aria-label="dayFeed.loading"');
   request.resolve(repository([trip("waiting-trip", "Verified waiting Trip")]));
   await flush();
   expect(render()).toContain("Verified waiting Trip");

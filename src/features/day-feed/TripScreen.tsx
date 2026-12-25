@@ -113,6 +113,7 @@ import { visual } from "@/ui/visual";
 import { boundaryZone, viewContext } from "./presentation";
 import { DayFeed } from "./DayFeed";
 import { groupLocalTrips, wholeTripCalendarDates } from "./tripListPresentation";
+import { readTripHomeDiscovery } from "./tripHomeDiscoveryRead";
 import { tripCoreDayNumber } from "./tripCoreDayNumber";
 import { createCoreExperienceRenderer } from "./coreExperienceRenderer";
 import { acceptedHomeHeader, useTripView } from "./TripViewContext";
@@ -271,13 +272,7 @@ function TripContent({
   const heroHeight = useRef(0);
   const homeScrollOffset = useRef(0);
   const [heroBehindStatus, setHeroBehindStatus] = useState(true);
-  const onHomeHeroHeight = useCallback(
-    (height: number) => {
-      heroHeight.current = height;
-      setHeroBehindStatus(homeScrollOffset.current < height - headerBottom);
-    },
-    [headerBottom],
-  );
+  const [measuredHomeHeroScope, setMeasuredHomeHeroScope] = useState<string>();
   const navigation = useNavigation();
   const { key: workspaceRouteKey } = useRoute();
   const bottomBarHeight = useBottomShellHeight(hasBottomShell);
@@ -409,6 +404,16 @@ function TripContent({
   const isMyTrips = !today && !requested && params.view !== "create";
   const showTripXoWordmark = Platform.OS === "ios" && isMyTrips && !headingHidden;
   const immersiveHome = !today && home && !!requested;
+  const homeHeroScope = JSON.stringify([generation, requested]);
+  const onHomeHeroHeight = useCallback(
+    (height: number) => {
+      heroHeight.current = height;
+      setMeasuredHomeHeroScope(homeHeroScope);
+      setHeroBehindStatus(homeScrollOffset.current < height - headerBottom);
+    },
+    [headerBottom, homeHeroScope],
+  );
+  const homeHeroVisible = heroBehindStatus && measuredHomeHeroScope === homeHeroScope;
   const headerTitle = isMyTrips
     ? t(headingHidden ? "dayFeed.myTrips" : showTripXoWordmark ? "myTrips.iosAppTitle" : "myTrips.appTitle")
     : requested && home
@@ -486,8 +491,9 @@ function TripContent({
           ? retainedHomeSnapshots.get(presentationScope) : null;
         const readRoot = isGuest
           ? Promise.resolve(undefined)
-          : readLocalTripDiscoveryRepository()
-              .then((reader) => reader.readMerged(requested))
+          : (home && !today
+              ? readTripHomeDiscovery(requested, captured)
+              : readLocalTripDiscoveryRepository().then(reader => reader.readMerged(requested)))
               .then((read) => read.trips.find((row) => row.id === requested))
               .catch(() => undefined);
         const readSnapshot = home && !today && !isGuest && presentationScope
@@ -1808,7 +1814,7 @@ function TripContent({
               }
             : undefined,
       statusBarStyle:
-        (immersiveHome && heroBehindStatus) || appearance === "dark" ? "light" : "dark",
+        (immersiveHome && homeHeroVisible) || appearance === "dark" ? "light" : "dark",
       headerTitle: immersiveHome
           ? undefined
           : ({ onLayout }: { onLayout?: import("react-native").TextProps["onLayout"] }) =>
@@ -1871,6 +1877,7 @@ function TripContent({
     pathname,
     colors,
     heroBehindStatus,
+    homeHeroVisible,
     dayActive,
     dayTitle,
     dayShell.navigationVisible,
