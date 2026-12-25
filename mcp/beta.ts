@@ -70,6 +70,79 @@ export type BetaBackend = (
   signal: AbortSignal,
 ) => Promise<Response>;
 export const betaCapabilities = registryArtifact.capabilities;
+
+// Public discovery describes the most consequential supported APPLY. These
+// hints do not determine write admission, risk level or approval requirements.
+const publicWriteEffects = new Map<string, { destructive: boolean; description: string }>([
+  ["create_trip", {
+    destructive: false,
+    description: "Create one Trip.XO trip and its owner membership with a new trip ID. Supply the trip name, dates and ordered destinations.",
+  }],
+  ["update_trip", {
+    destructive: true,
+    description: "Replace the trip name, dates or ordered destinations. Supply the current metadata revision and complete before and after values. Preserve unchanged destinations.",
+  }],
+  ["archive_trip", {
+    destructive: true,
+    description: "Archive a trip, removing it from active views and suspending ordinary edits. Check the current lifecycle impact, revision and graph hash first.",
+  }],
+  ["unarchive_trip", {
+    destructive: false,
+    description: "Return an archived trip to active views and allow ordinary edits under existing permissions. This cannot recover a deleted trip.",
+  }],
+  ["delete_trip", {
+    destructive: true,
+    description: "Mark a trip deleted, removing it from normal use. Review the affected records and financial references first. APPLY requires separate Trip.XO approval for this exact operation.",
+  }],
+  ["update_trip_currency", {
+    destructive: true,
+    description: "Replace the ledger settlement currency and recalculate dependent values. Original expense amounts retain their currencies. Use the current settings revision and currency preview digest. Finalized settlements block the change. APPLY requires Trip.XO approval.",
+  }],
+  ["create_trip_item", {
+    destructive: false,
+    description: "Add one itinerary item to an existing trip. Choose the matching P1–P6 family. A flight record does not book a flight.",
+  }],
+  ["update_trip_item", {
+    destructive: true,
+    description: "Edit one existing P1–P6 itinerary item against its current revision. Supplied fields can overwrite text, times or other family-specific details. Read and preserve existing text when appending.",
+  }],
+  ["hide_trip_item", {
+    destructive: true,
+    description: "Hide a P1–P6 item from ordinary views. Check all affected IDs and revisions. An exclusive arrangement may also hide its linked booking. Eligible records can be restored separately.",
+  }],
+  ["restore_trip_item", {
+    destructive: false,
+    description: "Return eligible hidden P1–P6 itinerary records to their applicable views. Check the affected IDs and revisions first.",
+  }],
+  ["delete_trip_item", {
+    destructive: true,
+    description: "Delete an eligible P1–P6 itinerary item after checking the current revision and dependency fingerprint. Review affected records before applying.",
+  }],
+  ["set_trip_item_visibility", {
+    destructive: true,
+    description: "Replace the audience of a P1–P6 itinerary item with private, group or selected travellers. This can revoke existing access or reveal details to additional travellers. Check the full intended audience before applying.",
+  }],
+  ["set_trip_item_participation", {
+    destructive: true,
+    description: "Replace participation for a P1–P6 itinerary item. Travellers left out of a replacement list can lose their assignment. Trip membership stays unchanged.",
+  }],
+  ["expense_update", {
+    destructive: true,
+    description: "Correct an existing expense. Supplied fields can replace the amount, payer or participant split and change balances. Check the current revision and the proposed allocation.",
+  }],
+  ["expense_valuation", {
+    destructive: true,
+    description: "Apply an expense valuation that can replace its settlement amount and change the split values. Check the currency, rate and current revision.",
+  }],
+  ["expense_resolve", {
+    destructive: true,
+    description: "Resolve a specific expense conflict chain. KEEP_SERVER retains the server version. Other choices can overwrite fields or valuation, confirm deletion or restore the expense. Check the current revision, covered conflicts, chain digest and chosen outcome.",
+  }],
+  ["expense_unlink", {
+    destructive: true,
+    description: "Remove an existing expense-to-item link after checking both revisions. The expense and itinerary item remain separate records.",
+  }],
+]);
 function projectPublicRoster(raw: unknown) {
   const { actorAccountId: _actor, ...roster } = rosterSnapshotSchema.parse(raw);
   return publicRosterSchema.parse(roster);
@@ -858,6 +931,7 @@ export function createBetaMcpHandler(
           ? options.oauth?.authorizationScopes?.write
           : options.oauth?.authorizationScopes?.read) ?? scopes;
       const publicRateLookup = isPublicResource && name === "fx_lookup";
+      const publicEffect = isPublicResource && write ? publicWriteEffects.get(name) : undefined;
       const frozenDescription = descriptions.find((d) => d.toolName === name)!.description;
       const executionDescription = write
         ? frozenDescription.replace(
@@ -873,7 +947,7 @@ export function createBetaMcpHandler(
         {
           inputSchema,
           description:
-            (options.riskBasedWrites ? executionDescription : frozenDescription) +
+            (options.riskBasedWrites ? (publicEffect?.description ?? executionDescription) : frozenDescription) +
             (isPublicResource && name === "expense_payment_record" ? " " + paymentInputGuide : "") +
             (publicRateLookup
               ? " A cache miss may fetch public reference rates for the requested currencies and date and record the quote or retry status in the Trip.XO rate cache."
@@ -930,7 +1004,7 @@ export function createBetaMcpHandler(
           },
           annotations: {
             readOnlyHint: !write && !publicRateLookup,
-            destructiveHint: entries.some((c) =>
+            destructiveHint: publicEffect?.destructive ?? entries.some((c) =>
               /\.(delete|hide|archive)$/.test(c.capabilityId),
             ),
             idempotentHint: !publicRateLookup,
