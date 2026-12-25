@@ -171,6 +171,7 @@ export function MyTripsList({
         rawSelection={trip.selectedCoverAssetIdRaw}
         source={tripCoverSource(trip)}
         assetId={tripCoverId(trip)}
+        compact
         style={styles.thumbnail}
       />
       <View style={styles.compactBody}>

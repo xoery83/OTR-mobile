@@ -700,3 +700,37 @@ it("accepts only a location-validated relocation and reuses the verified warm id
     f.close();
   }
 });
+
+it("uses an authorized disk thumbnail after repository reopen without hashing the original again", async () => {
+  const f = setup();
+  try {
+    await f.repo().addTripPhoto(tripId, "file:///picker/selected.jpg");
+    const raw = tripPhotoCoverRef(photoId);
+    f.sql.prepare("UPDATE local_trip_containers SET selected_cover_asset_id=? WHERE account_id=? AND id=?")
+      .run(raw, accountA, tripId);
+    const identity = { uri: f.retained.photo.localUri, sizeBytes: 12, modificationTime: 100, creationTime: 50 };
+    const preview = "file:///cache/trip-cover-v1/thumbnail.jpg";
+    let saved = false;
+    const thumbnails = {
+      read: vi.fn(() => saved ? preview : null),
+      prepare: vi.fn(async () => { saved = true; return preview; }),
+    };
+    const files = {
+      ...f.files,
+      probeRetainedTripPhotoIdentity: vi.fn(() => identity),
+    };
+    const open = () => createTripPhotoRepository(f.database(), f.getAccount, files, undefined, undefined, thumbnails);
+    f.files.resolveRetainedTripPhoto.mockClear();
+    expect(await open().readSelectedTripCoverThumbnail(tripId, raw)).toMatchObject({ localUri: identity.uri });
+    expect(await open().readSelectedTripCoverThumbnail(tripId, raw)).toMatchObject({ localUri: preview, thumbnail: true });
+    expect(f.files.resolveRetainedTripPhoto).toHaveBeenCalledTimes(1);
+    expect(thumbnails.prepare).toHaveBeenCalledTimes(1);
+    f.sql.prepare(
+      "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,1,1)",
+    ).run(accountA, tripId);
+    expect(await open().readSelectedTripCoverThumbnail(tripId, raw)).toBeNull();
+    expect(thumbnails.read).toHaveBeenCalledTimes(2);
+  } finally {
+    f.close();
+  }
+});

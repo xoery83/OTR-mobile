@@ -48,7 +48,7 @@ function extension(mimeType: RetainedTripPhoto["mimeType"]) {
   throw new Error("Trip photo type is invalid.");
 }
 
-function readEvidence(file: File) {
+function* readEvidenceChunks(file: File) {
   if (
     !file.exists ||
     !Number.isSafeInteger(file.size) ||
@@ -70,9 +70,10 @@ function readEvidence(file: File) {
       if (sizeBytes > MAX_PHOTO_BYTES)
         throw new Error("Trip photo exceeds the local size limit.");
       hash.update(chunk);
+      yield;
     }
     if (sizeBytes !== file.size) throw new Error("Trip photo changed while reading.");
-    return {
+    yield {
       mimeType,
       sizeBytes,
       sha256: Array.from(hash.digest(), (byte) =>
@@ -82,6 +83,25 @@ function readEvidence(file: File) {
   } finally {
     handle.close();
   }
+}
+
+function readEvidence(file: File) {
+  for (const evidence of readEvidenceChunks(file)) {
+    if (evidence) return evidence;
+  }
+  throw new Error("Trip photo evidence is unavailable.");
+}
+
+async function readEvidenceInSlices(file: File, isCurrent: () => boolean) {
+  let sliceStart = performance.now();
+  for (const evidence of readEvidenceChunks(file)) {
+    if (evidence) return evidence;
+    if (performance.now() - sliceStart < 6) continue;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (!isCurrent()) throw new Error("Trip thumbnail source changed.");
+    sliceStart = performance.now();
+  }
+  throw new Error("Trip photo evidence is unavailable.");
 }
 
 function photoFile(
@@ -233,6 +253,23 @@ export function resolveRetainedTripPhoto(photo: RetainedTripPhoto): string | nul
       evidence.sha256 === photo.sha256
       ? file.uri
       : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Legacy photos may need a one-time preview verification while the list is interactive. */
+export async function resolveRetainedTripPhotoForThumbnail(
+  photo: RetainedTripPhoto,
+  isCurrent: () => boolean,
+): Promise<string | null> {
+  try {
+    const { file } = photoFile(photo);
+    if (!sameRetainedPhotoLocation(photo.localUri, file.uri) || !file.exists) return null;
+    const evidence = await readEvidenceInSlices(file, isCurrent);
+    return evidence.mimeType === photo.mimeType &&
+      evidence.sizeBytes === photo.sizeBytes &&
+      evidence.sha256 === photo.sha256 ? file.uri : null;
   } catch {
     return null;
   }

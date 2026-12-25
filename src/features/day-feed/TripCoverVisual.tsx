@@ -25,6 +25,7 @@ export function TripCoverVisual({
   hidden = false,
   onReady,
   personalPhotoUri,
+  compact = false,
 }: {
   source: ImageSourcePropType;
   tripId?: string;
@@ -36,10 +37,16 @@ export function TripCoverVisual({
   hidden?: boolean;
   onReady?: () => void;
   personalPhotoUri?: string | null;
+  compact?: boolean;
 }) {
   const [failedSource, setFailedSource] = useState<ImageSourcePropType | null>(null);
   const [loadedSource, setLoadedSource] = useState<ImageSourcePropType | null>(null);
-  const personal = useTripCoverPhoto(tripId, rawSelection, personalPhotoUri === undefined);
+  const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
+  const thumbnailKey = JSON.stringify([tripId, rawSelection]);
+  const personal = useTripCoverPhoto(
+    tripId, rawSelection, personalPhotoUri === undefined,
+    compact && failedThumbnail !== thumbnailKey,
+  );
   const requested = personalPhotoUri === undefined
     ? personal.requested
     : parseTripPhotoCoverRef(rawSelection) !== null;
@@ -74,7 +81,10 @@ export function TripCoverVisual({
             setLoadedSource(effectiveSource);
             onReady?.();
           }}
-          onError={() => setFailedSource(effectiveSource)}
+          onError={() => {
+            if (personal.photo?.thumbnail) setFailedThumbnail(thumbnailKey);
+            else setFailedSource(effectiveSource);
+          }}
         />
       ) : null}
       {children ? <View style={styles.overlay}>{children}</View> : null}

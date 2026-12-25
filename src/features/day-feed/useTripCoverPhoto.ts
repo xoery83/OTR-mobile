@@ -9,22 +9,57 @@ import {
   type TripPhoto,
 } from "@/data/repositories/tripPhotoRepository";
 
-export function useTripCoverPhoto(tripId?: string, raw?: string | null, enabled = true) {
+const pendingThumbnails = new Map<string, Promise<TripPhoto | null>>();
+function readThumbnail(tripId: string, raw: string, generation: number) {
+  const key = JSON.stringify([generation, tripId, raw]);
+  const pending = pendingThumbnails.get(key);
+  if (pending) return pending;
+  const request = readLocalTripPhotoRepository().then((repository) =>
+    generation === getAccountGeneration() ? repository.readSelectedTripCoverThumbnail(tripId, raw) : null,
+  ).finally(() => pendingThumbnails.delete(key));
+  pendingThumbnails.set(key, request);
+  return request;
+}
+
+export function warmTripCoverThumbnails(
+  trips: readonly { id: string; selectedCoverAssetIdRaw?: string | null }[],
+  generation: number,
+) {
+  if (generation !== getAccountGeneration()) return;
+  const covers = trips.flatMap(({ id, selectedCoverAssetIdRaw }) =>
+    selectedCoverAssetIdRaw && parseTripPhotoCoverRef(selectedCoverAssetIdRaw)
+      ? [{ id, raw: selectedCoverAssetIdRaw }] : [],
+  );
+  for (const { id, raw } of covers.slice(0, 3))
+    void readThumbnail(id, raw, generation).catch(() => undefined);
+}
+
+export function useTripCoverPhoto(
+  tripId?: string,
+  raw?: string | null,
+  enabled = true,
+  compact = false,
+) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
   );
   const requested = enabled && parseTripPhotoCoverRef(raw) !== null;
-  const key = JSON.stringify([generation, tripId, raw]);
+  const key = JSON.stringify([generation, tripId, raw, compact]);
   const [read, setRead] = useState<{ key: string; photo: TripPhoto | null } | null>(null);
   useEffect(() => {
     let alive = true;
     if (requested && tripId) {
       void (async () => {
         try {
-          const repo = await readLocalTripPhotoRepository();
-          if (!alive || generation !== getAccountGeneration()) return;
-          const photo = await repo.readSelectedTripCoverPhoto(tripId, raw);
+          const photo = compact && raw
+            ? await readThumbnail(tripId, raw, generation)
+            : await (async () => {
+              const repository = await readLocalTripPhotoRepository();
+              return alive && generation === getAccountGeneration()
+                ? repository.readSelectedTripCoverPhoto(tripId, raw)
+                : null;
+            })();
           if (alive && generation === getAccountGeneration()) setRead({ key, photo });
         } catch {
           if (alive && generation === getAccountGeneration())
@@ -35,7 +70,7 @@ export function useTripCoverPhoto(tripId?: string, raw?: string | null, enabled 
     return () => {
       alive = false;
     };
-  }, [key, generation, requested, tripId, raw]);
+  }, [key, generation, requested, tripId, raw, compact]);
   const current = read?.key === key && generation === getAccountGeneration() ? read : null;
   return {
     requested,

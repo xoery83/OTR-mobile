@@ -5,6 +5,7 @@ import { createUuid } from "@/domain/localId";
 import {
   retainTripPhoto,
   resolveRetainedTripPhoto,
+  resolveRetainedTripPhotoForThumbnail,
   probeRetainedTripPhotoIdentity,
   isRetainedTripPhotoLocation,
   discardRetainedTripPhoto,
@@ -29,6 +30,7 @@ type Database = Pick<
 type PhotoFiles = {
   retainTripPhoto: typeof retainTripPhoto;
   resolveRetainedTripPhoto: typeof resolveRetainedTripPhoto;
+  resolveRetainedTripPhotoForThumbnail?: typeof resolveRetainedTripPhotoForThumbnail;
   discardRetainedTripPhoto: typeof discardRetainedTripPhoto;
   probeRetainedTripPhotoIdentity?: typeof probeRetainedTripPhotoIdentity;
 };
@@ -50,10 +52,12 @@ export type TripPhoto = {
   sha256: string;
   createdAt: string;
   localUri: string | null;
+  thumbnail?: true;
 };
 const files: PhotoFiles = {
   retainTripPhoto,
   resolveRetainedTripPhoto,
+  resolveRetainedTripPhotoForThumbnail: (...args) => resolveRetainedTripPhotoForThumbnail(...args),
   probeRetainedTripPhotoIdentity: (photo) => probeRetainedTripPhotoIdentity(photo),
   discardRetainedTripPhoto,
 };
@@ -69,7 +73,12 @@ function retainedPhoto(row: Row): RetainedTripPhoto {
   };
 }
 
-type CoverState = { row: Row; access: unknown };
+type CoverPreference = { selected_cover_asset_id: string | null; selection_revision: number };
+type CoverState = {
+  row: Row;
+  access: Awaited<ReturnType<ReturnType<typeof createPersonalTripCoverAccess>>>;
+  preference: CoverPreference | null;
+};
 type CoverCacheLease = {
   entry?: { signature: string; identity: string; photo: TripPhoto };
 };
@@ -114,15 +123,12 @@ async function readCoverState(
     scope.tripId,
     assetId,
   );
-  const preference = await database.getFirstAsync<{
-    selected_cover_asset_id: string | null;
-    selection_revision: number;
-  }>(
+  const preference = await database.getFirstAsync<CoverPreference>(
     "SELECT selected_cover_asset_id,selection_revision FROM account_trip_cover_preferences WHERE account_id=? AND trip_id=?",
     scope.accountId,
     scope.tripId,
   );
-  return row ? { row, access: [access, preference] } : null;
+  return row ? { row, access, preference } : null;
 }
 function probe(row: Row, fileStore: PhotoFiles) {
   try {
@@ -280,6 +286,10 @@ export function createTripPhotoRepository(
   fileStore: PhotoFiles = files,
   uuid: () => string = createUuid,
   clock = () => new Date().toISOString(),
+  thumbnails?: {
+    read: typeof import("../files/tripPhotoThumbnailCache").readTripPhotoThumbnail;
+    prepare: typeof import("../files/tripPhotoThumbnailCache").prepareTripPhotoThumbnail;
+  },
 ) {
   return {
     async readSelectedTripCoverPhoto(
@@ -296,6 +306,55 @@ export function createTripPhotoRepository(
         await assertAccountRequestContext(scope, account);
         return result;
       });
+    },
+
+    async readSelectedTripCoverThumbnail(tripId: string, raw: unknown): Promise<TripPhoto | null> {
+      coreUuid.parse(tripId);
+      const assetId = parseTripPhotoCoverRef(raw);
+      if (!assetId) return null;
+      const scope = { ...(await captureAccountScope(account)), tripId };
+      const cache = thumbnails ?? await import("../files/tripPhotoThumbnailCache").then((module) => ({
+        read: module.readTripPhotoThumbnail, prepare: module.prepareTripPhotoThumbnail,
+      }));
+      const scopedAccount = async () => scope.accountId;
+      const readState = () => withAccountApplyGate(async () => {
+        await assertAccountRequestContext(scope, account);
+        let state: CoverState | null = null;
+        await database.withTransactionAsync(async () => {
+          state = await readCoverState(database, scope, assetId, scopedAccount);
+        });
+        await assertAccountRequestContext(scope, account);
+        return state as CoverState | null;
+      });
+      const state = await readState();
+      if (!state || (state.preference && state.preference.selected_cover_asset_id !== raw)) return null;
+      assertAccountRequestGeneration(scope);
+      const photo = retainedPhoto(state.row);
+      const identity = fileStore.probeRetainedTripPhotoIdentity?.(photo) ?? null;
+      const cachedUri = identity && cache.read(photo, identity);
+      const originalIsCurrent = () => {
+        assertAccountRequestGeneration(scope);
+        return JSON.stringify(fileStore.probeRetainedTripPhotoIdentity?.(photo) ?? null) ===
+          JSON.stringify(identity);
+      };
+      const preview = (uri: string): TripPhoto => ({
+        tripId, assetId, mimeType: photo.mimeType, sizeBytes: photo.sizeBytes,
+        sha256: photo.sha256, createdAt: state.row.created_at, localUri: uri, thumbnail: true,
+      });
+      if (cachedUri && originalIsCurrent()) return preview(cachedUri);
+
+      // Do the potentially expensive file work outside the account transaction.
+      const originalUri = fileStore.resolveRetainedTripPhotoForThumbnail
+        ? await fileStore.resolveRetainedTripPhotoForThumbnail(photo, originalIsCurrent)
+        : decode(state.row, fileStore).localUri;
+      if (!originalUri || !originalIsCurrent()) return null;
+      const latest = await readState();
+      if (JSON.stringify(latest) !== JSON.stringify(state) || !originalIsCurrent()) return null;
+      if (identity) void cache.prepare(photo, identity, originalUri, originalIsCurrent).catch(() => undefined);
+      return {
+        tripId, assetId, mimeType: photo.mimeType, sizeBytes: photo.sizeBytes,
+        sha256: photo.sha256, createdAt: state.row.created_at, localUri: originalUri,
+      };
     },
     /** Call only after the owning selection save committed, never on picker open/cancel. */
     async invalidateSelectedTripCoverPhotoAfterCommit(context: AccountRequestContext) {
