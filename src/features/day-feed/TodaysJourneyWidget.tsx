@@ -265,7 +265,11 @@ export function TodaysJourneyWidget({
       return null;
     }
   }, [sourceDayRead, tripId, clock]);
-  const [actionRead, setActionRead] = useState<{ basis: AnyTodayRead; read: AnyTodayRead | null }>();
+  const [actionRead, setActionRead] = useState<{
+    source: NonNullable<TodaysJourneyWidgetProps["sourceDayRead"]>;
+    key: string;
+    read: AnyTodayRead | null;
+  }>();
   const load = useCallback(async () => {
     const ticket = ++request.current;
     try {
@@ -317,7 +321,9 @@ export function TodaysJourneyWidget({
   }, [focused, load, cancelPending, refreshKey, ownsRead, generation, readKey]);
   const selectedRead = ownsRead
     ? (loadedKey === readKey ? read : null)
-    : actionRead?.basis === resolvedRead && actionRead ? actionRead.read : resolvedRead;
+    : actionRead && actionRead.source === sourceDayRead &&
+        (actionRead.read === null || actionRead.key === readKey)
+      ? actionRead.read : resolvedRead;
   const visible =
     selectedRead?.scope.tripId === tripId &&
     selectedRead.scope.generation === generation &&
@@ -364,7 +370,7 @@ export function TodaysJourneyWidget({
             )
               throw new Error("TODAY_ITEM_UNAVAILABLE");
             if (ownsRead) setRead(current);
-            else if (resolvedRead) setActionRead({ basis: resolvedRead, read: current });
+            else if (sourceDayRead) setActionRead({ source: sourceDayRead, key: readKey, read: current });
             if (current.today.date !== visible.today.date) return;
             const { primary, later, tonight } = current.today;
             if ([primary, ...later, tonight].some((next) =>
@@ -399,13 +405,14 @@ export function TodaysJourneyWidget({
           if (ownsRead) {
             setRead(null);
             setStatus("UNAVAILABLE");
-          } else if (resolvedRead) setActionRead({ basis: resolvedRead, read: null });
+          } else if (sourceDayRead) setActionRead({ source: sourceDayRead, key: readKey, read: null });
         }
       }
     },
     [
       visible,
-      resolvedRead,
+      sourceDayRead,
+      readKey,
       ownsRead,
       generation,
       loadReader,

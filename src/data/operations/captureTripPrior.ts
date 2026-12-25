@@ -17,7 +17,7 @@ export async function readCaptureTripPrior(tripId: string, scope: AccountScope) 
   const trip = await (await readLocalTripRepository()).getTrip(tripId);
   await assertAccountRequestContext(scope, requireActiveUserId);
   if (trip?.id === tripId) return { id: trip.id, name: trip.name };
-  const cached = await (await readLocalTripDiscoveryRepository()).readMerged();
+  const cached = await (await readLocalTripDiscoveryRepository()).readMerged(tripId);
   await assertAccountRequestContext(scope, requireActiveUserId);
   const remote = cached.trips.find((item) => item.id === tripId);
   return remote ? { id: remote.id, name: remote.name } : null;

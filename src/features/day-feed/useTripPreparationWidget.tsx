@@ -31,6 +31,7 @@ export function useTripPreparationWidget({
   refreshKey = 0,
   tripId,
   undated,
+  showPreparation = true,
   onImport,
   onBuild,
   onOpenDay,
@@ -44,6 +45,7 @@ export function useTripPreparationWidget({
   refreshKey?: number;
   tripId: string | null;
   undated: boolean;
+  showPreparation?: boolean;
   onImport?: () => void;
   onBuild?: () => void;
   onOpenDay?: () => void;
@@ -89,9 +91,9 @@ export function useTripPreparationWidget({
     setState((previous) => (previous === "READY" ? previous : "LOADING"));
     try {
       const [value, facts] = await Promise.all([
-        readTripPreparation()
-          .then((reader) => reader.read(tripId))
-          .catch(() => null),
+        showPreparation
+          ? readTripPreparation().then((reader) => reader.read(tripId)).catch(() => null)
+          : Promise.resolve(null),
         readTripPreparationSetupRepository()
           .then((reader) => reader.read(tripId))
           .catch(() => null),
@@ -121,7 +123,7 @@ export function useTripPreparationWidget({
     }
     // A committed manual mutation invalidates this retained projection even while Home stays mounted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, generation, onSetup, refreshKey]);
+  }, [tripId, generation, onSetup, refreshKey, showPreparation]);
   const cancelPending = useCallback(() => {
     request.current++;
   }, []);
@@ -238,7 +240,7 @@ export function useTripPreparationWidget({
         setState("UNAVAILABLE");
     }
   };
-  if (!tripId) return null;
+  if (!tripId || !showPreparation) return null;
   const title = t(
     visible?.preparation.itemCount === 0
       ? "tripForm.prepare"

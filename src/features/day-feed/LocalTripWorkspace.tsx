@@ -1580,6 +1580,7 @@ function LocalTripContent({
   const preparation = useTripPreparationWidget({
     refreshKey,
     tripId: guest !== null ? tripId : null,
+    showPreparation: lifecycle === "Upcoming" || lifecycle === "Undated",
     metadata: metadata
       ? {
           startDate: metadata.startDate,
