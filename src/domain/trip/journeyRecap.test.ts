@@ -77,6 +77,7 @@ it("keeps both legs of a genuine return itinerary and starts the stage on check-
   expect(facts.footprint).toEqual({
     mode: "stages",
     partial: false,
+    destinationCount: 2,
     total: 3,
     stages: [
       { start: "2026-12-01", end: "2026-12-02", name: "A" },

@@ -24,7 +24,10 @@ workspace. Regeneration replaces it atomically. Exact date, access, roster,
 Core and local manual source validation gates readback. Inconclusive changes
 invalidate the old snapshot without recalculation. Guest adoption inventories
 exclude this derived cache. No network, AI, maps or cloud business fields are
-involved. Device visual and cold/warm timing qualification remain pending.
+involved. The Past card now shows every nonzero family separately when there
+are multiple families, plus distinct resolved areas when known. Stage snapshots
+can store a distinct destination count. Older snapshots remain readable without
+guessing this count from compressed stages. Dates stay in the shared Home hero.
 
 ## My Trips and Trip Home cover presentation
 

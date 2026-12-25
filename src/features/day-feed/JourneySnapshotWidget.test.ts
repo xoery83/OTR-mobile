@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   generate: vi.fn(),
   generation: 1,
+  fontScale: 1,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -45,18 +46,28 @@ vi.mock("react-native", async () => {
     View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
     StyleSheet: { create: (value: unknown) => value },
     useColorScheme: () => "light",
-    useWindowDimensions: () => ({ fontScale: 1, width: 402, height: 874 }),
+    useWindowDimensions: () => ({ fontScale: state.fontScale, width: 402, height: 874 }),
   };
 });
-vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
+vi.mock("@/components/AppIcon", () => ({
+  AppIcon: ({ name }: { name: string }) => createElement("i", null, name),
+}));
 vi.mock("@/ui/controls", async () => {
   const { createElement } = await import("react");
   return {
     UiText: ({ children }: { children: ReactNode }) =>
       createElement("span", null, children),
-    UiButton: ({ label, onPress }: { label: string; onPress: () => void }) => {
+    UiButton: ({
+      label,
+      onPress,
+      icon,
+    }: {
+      label: string;
+      onPress: () => void;
+      icon?: ReactNode;
+    }) => {
       state.buttons.set(label, onPress);
-      return createElement("button", null, label);
+      return createElement("button", null, icon, label);
     },
   };
 });
@@ -93,7 +104,10 @@ const saved = {
 };
 const props = { recap, readCurrentSource };
 const render = (
-  overrides: Partial<typeof props> & { onReviewItinerary?: () => Promise<void> } = {},
+  overrides: Partial<typeof props> & {
+    availableHeight?: number;
+    onReviewItinerary?: () => Promise<void>;
+  } = {},
 ) => {
   state.cursor = 0;
   state.effects = [];
@@ -106,6 +120,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 beforeEach(() => {
   state.hooks = [];
   state.generation = 1;
+  state.fontScale = 1;
   state.read.mockReset().mockResolvedValue(null);
   state.generate.mockReset();
   readCurrentSource.mockReset();
@@ -155,4 +170,62 @@ it("shows the confirmed empty result without a generate prompt", async () => {
   const html = render();
   expect(html).toContain("There are no itinerary items to review.");
   expect(html).not.toContain("Create Journey Recap");
+});
+
+it.each([1, 1.6])(
+  "keeps all five categories, distinct destinations and the return stage at scale %s",
+  async (fontScale) => {
+    state.fontScale = fontScale;
+    state.read.mockResolvedValue({
+      ...saved,
+      facts: {
+        ...saved.facts,
+        footprint: {
+          mode: "stages",
+          total: 3,
+          destinationCount: 2,
+          partial: true,
+          stages: [
+            { name: "Port A", start: "2026-12-14", end: "2026-12-15" },
+            { name: "Lake B", start: "2026-12-16", end: "2026-12-19" },
+            { name: "Port A", start: "2026-12-20", end: "2026-12-22" },
+          ],
+        },
+      },
+    });
+    render();
+    state.effects[0]();
+    await flush();
+    const html = render({ availableHeight: 380, onReviewItinerary: vi.fn() });
+    for (const name of [
+      "airplane",
+      "bed.double",
+      "car",
+      "ferry",
+      "figure.walk",
+      "mappin.circle",
+      "book",
+      "checkmark.circle",
+    ])
+      expect(html).toContain("<i>" + name + "</i>");
+    expect(html).toContain("Partial trip footprint");
+    expect(html).toContain("Destinations");
+    expect(html).not.toContain("Other");
+    expect(html).toMatch(/Port A.*Lake B.*Port A/);
+    expect(html.indexOf("Port A")).toBeLessThan(html.indexOf("Dec 14"));
+    expect(state.generate).not.toHaveBeenCalled();
+  },
+);
+it("does not manufacture a destination count or trail when the snapshot has none", async () => {
+  state.read.mockResolvedValue({
+    ...saved,
+    facts: { ...saved.facts, footprint: { mode: "none" } },
+  });
+  render();
+  state.effects[0]();
+  await flush();
+  const html = render({ availableHeight: 320 });
+  expect(html).not.toMatch(/mappin.circle|footprint|Destinations|Other/);
+  expect(html).toContain("Flights");
+  expect(html).toContain("Transport");
 });
