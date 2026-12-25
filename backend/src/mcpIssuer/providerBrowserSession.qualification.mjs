@@ -79,6 +79,8 @@ const { default: Keygrip } = await import(
   new URL("./node_modules/keygrip/index.js", candidatePath)
 );
 const portal = production && process.argv[4] === "--portal";
+const exchangeCase = process.argv[5] ?? "explicit";
+assert.ok(["explicit", "omitted", "empty", "wrong", "duplicate", "no-callback", "other-client", "form-secret", "long-form"].includes(exchangeCase));
 const resource = portal ? publicResource : isolatedResource;
 const issuer = portal ? publicIssuer : "https://127.0.0.1";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -112,7 +114,7 @@ const provider = createMcpIssuer({
   issuer,
   resource,
   identityScopes,
-  publicChatGptClientId: portal ? nextClientId : undefined,
+  publicChatGptClientId: portal && exchangeCase !== "other-client" ? nextClientId : undefined,
   connectionLifetimeProfile: production ? "production" : "development",
   adapter: store,
   clients: [
@@ -280,7 +282,7 @@ try {
   await omitted.body?.cancel();
   assert.equal(seenNonSessionCookies.pop(), true);
 
-  const accepted = await start(callback, undefined, portal);
+  const accepted = await start(callback, undefined, portal && exchangeCase !== "other-client");
   assert.equal(accepted.status, 303);
   const location = accepted.headers.get("location");
   assert.match(location, /^\/oauth\/interaction\/[A-Za-z0-9_-]+$/);
@@ -365,41 +367,65 @@ try {
   assert.equal(authorized.searchParams.get("iss"), provider.issuer);
   assert.ok(authorized.searchParams.get("code"));
 
-  const exchangeCode = (codeVerifier) => fetch("http://127.0.0.1:" + server.address().port + "/token", {
-    method: "POST",
-    headers: {
-      Authorization:
-        "Basic " + Buffer.from(nextClientId + ":" + clientSecret).toString("base64"),
-    },
-    body: new URLSearchParams({
+  const exchangeCode = (codeVerifier) => {
+    const body = new URLSearchParams({
       grant_type: "authorization_code",
       code: authorized.searchParams.get("code"),
       code_verifier: codeVerifier,
-      redirect_uri: callback,
-      resource,
-    }),
-  });
+    });
+    if (exchangeCase !== "no-callback") body.set("redirect_uri", callback);
+    if (exchangeCase === "explicit" || exchangeCase === "duplicate") body.set("resource", resource);
+    if (exchangeCase === "duplicate") body.append("resource", resource);
+    if (exchangeCase === "wrong") body.set("resource", "https://other.example.invalid/mcp");
+    if (exchangeCase === "empty") body.set("resource", "");
+    if (exchangeCase === "form-secret") {
+      body.set("client_id", nextClientId);
+      body.set("client_secret", clientSecret);
+    }
+    if (exchangeCase === "long-form") {
+      for (let i = 0; i < 1_000; i++) body.append("pad", "x");
+      body.append("resource", "https://other.example.invalid/mcp");
+    }
+    return fetch("http://127.0.0.1:" + server.address().port + "/token", {
+      method: "POST",
+      headers: exchangeCase === "form-secret" ? {} : {
+        Authorization:
+          "Basic " + Buffer.from(nextClientId + ":" + clientSecret).toString("base64"),
+      },
+      body,
+    });
+  };
   assert.deepEqual(completedExchanges, []);
   const wrongPKCE = await exchangeCode(randomBytes(32).toString("base64url"));
   assert.equal(wrongPKCE.status, 400);
-  await wrongPKCE.body?.cancel();
+  assert.equal((await wrongPKCE.json()).error, "invalid_grant");
   assert.deepEqual(completedExchanges, []);
   const exchange = await exchangeCode(verifier);
-  assert.equal(exchange.status, 200);
-  assert.deepEqual(completedExchanges, [{
-    grantId: approvedGrantId, accountId: nextAccountId, clientId: nextClientId, resource,
-  }]);
-  const issued = await exchange.json();
-  const access = await provider.AccessToken.find(issued.access_token);
-  assert.equal(access.accountId, nextAccountId);
-  assert.equal(access.clientId, nextClientId);
-  assert.equal(access.aud, resource);
-  assert.ok(issued.expires_in > 0 && issued.expires_in <= 60);
-  if (production) {
-    const refresh = await provider.RefreshToken.find(issued.refresh_token);
-    assert.equal(refresh.grantId, approvedGrantId);
-    assert.ok((refresh.exp - Math.floor(Date.now() / 1_000)) > 0);
-    assert.ok(refresh.exp - Math.floor(Date.now() / 1_000) <= 60);
+  if (exchangeCase !== "explicit" && !(portal && exchangeCase === "omitted")) {
+    assert.equal(exchange.status, 400);
+    const denied = await exchange.json();
+    assert.equal(denied.error, "invalid_target");
+    assert.equal(denied.access_token, undefined);
+    assert.equal(denied.refresh_token, undefined);
+    assert.deepEqual(completedExchanges, []);
+    console.log("PASS rejected code exchange", exchangeCase, denied.error);
+  } else {
+    assert.equal(exchange.status, 200);
+    assert.deepEqual(completedExchanges, [{
+      grantId: approvedGrantId, accountId: nextAccountId, clientId: nextClientId, resource,
+    }]);
+    const issued = await exchange.json();
+    const access = await provider.AccessToken.find(issued.access_token);
+    assert.equal(access.accountId, nextAccountId);
+    assert.equal(access.clientId, nextClientId);
+    assert.equal(access.aud, resource);
+    assert.ok(issued.expires_in > 0 && issued.expires_in <= 60);
+    if (production) {
+      const refresh = await provider.RefreshToken.find(issued.refresh_token);
+      assert.equal(refresh.grantId, approvedGrantId);
+      assert.ok((refresh.exp - Math.floor(Date.now() / 1_000)) > 0);
+      assert.ok(refresh.exp - Math.floor(Date.now() / 1_000) <= 60);
+    }
   }
   assert.equal((await provider.Grant.find(priorGrantId)).clientId, previousClientId);
   assert.equal(
