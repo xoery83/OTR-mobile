@@ -25,7 +25,6 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,6 +33,7 @@ import {
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { openBrowserAsync } from "expo-web-browser";
 
 import { AppIcon } from "@/components/AppIcon";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
@@ -239,7 +239,7 @@ export default function SettingsRoute() {
           icon="hand.raised"
           label={t("settings.privacyPolicy")}
           onPress={() => {
-            void Linking.openURL("https://www.xoery.art/privacy/").catch(() =>
+            void openBrowserAsync("https://www.xoery.art/privacy/").catch(() =>
               Alert.alert(t("settings.privacyPolicyUnavailable")),
             );
           }}

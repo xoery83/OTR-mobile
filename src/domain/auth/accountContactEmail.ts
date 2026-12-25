@@ -2,6 +2,8 @@ import { z } from "zod";
 import { coreUuid } from "../trip/tripCoreV2";
 
 export const accountContactEmailPath = "/v1/account/contact-email";
+export const contactEmailCacheKey = (accountId: string) =>
+  `otr.account.contact-email.verified.${accountId}`;
 export const contactEmailCodeLength = 8;
 export const contactEmailSendCooldownMs = 60_000;
 export const accountContactEmailPurpose = "VERIFY_ACCOUNT_CONTACT_EMAIL" as const;

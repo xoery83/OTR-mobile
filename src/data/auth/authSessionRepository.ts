@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contactEmailCacheKey } from "@/domain/auth/accountContactEmail";
 import { getAccountGeneration } from "./accountGeneration";
 import { noteGuestComposerTarget } from "./guestPublicationHold";
 import {
@@ -259,6 +260,7 @@ export function createAuthRepository(
           })
         : undefined;
       await storage.deleteItem(accountSessionStorageKey(index.activeUserId));
+      await storage.deleteItem(contactEmailCacheKey(index.activeUserId)).catch(() => undefined);
       await writeIndex({
         ...index,
         ...(fallback?.success ? { signInHistory: [fallback.data] } : {}),
@@ -333,6 +335,7 @@ export function createAuthRepository(
       const index = await readIndex();
       if (index.activeUserId === userId) throw Error("ACTIVE_ACCOUNT_REMOVAL_REQUIRES_SIGN_OUT");
       await storage.deleteItem(accountSessionStorageKey(userId));
+      await storage.deleteItem(contactEmailCacheKey(userId)).catch(() => undefined);
       await writeIndex({
         ...index,
         signInHistory: signInHistory(index).filter((entry) => entry.accountId !== userId),

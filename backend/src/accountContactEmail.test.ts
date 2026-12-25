@@ -101,6 +101,23 @@ function fixture(
 }
 
 describe("dedicated Contact Email verification", () => {
+  it("uses verified Google contact until the Account verifies a replacement", async () => {
+    const f = fixture();
+    const googleContact = { email: "google@example.test", verifiedAt: "2026-12-01T00:00:00.000Z" };
+    const owner = { ...f.a, googleContact };
+    expect((await f.service.read(owner)).verified).toEqual(googleContact);
+    expect((await f.service.read(f.b)).verified).toBeNull();
+    expect(f.states.get(owner.id)?.verified).toBeNull();
+    expect((await f.request(googleContact.email, randomUUID(), owner)).status).toBe("ALREADY_VERIFIED");
+    expect(f.sender).not.toHaveBeenCalled();
+
+    await f.request("replacement@example.test", randomUUID(), owner);
+    expect((await f.service.read(owner)).verified).toEqual(googleContact);
+    const challenge = await f.pending();
+    await f.verify(challenge.challengeId, f.sender.mock.calls[0][0].code, randomUUID(), owner);
+    expect((await f.service.read(owner)).verified?.email).toBe("replacement@example.test");
+  });
+
   it("keeps the old verified address until the owning challenge succeeds", async () => {
     const f = fixture();
     await f.request("First@example.test");
