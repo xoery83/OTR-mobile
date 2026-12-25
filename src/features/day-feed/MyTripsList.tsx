@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
@@ -20,7 +20,7 @@ import { tripCoverId, tripCoverSource } from "./tripCovers";
 import { groupLocalTrips } from "./tripListPresentation";
 import { TripCoverVisual } from "./TripCoverVisual";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
-import { isCoverWaiting, recordCoverReady } from "./myTripsCoverBatch";
+import { isCoverWaiting, recordCoverReady, revealReadyCovers } from "./myTripsCoverBatch";
 
 export type TodayEntry = Readonly<{ date: string; zone: string }>;
 type Props = {
@@ -98,28 +98,34 @@ export function MyTripsList({
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const insets = useSafeAreaInsets();
-  const localIds = new Set(trips.map((trip) => trip.id));
-  const groups = groupLocalTrips<ListedTrip>(
+  const localIds = useMemo(() => new Set(trips.map((trip) => trip.id)), [trips]);
+  const groups = useMemo(() => groupLocalTrips<ListedTrip>(
     [...trips, ...remoteTrips],
     today,
     new Set(Object.keys(eligibleToday).filter((id) => localIds.has(id))),
-  );
+  ), [trips, remoteTrips, today, eligibleToday, localIds]);
   const generation = useSyncExternalStore(
     subscribeAccountGeneration, getAccountGeneration, getAccountGeneration,
   );
   const [covers, setCovers] = useState<ReturnType<typeof recordCoverReady> | null>(null);
-  const batch = (pastOnly ? groups.past : [
+  const batch = useMemo(() => (pastOnly ? groups.past : [
     ...groups.active, ...groups.upcoming, ...groups.undated, ...groups.past.slice(0, 3),
-  ]).slice(0, initialCoverCount).map(coverKey);
+  ]).slice(0, initialCoverCount).map(coverKey), [groups, pastOnly]);
+  const batchRef = useRef(batch);
+  useLayoutEffect(() => {
+    batchRef.current = batch;
+    setCovers(prior => revealReadyCovers(prior, generation, batch));
+  }, [batch, generation]);
   const presentation = (trip: ListedTrip) => {
     const key = coverKey(trip);
-    return batch.includes(key) ? {
+    return {
       hidden: isCoverWaiting(covers, generation, batch, key),
       onReady: () => {
-        if (generation === getAccountGeneration())
-          setCovers(prior => recordCoverReady(prior, generation, batch, key));
+        if (generation !== getAccountGeneration()) return;
+        const currentBatch = batchRef.current;
+        setCovers(prior => recordCoverReady(prior, generation, currentBatch, key));
       },
-    } : {};
+    };
   };
   if (!pastOnly && !trips.length && !remoteTrips.length) {
     return (
