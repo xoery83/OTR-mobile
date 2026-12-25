@@ -1,8 +1,9 @@
 import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
-import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
 import { MyTripsList } from "./MyTripsList";
+import { clearTripHomeLaunchPreview, readTripHomeLaunchPreview } from "./tripHomeLaunchPreview";
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 34 }),
@@ -144,6 +145,13 @@ it("keeps a cached-only Trip visible and routes its card body to the matching su
   expect(html).not.toContain("myTrips.openToday");
   state.buttons.find((button) => button.label.includes("Shared cached Trip"))!.onPress();
   expect(onOpen).toHaveBeenCalledExactlyOnceWith("remote-trip");
+  const generation = getAccountGeneration();
+  const preview = readTripHomeLaunchPreview("remote-trip", generation)!;
+  expect(preview).toMatchObject({ title: "Shared cached Trip", cover: 1 });
+  expect(readTripHomeLaunchPreview("other-trip", generation)).toBeUndefined();
+  advanceAccountGeneration();
+  expect(readTripHomeLaunchPreview("remote-trip", generation)).toBeUndefined();
+  clearTripHomeLaunchPreview(preview);
 });
 
 it("groups known cached dates with local cards, preserves Past limit, and grants Today only to local qualified cards", () => {

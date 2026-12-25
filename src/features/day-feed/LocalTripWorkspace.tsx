@@ -108,6 +108,7 @@ import { boundaryZone } from "./presentation";
 import { groupLocalTrips, possibleTodayTrips } from "./tripListPresentation";
 import { warmTripCoverThumbnails } from "./useTripCoverPhoto";
 import { readTripHomeDiscovery } from "./tripHomeDiscoveryRead";
+import { clearTripHomeLaunchPreview, readTripHomeLaunchPreview } from "./tripHomeLaunchPreview";
 import { TripInvitationsNotice } from "@/features/people/TripInvitationsNotice";
 import { MyTripsList, type TodayEntry } from "./MyTripsList";
 import { MyTripsListSkeleton } from "./MyTripsListSkeleton";
@@ -242,6 +243,10 @@ function LocalTripContent({
     onMyTripsSignIn?.("CREATE");
   };
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
+  const [launchPreview] = useState(() => readTripHomeLaunchPreview(tripId, generation));
+  useLayoutEffect(() => {
+    if (launchPreview) clearTripHomeLaunchPreview(launchPreview);
+  }, [launchPreview]);
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
     observation: TripDiscoveryReadObservation | null;
@@ -2007,7 +2012,9 @@ function LocalTripContent({
     );
   }
   if (tripId && !selected && !remoteSelected)
-    return status === "LOADING" ? <TripHomeLoading includeHero /> : null;
+    return status === "LOADING" ? (
+      <TripHomeLoading includeHero preview={launchPreview} onPreviewHeroHeight={onHomeHeroHeight} />
+    ) : null;
   return (
     <View style={styles.root}>
       {personalCoverOpen && displayCover && personalCover.selection ? (
