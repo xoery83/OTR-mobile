@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   coreDayProjectionContext,
   readCoreDisplaySnapshot,
+  shareCoreDisplayRead,
+  type CoreDisplayReader,
 } from "./coreDayProjectionContext";
 
 describe("owning Core display authority", () => {
@@ -69,4 +71,27 @@ describe("owning Core display authority", () => {
     ).toEqual({ graph: "combined" });
     expect(acceptedSnapshot).not.toHaveBeenCalled();
   });
+});
+
+const scope = { tripId: "trip", accountId: "account", generation: 7 };
+
+it("shares one source only within the exact Home presentation request", async () => {
+  const read = vi.fn(async () => null);
+  const repository: CoreDisplayReader = {
+    captureContext: vi.fn(async () => scope),
+    acceptedSnapshot: vi.fn(),
+    combinedSnapshot: read,
+  };
+  const firstPresentation = shareCoreDisplayRead(scope);
+  await Promise.all([firstPresentation(repository, scope), firstPresentation(repository, scope)]);
+  expect(read).toHaveBeenCalledExactlyOnceWith(scope);
+  for (const context of [
+    { ...scope, accountId: "different" },
+    { ...scope, tripId: "different" },
+    { ...scope, generation: 8 },
+  ]) {
+    expect(() => firstPresentation(repository, context)).toThrow("CORE_PRESENTATION_SCOPE_CHANGED");
+  }
+  await shareCoreDisplayRead(scope)(repository, scope);
+  expect(read).toHaveBeenCalledTimes(2);
 });

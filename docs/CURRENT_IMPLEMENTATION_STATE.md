@@ -1,13 +1,15 @@
 ## Trip Home local loading
 
-Trip Home starts its scoped local reads together and renders the lead card
-while the other widgets qualify. On reentry, a previously verified Journey
-Snapshot can paint after the local Trip access check. Its actions wait for the
-current source. Account transitions and relevant sync events clear retained
-presentation data. The pager applies the normal initial ranking when its
-readers settle. The Snapshot card uses the parent result directly and keeps
-fresh source checks for opening items or reviewing the itinerary. Cold starts
-rebuild from existing SQLite data.
+Trip Home prepares its scoped cover, main card, eligible widgets and tools
+before revealing the first frame. Returning from a child route keeps the mounted
+frame and widget selection. Refreshes update that existing presentation.
+
+An Account Home request shares a single scoped Core display read between Day
+and Journey Snapshot. It can reuse a verified summary when the current source
+and dates match. Today projects from the Home Day result. Both cards retain
+fresh repository checks for navigation. A cold start rebuilds from existing
+SQLite data. Account transitions, relevant sync events and access loss invalidate
+retained summaries.
 
 ## My Trips and Trip Home cover presentation
 

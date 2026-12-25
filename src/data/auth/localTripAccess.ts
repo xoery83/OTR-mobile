@@ -31,8 +31,8 @@ export async function deleteGuestLocalTrip(tripId: string) {
   if (!workspace) throw Error("LOCAL_GUEST_REQUIRED");
   await workspace.trips.deleteLocalTrip(tripId);
 }
-export async function readTripDayFeed() {
-  return (await guestWorkspace())?.days ?? readAccountDays();
+export async function readTripDayFeed(readSnapshot?: Parameters<typeof readAccountDays>[0]) {
+  return (await guestWorkspace())?.days ?? readAccountDays(readSnapshot);
 }
 export async function createDefaultManualPlanRepository() {
   return (await guestWorkspace())?.plan ?? readAccountPlan();

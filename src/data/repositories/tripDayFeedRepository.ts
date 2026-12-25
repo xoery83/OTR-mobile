@@ -17,6 +17,7 @@ import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import type { ObservedCoreFlightProjection } from "./tripCoreV2DayFeedRepository";
 import { createCoreP6DayFeedReader } from "./tripCoreV2P6DayFeedRepository";
+import type { readCoreDisplaySnapshot } from "./coreDayProjectionContext";
 import { projectCoreItem } from "@/domain/trip/tripCoreV2Views";
 
 import {
@@ -128,7 +129,7 @@ export function createTripDayFeedReader(deps: Dependencies) {
     },
   };
 }
-export async function readTripDayFeed() {
+export async function readTripDayFeed(readSnapshot?: typeof readCoreDisplaySnapshot) {
   // Startup owns migrations. This entry never initializes storage, imports or rebuilds data.
   const database = await readInitializedDatabase();
   const days = createTripDayReadRepository(database, requireActiveUserId);
@@ -141,7 +142,7 @@ export async function readTripDayFeed() {
   return createTripDayFeedReader({
     account: requireActiveUserId,
     projection: days.getProjection,
-    coreProjection: createCoreP6DayFeedReader(core),
+    coreProjection: createCoreP6DayFeedReader(core, readSnapshot),
     localManual: createTripLocalManualReader(database, requireActiveUserId, core),
     candidates: ledger.listJourneys,
     services: async (scope, observed) =>

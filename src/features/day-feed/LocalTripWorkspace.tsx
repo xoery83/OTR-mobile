@@ -140,6 +140,7 @@ type Props = {
   serverParentPeopleEnabled?: boolean;
   refreshKey?: number;
   homeSnapshotRead?: boolean;
+  homeDayReady?: boolean;
   widgetsForHome?: (
     tripId: string,
     lifecycle: "Upcoming" | "Active" | "Past" | "Undated",
@@ -205,6 +206,7 @@ function LocalTripContent({
   onTripMetadataSaved,
   widgetsForHome,
   homeSnapshotRead = true,
+  homeDayReady = true,
   onOpenHomeItem,
   onOpenLocalHomeItem,
   homePerspective,
@@ -1577,7 +1579,7 @@ function LocalTripContent({
           : null;
   const preparation = useTripPreparationWidget({
     refreshKey,
-    tripId: guest !== null ? (metadata?.id ?? null) : null,
+    tripId: guest !== null ? tripId : null,
     metadata: metadata
       ? {
           startDate: metadata.startDate,
@@ -1629,7 +1631,7 @@ function LocalTripContent({
     setup.context.generation === generation
       ? setup
       : null;
-  const widgetTripId = guest === null ? null : metadata?.id ?? null;
+  const widgetTripId = guest === null ? null : tripId;
   const widgetScope = JSON.stringify([widgetTripId, generation]);
   const now = Math.max(widgetClock, homePerspective ? Date.parse(homePerspective.now) || 0 : 0);
   const imports = useTripHomeImportsWidget({
@@ -1646,13 +1648,15 @@ function LocalTripContent({
   const homeWidgets = lifecycle && metadata
     ? widgetsForHome?.(metadata.id, lifecycle, metadata.startDate) ?? [] : [];
   const widgetsReady = imports !== undefined && members !== undefined && finance !== undefined &&
-    (lifecycle !== "Past" || homeSnapshotRead);
+    setupResolutionScope === widgetScope &&
+    (lifecycle !== "Past" || homeSnapshotRead) &&
+    (lifecycle !== "Active" || homeDayReady);
   const pages = lifecycle && widgetsReady
     ? rankTripHomeWidgets(lifecycle, [
         ...homeWidgets,
         ...[preparation, finance, imports, members].flatMap(widget => widget ?? []),
       ], now)
-    : homeWidgets;
+    : [];
   const openQuickAddTraveler = pages.some(page => page.id === "members") ? members?.openAddTraveler : undefined;
   useLayoutEffect(() => {
     quickAddTraveler.current = widgetTripId && openQuickAddTraveler
@@ -2007,6 +2011,7 @@ function LocalTripContent({
             onHeroHeight={onHomeHeroHeight}
             widgets={pages}
             widgetsReady={widgetsReady}
+            assembleFirstFrame
             widgetScope={widgetScope}
             tripId={selected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
@@ -2310,6 +2315,7 @@ function LocalTripContent({
             modules={homeModules}
             widgets={pages}
             widgetsReady={widgetsReady}
+            assembleFirstFrame
             widgetScope={widgetScope}
             tripId={remoteSelected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}

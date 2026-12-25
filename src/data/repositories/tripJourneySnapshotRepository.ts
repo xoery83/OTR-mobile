@@ -28,11 +28,15 @@ export function createTripJourneySnapshotReader(
   account: () => Promise<string>,
   localManual?: (tripId: string) => Promise<LocalManualRead | null>,
 ) {
-  async function current(tripId: string) {
+  async function current(
+    tripId: string,
+    readSnapshot = readCoreDisplaySnapshot,
+    readRoot = root,
+  ) {
     coreUuid.parse(tripId);
     const context = await core.captureContext(tripId);
-    const facts = await root(tripId);
-    const snapshot = await readCoreDisplaySnapshot(core, context);
+    const facts = await readRoot(tripId);
+    const snapshot = await readSnapshot(core, context);
     const manual = (await localManual?.(tripId)) ?? null;
     await assertAccountRequestContext(context, account);
     if (manual && (manual.scope.accountId !== context.accountId || manual.scope.tripId !== tripId || manual.scope.generation !== context.generation))
@@ -76,8 +80,11 @@ export function createTripJourneySnapshotReader(
     return { context, facts, snapshot, items, manual };
   }
   return {
-    async read(tripId: string) {
-      const result = await current(tripId);
+    async read(
+      tripId: string,
+      presentation?: { readSnapshot: typeof readCoreDisplaySnapshot; readRoot: typeof root },
+    ) {
+      const result = await current(tripId, presentation?.readSnapshot, presentation?.readRoot);
       return result
         ? {
             scope: result.context,

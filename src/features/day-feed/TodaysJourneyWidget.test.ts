@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
+  useMemo: <T>(factory: () => T) => factory(),
   useState: (initial: unknown) => {
     const i = state.cursor++;
     if (!(i in state.hooks)) state.hooks[i] = initial;
