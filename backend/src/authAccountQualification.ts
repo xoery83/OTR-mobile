@@ -9,6 +9,12 @@ export type AuthenticatedAccount = Readonly<{
   googleContact?: Readonly<{ email: string; verifiedAt: string }>;
 }>;
 
+const verifiedGoogleClaims = z.object({
+  email: z.email().max(254),
+  email_verified: z.literal(true),
+});
+const authTimestamp = z.iso.datetime({ offset: true });
+
 // Input must be the trusted Auth getUser response, never a request or decoded JWT.
 export function classifySupabaseAuthAccount(user: {
   id: unknown;
@@ -20,7 +26,7 @@ export function classifySupabaseAuthAccount(user: {
     last_sign_in_at?: unknown;
     created_at?: unknown;
   }[];
-}, includeGoogleContact = false) {
+}, includeGoogleContact = false): AuthenticatedAccount | null {
   const id = coreUuid.safeParse(user.id);
   if (!id.success) return null;
   const accountClass: AuthAccountClass =
@@ -29,18 +35,20 @@ export function classifySupabaseAuthAccount(user: {
       : user.is_anonymous === true
         ? "ANONYMOUS"
         : "UNKNOWN";
-  const google = includeGoogleContact && accountClass === "NORMAL_ACCOUNT" && Array.isArray(user.identities)
-    ? user.identities.filter((identity) => identity?.provider === "google")
-    : [];
+  const account = Object.freeze({ id: id.data, accountClass });
+  if (!includeGoogleContact || accountClass !== "NORMAL_ACCOUNT" || !Array.isArray(user.identities))
+    return account;
+  const google = user.identities.filter((identity) => identity?.provider === "google");
   const identity = google.length === 1 ? google[0] : undefined;
-  const claims = z.object({ email: z.email().max(254), email_verified: z.literal(true) })
-    .safeParse(identity?.identity_data);
-  const timestamp = z.iso.datetime({ offset: true })
-    .safeParse(identity?.last_sign_in_at ?? identity?.created_at);
-  const googleContact = identity?.user_id === id.data && claims.success && timestamp.success
-    ? Object.freeze({ email: claims.data.email, verifiedAt: new Date(timestamp.data).toISOString() })
-    : undefined;
-  return Object.freeze({ id: id.data, accountClass, ...(googleContact ? { googleContact } : {}) });
+  if (identity?.user_id !== id.data) return account;
+  const claims = verifiedGoogleClaims.safeParse(identity.identity_data);
+  const timestamp = authTimestamp.safeParse(identity.last_sign_in_at ?? identity.created_at);
+  if (!claims.success || !timestamp.success) return account;
+  const googleContact = Object.freeze({
+    email: claims.data.email,
+    verifiedAt: new Date(timestamp.data).toISOString(),
+  });
+  return Object.freeze({ ...account, googleContact });
 }
 
 // Classification grants no Trip/Person role, entitlement, adoption or cached Session authority.
