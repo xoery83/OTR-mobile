@@ -7,7 +7,10 @@ import { AppIcon } from "@/components/AppIcon";
 import { StartTripChoices } from "@/components/StartTripSheet";
 import { MyTripsHero } from "./MyTripsHero";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import type { ImageSourcePropType } from "react-native";
 import type { Trip } from "@/domain/trip/types";
+import { parseTripPhotoCoverRef } from "@/domain/trip/tripCoverAssets";
+import { stageTripHomeLaunchPreview } from "./tripHomeLaunchPreview";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
 import type { TripListSummary } from "@/data/repositories/tripDiscoveryRepository";
 import { UiButton, UiText as Text } from "@/ui/controls";
@@ -106,6 +109,28 @@ export function MyTripsList({
   const generation = useSyncExternalStore(
     subscribeAccountGeneration, getAccountGeneration, getAccountGeneration,
   );
+  const visiblePhotos = useMemo(() => new Map<string, ImageSourcePropType>(), [generation]);
+  const photoKey = (trip: ListedTrip) => JSON.stringify([generation, coverKey(trip)]);
+  const rememberPersonalCover = (trip: ListedTrip, source: ImageSourcePropType) => {
+    if (generation !== getAccountGeneration() || !parseTripPhotoCoverRef(trip.selectedCoverAssetIdRaw)) return;
+    const recent = visiblePhotos;
+    const key = photoKey(trip);
+    recent.delete(key);
+    recent.set(key, source);
+    if (recent.size > 12) recent.delete(recent.keys().next().value!);
+  };
+  const open = (trip: ListedTrip) => {
+    if (generation !== getAccountGeneration()) return;
+    const destination = tripDestinationDisplay(trip);
+    stageTripHomeLaunchPreview({
+      tripId: trip.id, generation, title: trip.name,
+      metadata: destination ? [dateLabel(trip), destination] : [dateLabel(trip)],
+      cover: parseTripPhotoCoverRef(trip.selectedCoverAssetIdRaw)
+        ? visiblePhotos.get(photoKey(trip)) : tripCoverSource(trip),
+      coverAssetId: tripCoverId(trip),
+    });
+    onOpen(trip.id);
+  };
   if (!pastOnly && !trips.length && !remoteTrips.length) {
     return (
       <View style={styles.empty}>
@@ -162,7 +187,7 @@ export function MyTripsList({
       key={trip.id}
       accessibilityRole="button"
       accessibilityLabel={cardLabel(trip)}
-      onPress={() => onOpen(trip.id)}
+      onPress={() => open(trip)}
       style={styles.compact}
     >
       <TripCoverVisual
@@ -172,6 +197,7 @@ export function MyTripsList({
         source={tripCoverSource(trip)}
         assetId={tripCoverId(trip)}
         compact
+        onVisibleSource={source => rememberPersonalCover(trip, source)}
         style={styles.thumbnail}
       />
       <View style={styles.compactBody}>
@@ -224,12 +250,13 @@ export function MyTripsList({
                 rawSelection={trip.selectedCoverAssetIdRaw}
                 source={tripCoverSource(trip)}
                 assetId={tripCoverId(trip)}
+                onVisibleSource={source => rememberPersonalCover(trip, source)}
                 style={styles.heroImage}
               >
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={cardLabel(trip)}
-                  onPress={() => onOpen(trip.id)}
+                  onPress={() => open(trip)}
                   style={styles.heroDetails}
                 >
                   <Text style={styles.heroTitle} numberOfLines={2}>

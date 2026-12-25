@@ -24,6 +24,7 @@ export function TripCoverVisual({
   onLayout,
   hidden = false,
   onReady,
+  onVisibleSource,
   personalPhotoUri,
   compact = false,
 }: {
@@ -36,6 +37,7 @@ export function TripCoverVisual({
   onLayout?: ViewProps["onLayout"];
   hidden?: boolean;
   onReady?: () => void;
+  onVisibleSource?: (source: ImageSourcePropType) => void;
   personalPhotoUri?: string | null;
   compact?: boolean;
 }) {
@@ -79,6 +81,7 @@ export function TripCoverVisual({
           fadeDuration={0}
           onLoad={() => {
             setLoadedSource(effectiveSource);
+            if (!hidden) onVisibleSource?.(effectiveSource);
             onReady?.();
           }}
           onError={() => {

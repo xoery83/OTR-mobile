@@ -7,6 +7,9 @@ does not block the workspace. Returning from a child route preserves selection.
 The initial Home shell uses a quiet placeholder in the same positions, with
 status bar contrast appropriate to the base theme until the real hero mounts.
 Day and Home share an in-flight read for the current account and Trip metadata.
+When opening from a visible list row, the same title and visible cover can
+bridge the transition. This single-use, generation-scoped preview stays in
+memory and has no role in authorizing the workspace or its actions.
 
 Trip Home derives Past navigation candidates and Today from the existing
 authorized Day projection. Past Journey Recap opens without sorting or sampling
