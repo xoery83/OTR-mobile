@@ -49,7 +49,7 @@ beforeEach(() => {
 it("uses the scoped repository and honestly withholds missing personal files", async () => {
   const read = vi.fn().mockResolvedValue(photo);
   state.repository.mockResolvedValue({ readSelectedTripCoverPhoto: read });
-  expect(useTripCoverPhoto("a", ref)).toEqual({ requested: true, photo: null });
+  expect(useTripCoverPhoto("a", ref)).toEqual({ requested: true, settled: false, photo: null });
   await flush();
   expect(read).toHaveBeenCalledExactlyOnceWith("a", ref);
   expect(useTripCoverPhoto("a", ref).photo).toBe(photo);
@@ -58,7 +58,7 @@ it("uses the scoped repository and honestly withholds missing personal files", a
   });
   expect(useTripCoverPhoto("b", ref).photo).toBeNull();
   await flush();
-  expect(useTripCoverPhoto("b", ref)).toEqual({ requested: true, photo: null });
+  expect(useTripCoverPhoto("b", ref)).toEqual({ requested: true, settled: true, photo: null });
 });
 it("does not publish a previous Trip completion over the new scoped selection", async () => {
   let finish!: (p: any) => void;

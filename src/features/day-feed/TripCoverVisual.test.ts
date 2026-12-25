@@ -6,11 +6,13 @@ import { TripCoverVisual } from "./TripCoverVisual";
 const state = vi.hoisted(() => ({
   failed: null as number | null,
   personal: false,
+  settled: true,
   photo: null as any,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useMemo: (fn: () => unknown) => fn(),
+  useEffect: (effect: () => void) => effect(),
   useState: () => [
     state.failed,
     (source: number) => {
@@ -19,7 +21,7 @@ vi.mock("react", async (original) => ({
   ],
 }));
 vi.mock("./useTripCoverPhoto", () => ({
-  useTripCoverPhoto: () => ({ requested: state.personal, photo: state.photo }),
+  useTripCoverPhoto: () => ({ requested: state.personal, settled: state.settled, photo: state.photo }),
 }));
 vi.mock("react-native", () => ({
   Image: "Image",
@@ -35,7 +37,7 @@ vi.mock("@/ui/theme", () => ({
   useThemedStyles: (create: (colors: typeof lightPalette) => unknown) =>
     create(lightPalette),
 }));
-type Node = ReactElement<{ children?: ReactNode; onError?(): void }>;
+type Node = ReactElement<{ children?: ReactNode; onError?(): void; onLoad?(): void; source?: unknown }>;
 function descendants(node: ReactNode): Node[] {
   if (!isValidElement(node)) return [];
   const element = node as Node;
@@ -44,6 +46,7 @@ function descendants(node: ReactNode): Node[] {
 beforeEach(() => {
   state.failed = null;
   state.personal = false;
+  state.settled = true;
   state.photo = null;
 });
 it("retains overlay content after image failure and allows another selected cover to render", () => {
@@ -86,4 +89,34 @@ it("renders a legitimate retained photo and never substitutes AUTO for an unavai
     (n) => n.type === "Image",
   )!;
   expect((image.props as any).source).toEqual({ uri: "file://retained/photo" });
+});
+
+it("treats a personal file lookup as unfinished until the native image loads or the file is known missing", () => {
+  const onReady = vi.fn();
+  state.personal = true;
+  state.settled = false;
+  const props = { source: 2, hidden: true, style: {}, onReady };
+  const loading = descendants(TripCoverVisual(props));
+  expect(loading.some(node => node.type === "AppIcon")).toBe(false);
+  expect(onReady).not.toHaveBeenCalled();
+  state.settled = true;
+  state.photo = { localUri: "file://retained/photo" };
+  const image = descendants(TripCoverVisual(props)).find(node => node.type === "Image")!;
+  expect(onReady).not.toHaveBeenCalled();
+  image.props.onLoad?.();
+  expect(onReady).toHaveBeenCalledOnce();
+
+  onReady.mockClear();
+  state.photo = null;
+  expect(descendants(TripCoverVisual(props)).some(node => node.type === "AppIcon")).toBe(true);
+  expect(onReady).toHaveBeenCalledOnce();
+});
+
+it("renders the verified URI supplied by Trip Home directly", () => {
+  const rawSelection = "photo-00000000-0000-4000-8000-000000000001";
+  const props = { source: 2, rawSelection, style: {} };
+  const cover = descendants(TripCoverVisual({ ...props, personalPhotoUri: "file://retained/hero" }));
+  expect(cover.find(node => node.type === "Image")?.props.source).toEqual({ uri: "file://retained/hero" });
+  expect(descendants(TripCoverVisual({ ...props, personalPhotoUri: null }))
+    .some(node => node.type === "Image")).toBe(false);
 });

@@ -1,3 +1,11 @@
+## My Trips and Trip Home cover presentation
+
+My Trips reveals the first visible batch of embedded and personal covers together
+after native image loading or a confirmed missing file. Text and navigation stay
+available while covers prepare. Trip Home gets the selected cover and its
+verified local photo from one scoped repository read. Personal original storage,
+integrity checks, cache authority and offline access are unchanged.
+
 ## Immersive attachment feedback
 
 P1–P6 share the attachment sheet. It shows an indeterminate saving indicator

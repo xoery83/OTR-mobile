@@ -1999,6 +1999,9 @@ function LocalTripContent({
             widgetScope={widgetScope}
             tripId={selected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
+            personalCoverLoading={personalCover.loading}
+            personalPhotoUri={personalCover.selection?.photo === undefined
+              ? undefined : personalCover.selection.photo?.localUri ?? null}
             title={selected.name}
             cover={tripCoverSource(displayCover ?? selected)}
             coverAssetId={tripCoverId(displayCover ?? selected)}
@@ -2298,6 +2301,9 @@ function LocalTripContent({
             widgetScope={widgetScope}
             tripId={remoteSelected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
+            personalCoverLoading={personalCover.loading}
+            personalPhotoUri={personalCover.selection?.photo === undefined
+              ? undefined : personalCover.selection.photo?.localUri ?? null}
             title={remoteSelected.name}
             cover={tripCoverSource(displayCover ?? remoteSelected)}
             coverAssetId={tripCoverId(displayCover ?? remoteSelected)}

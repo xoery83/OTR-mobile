@@ -21,6 +21,8 @@ export function TripHomeFrame({
   title,
   tripId,
   rawCoverSelection,
+  personalCoverLoading = false,
+  personalPhotoUri,
   metadata,
   cover,
   coverAssetId,
@@ -37,6 +39,8 @@ export function TripHomeFrame({
   title: string;
   tripId?: string;
   rawCoverSelection?: string | null;
+  personalCoverLoading?: boolean;
+  personalPhotoUri?: string | null;
   metadata: readonly string[];
   cover: ImageSourcePropType;
   coverAssetId?: TripCoverAssetId;
@@ -64,6 +68,8 @@ export function TripHomeFrame({
         }
         tripId={tripId}
         rawSelection={rawCoverSelection}
+        hidden={personalCoverLoading}
+        personalPhotoUri={personalPhotoUri}
         source={cover}
         assetId={coverAssetId}
         style={[styles.hero, { width, minHeight: height * 0.32 }]}

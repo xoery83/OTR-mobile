@@ -21,6 +21,8 @@ import {
   announcePersonalTripCoverAfterCommit,
   subscribePersonalTripCover,
   readSelectedTripCoverPhotoInScope,
+  readTripCoverPhotoForPresentation,
+  type TripPhoto,
 } from "./tripPhotoRepository";
 import type { CoreDatabase } from "./tripCoreV2Repository";
 
@@ -30,6 +32,7 @@ export type PersonalTripCover = Readonly<{
   raw: string | null;
   selectionRevision: number;
   accessToken: string;
+  photo?: TripPhoto | null;
 }>;
 export type PersonalTripCoverSave = Readonly<{
   beforeRaw: string | null;
@@ -74,7 +77,7 @@ export function createTripPersonalCoverRepository(
       coreUuid.parse(tripId);
       return captureAccountRequestContext(tripId, account);
     },
-    async read(tripId: string): Promise<PersonalTripCover | null> {
+    async read(tripId: string, options?: { includePhoto: true }): Promise<PersonalTripCover | null> {
       coreUuid.parse(tripId);
       const ctx = await captureAccountRequestContext(tripId, account);
       return withAccountApplyGate(async () => {
@@ -83,7 +86,11 @@ export function createTripPersonalCoverRepository(
           const access = await readAccess(ctx);
           const row = access ? await readRow(ctx) : null;
           await assertAccountRequestContext(ctx, account);
-          if (access) result = view(ctx, row, access);
+          if (!access) return;
+          const selection = view(ctx, row, access);
+          result = options && parseTripPhotoCoverRef(selection.raw)
+            ? { ...selection, photo: await readTripCoverPhotoForPresentation(database, account, ctx, selection.raw) }
+            : selection;
         });
         await assertAccountRequestContext(ctx, account);
         return result;
