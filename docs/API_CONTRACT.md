@@ -1821,6 +1821,15 @@ normal expired-unstarted branch records its owning deadline failure.
 
 ## Universal Import — retained-original Start/Resume
 
+For ordinary V3 import, the owning intake can record a PDF material rejection
+after the isolated decoder rejects verified original bytes and before any Task
+or Attempt is created. A status or capability GET with `materialFailure=1`
+can read this result as `NEEDS_ACTION` with `materialFailure: "PDF_REJECTED"`.
+Clients without the query keep the existing response shape. Transport, capacity,
+and decoder availability failures keep the existing recovery state. A confirmed
+rejection retains the original Batch and cannot admit it for analysis. The user
+can choose a replacement in a separate import through the existing composer.
+
 An opt-in retained-original request with `deferMaterials: true` can return
 `202 WAITING_MATERIALS` after the Backend has bound the immutable batch
 manifest digest. This is a batch acceptance receipt. The existing Task and Wake

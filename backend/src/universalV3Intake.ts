@@ -79,6 +79,9 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
     string,
     { accountId: string; temporary: string; length: number }
   >();
+  const materialFailureColumn = readOnly
+    ? db.getFirstAsync<{ name: string }>("SELECT name FROM pragma_table_info('universal_material_intake') WHERE name='v3_material_failure'")
+    : Promise.resolve({ name: "v3_material_failure" });
   let scanning: Promise<number> | undefined;
   async function sweep() {
     if (readOnly) return 0;
@@ -214,6 +217,28 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
   return {
     cleanup,
     hasLegacyTask,
+    async hasPdfRejection(scope: Scope) {
+      if (!(await materialFailureColumn)) return false;
+      return Boolean(await db.getFirstAsync(
+        `SELECT 1 FROM universal_material_intake
+         WHERE account_id=? AND trip_id=? AND batch_id=? AND v3_material_failure='PDF_REJECTED'`,
+        scope.accountId, scope.tripId, scope.analysisId,
+      ));
+    },
+    async recordPdfRejection(scope: Scope) {
+      if (readOnly) return;
+      await db.runAsync(
+        `UPDATE universal_material_intake SET v3_material_failure='PDF_REJECTED'
+         WHERE account_id=? AND trip_id=? AND batch_id=? AND v3_accepted_at IS NOT NULL
+           AND v3_material_failure IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM intelligence_continuations
+             WHERE account_id=? AND trip_id=? AND import_id=?
+           )`,
+        scope.accountId, scope.tripId, scope.analysisId,
+        scope.accountId, scope.tripId, scope.analysisId,
+      );
+    },
     async discardFiles(scope: Scope) {
       const item = await retained(scope);
       if (!item) return;

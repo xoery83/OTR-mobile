@@ -56,6 +56,7 @@ export type ImportProgressAction = {
 export type HistoricalAnalysisStatus = {
   state?: UniversalV3ExecutionStatus["state"];
   formatUnavailable?: boolean;
+  pdfRejected?: boolean;
   action?: { kind: "check" | "analyze"; onPress(): void };
 };
 
@@ -77,6 +78,7 @@ export function UniversalCaptureResults({
   processingDetails = false,
   onResultsReady,
   onProgressAction,
+  onNewImport,
   onHistoricalAnalysisStatus,
   onDone,
   onHistoryChange,
@@ -97,6 +99,7 @@ export function UniversalCaptureResults({
   processingDetails?: boolean;
   onResultsReady?(ready: boolean): void;
   onProgressAction?(action: ImportProgressAction | null): void;
+  onNewImport?(): void;
   onHistoricalAnalysisStatus?(action: HistoricalAnalysisStatus | null): void;
   onDone?(): void;
   onHistoryChange?(open: boolean): void;
@@ -105,16 +108,19 @@ export function UniversalCaptureResults({
   const state = useUniversalCapture(model, isCurrent, historical);
   const historyStyles = useThemedStyles(styles);
   const { localFirstSelected, busy, canStart, unavailable, localFirst, start } = state;
+  const pdfRejected = localFirst?.state === "NEEDS_ACTION" && localFirst.materialFailure === "PDF_REJECTED";
   const submittedStart = useRef(false);
   const [submitStarted, setSubmitStarted] = useState(false);
-  const handlers = useRef({ recover: state.recover, continueUpload: state.continueUpload, isCurrent });
+  const handlers = useRef({ recover: state.recover, continueUpload: state.continueUpload, isCurrent, onNewImport });
   useLayoutEffect(() => {
-    handlers.current = { recover: state.recover, continueUpload: state.continueUpload, isCurrent };
-  }, [state.recover, state.continueUpload, isCurrent]);
+    handlers.current = { recover: state.recover, continueUpload: state.continueUpload, isCurrent, onNewImport };
+  }, [state.recover, state.continueUpload, isCurrent, onNewImport]);
   const canContinue = submitStarted && localFirstSelected === true &&
     localFirst?.state === "WAITING_INPUT" && canStart && !state.formatUnavailable;
   const progressLabel = !historical && !busy
-    ? canContinue
+    ? pdfRejected
+      ? (onNewImport ? t("capture.progress.newImport") : null)
+      : canContinue
       ? t("capture.ai.continueUpload")
       : unavailable && localFirstSelected !== false
         ? t("capture.ai.check")
@@ -129,6 +135,10 @@ export function UniversalCaptureResults({
       label: progressLabel,
       onPress: () => {
         if (!active || !handlers.current.isCurrent() || readingIntent) return;
+        if (pdfRejected) {
+          handlers.current.onNewImport?.();
+          return;
+        }
         if (!canContinue) {
           void handlers.current.recover();
           return;
@@ -144,12 +154,12 @@ export function UniversalCaptureResults({
       active = false;
       onProgressAction(null);
     };
-  }, [canContinue, model, onProgressAction, progressLabel]);
+  }, [canContinue, model, onProgressAction, pdfRejected, progressLabel]);
   const resumeHistorical = useRef(state.resumeUnstarted);
   useLayoutEffect(() => {
     resumeHistorical.current = state.resumeUnstarted;
   }, [state.resumeUnstarted]);
-  const historicalAction = !busy && !state.formatUnavailable && (
+  const historicalAction = !busy && !pdfRejected && !state.formatUnavailable && (
     state.canResumeUnstarted ? "analyze"
       : state.unavailable || state.localFirst?.state === "OUTCOME_UNKNOWN" ||
         (localFirstSelected === false && state.attempted) ? "check" : null
@@ -161,6 +171,7 @@ export function UniversalCaptureResults({
     onHistoricalAnalysisStatus({
       state: historicalState,
       ...(state.formatUnavailable ? { formatUnavailable: true } : {}),
+      ...(pdfRejected ? { pdfRejected: true } : {}),
       action: historicalAction ? {
         kind: historicalAction,
         onPress: () => {
@@ -174,7 +185,7 @@ export function UniversalCaptureResults({
       active = false;
       onHistoricalAnalysisStatus(null);
     };
-  }, [historicalAction, historicalState, onHistoricalAnalysisStatus, originalAnalysisOnly, state.formatUnavailable]);
+  }, [historicalAction, historicalState, onHistoricalAnalysisStatus, originalAnalysisOnly, pdfRejected, state.formatUnavailable]);
   const ready = state.localFirst?.state === "REVIEW_READY";
   useEffect(() => {
     onResultsReady?.(ready);
@@ -291,13 +302,13 @@ export function UniversalCaptureResults({
           onOpenDocument={onOpenDocument}
           onReturnToTrip={onReturnToTrip}
           unavailable={state.unavailable}
-          formatUnavailable={state.formatUnavailable}
+          formatUnavailable={state.formatUnavailable || pdfRejected}
           isCurrent={isCurrent}
         />
-        {historical && state.canResumeUnstarted ? (
+        {historical && !pdfRejected && state.canResumeUnstarted ? (
           <UiButton label={t("capture.ai.process")} variant="secondary" onPress={state.resumeUnstarted} />
         ) : null}
-        {!state.formatUnavailable && (processingDetails || (historical && (state.unavailable || unknown))) ? (
+        {!pdfRejected && !state.formatUnavailable && (processingDetails || (historical && (state.unavailable || unknown))) ? (
           <UiSection title={t("capture.activityStatus.analysis")}>
             <UiButton
               label={t("capture.ai.check")}
@@ -522,6 +533,7 @@ export function UniversalV3Activity({
       steps={!readOnly}
       state={progressState}
       formatUnavailable={formatUnavailable}
+      pdfRejected={execution?.state === "NEEDS_ACTION" && execution.materialFailure === "PDF_REJECTED"}
       statusUnavailable={unavailable || readUnavailable}
       results={savedResults}
       operations={resultOperations}

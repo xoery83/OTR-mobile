@@ -12,6 +12,7 @@ import {
 import {
   universalV3Candidate,
   universalV3TaskBindingQuery,
+  universalV3MaterialFailureQuery,
   type UniversalV3ExecutionStatus,
   type UniversalV3Form,
 } from "../../src/data/api/universalV3Contracts";
@@ -140,6 +141,11 @@ export function createUniversalV3Execution(deps: {
     if (!value) {
       // An old V3 intake cannot shadow an exact retained Legacy Task.
       if (await deps.intake.hasLegacyTask(scope)) return null;
+      if (await deps.intake.hasPdfRejection(scope)) {
+        return new URL(request.url).searchParams.get(universalV3MaterialFailureQuery) === "1"
+          ? { state: "NEEDS_ACTION", materialFailure: "PDF_REJECTED" }
+          : { state: "NEEDS_ACTION" };
+      }
       const intake = await deps.intake.read(scope);
       if (!intake) return null;
       return intake.missingFiles.length
@@ -226,6 +232,7 @@ export function createUniversalV3Execution(deps: {
         return;
       // A batch retained before the intake fence may already have a Legacy Task.
       if (await deps.intake.hasLegacyTask(scope)) return;
+      if (await deps.intake.hasPdfRejection(scope)) return;
       const retained = await deps.intake.load(scope);
       if (!retained) return;
       const form = retained.manifest.form;
@@ -274,7 +281,14 @@ export function createUniversalV3Execution(deps: {
           retained.readFile,
           deps.validateImage,
           deps.extractPdf,
-        );
+        ).catch(async (error: unknown) => {
+          if (!(error instanceof Error) || error.message !== "UNIVERSAL_V3_PDF_REJECTED" ||
+              !deps.ordinaryProvider || form) throw error;
+          await assertCurrent();
+          await deps.intake.recordPdfRejection(scope);
+          return null;
+        });
+        if (!sources) return;
         const draft = await buildUniversalV3TaskDraft(
           scope,
           retained.manifest,

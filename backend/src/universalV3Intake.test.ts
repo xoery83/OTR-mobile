@@ -6,9 +6,69 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { createUniversalV3Intake, universalV3IntakeBoundary } from "./universalV3Intake";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
-import type { UniversalV3Execution } from "./universalV3Execution";
+import { createUniversalV3Execution, type UniversalV3Execution } from "./universalV3Execution";
 import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { createUniversalMaterialIntake } from "./universalMaterialIntake";
+
+it("retains a verified PDF rejection before Task creation and preserves the legacy status shape", async () => {
+  const root = await mkdtemp(join(tmpdir(), "otr-v3-rejection-"));
+  const path = join(root, "task.sqlite");
+  const spool = join(root, "spool");
+  let sql = new DatabaseSync(path);
+  try {
+    const scope = { accountId: randomUUID(), tripId: randomUUID(), analysisId: randomUUID() };
+    const bytes = Buffer.from("%PDF-1.7\nsynthetic truncated original");
+    const manifest = universalV3Manifest.parse({
+      version: "otr.import.local-first/1",
+      tripId: scope.tripId,
+      mode: "UNIVERSAL",
+      files: [{
+        fileId: randomUUID(), documentId: randomUUID(), mediaType: "application/pdf",
+        length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+      }],
+    });
+    let db = initializeUniversalTaskDatabase(sql);
+    let intake = createUniversalV3Intake(db, spool);
+    let decodes = 0;
+    let decoderError = "UNIVERSAL_V3_DECODER_UNAVAILABLE";
+    const execution = () => createUniversalV3Execution({
+      intake, db,
+      stores: {} as Parameters<typeof createUniversalV3Execution>[0]["stores"],
+      ordinaryProvider: () => "synthetic",
+      provision: async () => ({ assertCurrent: async () => {} }),
+      validateImage: async () => { throw Error("UNEXPECTED_IMAGE"); },
+      extractPdf: async () => { decodes++; throw Error(decoderError); },
+    });
+    const uri = "http://localhost/?execution=1";
+    const request = new Request(uri);
+    await intake.start(scope, manifest);
+    expect(await intake.receive(scope, manifest.files[0].fileId, new Request(uri, {
+      method: "PUT", body: bytes,
+      headers: { "content-type": "application/octet-stream", "content-length": String(bytes.length) },
+    }))).toBe(204);
+    await expect(execution().start(scope, request)).rejects.toThrow(decoderError);
+    expect(await intake.hasPdfRejection(scope)).toBe(false);
+    decoderError = "UNIVERSAL_V3_PDF_REJECTED";
+    await execution().start(scope, request);
+    sql.close();
+    sql = new DatabaseSync(path);
+    db = initializeUniversalTaskDatabase(sql);
+    intake = createUniversalV3Intake(db, spool);
+    const current = execution();
+    expect(await current.read(scope, request)).toEqual({ state: "NEEDS_ACTION" });
+    expect(await current.read(scope, new Request(uri + "&materialFailure=1")))
+      .toEqual({ state: "NEEDS_ACTION", materialFailure: "PDF_REJECTED" });
+    expect(await current.read({ ...scope, tripId: randomUUID() }, new Request(uri + "&materialFailure=1"))).toBeNull();
+    await current.start(scope, request);
+    expect(decodes).toBe(2);
+    expect(sql.prepare("SELECT count(*) AS count FROM intelligence_continuations").get()?.count).toBe(0);
+    const retained = await intake.load(scope);
+    expect(retained && retained.manifest.files).toEqual(manifest.files);
+  } finally {
+    sql.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it("accepts files under one immutable scoped identity, survives reopen, and expires temporary files", async () => {
   const root = await mkdtemp(join(tmpdir(), "otr-v3-intake-"));

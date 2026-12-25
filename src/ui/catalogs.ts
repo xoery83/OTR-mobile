@@ -767,6 +767,8 @@ export const en = {
     "This file’s contents do not match a supported format. Choose a TXT, PDF, PNG, JPEG, WebP or static GIF original.",
   "capture.ai.v3.originalFormatUnsupported":
     "The saved original’s contents do not match a supported format for plan recognition.",
+  "capture.ai.v3.pdfRejected":
+    "This PDF could not be analyzed. Start a new import and choose a readable copy.",
   "capture.ai.v3.needsAction": "Choose Analyze to process your saved materials.",
   "capture.results.group": "{label} · {count}",
   "capture.results.reviewCount": "Needs Review · {count}",
@@ -5046,6 +5048,8 @@ export const zhHans: Record<MessageKey, string> = {
     "文件内容与支持的格式不符。请选择 TXT、PDF、PNG、JPEG、WebP 或静态 GIF 原文件。",
   "capture.ai.v3.originalFormatUnsupported":
     "已保存的原件内容不符合行程识别支持的格式。",
+  "capture.ai.v3.pdfRejected":
+    "无法识别这份 PDF。请新建导入并选择可以正常打开的副本。",
   "capture.ai.v3.needsAction": "点击分析，处理已保存的材料。",
   "capture.results.group": "{label} · {count}",
   "capture.results.reviewCount": "需要审核 · {count} 项",

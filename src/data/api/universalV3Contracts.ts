@@ -150,6 +150,7 @@ export const civilZoneSourceReference = z.strictObject({
 export const flightCivilZoneReference = civilZoneSourceReference;
 
 export const universalV3TaskBindingQuery = "bindTask";
+export const universalV3MaterialFailureQuery = "materialFailure";
 export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
   z.strictObject({
     state: z.literal("WAITING_INPUT"),
@@ -162,7 +163,11 @@ export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
     taskId: z.uuid(),
     candidates: z.array(universalV3Candidate).max(32),
   }),
-  z.strictObject({ state: z.literal("NEEDS_ACTION"), taskId: z.uuid().optional() }),
+  z.strictObject({
+    state: z.literal("NEEDS_ACTION"),
+    taskId: z.uuid().optional(),
+    materialFailure: z.literal("PDF_REJECTED").optional(),
+  }),
   z.strictObject({ state: z.literal("OUTCOME_UNKNOWN"), taskId: z.uuid() }),
 ]);
 export type UniversalV3ExecutionStatus = z.infer<typeof universalV3ExecutionStatus>;

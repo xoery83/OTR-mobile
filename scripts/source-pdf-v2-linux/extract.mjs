@@ -113,7 +113,12 @@ export async function extractPdf(
   try {
     const checked = run(qpdf, ["--check", file], libraryPath);
     const inspected = run(qpdf, ["--json", "--json-stream-data=none", file], libraryPath);
-    if (![0, 3].includes(inspected.status)) throw new Error("PDF_V2_DECODE_FAILED");
+    if (![0, 3].includes(inspected.status)) {
+      // Inspect can reject a password-protected PDF before returning its metadata.
+      if (inspected.status === 2 && run(qpdf, ["--is-encrypted", file], libraryPath).status === 0)
+        throw new Error("PDF_V2_ENCRYPTED_UNSUPPORTED");
+      throw new Error("PDF_V2_DECODE_FAILED");
+    }
     const metadata = JSON.parse(inspected.stdout);
     const warnings = qpdfWarnings(checked, metadata, file);
     if (

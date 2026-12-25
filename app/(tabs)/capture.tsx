@@ -326,6 +326,13 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
           readTripTargets={readTripTargets}
           validateTripPrior={validateTripPrior}
           onReopenJob={hosted || admission.guest ? undefined : (id) => navigation.setParams({ jobId: id })}
+          onStartReplacement={(replacementTripId) => {
+            if (!isCurrent() || canUseHostedSource?.() === false) return;
+            router.replace({
+              pathname: "/import-plans",
+              params: { tripId: replacementTripId, origin: "TRIP", originGeneration: String(generation) },
+            });
+          }}
           onOpenActivityJob={hosted ? (id) => {
             if (!isCurrent() || canUseHostedSource?.() === false) return;
             pushImportHistoryFromActivity(navigation, route.key, {

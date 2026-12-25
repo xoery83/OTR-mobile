@@ -332,6 +332,7 @@ export function useUniversalCapture(
           }
           if (
             execute &&
+            !(localFirstState.current?.state === "NEEDS_ACTION" && localFirstState.current.materialFailure === "PDF_REJECTED") &&
             stage !== "PROCESSING" &&
             stage !== "REVIEW_READY" &&
             stage !== "OUTCOME_UNKNOWN"

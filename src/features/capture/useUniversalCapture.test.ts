@@ -693,6 +693,23 @@ it("only an explicit continuation hands retained V3 intake back to the upload pa
 
 const history = () => Harness("original-batch", undefined, undefined, true, true);
 
+it("keeps a rejected PDF on the original Batch without resuming its upload", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const rejected = { state: "NEEDS_ACTION", materialFailure: "PDF_REJECTED" };
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", confirmed: false });
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: rejected }),
+    readLocalFirstExecution: async () => rejected,
+  });
+  history();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(history()).toMatchObject({ localFirst: rejected, canResumeUnstarted: false });
+  await history().recover();
+  await history().continueUpload();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("reports a confirmed historical format rejection with admission available: %s", async (available) => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", confirmed: false });

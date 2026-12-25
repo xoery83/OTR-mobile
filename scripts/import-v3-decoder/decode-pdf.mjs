@@ -22,7 +22,10 @@ try {
   const encoded = JSON.stringify(result);
   if (Buffer.byteLength(encoded) > profile.outputBytes) throw Error();
   process.stdout.write(encoded);
-} catch {
+} catch (error) {
   process.stderr.write("UNIVERSAL_V3_PDF_REJECTED\n");
-  process.exitCode = 1;
+  process.exitCode = [
+    "PDF_V2_FORMAT_UNSUPPORTED",
+    "PDF_V2_ENCRYPTED_UNSUPPORTED",
+  ].includes(error?.message) ? 65 : 1;
 }

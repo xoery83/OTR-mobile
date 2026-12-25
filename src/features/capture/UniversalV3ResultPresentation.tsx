@@ -25,6 +25,7 @@ export function UniversalV3ResultPresentation({
   steps = false,
   statusUnavailable = false,
   formatUnavailable = false,
+  pdfRejected = false,
   state,
   results,
   operations,
@@ -47,6 +48,7 @@ export function UniversalV3ResultPresentation({
   steps?: boolean;
   statusUnavailable?: boolean;
   formatUnavailable?: boolean;
+  pdfRejected?: boolean;
   state: ReturnType<
     typeof import("@/data/operations/universalV3Activity").projectUniversalV3Activity
   >["state"];
@@ -155,7 +157,11 @@ export function UniversalV3ResultPresentation({
               })}
             </View>
           ) : (
-            <UiText style={styles.meta}>{t(formatUnavailable ? "capture.ai.v3.formatUnavailable" : "capture.progress.closeHint")}</UiText>
+            <UiText style={styles.meta}>{t(
+              pdfRejected
+                ? "capture.ai.v3.pdfRejected"
+                : formatUnavailable ? "capture.ai.v3.formatUnavailable" : "capture.progress.closeHint",
+            )}</UiText>
           )}
         </View>
       </View> : null}

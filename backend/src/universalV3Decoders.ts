@@ -66,7 +66,9 @@ function decode(
         reject(Error("UNIVERSAL_V3_DECODER_TERMINATION_UNKNOWN"));
         return;
       }
-      if (status !== 0 || stopped) reject(Error("UNIVERSAL_V3_DECODER_REJECTED"));
+      if (script === "decode-pdf.mjs" && status === 65 && !stopped)
+        reject(Error("UNIVERSAL_V3_PDF_REJECTED"));
+      else if (status !== 0 || stopped) reject(Error("UNIVERSAL_V3_DECODER_REJECTED"));
       else resolve(Buffer.concat(chunks, length));
     });
     child.stdin.end(input);

@@ -201,6 +201,7 @@ export function CaptureProgress({
           onHistoryChange={setDetailsOpen}
           onResultsReady={onReady}
           onProgressAction={onProgressAction}
+          onNewImport={onNewImport}
           key={universalScope}
           onLegacyPhotoReview={reportLegacyPhotoReview}
           model={model}
@@ -257,6 +258,7 @@ export function CaptureProgress({
           retryIntake={!busy && !reading && canRetry && model.inputs.some(
             (input) => input.state === "FAILED" && input.failureCode === "READER_FAILURE",
           ) ? onRetry : undefined}
+          onNewImport={!busy && !reading ? onNewImport : undefined}
           recoverInput={!busy && !reading ? onRecover : undefined}
           openRelatedJob={!busy && !reading ? onOpenJob : undefined}
           onOpenMaterial={onOpenHistoricalMaterial ? openOriginal : undefined}

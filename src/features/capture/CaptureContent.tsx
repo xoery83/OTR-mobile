@@ -45,6 +45,7 @@ export function CaptureContent({
   draftStaging,
   draftPersistenceError = false,
   onReopenJob,
+  onStartReplacement,
   onOpenActivityJob,
   onOpenAcceptedItem,
   onOpenReview,
@@ -72,6 +73,7 @@ export function CaptureContent({
   draftStaging?: ReturnType<typeof createCaptureStaging>;
   draftPersistenceError?: boolean;
   onReopenJob?: (id: string) => void;
+  onStartReplacement?(tripId: string): void;
   onOpenActivityJob?(id: string): void;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   onOpenReview?(jobId: string): void;
@@ -620,6 +622,11 @@ export function CaptureContent({
         }}
         onNewImport={() => {
           if (!historyCurrent() || running.current || reading) return;
+          if (jobId) {
+            const tripId = model?.batch.context.tripPrior?.id ?? model?.assignedTripId;
+            if (tripId) onStartReplacement?.(tripId);
+            return;
+          }
           ++readEpoch.current;
           session.current = null;
           localFirstSubmission.current = null;

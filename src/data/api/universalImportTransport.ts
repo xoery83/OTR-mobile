@@ -9,6 +9,7 @@ import {
   type UniversalV3Form,
   universalV3ExecutionStatus,
   universalV3TaskBindingQuery,
+  universalV3MaterialFailureQuery,
   type UniversalV3Manifest,
 } from "./universalV3Contracts";
 import { fetch as expoFetch } from "expo/fetch";
@@ -178,7 +179,7 @@ export function createUniversalImportTransport(
         const id = z.uuid().parse(analysisId);
         try {
           return await api.get(
-            `${path(id)}/intake/capability?tripId=${encodeURIComponent(context.tripId)}`,
+            `${path(id)}/intake/capability?tripId=${encodeURIComponent(context.tripId)}&${universalV3MaterialFailureQuery}=1`,
             universalV3Capability,
           );
         } catch (error) {
@@ -195,7 +196,7 @@ export function createUniversalImportTransport(
       return scoped(context, async (api) => {
         try {
           const binding = form ? "&form=" + encodeURIComponent(JSON.stringify(universalV3Form.parse(form))) : "";
-          return await api.get(`${intakePath(context, analysisId)}&execution=1&${universalV3TaskBindingQuery}=1${binding}`, universalV3ExecutionStatus);
+          return await api.get(`${intakePath(context, analysisId)}&execution=1&${universalV3TaskBindingQuery}=1&${universalV3MaterialFailureQuery}=1${binding}`, universalV3ExecutionStatus);
         } catch (error) {
           if (error instanceof ApiClientError && error.status === 404 &&
               error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE") return null;

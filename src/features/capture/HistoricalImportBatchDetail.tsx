@@ -68,6 +68,7 @@ export function HistoricalImportBatchDetail({
   readResults = true,
   focused = true,
   retryIntake,
+  onNewImport,
   recoverInput,
   openRelatedJob,
 }: {
@@ -86,6 +87,7 @@ export function HistoricalImportBatchDetail({
   readResults?: boolean;
   focused?: boolean;
   retryIntake?: () => void;
+  onNewImport?(): void;
   recoverInput?(inputId: string): void;
   openRelatedJob?(jobId: string): void;
 }) {
@@ -246,11 +248,11 @@ export function HistoricalImportBatchDetail({
   const reviewCandidates = (readback?.reviewCandidates ?? []).filter(({ candidateId }) => !rejectedCandidates.has(candidateId));
   const awaitingConfirmation = readback?.state === "REVIEW_READY" &&
     !allVerified && !canReview && !canConfirm && !applying && recognized !== 0 && !notAdded;
-  const canCheck = !!tripId && !localOnly && !checking && !analysis?.formatUnavailable &&
+  const canCheck = !!tripId && !localOnly && !checking && !analysis?.formatUnavailable && !analysis?.pdfRejected &&
     (request === "failed" || uncertain || awaitingConfirmation || readback?.state === "NEEDS_ACTION");
-  const explicitFailure = !!(notAdded || activity.counts.failed || analysis?.formatUnavailable);
+  const explicitFailure = !!(notAdded || activity.counts.failed || analysis?.formatUnavailable || analysis?.pdfRejected);
   let state: ImportPresentationState = "waiting";
-  if (analysis?.formatUnavailable) state = "attention";
+  if (analysis?.formatUnavailable || analysis?.pdfRejected) state = "attention";
   else if (request === "failed") state = "uncertain";
   else if (saveOutcomeUnknown) state = "saveUnconfirmed";
   else if (uncertain) state = "uncertain";
@@ -269,7 +271,8 @@ export function HistoricalImportBatchDetail({
   const analysisMounted = renderAnalysis && !!readback && !items.length &&
     (readback.state === "UNAVAILABLE" || readback.state === "NEEDS_ACTION" ||
       readback.state === "WAITING_INPUT" || readback.state === "PROCESSING");
-  const summary = analysis?.formatUnavailable ? "capture.ai.v3.formatUnavailable"
+  const summary = analysis?.pdfRejected ? "capture.ai.v3.pdfRejected"
+    : analysis?.formatUnavailable ? "capture.ai.v3.formatUnavailable"
     : request === "failed" ? "capture.history.resultsUnavailable"
     : checking && analysisProgress === "suggestions" ? "capture.importStatus.reviewing"
     : uncertain && items.length ? "capture.history.someUnknown"
@@ -289,6 +292,12 @@ export function HistoricalImportBatchDetail({
     setRevision((n) => n + 1);
   };
   const primary = checking ? null
+    : analysis?.pdfRejected && onNewImport ? {
+      label: t("capture.progress.newImport"),
+      press: () => {
+        if (focused && currentRef.current() && generation === getAccountGeneration()) onNewImport();
+      },
+    }
     : retryIntake ? { label: t("capture.progress.retryIntake"), press: retryIntake }
     : (canReview || canConfirm) && !uncertain ? {
       label: t(canReview ? "capture.results.reviewPlans" : "capture.importStatus.reviewBeforeAdding"),
