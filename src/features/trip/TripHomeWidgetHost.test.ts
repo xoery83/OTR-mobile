@@ -378,11 +378,17 @@ it("keeps the known hero in place and swaps the workspace skeleton for the widge
   };
   const loading = renderFrame(false);
   expect(loading).toContain("Known Trip");
-  expect(loading).toContain("dayFeed.loading");
+  expect(loading).not.toContain("dayFeed.loading");
+  expect(state.nodes).toContainEqual(expect.objectContaining({
+    accessibilityRole: "progressbar",
+    accessibilityLabel: "dayFeed.loading",
+    accessibilityState: { busy: true },
+  }));
   expect(loading).not.toContain("Verified contents");
   const ready = renderFrame(true);
   expect(ready).toContain("Known Trip");
   expect(ready).toContain("Verified contents");
   expect(ready).not.toContain("dayFeed.loading");
+  expect(state.nodes.some(node => node.accessibilityRole === "progressbar")).toBe(false);
   expect(renderFrame(false)).toContain("Verified contents");
 });

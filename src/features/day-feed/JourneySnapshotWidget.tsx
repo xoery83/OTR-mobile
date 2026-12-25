@@ -28,13 +28,13 @@ import { recapFamilies, type RecapFacts } from "@/domain/trip/journeyRecap";
 type Mode =
   "reading" | "available" | "generating" | "failed" | "refreshing" | "refreshFailed";
 type State = { key: string; mode: Mode; value: SavedJourneyRecap | null };
-const familyCopy: Record<(typeof recapFamilies)[number], MessageKey> = {
-  activity: "tripHome.snapshot.activities",
-  flight: "tripHome.recap.flight",
-  stay: "tripHome.recap.stay",
-  car: "tripHome.recap.car",
-  transport: "tripHome.recap.transport",
-};
+const categories = [
+  ["flight", "airplane", "tripHome.recap.flight"],
+  ["stay", "bed.double", "tripHome.recap.stay"],
+  ["car", "car", "tripHome.recap.car"],
+  ["transport", "ferry", "tripHome.recap.transport"],
+  ["activity", "figure.walk", "tripHome.snapshot.activities"],
+] as const satisfies readonly [(typeof recapFamilies)[number], string, MessageKey][];
 function dateRange(start: string, end: string, full: boolean) {
   const formatter = new Intl.DateTimeFormat(getFormatLocale(), {
     year: full || start.slice(0, 4) !== end.slice(0, 4) ? "numeric" : undefined,
@@ -60,10 +60,39 @@ function RecapBody({
   stacked: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
-  const counts = recapFamilies
-    .map((family) => [t(familyCopy[family]), facts.counts[family]] as const)
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1]);
+  const theme = useUiTheme();
+  const { footprint } = facts;
+  const counts = categories.filter(([family]) => facts.counts[family] > 0);
+  // Count resolved areas, not nights, individual POIs or stage rows on a return trip.
+  const destinations =
+    footprint.mode === "stages"
+      ? footprint.destinationCount
+      : footprint.mode === "single"
+        ? 1
+        : footprint.mode === "places"
+          ? footprint.total
+          : null;
+  const tiles =
+    counts.length > 1
+      ? [
+          ...counts.map(([key, icon, label]) => ({
+            key,
+            icon,
+            label: t(label),
+            count: facts.counts[key],
+          })),
+          ...(destinations
+            ? [
+                {
+                  key: "destinations",
+                  icon: "mappin.circle" as const,
+                  label: t("tripForm.destinations"),
+                  count: destinations,
+                },
+              ]
+            : []),
+        ]
+      : [];
   const metrics = [
     ...(facts.calendar
       ? [[t("tripHome.snapshot.days"), facts.calendar.days] as const]
@@ -72,24 +101,12 @@ function RecapBody({
       ? [[t("tripHome.recap.members"), facts.participantCount] as const]
       : []),
     [
-      counts.length === 1 ? counts[0][0] : t("tripHome.recap.items"),
+      counts.length === 1 ? t(counts[0][2]) : t("tripHome.recap.items"),
       facts.itemCount,
     ] as const,
   ];
-  const detailLimit = compact ? 2 : 3;
-  const types =
-    counts.length > (compact ? 3 : 4)
-      ? [
-          ...counts.slice(0, detailLimit),
-          [
-            t("tripHome.recap.other"),
-            counts.slice(detailLimit).reduce((sum, [, count]) => sum + count, 0),
-          ] as const,
-        ]
-      : counts;
-  const { footprint } = facts;
   const stageItems = footprint.mode === "stages" ? footprint.stages : [];
-  const condensed = compact && stageItems.length > 2;
+  const condensed = compact && stageItems.length > 3;
   const rows = condensed ? [stageItems[0], stageItems.at(-1)!] : stageItems;
   const stageTotal = footprint.mode === "stages" ? footprint.total : 0;
   const omitted = stageTotal - rows.length;
@@ -109,20 +126,33 @@ function RecapBody({
           ),
         )}
       </View>
-      {types.length > 1 ? (
-        <Text style={styles.meta}>
-          {types
-            .map(([label, count]) =>
-              t("tripHome.recap.metric", {
+      {tiles.length ? (
+        <View style={[styles.grid, compact && styles.tightSection]}>
+          {tiles.map(({ key, icon, label, count }) => (
+            <View
+              key={key}
+              accessible
+              accessibilityLabel={t("tripHome.recap.metric", {
                 label,
                 count: formatUiNumber(count),
-              }),
-            )
-            .join(" · ")}
-        </Text>
+              })}
+              style={[
+                styles.tile,
+                tiles.length === 2 || tiles.length === 4 ? styles.half : styles.third,
+                stacked && styles.full,
+              ]}
+            >
+              <View style={styles.inline}>
+                <AppIcon name={icon} size={16} color={theme.accent} />
+                <Text style={styles.tileNumber}>{formatUiNumber(count)}</Text>
+              </View>
+              <Text style={styles.tileLabel}>{label}</Text>
+            </View>
+          ))}
+        </View>
       ) : null}
       {footprint.mode !== "none" ? (
-        <View style={styles.footprint}>
+        <View style={[styles.footprint, compact && styles.tightSection]}>
           <Text accessibilityRole="header" style={styles.subheading}>
             {footprint.mode === "stages"
               ? t(
@@ -142,11 +172,11 @@ function RecapBody({
           {footprint.mode === "places" ? (
             <Text style={styles.detail}>
               {[
-                ...footprint.names.slice(0, compact ? 2 : 3),
-                ...(footprint.total > (compact ? 2 : 3)
+                ...footprint.names,
+                ...(footprint.total > footprint.names.length
                   ? [
                       t("tripHome.recap.morePlaces", {
-                        count: formatUiNumber(footprint.total - (compact ? 2 : 3)),
+                        count: formatUiNumber(footprint.total - footprint.names.length),
                       }),
                     ]
                   : []),
@@ -171,7 +201,6 @@ function RecapBody({
                   })}
                   style={stacked ? styles.stacked : styles.stageLine}
                 >
-                  <Text style={styles.meta}>{shortDate}</Text>
                   {!stacked ? (
                     <View style={styles.marker}>
                       {index > 0 && !gap ? <View style={styles.lineBefore} /> : null}
@@ -182,9 +211,13 @@ function RecapBody({
                       <View style={styles.dot} />
                     </View>
                   ) : null}
-                  <Text style={styles.place} numberOfLines={stacked ? undefined : 2}>
+                  <Text
+                    style={[styles.place, !stacked && styles.fill]}
+                    numberOfLines={stacked ? undefined : 2}
+                  >
                     {row.name}
                   </Text>
+                  <Text style={styles.meta}>{shortDate}</Text>
                 </View>
               </View>
             );
@@ -212,6 +245,7 @@ export function JourneySnapshotWidget({
   const { height, fontScale } = useWindowDimensions();
   const styles = useThemedStyles(createStyles);
   const theme = useUiTheme();
+  const compact = (availableHeight ?? height) < 470 && fontScale <= 1.35;
   const [state, setState] = useState<State | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [navError, setNavError] = useState(false);
@@ -295,20 +329,26 @@ export function JourneySnapshotWidget({
       });
   };
   return (
-    <View style={styles.widget}>
+    <View style={[styles.widget, compact && styles.tight]}>
       <View style={styles.headingRow}>
         <Text accessibilityRole="header" style={styles.heading}>
           {t("tripHome.snapshot.title")}
         </Text>
         {ready ? (
-          <UiButton
-            label={t("tripHome.recap.more")}
-            variant="text"
-            iconOnly
-            onPress={() => setMenu(menu === key ? null : key)}
-            disabled={busy}
-            icon={<AppIcon name="ellipsis" color={theme.textSecondary} size={18} />}
-          />
+          <View style={styles.inline}>
+            <View style={styles.inline}>
+              <AppIcon name="checkmark.circle" color={theme.accent} size={15} />
+              <Text style={styles.ended}>{t("tripHome.recap.ended")}</Text>
+            </View>
+            <UiButton
+              label={t("tripHome.recap.more")}
+              variant="text"
+              iconOnly
+              onPress={() => setMenu(menu === key ? null : key)}
+              disabled={busy}
+              icon={<AppIcon name="ellipsis" color={theme.textSecondary} size={18} />}
+            />
+          </View>
         ) : null}
       </View>
       {menu === key && ready ? (
@@ -329,11 +369,7 @@ export function JourneySnapshotWidget({
         </View>
       ) : null}
       {ready ? (
-        <RecapBody
-          facts={value.facts}
-          stacked={fontScale > 1.35}
-          compact={(availableHeight ?? height) < 430}
-        />
+        <RecapBody facts={value.facts} stacked={fontScale > 1.35} compact={compact} />
       ) : null}
       {!ready && !busy ? (
         <Text style={styles.detail}>
@@ -369,6 +405,14 @@ export function JourneySnapshotWidget({
         <UiButton
           label={t("tripHome.snapshot.review")}
           variant={ready || empty ? "primary" : "text"}
+          size="compact"
+          icon={
+            <AppIcon
+              name="book"
+              size={17}
+              color={ready || empty ? theme.onAccent : theme.accent}
+            />
+          }
           onPress={() => {
             setNavError(false);
             void onReviewItinerary().catch(() => setNavError(true));
@@ -387,6 +431,35 @@ export function JourneySnapshotWidget({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     widget: { gap: visual.space.card },
+    tight: { gap: visual.space.heading },
+    inline: { flexDirection: "row", alignItems: "center", gap: visual.space.card / 2 },
+    ended: { ...visual.type.meta, color: colors.accent },
+    grid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.separator,
+      paddingTop: visual.space.page,
+      rowGap: visual.space.row,
+    },
+    tightSection: { paddingTop: visual.space.heading, rowGap: visual.space.heading },
+    tile: { alignItems: "center", gap: visual.space.heading / 2 },
+    half: { width: "50%" },
+    third: { width: "33.33%" },
+    full: { width: "100%", flexDirection: "row", gap: visual.space.heading },
+    tileLabel: {
+      ...visual.type.meta,
+      textAlign: "center",
+      color: colors.textSecondary,
+      flexShrink: 1,
+    },
+    tileNumber: {
+      ...visual.type.section,
+      color: colors.textPrimary,
+      fontVariant: ["tabular-nums"],
+    },
+    fill: { flex: 1 },
     headingRow: {
       flexDirection: "row",
       justifyContent: "space-between",
@@ -430,7 +503,7 @@ const createStyles = (colors: UiColors) =>
       bottom: -visual.space.card / 2,
     },
     dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
-    place: { ...visual.type.row, color: colors.textPrimary, flexShrink: 1 },
+    place: { ...visual.type.action, color: colors.textPrimary, flexShrink: 1 },
     menu: {
       padding: visual.space.heading,
       alignItems: "flex-end",

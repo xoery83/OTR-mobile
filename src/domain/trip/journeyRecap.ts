@@ -60,6 +60,8 @@ export const recapFactsSchema = z
         stages: z.array(stageSchema).min(1).max(4),
         total: countSchema.positive(),
         partial: z.boolean(),
+        // Older snapshots compressed stages without retaining a distinct count.
+        destinationCount: countSchema.min(2).optional(),
       }),
     ]),
   })
@@ -293,6 +295,7 @@ async function journeyFootprint(
   return {
     mode: "stages",
     partial: covered !== calendar.days,
+    destinationCount: names.size,
     total: stages.length,
     stages: shown.map(({ start, end, area, to }) => ({
       start: isoDay(start),
