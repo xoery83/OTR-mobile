@@ -252,6 +252,7 @@ vi.mock("@/data/files/tripPhotoFileStore", () => ({
   discardRetainedTripPhoto: vi.fn(),
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
   KeyboardAvoidingView: (p: any) => createElement("div", null, p.children),
   Platform: { OS: "ios" },
   Pressable: (p: any) => {
@@ -3660,3 +3661,15 @@ function emitRestore(
   };
   for (const listener of restore.listeners) listener(restore.observation);
 }
+
+it("keeps the Trip Home skeleton until its own workspace metadata resolves", async () => {
+  props.tripId = "waiting-trip";
+  const request = deferred<ReturnType<typeof repository>>();
+  state.repo.mockReturnValue(request.promise);
+  expect(render()).toContain("dayFeed.loading");
+  await flush();
+  expect(render()).toContain("dayFeed.loading");
+  request.resolve(repository([trip("waiting-trip", "Verified waiting Trip")]));
+  await flush();
+  expect(render()).toContain("Verified waiting Trip");
+});

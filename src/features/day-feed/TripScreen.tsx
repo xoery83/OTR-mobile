@@ -28,7 +28,6 @@ import { dayFeedCalendarBounds, DayFeedCalendarSheet } from "./DayFeedCalendarSh
 import { hostedDayCalendarEnabled } from "./dayCalendarHandoff";
 import { hostedTripCreateEnabled, openHostedTripCreate } from "./hostedTripCreate";
 import { DayReadSkeleton } from "./DayReadSkeleton";
-import { TripHomeLoading } from "@/features/trip/TripHomeLoading";
 import type { DayListHandle } from "./WindowedDayList";
 import type { DaySummary } from "./dayFeedWindow";
 import {
@@ -1911,7 +1910,6 @@ function TripContent({
           )}
         </Text>
       ) : null}
-      {immersiveHome && !localChecked ? <TripHomeLoading includeHero /> : null}
       {!isMyTrips && !immersiveHome && !hideHomePrelude && status === "LOADING" ? (
         <DayReadSkeleton compact />
       ) : null}

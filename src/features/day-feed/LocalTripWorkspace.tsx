@@ -58,6 +58,7 @@ import { useRoute } from "expo-router/react-navigation";
 import { SheetHeader } from "@/components/SheetHeader";
 import { useTripView } from "./TripViewContext";
 import { TripHomeFrame } from "@/features/trip/TripHomeFrame";
+import { TripHomeLoading } from "@/features/trip/TripHomeLoading";
 import {
   useCallback,
   useEffect,
@@ -1990,7 +1991,8 @@ function LocalTripContent({
       </SheetRoutePanel>
     );
   }
-  if (tripId && !selected && !remoteSelected) return null;
+  if (tripId && !selected && !remoteSelected)
+    return status === "LOADING" ? <TripHomeLoading includeHero /> : null;
   return (
     <View style={styles.root}>
       {personalCoverOpen && displayCover && personalCover.selection ? (
