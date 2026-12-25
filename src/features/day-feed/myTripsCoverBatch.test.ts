@@ -28,3 +28,10 @@ it("does not wait for a second native event for a cover decoded outside the firs
   const reordered = revealReadyCovers(state, 5, ["already-visible"]);
   expect(isCoverWaiting(reordered, 5, ["already-visible"], "already-visible")).toBe(false);
 });
+
+it("keeps a decoded cover visible if it leaves a waiting batch and later reenters", () => {
+  const state = recordCoverReady(null, 5, ["ready", "waiting"], "ready");
+  expect(isCoverWaiting(state, 5, ["ready", "waiting"], "ready")).toBe(true);
+  const reordered = revealReadyCovers(state, 5, ["waiting"]);
+  expect(isCoverWaiting(reordered, 5, ["ready", "waiting"], "ready")).toBe(false);
+});

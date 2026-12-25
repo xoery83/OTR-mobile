@@ -10,10 +10,14 @@ export function revealReadyCovers(
   generation: number,
   batch: readonly string[],
 ) {
-  if (!state || state.generation !== generation ||
-      !batch.every(key => state.ready.has(key)) ||
-      batch.every(key => state.revealed.has(key))) return state;
-  return { ...state, revealed: new Set([...state.revealed, ...batch]) };
+  if (!state || state.generation !== generation) return state;
+  const allReady = batch.every(key => state.ready.has(key));
+  const newlyVisible = [...state.ready].filter(key =>
+    !state.revealed.has(key) && (allReady || !batch.includes(key)),
+  );
+  return newlyVisible.length
+    ? { ...state, revealed: new Set([...state.revealed, ...newlyVisible]) }
+    : state;
 }
 
 export function recordCoverReady(
@@ -23,15 +27,10 @@ export function recordCoverReady(
   cover: string,
 ): CoverBatch {
   const current = state?.generation === generation ? state : null;
-  const visibleIndependently = !batch.includes(cover);
-  if (current?.ready.has(cover) && (!visibleIndependently || current.revealed.has(cover)))
-    return revealReadyCovers(current, generation, batch) ?? current;
-  const next = {
+  const next = current?.ready.has(cover) ? current : {
     generation,
     ready: new Set(current?.ready).add(cover),
-    revealed: visibleIndependently
-      ? new Set(current?.revealed).add(cover)
-      : current?.revealed ?? new Set<string>(),
+    revealed: current?.revealed ?? new Set<string>(),
   };
   return revealReadyCovers(next, generation, batch) ?? next;
 }

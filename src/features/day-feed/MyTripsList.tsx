@@ -114,12 +114,13 @@ export function MyTripsList({
   const batchRef = useRef(batch);
   useLayoutEffect(() => {
     batchRef.current = batch;
-    setCovers(prior => revealReadyCovers(prior, generation, batch));
-  }, [batch, generation]);
+  }, [batch]);
+  const visibleCovers = revealReadyCovers(covers, generation, batch);
+  if (visibleCovers !== covers) setCovers(visibleCovers);
   const presentation = (trip: ListedTrip) => {
     const key = coverKey(trip);
     return {
-      hidden: isCoverWaiting(covers, generation, batch, key),
+      hidden: isCoverWaiting(visibleCovers, generation, batch, key),
       onReady: () => {
         if (generation !== getAccountGeneration()) return;
         const currentBatch = batchRef.current;
