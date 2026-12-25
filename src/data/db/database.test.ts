@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { migrations } from "./migrations";
 import { runMigrations, type MigrationDatabase } from "./migrationRunner";
 
+const latestSchemaId = migrations.at(-1)!.id;
+const migrationIdsFrom = (first: number) =>
+  Array.from({ length: latestSchemaId - first + 1 }, (_, index) => first + index);
+
 function createMigrationDatabase(initialMigrationIds: number[] = []) {
   const appliedMigrationIds = new Set<number>(initialMigrationIds);
   const executedSql: string[] = [];
@@ -58,7 +62,7 @@ describe("SQLite migrations", () => {
       "trip_canonical_event_read_only_mirror",
     );
     expect(migrations.map(({ id }) => id)).toEqual(
-      Array.from({ length: 95 }, (_, i) => i + 1),
+      migrationIdsFrom(1),
     );
     await runMigrations(database);
     await runMigrations(database);
@@ -79,7 +83,7 @@ describe("SQLite migrations", () => {
       expect.stringContaining("schema_migrations"),
     ]);
     expect(appliedMigrationIds).toEqual(
-      new Set(Array.from({ length: 95 }, (_, i) => i + 1)),
+      new Set(migrationIdsFrom(1)),
     );
   });
 
@@ -215,7 +219,7 @@ describe("SQLite migrations", () => {
       const priorData = existing();
       sqlite.exec("PRAGMA foreign_keys=ON");
       await runMigrations(adapter());
-      expect(applied).toEqual(Array.from({ length: 52 }, (_, i) => 44 + i));
+      expect(applied).toEqual(migrationIdsFrom(44));
       expect(existing()).toBe(priorData);
       expect(mirror()).toBe(mirrorBefore!);
       expect(coreDocument()).toBe(coreDocumentBefore!);
@@ -249,14 +253,15 @@ describe("SQLite migrations", () => {
       });
       expect(before.find((row) => row.id === 92)).toMatchObject({ id: 92, name: "ledger_household_share_authority" });
       expect(before.find(({ id }) => id === 93)).toMatchObject({ id: 93, name: "trip_actor_role_observations" });
-      expect(before.at(-1)).toMatchObject({ id: 95, name: "ledger_settlement_member_name_sources" });
+      expect(before.find(({ id }) => id === 95)).toMatchObject({ id: 95, name: "ledger_settlement_member_name_sources" });
+      expect(before.find(({ id }) => id === 96)).toMatchObject({ id: 96, name: "local_journey_recap" });
       expect(before.map((row) => row.id)).toEqual(
-        Array.from({ length: 95 }, (_, i) => i + 1),
+        migrationIdsFrom(1),
       );
       sqlite.close();
       sqlite = new DatabaseSync(path);
       await runMigrations(adapter());
-      expect(applied).toEqual(Array.from({ length: 52 }, (_, i) => 44 + i));
+      expect(applied).toEqual(migrationIdsFrom(44));
       expect(existing()).toBe(priorData);
       expect(mirror()).toBe(mirrorBefore!);
       expect(coreDocument()).toBe(coreDocumentBefore!);
@@ -309,9 +314,8 @@ describe("SQLite migrations", () => {
     expect(migrations.find(({ id }) => id === 37)!.sql).toContain(
       "ledger_my_spending_facts",
     );
-    const latest = migrations.at(-1)!;
-    expect(latest.id).toBe(95);
-    expect(latest.sql).toContain("ledger_settlements ADD COLUMN member_name_sources_json");
+    expect(migrations.find(({ id }) => id === 96)?.sql).toContain("CREATE TABLE local_journey_recaps");
+    expect(migrations.find(({ id }) => id === 95)?.sql).toContain("ledger_settlements ADD COLUMN member_name_sources_json");
     expect(migrations.find(({ id }) => id === 94)?.sql).toContain("trip_discovery_summaries ADD COLUMN destinations_json");
     expect(migrations.find(({ id }) => id === 93)?.sql).toContain("trip_core_actor_role_observations");
     expect(migrations.find(({ id }) => id === 92)?.sql).toContain("share_units_verified");
@@ -802,9 +806,9 @@ it.each([0, 55])(
       expect(applied.filter((id) => id >= 56 && id <= 62)).toEqual([
         56, 57, 58, 59, 60, 61, 62,
       ]);
-      expect(applied.at(-1)).toBe(95);
+      expect(applied.at(-1)).toBe(latestSchemaId);
       if (priorVersion === 55)
-        expect(applied).toEqual(Array.from({ length: 40 }, (_, i) => 56 + i));
+        expect(applied).toEqual(migrationIdsFrom(56));
       const state = () => ({
         versions: sql
           .prepare(
