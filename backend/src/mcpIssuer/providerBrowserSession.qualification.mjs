@@ -80,7 +80,7 @@ const { default: Keygrip } = await import(
 );
 const portal = production && process.argv[4] === "--portal";
 const exchangeCase = process.argv[5] ?? "explicit";
-assert.ok(["explicit", "omitted", "empty", "wrong", "duplicate", "no-callback", "other-client"].includes(exchangeCase));
+assert.ok(["explicit", "omitted", "empty", "wrong", "duplicate", "no-callback", "other-client", "form-secret", "long-form"].includes(exchangeCase));
 const resource = portal ? publicResource : isolatedResource;
 const issuer = portal ? publicIssuer : "https://127.0.0.1";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -378,9 +378,17 @@ try {
     if (exchangeCase === "duplicate") body.append("resource", resource);
     if (exchangeCase === "wrong") body.set("resource", "https://other.example.invalid/mcp");
     if (exchangeCase === "empty") body.set("resource", "");
+    if (exchangeCase === "form-secret") {
+      body.set("client_id", nextClientId);
+      body.set("client_secret", clientSecret);
+    }
+    if (exchangeCase === "long-form") {
+      for (let i = 0; i < 1_000; i++) body.append("pad", "x");
+      body.append("resource", "https://other.example.invalid/mcp");
+    }
     return fetch("http://127.0.0.1:" + server.address().port + "/token", {
       method: "POST",
-      headers: {
+      headers: exchangeCase === "form-secret" ? {} : {
         Authorization:
           "Basic " + Buffer.from(nextClientId + ":" + clientSecret).toString("base64"),
       },

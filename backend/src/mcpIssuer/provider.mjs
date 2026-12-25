@@ -11,6 +11,14 @@ export const productionMcpLifetimes = Object.freeze({
   absoluteSeconds: 90 * secondsPerDay,
 });
 
+function completePortalForm(ctx) {
+  // oidc-provider checks the declared byte count but node:querystring stops
+  // at 1,000 pairs. Only infer absence when the entire form fits below that
+  // limit, even if every byte were a separator. Other requests need a target.
+  const length = ctx.request.length;
+  return Number.isInteger(length) && length > 0 && length < 1_000;
+}
+
 function boundedTokenExpiry(ctx, token, lifetimeSeconds) {
   const nowSeconds = Math.floor(Date.now() / 1_000);
   const expiresAt = Math.min(
@@ -223,6 +231,7 @@ export function createMcpIssuer({
       if (
         publicPortal && clientId === publicChatGptClientId &&
         params.grant_type === "authorization_code" && params.resource === undefined &&
+        /^Basic /i.test(ctx.get("authorization")) && completePortalForm(ctx) &&
         ctx.oidc.body && !Object.hasOwn(ctx.oidc.body, "resource") &&
         source.codeChallengeMethod === "S256" && source.clientId === clientId &&
         params.redirect_uri === registration.redirect_uris[0] &&
@@ -369,7 +378,9 @@ export function createMcpIssuer({
           status: ctx.status,
           error: ["invalid_target", "invalid_grant", "invalid_request", "temporarily_unavailable"].includes(error)
             ? error : undefined,
-          resourceProvided: Object.hasOwn(ctx.oidc.body ?? {}, "resource"),
+          basic: /^Basic /i.test(ctx.get("authorization")),
+          boundedForm: completePortalForm(ctx),
+          resourceParsed: Object.hasOwn(ctx.oidc.body ?? {}, "resource"),
           callbackProvided: Object.hasOwn(ctx.oidc.body ?? {}, "redirect_uri"),
         }));
       }
