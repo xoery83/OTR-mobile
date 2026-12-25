@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
-import { useTripCoverPhoto } from "./useTripCoverPhoto";
+import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
+import { useTripCoverPhoto, warmTripCoverThumbnails } from "./useTripCoverPhoto";
 const state = vi.hoisted(() => ({
   value: null as any,
   deps: "",
@@ -105,4 +105,19 @@ it("never resolves static or unknown raw references as personal photos", () => {
   expect(useTripCoverPhoto("a", "city").requested).toBe(false);
   expect(useTripCoverPhoto("a", "future-raw").requested).toBe(false);
   expect(state.repository).not.toHaveBeenCalled();
+});
+
+
+it("shares the list's scoped thumbnail preparation with the compact row", async () => {
+  const thumbnail = { ...photo, localUri: "file:///cache/thumbnail.jpg", thumbnail: true };
+  let finish!: (value: typeof thumbnail) => void;
+  const read = vi.fn(() => new Promise<typeof thumbnail>((resolve) => { finish = resolve; }));
+  state.repository.mockResolvedValue({ readSelectedTripCoverThumbnail: read });
+  warmTripCoverThumbnails([{ id: "a", selectedCoverAssetIdRaw: ref }], getAccountGeneration());
+  useTripCoverPhoto("a", ref, true, true);
+  await flush();
+  expect(read).toHaveBeenCalledExactlyOnceWith("a", ref);
+  finish(thumbnail);
+  await flush();
+  expect(useTripCoverPhoto("a", ref, true, true).photo).toBe(thumbnail);
 });

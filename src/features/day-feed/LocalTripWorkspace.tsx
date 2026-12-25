@@ -643,7 +643,8 @@ function LocalTripContent({
           ? await repo.listTrips()
           : [...filterNativeTripQaList(qaAccountId, await repo.listTrips())];
       refreshedLocalList = list;
-      if (!tripId && (mode === "LIST" || mode === "PAST") && captured === getAccountGeneration()) {
+      if (!tripId && (mode === "LIST" || mode === "PAST") && alive.current &&
+          ticket === request.current && captured === getAccountGeneration()) {
         const groups = groupLocalTrips(list, calendarDate(new Date()));
         warmTripCoverThumbnails(mode === "PAST" ? groups.past.slice(0, 10) : [
           ...groups.upcoming.slice(0, 3),

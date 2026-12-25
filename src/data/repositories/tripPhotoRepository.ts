@@ -54,6 +54,15 @@ export type TripPhoto = {
   localUri: string | null;
   thumbnail?: true;
 };
+type ThumbnailStore = {
+  read: typeof import("../files/tripPhotoThumbnailCache").readTripPhotoThumbnail;
+  prepare: typeof import("../files/tripPhotoThumbnailCache").prepareTripPhotoThumbnail;
+};
+async function nativeThumbnailStore(): Promise<ThumbnailStore> {
+  const { readTripPhotoThumbnail, prepareTripPhotoThumbnail } =
+    await import("../files/tripPhotoThumbnailCache");
+  return { read: readTripPhotoThumbnail, prepare: prepareTripPhotoThumbnail };
+}
 const files: PhotoFiles = {
   retainTripPhoto,
   resolveRetainedTripPhoto,
@@ -286,10 +295,7 @@ export function createTripPhotoRepository(
   fileStore: PhotoFiles = files,
   uuid: () => string = createUuid,
   clock = () => new Date().toISOString(),
-  thumbnails?: {
-    read: typeof import("../files/tripPhotoThumbnailCache").readTripPhotoThumbnail;
-    prepare: typeof import("../files/tripPhotoThumbnailCache").prepareTripPhotoThumbnail;
-  },
+  thumbnails?: ThumbnailStore,
 ) {
   return {
     async readSelectedTripCoverPhoto(
@@ -313,9 +319,7 @@ export function createTripPhotoRepository(
       const assetId = parseTripPhotoCoverRef(raw);
       if (!assetId) return null;
       const scope = { ...(await captureAccountScope(account)), tripId };
-      const cache = thumbnails ?? await import("../files/tripPhotoThumbnailCache").then((module) => ({
-        read: module.readTripPhotoThumbnail, prepare: module.prepareTripPhotoThumbnail,
-      }));
+      const cache = thumbnails ?? await nativeThumbnailStore();
       const scopedAccount = async () => scope.accountId;
       const readState = () => withAccountApplyGate(async () => {
         await assertAccountRequestContext(scope, account);
