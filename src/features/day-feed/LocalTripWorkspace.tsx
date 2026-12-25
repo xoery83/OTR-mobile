@@ -349,6 +349,11 @@ function LocalTripContent({
   const [metadataEditable, setMetadataEditable] = useState(false);
   const [setup, setSetup] = useState<TripPreparationSetup | null>(null);
   const [setupResolutionScope, setSetupResolutionScope] = useState<string>();
+  const [preparationReadyScope, setPreparationReadyScope] = useState<string>();
+  const onPreparationReady = useCallback(() => {
+    if (generation === getAccountGeneration())
+      setPreparationReadyScope(JSON.stringify([tripId, generation]));
+  }, [tripId, generation]);
   const [recentTraveler, setRecentTraveler] = useState<{ scope: string; at: number }>();
   const [widgetClock, setWidgetClock] = useState(() => Date.now());
   const receiveSetup = useCallback((value: TripPreparationSetup | null) => {
@@ -1577,10 +1582,12 @@ function LocalTripContent({
         : metadata
           ? "Undated"
           : null;
+  const showsPreparation = lifecycle === "Upcoming" || lifecycle === "Undated";
   const preparation = useTripPreparationWidget({
     refreshKey,
     tripId: guest !== null ? tripId : null,
-    showPreparation: lifecycle === "Upcoming" || lifecycle === "Undated",
+    showPreparation: showsPreparation,
+    onPreparationReady,
     metadata: metadata
       ? {
           startDate: metadata.startDate,
@@ -1649,7 +1656,7 @@ function LocalTripContent({
   const homeWidgets = lifecycle && metadata
     ? widgetsForHome?.(metadata.id, lifecycle, metadata.startDate) ?? [] : [];
   const widgetsReady = imports !== undefined && members !== undefined && finance !== undefined &&
-    setupResolutionScope === widgetScope &&
+    setupResolutionScope === widgetScope && (!showsPreparation || preparationReadyScope === widgetScope) &&
     (lifecycle !== "Past" || homeSnapshotRead) &&
     (lifecycle !== "Active" || homeDayReady);
   const pages = lifecycle && widgetsReady

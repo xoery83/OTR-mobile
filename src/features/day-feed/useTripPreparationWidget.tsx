@@ -41,6 +41,7 @@ export function useTripPreparationWidget({
   onEdit,
   onCover,
   onSetup,
+  onPreparationReady,
 }: {
   refreshKey?: number;
   tripId: string | null;
@@ -59,6 +60,7 @@ export function useTripPreparationWidget({
   onEdit?: () => void;
   onCover?: () => void;
   onSetup?: (value: TripPreparationSetup | null) => void;
+  onPreparationReady?: () => void;
 }): TripHomeWidget | null {
   useUiLocale();
   const generation = useSyncExternalStore(
@@ -112,6 +114,7 @@ export function useTripPreparationWidget({
       setSetup(scopedFacts);
       onSetup?.(scopedFacts);
       setState(value ? "READY" : "UNAVAILABLE");
+      if (showPreparation) onPreparationReady?.();
     } catch {
       if (request.current === ticket && generation === getAccountGeneration()) {
         observedAccount.current = null;
@@ -119,11 +122,12 @@ export function useTripPreparationWidget({
         setSetup(null);
         onSetup?.(null);
         setState("UNAVAILABLE");
+        if (showPreparation) onPreparationReady?.();
       }
     }
     // A committed manual mutation invalidates this retained projection even while Home stays mounted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, generation, onSetup, refreshKey, showPreparation]);
+  }, [tripId, generation, onSetup, refreshKey, showPreparation, onPreparationReady]);
   const cancelPending = useCallback(() => {
     request.current++;
   }, []);

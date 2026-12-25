@@ -2884,6 +2884,9 @@ it.each(["Upcoming", "Undated"])(
     expect(state.preparation.undated).toBe(lifecycle === "Undated");
     state.preparation.onSetup(null);
     render();
+    expect(state.nodes.find((node) => node.frame)?.frame.widgets).toEqual([]);
+    state.preparation.onPreparationReady();
+    render();
     expect(
       state.nodes
         .find((node) => node.frame)
