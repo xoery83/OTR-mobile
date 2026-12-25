@@ -47,6 +47,7 @@ vi.mock("@/components/SheetHost", () => ({
 }));
 vi.mock("@/features/day-feed/P1DocumentLinkPicker", () => ({
   DocumentLinkChoices: "document-choices",
+  DocumentLinkProgress: "document-link-progress",
 }));
 vi.mock("@/data/operations/p1DocumentLinks", () => ({ readItemDocumentLinkPicker: vi.fn() }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
@@ -74,6 +75,7 @@ it("unlocks the original sheet when queuing finishes covered and closes after fo
   render().props.action.onPress();
   expect(save).toHaveBeenCalledExactlyOnceWith(selected, expect.any(Function));
   expect(readP1DocumentLink(state.id)?.busy).toBe(true);
+  expect(render().props.footer?.type).toBe("document-link-progress");
   state.focused = false;
   finish();
   await queued;
@@ -83,6 +85,7 @@ it("unlocks the original sheet when queuing finishes covered and closes after fo
   state.focused = true;
   const panel = render();
   expect(panel.props.leadingDisabled).toBe(false);
+  expect(panel.props.footer).toBeUndefined();
   expect(panel.props.action).toBeUndefined();
   state.effects.at(-1)?.();
   expect(state.requestClose).toHaveBeenCalledOnce();
@@ -116,8 +119,10 @@ it("offers a native source for a managed item with no retained choices and leave
   expect(panel.props.action.disabled).toBe(true);
   choices.props.onPickOriginal("files");
   expect(addOriginal).toHaveBeenCalledExactlyOnceWith("files", expect.any(Function));
+  expect(render().props.footer?.type).toBe("document-link-progress");
   expect(readP1DocumentLink(state.id)?.busy).toBe(true);
   await Promise.resolve();
   expect(readP1DocumentLink(state.id)?.busy).toBe(false);
   expect(readP1DocumentLink(state.id)?.queued).toBe(false);
+  expect(render().props.footer).toBeUndefined();
 });

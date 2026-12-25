@@ -1,4 +1,16 @@
 import type { ImportDocument } from "@/data/repositories/importDocumentsRepository";
+import { formatUiNumber, t } from "@/ui/locale";
+
+export function formatDocumentSize(bytes: number): string {
+  if (bytes < 1_000)
+    return t("documents.byteSize", { count: formatUiNumber(bytes) });
+  const megabytes = bytes >= 1_000_000;
+  return formatUiNumber(bytes / (megabytes ? 1_000_000 : 1_000), {
+    style: "unit",
+    unit: megabytes ? "megabyte" : "kilobyte",
+    maximumFractionDigits: 1,
+  });
+}
 
 export type DocumentListEntry = {
   id: string;

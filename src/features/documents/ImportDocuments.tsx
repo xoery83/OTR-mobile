@@ -5,9 +5,9 @@ import type {
   ImportDocumentScope,
 } from "@/data/repositories/importDocumentsRepository";
 import { AppIcon } from "@/components/AppIcon";
-import { captureDocumentRow, documentSourceLabel } from "./documentListPresentation";
+import { captureDocumentRow, documentSourceLabel, formatDocumentSize } from "./documentListPresentation";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
-import { t, formatUiDate, formatUiNumber } from "@/ui/locale";
+import { t, formatUiDate } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
@@ -227,8 +227,8 @@ export function ImportDocumentDetail({
             />
             <UiText style={s.meta}>
               {documentFormat(document)}
-              {document.byteCount
-                ? ` · ${t("documents.byteSize", { count: formatUiNumber(document.byteCount) })}`
+              {document.byteCount != null
+                ? ` · ${formatDocumentSize(document.byteCount)}`
                 : ""}
             </UiText>
           </View>
