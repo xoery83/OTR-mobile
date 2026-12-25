@@ -1,6 +1,6 @@
 import type { TripCoverAssetId } from "@/domain/trip/tripCoverAssets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCallback, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -14,7 +14,7 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
-import { DayReadSkeleton } from "@/features/day-feed/DayReadSkeleton";
+import { TripHomeLoading } from "./TripHomeLoading";
 import { TripCoverVisual } from "@/features/day-feed/TripCoverVisual";
 import { TripHomeWidgetHost, type TripHomeWidget } from "./TripHomeWidgetHost";
 
@@ -64,106 +64,91 @@ export function TripHomeFrame({
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const scope = widgetScope ?? tripId;
-  const coverKey = JSON.stringify([scope, coverAssetId, rawCoverSelection, personalPhotoUri]);
-  const [decodedCover, setDecodedCover] = useState<string>();
   const [revealed, setRevealed] = useState<{ scope: string | undefined }>();
-  const onCoverReady = useCallback(() => setDecodedCover(coverKey), [coverKey]);
-  const ready = widgetsReady && !personalCoverLoading && decodedCover === coverKey;
-  // Once revealed, keep the current presentation in place during ordinary refresh.
-  const hasRevealed = revealed !== undefined && revealed.scope === scope;
-  if (assembleFirstFrame && ready && !hasRevealed) setRevealed({ scope });
-  const staged = assembleFirstFrame && !ready && !hasRevealed;
+  const hasRevealed = revealed?.scope === scope && revealed !== undefined;
+  if (assembleFirstFrame && widgetsReady && !hasRevealed) setRevealed({ scope });
+  const staged = assembleFirstFrame && !widgetsReady && !hasRevealed;
   return (
-    <View>
-      {staged ? (
-        <View style={[styles.placeholder, { minHeight: height * 0.6 }]}>
-          <DayReadSkeleton compact />
-        </View>
-      ) : null}
-      <View
-        style={[styles.frame, staged && [StyleSheet.absoluteFill, styles.staged]]}
-        accessibilityElementsHidden={staged}
-        importantForAccessibility={staged ? "no-hide-descendants" : "auto"}
-        pointerEvents={staged ? "none" : "auto"}
+    <View style={styles.frame}>
+      <TripCoverVisual
+        onLayout={
+          onHeroHeight
+            ? (event) => onHeroHeight(event.nativeEvent.layout.height)
+            : undefined
+        }
+        tripId={tripId}
+        rawSelection={rawCoverSelection}
+        hidden={personalCoverLoading}
+        personalPhotoUri={personalPhotoUri}
+        source={cover}
+        assetId={coverAssetId}
+        style={[styles.hero, { width, minHeight: height * 0.32 }]}
       >
-        <TripCoverVisual
-          key={assembleFirstFrame ? (personalCoverLoading ? "resolving" : "resolved") : undefined}
-          onReady={assembleFirstFrame && !personalCoverLoading ? onCoverReady : undefined}
-          onLayout={
-            onHeroHeight
-              ? (event) => onHeroHeight(event.nativeEvent.layout.height)
+        <Pressable
+          onPress={canChooseCover ? onChooseCover : undefined}
+          disabled={!canChooseCover || !onChooseCover}
+          accessible={canChooseCover && !!onChooseCover}
+          accessibilityRole={canChooseCover && onChooseCover ? "button" : undefined}
+          accessibilityLabel={
+            canChooseCover && onChooseCover ? t("myTrips.chooseCover") : undefined
+          }
+          style={[styles.imageAction, { minHeight: insets.top + 60 }]}
+        />
+        <Pressable
+          onPress={onEdit}
+          disabled={!onEdit}
+          accessible={!!onEdit}
+          accessibilityRole={onEdit ? "button" : undefined}
+          accessibilityLabel={
+            onEdit
+              ? `${t("tripHome.edit")}: ${[title, ...metadata].join(", ")}`
               : undefined
           }
-          tripId={tripId}
-          rawSelection={rawCoverSelection}
-          hidden={personalCoverLoading}
-          personalPhotoUri={personalPhotoUri}
-          source={cover}
-          assetId={coverAssetId}
-          style={[styles.hero, { width, minHeight: height * 0.32 }]}
+          style={[
+            styles.copy,
+            {
+              paddingLeft: Math.max(visual.space.page, insets.left),
+              paddingRight: Math.max(visual.space.page, insets.right),
+              paddingTop: 0,
+            },
+          ]}
         >
-          <Pressable
-            onPress={canChooseCover ? onChooseCover : undefined}
-            disabled={!canChooseCover || !onChooseCover}
-            accessible={canChooseCover && !!onChooseCover}
-            accessibilityRole={canChooseCover && onChooseCover ? "button" : undefined}
-            accessibilityLabel={
-              canChooseCover && onChooseCover ? t("myTrips.chooseCover") : undefined
-            }
-            style={[styles.imageAction, { minHeight: insets.top + 60 }]}
-          />
-          <Pressable
-            onPress={onEdit}
-            disabled={!onEdit}
-            accessible={!!onEdit}
-            accessibilityRole={onEdit ? "button" : undefined}
-            accessibilityLabel={
-              onEdit
-                ? `${t("tripHome.edit")}: ${[title, ...metadata].join(", ")}`
-                : undefined
-            }
-            style={[
-              styles.copy,
-              {
-                paddingLeft: Math.max(visual.space.page, insets.left),
-                paddingRight: Math.max(visual.space.page, insets.right),
-                paddingTop: 0,
-              },
-            ]}
-          >
-            <UiText accessibilityRole="header" style={styles.title}>
-              {title}
+          <UiText accessibilityRole="header" style={styles.title}>
+            {title}
+          </UiText>
+          {metadata.map((line, index) => (
+            <UiText key={index} style={index === 0 ? styles.date : styles.meta}>
+              {line}
             </UiText>
-            {metadata.map((line, index) => (
-              <UiText key={index} style={index === 0 ? styles.date : styles.meta}>
-                {line}
+          ))}
+        </Pressable>
+      </TripCoverVisual>
+      {staged ? (
+        <TripHomeLoading />
+      ) : (
+        <>
+          {notice ? <UiText accessibilityRole={noticeAccessibilityRole} style={styles.notice}>{notice}</UiText> : null}
+          {widgets.length ? (
+            <View style={styles.workspace}>
+              <TripHomeWidgetHost key={widgetScope ?? tripId} widgets={widgets} initialReadsReady={widgetsReady} />
+            </View>
+          ) : null}
+          {modules ? (
+            <View style={styles.workspace}>
+              <UiText accessibilityRole="header" style={styles.heading}>
+                {t("tripHome.tools")}
               </UiText>
-            ))}
-          </Pressable>
-        </TripCoverVisual>
-        {notice ? <UiText accessibilityRole={noticeAccessibilityRole} style={styles.notice}>{notice}</UiText> : null}
-        {widgets.length ? (
-          <View style={styles.workspace}>
-            <TripHomeWidgetHost key={widgetScope ?? tripId} widgets={widgets} initialReadsReady={widgetsReady} />
-          </View>
-        ) : null}
-        {modules ? (
-          <View style={styles.workspace}>
-            <UiText accessibilityRole="header" style={styles.heading}>
-              {t("tripHome.tools")}
-            </UiText>
-            {modules}
-          </View>
-        ) : null}
-      </View>
+              {modules}
+            </View>
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     frame: { gap: visual.space.section },
-    staged: { opacity: 0 },
-    placeholder: { padding: visual.space.page, justifyContent: "center" },
     hero: { alignSelf: "center", borderRadius: 0 },
     imageAction: { flexGrow: 1, minHeight: 44 },
     copy: {

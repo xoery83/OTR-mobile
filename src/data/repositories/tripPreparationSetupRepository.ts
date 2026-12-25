@@ -58,9 +58,6 @@ export function createTripPreparationSetupRepository(
   database: LedgerReportingDatabase,
   account: () => Promise<string>,
 ) {
-  const reporting = createLedgerReportingRepository(database, account);
-  const settlement = createLedgerSettlementRepository(database, account);
-  const persons = createTripPersonRepository(database, account);
   return {
     read: async function read(
       tripId: string,
@@ -79,13 +76,16 @@ export function createTripPreparationSetupRepository(
         };
         await database.withTransactionAsync(async () => {
           await assertAccountRequestContext(context, account);
+          // These read-only projections share this transaction's verified Account.
+          const scopedAccount = async () => context.accountId;
+          const reporting = createLedgerReportingRepository(database, scopedAccount);
+          const settlement = createLedgerSettlementRepository(database, scopedAccount);
+          const persons = createTripPersonRepository(database, scopedAccount);
           const actor = await reporting.getActorContext(tripId).catch(() => null);
           if (actor?.memberId) {
             try {
-              const journey = (await reporting.listJourneys()).find(
-                (item) => item.journeyId === tripId && item.hasActor,
-              );
-              if (journey) {
+              const [journey] = await reporting.listJourneys(tripId);
+              if (journey?.hasActor) {
                 let lock: "FINALIZED" | "NOT_OBSERVED" | "UNKNOWN" = "UNKNOWN";
                 try {
                   lock = (await settlement.hasFinalized(tripId))

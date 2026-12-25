@@ -302,7 +302,7 @@ export function createLedgerReportingRepository(
         hasExpensesOutsideRange: Boolean(hasExpensesOutsideRange),
       };
     },
-    async listJourneys() {
+    async listJourneys(journeyId?: string) {
       const userId = await getActiveUserId();
       const rows = await database.getAllAsync<
         Omit<LedgerJourneyOption, "hasActor"> & { hasActor: number }
@@ -333,12 +333,14 @@ export function createLedgerReportingRepository(
              )
          ) source
          WHERE ${hasNoCoreRevocation("?", "source.journeyId")}
+           ${journeyId === undefined ? "" : "AND source.journeyId = ?"}
          ORDER BY COALESCE(startDate, endDate, '') DESC, title`,
         userId,
         userId,
         userId,
         userId,
         userId,
+        ...(journeyId === undefined ? [] : [journeyId]),
       );
       return rows.map((row) => ({ ...row, hasActor: Boolean(row.hasActor) }));
     },
