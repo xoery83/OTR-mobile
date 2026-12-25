@@ -285,6 +285,49 @@ it("passes the default Trip List through the authenticated discovery contract", 
   expect(discoverTrips).toHaveBeenCalledWith(f.auth.accountId, null, 20, "ACTIVE", expect.any(AbortSignal));
 });
 
+it("reports overwrite, access loss and removal on public tools without changing admission or private hints", async () => {
+  const publicServer = fixture(true, publicMcpResource);
+  const privateServer = fixture(true, resource);
+  const tools = (await publicServer.rpc("tools/list")).result.tools;
+  const original = (await privateServer.rpc("tools/list")).result.tools;
+  const changed = [
+    "update_trip", "update_trip_currency", "update_trip_item", "set_trip_item_visibility",
+    "set_trip_item_participation", "expense_update", "expense_valuation", "expense_resolve",
+    "expense_unlink",
+  ];
+  const destructive = [
+    ...changed, "archive_trip", "delete_trip", "hide_trip_item", "delete_trip_item", "expense_delete",
+  ];
+  expect(tools.filter((t: any) => t.annotations.destructiveHint).map((t: any) => t.name).sort())
+    .toEqual(destructive.sort());
+  expect(original.filter((t: any) => t.annotations.destructiveHint).map((t: any) => t.name).sort())
+    .toEqual(["archive_trip", "delete_trip", "delete_trip_item", "expense_delete", "hide_trip_item"]);
+  const writeTools = new Set(betaCapabilities.filter((c) => c.effect === "WRITE").map((c) => c.toolName));
+  for (const name of writeTools) {
+    const tool = tools.find((t: any) => t.name === name);
+    expect(tool._meta.authorizationRisks).toHaveLength(tool._meta.capabilityIds.length);
+    const prior = original.find((t: any) => t.name === tool.name);
+    expect(tool._meta.authorizationRisks).toEqual(prior._meta.authorizationRisks);
+    expect(tool._meta.capabilityIds).toEqual(prior._meta.capabilityIds);
+    expect(tool.annotations).toEqual({ ...prior.annotations, destructiveHint: destructive.includes(tool.name) });
+  }
+  const descriptions = new Map<string, string>(tools.map((t: any) => [t.name, t.description]));
+  for (const [name, effect] of [
+    ["create_trip", "owner membership"], ["update_trip", "ordered destinations"],
+    ["archive_trip", "suspending"], ["unarchive_trip", "archived trip"],
+    ["delete_trip", "Trip.XO approval"], ["update_trip_currency", "Finalized settlements"],
+    ["create_trip_item", "P1–P6"], ["update_trip_item", "overwrite"],
+    ["hide_trip_item", "linked booking"], ["set_trip_item_visibility", "revoke existing access"],
+    ["expense_resolve", "confirm deletion"],
+  ]) {
+    expect(descriptions.get(name)).toContain(effect);
+    expect(descriptions.get(name)).toContain("PREVIEW");
+    expect(descriptions.get(name)).toContain("APPLY");
+  }
+  expect(publicServer.backend).not.toHaveBeenCalled();
+  expect(publicServer.confirm).not.toHaveBeenCalled();
+});
+
 it.each([resource, publicMcpResource])("discovers 59 tools and 103 frozen capabilities with concrete schemas for %s", async (url) => {
   const f = fixture(true, url);
   const listed = await f.rpc("tools/list");

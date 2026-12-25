@@ -173,11 +173,11 @@ See the [TestFlight packet](ops/testflight-shared-dev/README.md).
 
 OpenAI draft 0.1.4 omits both resource and scope on Connect. The
 [public ChatGPT request qualification](mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#public-chatgpt-authorization-request)
-covers the registered client. The Sydney #753 trial reached login and Consent.
-The code was consumed without issuance. The Portal required authorization on
-rescan. The trial was revoked and closed. Code exchange with an omitted resource
-reproduced the symptom locally. The actual token form and tool scan require
-a fresh authorized window with the new candidate.
+covers the registered client. Sydney #756 completed the
+draft connection and discovered 59 tools. The trial was revoked and closed.
+The [public scan review](mcp/MCP_PUBLIC_TOOL_REVIEW.md) covers all 12
+findings on 11 tools. Candidate public descriptions and destructive hints
+await hosted rescan. No public activation or submission.
 
 ## Production MCP authorization lifetime
 
