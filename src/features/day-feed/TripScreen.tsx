@@ -1910,7 +1910,7 @@ function TripContent({
           )}
         </Text>
       ) : null}
-      {!isMyTrips && !hideHomePrelude && status === "LOADING" ? (
+      {!isMyTrips && !immersiveHome && !hideHomePrelude && status === "LOADING" ? (
         <DayReadSkeleton compact />
       ) : null}
       {!hideHomePrelude &&

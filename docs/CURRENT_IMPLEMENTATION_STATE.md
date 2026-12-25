@@ -1,8 +1,9 @@
 ## Trip Home local loading
 
-Trip Home prepares its scoped cover, main card, eligible widgets and tools
-before revealing the first frame. Returning from a child route keeps the mounted
-frame and widget selection. Refreshes update that existing presentation.
+Trip Home reserves the cover, tabs and main-card positions while local
+readers prepare a coherent widget batch. A confirmed Trip's identity can
+appear in the reserved hero before the batch. A missing or still-loading cover
+does not block the workspace. Returning from a child route preserves selection.
 
 An Account Home request shares a single scoped Core display read between Day
 and Journey Snapshot. It can reuse a verified summary when the current source
@@ -13,11 +14,10 @@ retained summaries.
 
 ## My Trips and Trip Home cover presentation
 
-My Trips reveals the first visible batch of embedded and personal covers together
-after native image loading or a confirmed missing file. Text and navigation stay
-available while covers prepare. Trip Home gets the selected cover and its
-verified local photo from one scoped repository read. Personal original storage,
-integrity checks, cache authority and offline access are unchanged.
+My Trips displays each embedded or personal cover as soon as its own image is
+ready. A neutral placeholder uses the same size while the image decodes. Trip
+Home gets the selected cover and its verified local photo from one scoped
+repository read.
 
 ## Immersive attachment feedback
 

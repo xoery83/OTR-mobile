@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
@@ -20,7 +20,6 @@ import { tripCoverId, tripCoverSource } from "./tripCovers";
 import { groupLocalTrips } from "./tripListPresentation";
 import { TripCoverVisual } from "./TripCoverVisual";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
-import { isCoverWaiting, recordCoverReady, revealReadyCovers } from "./myTripsCoverBatch";
 
 export type TodayEntry = Readonly<{ date: string; zone: string }>;
 type Props = {
@@ -107,27 +106,6 @@ export function MyTripsList({
   const generation = useSyncExternalStore(
     subscribeAccountGeneration, getAccountGeneration, getAccountGeneration,
   );
-  const [covers, setCovers] = useState<ReturnType<typeof recordCoverReady> | null>(null);
-  const batch = useMemo(() => (pastOnly ? groups.past : [
-    ...groups.active, ...groups.upcoming, ...groups.undated, ...groups.past.slice(0, 3),
-  ]).slice(0, initialCoverCount).map(coverKey), [groups, pastOnly]);
-  const batchRef = useRef(batch);
-  useLayoutEffect(() => {
-    batchRef.current = batch;
-  }, [batch]);
-  const visibleCovers = revealReadyCovers(covers, generation, batch);
-  if (visibleCovers !== covers) setCovers(visibleCovers);
-  const presentation = (trip: ListedTrip) => {
-    const key = coverKey(trip);
-    return {
-      hidden: isCoverWaiting(visibleCovers, generation, batch, key),
-      onReady: () => {
-        if (generation !== getAccountGeneration()) return;
-        const currentBatch = batchRef.current;
-        setCovers(prior => recordCoverReady(prior, generation, currentBatch, key));
-      },
-    };
-  };
   if (!pastOnly && !trips.length && !remoteTrips.length) {
     return (
       <View style={styles.empty}>
@@ -189,7 +167,6 @@ export function MyTripsList({
     >
       <TripCoverVisual
         key={coverKey(trip)}
-        {...presentation(trip)}
         tripId={trip.id}
         rawSelection={trip.selectedCoverAssetIdRaw}
         source={tripCoverSource(trip)}
@@ -242,7 +219,6 @@ export function MyTripsList({
             {groups.active.map((trip) => (
               <TripCoverVisual
                 key={coverKey(trip)}
-                {...presentation(trip)}
                 tripId={trip.id}
                 rawSelection={trip.selectedCoverAssetIdRaw}
                 source={tripCoverSource(trip)}

@@ -365,20 +365,24 @@ it("does not enable cover merely because a callback was provided", () => {
   );
 });
 
-it("reveals the Home frame only when both the local widget batch and cover are ready", () => {
+it("keeps the known hero in place and swaps the workspace skeleton for the widget batch", () => {
   const cover = { uri: "retained-photo" };
   const renderFrame = (widgetsReady: boolean) => {
     state.cursor = 0;
     state.nodes = [];
-    renderToStaticMarkup(createElement(TripHomeFrame, {
-      title: "Home", tripId: "trip", metadata: [], cover,
+    return renderToStaticMarkup(createElement(TripHomeFrame, {
+      title: "Known Trip", tripId: "trip", metadata: [], cover,
       assembleFirstFrame: true, widgetsReady,
+      widgets: [{ id: "main", title: "Card", content: "Verified contents" }],
     }));
-    return state.nodes.find(node => node.importantForAccessibility === "auto" && node.pointerEvents === "auto");
   };
-  expect(renderFrame(false)).toBeUndefined();
-  state.nodes.find(node => node.isHero).onReady();
-  expect(renderFrame(false)).toBeUndefined();
-  expect(renderFrame(true)).toBeDefined();
-  expect(renderFrame(false)).toBeDefined();
+  const loading = renderFrame(false);
+  expect(loading).toContain("Known Trip");
+  expect(loading).toContain("dayFeed.loading");
+  expect(loading).not.toContain("Verified contents");
+  const ready = renderFrame(true);
+  expect(ready).toContain("Known Trip");
+  expect(ready).toContain("Verified contents");
+  expect(ready).not.toContain("dayFeed.loading");
+  expect(renderFrame(false)).toContain("Verified contents");
 });

@@ -38,6 +38,7 @@ export function TripCoverVisual({
   personalPhotoUri?: string | null;
 }) {
   const [failedSource, setFailedSource] = useState<ImageSourcePropType | null>(null);
+  const [loadedSource, setLoadedSource] = useState<ImageSourcePropType | null>(null);
   const personal = useTripCoverPhoto(tripId, rawSelection, personalPhotoUri === undefined);
   const requested = personalPhotoUri === undefined
     ? personal.requested
@@ -51,28 +52,31 @@ export function TripCoverVisual({
   }, [effectiveSource, failedSource, onReady, resolving]);
   const colors = useUiTheme();
   const styles = useThemedStyles(createStyles);
+  const missing = !resolving && (!effectiveSource || failedSource === effectiveSource);
+  const showImage = !hidden && !!effectiveSource && !missing && loadedSource === effectiveSource;
   return (
     <View onLayout={onLayout} style={[style, styles.cover]}>
-      <View style={[StyleSheet.absoluteFill, hidden && styles.hidden]} accessible={false}>
-        {!effectiveSource || failedSource === effectiveSource ? (
-          !resolving ? (
-            <View style={[StyleSheet.absoluteFill, styles.fallback]} accessible={false}>
-              <AppIcon name="suitcase" color={colors.accent} size={32} />
-            </View>
-          ) : null
-        ) : (
-          <Image
-            source={effectiveSource}
-            style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]}
-            // Frozen Owner22 crop policy preserves the full iceberg in every cover surface.
-            resizeMode={assetId === "owner-photo-593487a64e45" ? "contain" : "cover"}
-            accessible={false}
-            fadeDuration={onReady ? 0 : undefined}
-            onLoad={onReady}
-            onError={() => setFailedSource(effectiveSource)}
-          />
-        )}
-      </View>
+      {!showImage ? (
+        <View style={[StyleSheet.absoluteFill, styles.placeholder, missing && styles.fallback]}
+          accessible={false} importantForAccessibility="no-hide-descendants">
+          <AppIcon name="suitcase" color={missing ? colors.accent : colors.textSecondary} size={32} />
+        </View>
+      ) : null}
+      {effectiveSource && !missing ? (
+        <Image
+          source={effectiveSource}
+          style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }, !showImage && styles.hidden]}
+          // Frozen Owner22 crop policy preserves the full iceberg in every cover surface.
+          resizeMode={assetId === "owner-photo-593487a64e45" ? "contain" : "cover"}
+          accessible={false}
+          fadeDuration={0}
+          onLoad={() => {
+            setLoadedSource(effectiveSource);
+            onReady?.();
+          }}
+          onError={() => setFailedSource(effectiveSource)}
+        />
+      ) : null}
       {children ? <View style={styles.overlay}>{children}</View> : null}
     </View>
   );
@@ -98,9 +102,10 @@ const createStyles = (c: UiColors) =>
         },
       ],
     },
-    fallback: {
-      backgroundColor: c.accentSurface,
+    placeholder: {
+      backgroundColor: c.controlTrack,
       alignItems: "center",
       justifyContent: "center",
     },
+    fallback: { backgroundColor: c.accentSurface },
   });

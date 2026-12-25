@@ -29,7 +29,6 @@ export function createTripHomeLedgerRepository(
   database: LedgerReportingDatabase,
   getActiveUserId: () => Promise<string>,
 ) {
-  const reporting = createLedgerReportingRepository(database, getActiveUserId);
   return {
     async read(tripId: string): Promise<TripHomeLedgerSnapshot | null> {
       const context = await captureAccountRequestContext(tripId, getActiveUserId);
@@ -37,11 +36,12 @@ export function createTripHomeLedgerRepository(
         let snapshot: TripHomeLedgerSnapshot | null = null;
         await database.withTransactionAsync(async () => {
           await assertAccountRequestContext(context, getActiveUserId);
-          // Ledger's server journey PK references trips(id). UUID equality alone grants nothing.
-          const journey = (await reporting.listJourneys()).find(
-            (item) => item.journeyId === tripId && item.hasActor,
-          );
-          if (journey) {
+          // The apply gate pins this verified Account until the end-of-read check.
+          // Each Ledger query still applies its owning actor and revocation filters.
+          const reporting = createLedgerReportingRepository(database, async () => context.accountId);
+          const [journey] = await reporting.listJourneys(tripId);
+
+          if (journey?.hasActor) {
             const memberId = (await reporting.getActorMemberId(tripId))?.memberId;
             if (memberId) {
               const dataset = await reporting.loadSpendingAnalysisProjection(

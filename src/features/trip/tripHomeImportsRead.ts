@@ -109,22 +109,28 @@ export async function readTripHomeImports(
       const job = await repository.reopen(id, context).catch(() => null);
       if (job) page.push(job);
     }
-    const jobs: TripHomeImportActivity[] = [];
-    for (let job of page) {
-      if (!isCurrent()) return [];
-      if (job.batch.accountId !== context.accountId) continue;
+    const readJob = async (original: CaptureJobReadModel): Promise<TripHomeImportActivity | null> => {
+      if (!isCurrent() || original.batch.accountId !== context.accountId) return null;
+      let job = original;
       if (!job.batch.context.tripPrior) {
         const captures = await getDefaultLocalCaptureInboxRepository();
         const assignedTripId = await readCaptureJobAssignment(context, job, {
           captures, getAccountId: requireAdoptedUserId, isCurrent,
         }).catch(() => null);
-        if (assignedTripId !== tripId) continue;
+        if (assignedTripId !== tripId) return null;
         job = { ...job, assignedTripId };
       }
-      if ((job.batch.context.tripPrior?.id ?? job.assignedTripId) !== tripId) continue;
+      if (!isCurrent() || (job.batch.context.tripPrior?.id ?? job.assignedTripId) !== tripId) return null;
       const progress = await readActivityProgress(job, generation);
-      jobs.push({ job, progress, submission: progress ? undefined
-        : await readImportSubmission(job).catch(() => undefined) });
+      return { job, progress, submission: progress ? undefined
+        : await readImportSubmission(job).catch(() => undefined) };
+    };
+    const jobs: TripHomeImportActivity[] = [];
+    const readBatchSize = 4;
+    for (let start = 0; start < page.length; start += readBatchSize) {
+      if (!isCurrent()) return [];
+      const batch = await Promise.all(page.slice(start, start + readBatchSize).map(readJob));
+      for (const job of batch) if (job) jobs.push(job);
     }
     return jobs;
   };

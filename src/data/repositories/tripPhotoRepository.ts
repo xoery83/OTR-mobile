@@ -141,19 +141,22 @@ export async function readTripCoverPhotoForPresentation(
   fileStore: PhotoFiles = files,
 ): Promise<TripPhoto | null> {
   await assertAccountRequestContext(scope, account);
+  // Both callers own the apply-gate transaction. Keep the repeated access and
+  // selection reads, and use the pinned identity until the independent recheck.
+  const scopedAccount = async () => scope.accountId;
   const cache = coverCache(fileStore, scope);
   const lease = cacheLease(cache, scope.tripId);
   const assetId = parseTripPhotoCoverRef(raw);
   if (!assetId) return null;
-  const state = await readCoverState(database, scope, assetId, account);
-  await assertAccountRequestContext(scope, account);
+  const state = await readCoverState(database, scope, assetId, scopedAccount);
+  assertAccountRequestGeneration(scope);
   if (!state) {
     delete lease.entry;
     return null;
   }
   const signature = JSON.stringify([raw, state]);
   const cached = lease.entry;
-  const latest = await readCoverState(database, scope, assetId, account);
+  const latest = await readCoverState(database, scope, assetId, scopedAccount);
   await assertAccountRequestContext(scope, account);
   if (
     coverCaches.get(fileStore) !== cache ||
