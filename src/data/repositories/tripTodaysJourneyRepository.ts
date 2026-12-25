@@ -5,11 +5,36 @@ import {
   type createTripJourneySnapshotReader,
 } from "./tripJourneySnapshotRepository";
 import { selectTodaysJourney, type TodayClock } from "@/domain/trip/todaysJourney";
-import { assertAccountRequestContext } from "../auth/accountRequestContext";
+import { assertAccountRequestContext, assertAccountRequestGeneration } from "../auth/accountRequestContext";
 import { requireActiveUserId } from "../auth/authRepository";
 
 type DayReader = ReturnType<typeof createTripDayFeedReader>;
 type ItemReader = Pick<ReturnType<typeof createTripJourneySnapshotReader>, "resolveItem">;
+type DayRead = Awaited<ReturnType<DayReader["trip"]>>;
+
+function projectAcceptedToday(result: DayRead, tripId: string, clock: TodayClock) {
+  if (result.localManualStatus === "UNAVAILABLE" ||
+      result.observed?.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
+      result.observed.projection.version !== 2)
+    return null;
+  const projection = result.observed.projection;
+  if (projection.tripId !== tripId || projection.accountId !== result.scope.accountId)
+    throw new Error("TODAY_SCOPE");
+  const today = selectTodaysJourney(projection, clock);
+  return today ? { scope: { ...result.scope, tripId }, source: projection.source, today } : null;
+}
+
+function projectLocalToday(result: DayRead, clock: TodayClock) {
+  const local = result.localManual;
+  const today = local?.today(clock);
+  return local && today ? { scope: local.scope, source: local.source, today } : null;
+}
+
+export function projectTripHomeToday(result: DayRead, tripId: string, clock: TodayClock) {
+  assertAccountRequestGeneration(result.scope);
+  return projectLocalToday(result, clock) ?? projectAcceptedToday(result, tripId, clock);
+}
+
 export function createTripTodaysJourneyReader(
   days: Pick<DayReader, "trip">,
   items: ItemReader,
@@ -18,21 +43,7 @@ export function createTripTodaysJourneyReader(
   async function read(tripId: string, clock: TodayClock) {
     const result = await days.trip(tripId);
     await assertAccountRequestContext(result.scope, account);
-    if (
-      result.localManualStatus === "UNAVAILABLE" ||
-      !result.observed ||
-      result.observed.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
-      result.observed.projection.version !== 2
-    )
-      return null;
-    const projection = result.observed.projection;
-    // Core certificate generation and Auth session generation are separate counters.
-    if (projection.tripId !== tripId || projection.accountId !== result.scope.accountId)
-      throw new Error("TODAY_SCOPE");
-    const today = selectTodaysJourney(projection, clock);
-    return today
-      ? { scope: { ...result.scope, tripId }, source: projection.source, today }
-      : null;
+    return projectAcceptedToday(result, tripId, clock);
   }
   return {
     read,
@@ -40,9 +51,7 @@ export function createTripTodaysJourneyReader(
     async readLocal(tripId: string, clock: TodayClock) {
       const result = await days.trip(tripId);
       await assertAccountRequestContext(result.scope, account);
-      const local = result.localManual;
-      const today = local?.today(clock);
-      return local && today ? { scope: local.scope, source: local.source, today } : null;
+      return projectLocalToday(result, clock);
     },
     async resolveLocalItem(
       tripId: string,

@@ -1,6 +1,6 @@
 import { DayReadSkeleton } from "./DayReadSkeleton";
 import { PendingSyncDot } from "./PendingSyncDot";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused } from "expo-router/react-navigation";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -10,6 +10,7 @@ import {
 } from "@/data/auth/accountGeneration";
 import {
   readTripTodaysJourney,
+  projectTripHomeToday,
   type createTripTodaysJourneyReader,
 } from "@/data/repositories/tripTodaysJourneyRepository";
 import { readDiagnosticsDebugMode } from "@/data/repositories/defaultLedgerReportingRepository";
@@ -72,11 +73,13 @@ export type TodaysJourneyCopy = {
 type Occurrence = { role: string; date: string };
 export type TodaysJourneyWidgetProps = {
   localOnly?: boolean;
+  // undefined leaves the standalone reader in charge; null is a settled unavailable read.
+  sourceDayRead?: Parameters<typeof projectTripHomeToday>[0] | null;
   loadReader?: typeof readTripTodaysJourney;
   tripId: string;
   zone: string | null;
   planningDate?: string | null;
-  // Only the owning, identity-guarded DEV Reference perspective supplies this.
+  // Home supplies its live clock; the guarded DEV Reference may use a fixed instant.
   now?: string;
   copy: TodaysJourneyCopy;
   refreshKey?: number;
@@ -212,6 +215,7 @@ function summarize(row: CoreDayRow, item?: TodayItem) {
 }
 export function TodaysJourneyWidget({
   localOnly = false,
+  sourceDayRead,
   tripId,
   zone,
   planningDate,
@@ -247,10 +251,25 @@ export function TodaysJourneyWidget({
     enabled: boolean;
   } | null>(null);
   const request = useRef(0);
+  const ownsRead = sourceDayRead === undefined;
   const clock = useCallback(
     () => ({ now: now ?? new Date().toISOString(), zone, planningDate }),
     [now, zone, planningDate],
   );
+  const resolvedRead = useMemo(() => {
+    if (!sourceDayRead) return null;
+    try {
+      return projectTripHomeToday(sourceDayRead, tripId, clock());
+    } catch {
+      // A presentation read may be retired while an Account transition is pending.
+      return null;
+    }
+  }, [sourceDayRead, tripId, clock]);
+  const [actionRead, setActionRead] = useState<{
+    source: NonNullable<TodaysJourneyWidgetProps["sourceDayRead"]>;
+    key: string;
+    read: AnyTodayRead | null;
+  }>();
   const load = useCallback(async () => {
     const ticket = ++request.current;
     try {
@@ -279,6 +298,15 @@ export function TodaysJourneyWidget({
   useEffect(() => {
     if (!focused) return;
     let active = true;
+    if (!ownsRead) {
+      void readDiagnosticsDebugMode().then(enabled => {
+        if (active && generation === getAccountGeneration()) setDebug({ key: readKey, generation, enabled });
+      }).catch(() => undefined);
+      return () => {
+        active = false;
+        cancelPending();
+      };
+    }
     void Promise.resolve().then(() => {
       if (active) void load();
     });
@@ -290,14 +318,17 @@ export function TodaysJourneyWidget({
       cancelPending();
       sub.remove();
     };
-  }, [focused, load, cancelPending, refreshKey]);
+  }, [focused, load, cancelPending, refreshKey, ownsRead, generation, readKey]);
+  const selectedRead = ownsRead
+    ? (loadedKey === readKey ? read : null)
+    : actionRead && actionRead.source === sourceDayRead &&
+        (actionRead.read === null || actionRead.key === readKey)
+      ? actionRead.read : resolvedRead;
   const visible =
-    loadedKey === readKey &&
-    read?.scope.tripId === tripId &&
-    read.scope.generation === generation &&
-    read.today.zone === zone
-      ? read
-      : null;
+    selectedRead?.scope.tripId === tripId &&
+    selectedRead.scope.generation === generation &&
+    selectedRead.today.zone === zone
+      ? selectedRead : null;
   const open = useCallback(
     async (row?: CoreDayRow, targetDate?: string) => {
       if (!visible || generation !== getAccountGeneration()) return;
@@ -338,7 +369,8 @@ export function TodaysJourneyWidget({
               current.today.zone !== visible.today.zone
             )
               throw new Error("TODAY_ITEM_UNAVAILABLE");
-            setRead(current);
+            if (ownsRead) setRead(current);
+            else if (sourceDayRead) setActionRead({ source: sourceDayRead, key: readKey, read: current });
             if (current.today.date !== visible.today.date) return;
             const { primary, later, tonight } = current.today;
             if ([primary, ...later, tonight].some((next) =>
@@ -370,13 +402,18 @@ export function TodaysJourneyWidget({
         }
       } catch {
         if (isCurrent()) {
-          setRead(null);
-          setStatus("UNAVAILABLE");
+          if (ownsRead) {
+            setRead(null);
+            setStatus("UNAVAILABLE");
+          } else if (sourceDayRead) setActionRead({ source: sourceDayRead, key: readKey, read: null });
         }
       }
     },
     [
       visible,
+      sourceDayRead,
+      readKey,
+      ownsRead,
       generation,
       loadReader,
       clock,
@@ -585,7 +622,7 @@ export function TodaysJourneyWidget({
             ]} />
           ) : null}
         </>
-      ) : loadedKey !== readKey || status === "LOADING" ? (
+      ) : ownsRead && (loadedKey !== readKey || status === "LOADING") ? (
         <DayReadSkeleton compact />
       ) : (
         <Text accessibilityRole="alert" style={styles.meta}>

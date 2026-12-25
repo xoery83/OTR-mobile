@@ -132,7 +132,7 @@ export function useTripHomeImportsWidget({
 }): TripHomeWidget | null | undefined {
   useUiLocale();
   const navigation = useNavigation();
-  const key = tripId && lifecycle ? JSON.stringify([tripId, generation, localOnly]) : null;
+  const key = tripId ? JSON.stringify([tripId, generation, localOnly]) : null;
   const currentKey = useRef(key);
   const [state, setState] = useState<{ key: string; data: TripHomeImportRead | null }>();
   const [activityRevision, refreshActivity] = useState(0);

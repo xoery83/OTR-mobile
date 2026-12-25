@@ -9,12 +9,12 @@ import {
   type TripPhoto,
 } from "@/data/repositories/tripPhotoRepository";
 
-export function useTripCoverPhoto(tripId?: string, raw?: string | null) {
+export function useTripCoverPhoto(tripId?: string, raw?: string | null, enabled = true) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
   );
-  const requested = parseTripPhotoCoverRef(raw) !== null;
+  const requested = enabled && parseTripPhotoCoverRef(raw) !== null;
   const key = JSON.stringify([generation, tripId, raw]);
   const [read, setRead] = useState<{ key: string; photo: TripPhoto | null } | null>(null);
   useEffect(() => {
@@ -36,11 +36,10 @@ export function useTripCoverPhoto(tripId?: string, raw?: string | null) {
       alive = false;
     };
   }, [key, generation, requested, tripId, raw]);
+  const current = read?.key === key && generation === getAccountGeneration() ? read : null;
   return {
     requested,
-    photo:
-      requested && read?.key === key && generation === getAccountGeneration()
-        ? read.photo
-        : null,
+    settled: !requested || !tripId || current !== null,
+    photo: requested ? current?.photo ?? null : null,
   };
 }

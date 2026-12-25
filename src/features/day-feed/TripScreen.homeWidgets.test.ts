@@ -110,6 +110,7 @@ const state = vi.hoisted(() => ({
         generation: number;
         journeyIds: string[];
         discoveryChanged?: boolean;
+        accessRevoked?: true;
       }) => void)
     | null,
   appActive: null as (() => void) | null,
@@ -426,6 +427,7 @@ beforeEach(() => {
   state.snapshot = {
     scope: { accountId: actor, tripId: reference, generation: 5 },
     epoch: "epoch",
+    coreSource: state.result.observed.projection.source,
     candidateDays: ["2026-01-01"],
     snapshot: { tags: [] },
   };
@@ -2330,6 +2332,7 @@ it.each([
         schedule: { start: { localDate: supersededDate } },
       },
     ];
+    state.snapshot.coreSource = projection.source;
     const homeArrives = source === "older Home" || source === "empty Home";
     if (source === "older Home")
       state.snapshot.trip = {
@@ -2750,4 +2753,23 @@ it("keeps the owning Day header and phase transition when the Trip has no start 
   expect(heading.date).toBe(state.view.date);
   expect(heading.dayColor).toBe("dayFuture");
   expect(heading.previousColor).toBeDefined();
+});
+
+it("does not qualify a snapshot from an older access revision in the same epoch", async () => {
+  state.snapshot.coreSource = { ...state.snapshot.coreSource, accessRevision: 3 };
+  state.result.observed.projection.source = { ...state.result.observed.projection.source, accessRevision: 4 };
+  expect(page(await loaded())).toBeUndefined();
+});
+
+it("does not retire the displayed Trip when a different Trip loses access", async () => {
+  state.retireTrip.mockClear();
+  await loaded();
+  (state.focusEffect as () => void)();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  state.syncCompletion?.({
+    accountId: actor, generation: 5, journeyIds: ["other-trip"], discoveryChanged: true, accessRevoked: true,
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(state.retireTrip).not.toHaveBeenCalled();
+  expect(find(render(), LocalTripWorkspace)).toBeTruthy();
 });

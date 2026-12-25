@@ -364,3 +364,21 @@ it("does not enable cover merely because a callback was provided", () => {
     false,
   );
 });
+
+it("reveals the Home frame only when both the local widget batch and cover are ready", () => {
+  const cover = { uri: "retained-photo" };
+  const renderFrame = (widgetsReady: boolean) => {
+    state.cursor = 0;
+    state.nodes = [];
+    renderToStaticMarkup(createElement(TripHomeFrame, {
+      title: "Home", tripId: "trip", metadata: [], cover,
+      assembleFirstFrame: true, widgetsReady,
+    }));
+    return state.nodes.find(node => node.importantForAccessibility === "auto" && node.pointerEvents === "auto");
+  };
+  expect(renderFrame(false)).toBeUndefined();
+  state.nodes.find(node => node.isHero).onReady();
+  expect(renderFrame(false)).toBeUndefined();
+  expect(renderFrame(true)).toBeDefined();
+  expect(renderFrame(false)).toBeDefined();
+});

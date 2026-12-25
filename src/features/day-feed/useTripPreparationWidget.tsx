@@ -31,6 +31,7 @@ export function useTripPreparationWidget({
   refreshKey = 0,
   tripId,
   undated,
+  showPreparation = true,
   onImport,
   onBuild,
   onOpenDay,
@@ -40,10 +41,12 @@ export function useTripPreparationWidget({
   onEdit,
   onCover,
   onSetup,
+  onPreparationReady,
 }: {
   refreshKey?: number;
   tripId: string | null;
   undated: boolean;
+  showPreparation?: boolean;
   onImport?: () => void;
   onBuild?: () => void;
   onOpenDay?: () => void;
@@ -57,6 +60,7 @@ export function useTripPreparationWidget({
   onEdit?: () => void;
   onCover?: () => void;
   onSetup?: (value: TripPreparationSetup | null) => void;
+  onPreparationReady?: () => void;
 }): TripHomeWidget | null {
   useUiLocale();
   const generation = useSyncExternalStore(
@@ -67,6 +71,7 @@ export function useTripPreparationWidget({
   const [state, setState] = useState<"LOADING" | "READY" | "UNAVAILABLE">("LOADING");
   const [setup, setSetup] = useState<TripPreparationSetup | null>(null);
   const request = useRef(0);
+  const observedAccount = useRef<{ tripId: string; generation: number; accountId: string } | null>(null);
   const metadataEdit = useRef<{
     tripId: string | null;
     generation: number;
@@ -88,9 +93,9 @@ export function useTripPreparationWidget({
     setState((previous) => (previous === "READY" ? previous : "LOADING"));
     try {
       const [value, facts] = await Promise.all([
-        readTripPreparation()
-          .then((reader) => reader.read(tripId))
-          .catch(() => null),
+        showPreparation
+          ? readTripPreparation().then((reader) => reader.read(tripId)).catch(() => null)
+          : Promise.resolve(null),
         readTripPreparationSetupRepository()
           .then((reader) => reader.read(tripId))
           .catch(() => null),
@@ -104,20 +109,25 @@ export function useTripPreparationWidget({
         facts.context.generation === generation
           ? facts
           : null;
+      const accountId = value?.scope.accountId ?? scopedFacts?.context.accountId;
+      observedAccount.current = accountId ? { tripId, generation, accountId } : null;
       setSetup(scopedFacts);
       onSetup?.(scopedFacts);
       setState(value ? "READY" : "UNAVAILABLE");
+      if (showPreparation) onPreparationReady?.();
     } catch {
       if (request.current === ticket && generation === getAccountGeneration()) {
+        observedAccount.current = null;
         setRead(null);
         setSetup(null);
         onSetup?.(null);
         setState("UNAVAILABLE");
+        if (showPreparation) onPreparationReady?.();
       }
     }
     // A committed manual mutation invalidates this retained projection even while Home stays mounted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, generation, onSetup, refreshKey]);
+  }, [tripId, generation, onSetup, refreshKey, showPreparation, onPreparationReady]);
   const cancelPending = useCallback(() => {
     request.current++;
   }, []);
@@ -135,8 +145,9 @@ export function useTripPreparationWidget({
           active &&
           event.generation === generation &&
           generation === getAccountGeneration() &&
-          event.accountId === read?.scope.accountId &&
-          tripId &&
+          event.accountId === observedAccount.current?.accountId &&
+          observedAccount.current?.generation === generation &&
+          tripId && observedAccount.current.tripId === tripId &&
           event.journeyIds.includes(tripId)
         )
           void load();
@@ -147,7 +158,7 @@ export function useTripPreparationWidget({
         cancelPending();
         sub.remove();
       };
-    }, [load, cancelPending, generation, read?.scope.accountId, tripId]),
+    }, [load, cancelPending, generation, tripId]),
   );
   const visible =
     read?.scope.tripId === tripId && read.scope.generation === generation ? read : null;
@@ -233,7 +244,7 @@ export function useTripPreparationWidget({
         setState("UNAVAILABLE");
     }
   };
-  if (!tripId) return null;
+  if (!tripId || !showPreparation) return null;
   const title = t(
     visible?.preparation.itemCount === 0
       ? "tripForm.prepare"

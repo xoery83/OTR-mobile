@@ -311,6 +311,8 @@ it("lawful remote member and owning read-only observer can add/select/read photo
       expect(await f.photos().readSelectedTripCoverPhoto(tripId, ref)).toMatchObject({
         assetId: photo.assetId,
       });
+      const presentation = await f.preferences().read(tripId, { includePhoto: true });
+      expect(presentation).toMatchObject({ raw: ref, photo: { localUri: photo.localUri } });
       f.reopen();
       expect(await f.preferences().read(tripId)).toMatchObject({
         raw: ref,

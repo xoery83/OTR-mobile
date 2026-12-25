@@ -18,17 +18,28 @@ export type TripHomeWidget = Readonly<{
   presentationExpiresAt?: number;
 }>;
 // Caller supplies only separately approved, currently qualified pages.
-export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly TripHomeWidget[] }) {
+export function TripHomeWidgetHost({
+  widgets: ranked,
+  initialReadsReady = true,
+}: {
+  widgets: readonly TripHomeWidget[];
+  initialReadsReady?: boolean;
+}) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const { width: windowWidth, fontScale } = useWindowDimensions();
-  const [storedOrder, setStoredOrder] = useState(ranked.map(widget => widget.id));
-  const [selectedId, setSelectedId] = useState<string | null>(ranked[0]?.id ?? null);
+  const [storedOrder, setStoredOrder] = useState<string[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const { order, selected: currentId } = reconcileTripHomeWidgets(storedOrder, selectedId, ranked.map(widget => widget.id));
   const widgets = order.flatMap(id => ranked.find(widget => widget.id === id) ?? []);
   const index = Math.max(0, currentId === null ? -1 : order.indexOf(currentId));
-  if (storedOrder.length !== order.length || storedOrder.some((id, at) => id !== order[at])) setStoredOrder(order);
-  if (selectedId !== currentId) setSelectedId(currentId);
+  // While initial local reads are pending, show the lead card without locking
+  // the order ahead of actionable imports, membership or settlement signals.
+  if (initialReadsReady) {
+    if (storedOrder.length !== order.length || storedOrder.some((id, at) => id !== order[at]))
+      setStoredOrder(order);
+    if (selectedId !== currentId) setSelectedId(currentId);
+  }
   const [width, setWidth] = useState(0);
   const [sizes, setSizes] = useState<
     Record<string, { width: number; fontScale: number; height: number }>

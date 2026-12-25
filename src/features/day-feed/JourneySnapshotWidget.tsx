@@ -43,11 +43,15 @@ const icons = {
 export function JourneySnapshotWidget({
   tripId,
   copy,
+  resolvedRead,
+  interactive = true,
   onOpenItem,
   onReviewItinerary,
 }: {
   tripId: string;
   copy: JourneySnapshotCopy;
+  resolvedRead?: Read;
+  interactive?: boolean;
   onOpenItem: (item: Item) => Promise<void> | void;
   onReviewItinerary?: (
     context: Pick<Read, "scope" | "epoch" | "candidateDays" | "localSource">,
@@ -62,6 +66,8 @@ export function JourneySnapshotWidget({
   );
   const [read, setRead] = useState<Read | null>(null);
   const [state, setState] = useState<"LOADING" | "READY" | "UNAVAILABLE">("LOADING");
+  const [invalidatedRead, invalidate] = useState<Read | null>(null);
+  const ownsRead = resolvedRead === undefined;
   const request = useRef(0);
   const load = useCallback(async () => {
     const ticket = ++request.current,
@@ -87,6 +93,7 @@ export function JourneySnapshotWidget({
     request.current++;
   }, []);
   useEffect(() => {
+    if (!ownsRead) return cancelPending;
     let active = true;
     void Promise.resolve().then(() => {
       if (active) void load();
@@ -99,11 +106,21 @@ export function JourneySnapshotWidget({
       cancelPending();
       subscription.remove();
     };
-  }, [load, cancelPending]);
+  }, [load, cancelPending, ownsRead]);
+  const source = resolvedRead ?? read;
   const visible =
-    read?.scope.generation === generation && read.scope.tripId === tripId ? read : null;
+    source !== invalidatedRead &&
+    source?.scope.generation === generation && source.scope.tripId === tripId ? source : null;
+  const displayState = ownsRead ? state : visible ? "READY" : "UNAVAILABLE";
+  const markUnavailable = () => {
+    if (resolvedRead) invalidate(resolvedRead);
+    else {
+      setRead(null);
+      setState("UNAVAILABLE");
+    }
+  };
   const open = async (itemId: string) => {
-    if (!visible || generation !== getAccountGeneration()) return;
+    if (!interactive || !visible || generation !== getAccountGeneration()) return;
     const ticket = request.current;
     try {
       const reader = await readTripJourneySnapshot();
@@ -115,20 +132,18 @@ export function JourneySnapshotWidget({
         current.localSource.scope.generation !== generation ||
         current.localSource.source.fingerprint !== visible.localSource.source.fingerprint
       ))) {
-        setRead(null);
-        setState("UNAVAILABLE");
+        markUnavailable();
         return;
       }
       await onOpenItem(current);
     } catch {
       if (generation === getAccountGeneration() && request.current === ticket) {
-        setRead(null);
-        setState("UNAVAILABLE");
+        markUnavailable();
       }
     }
   };
   const review = async () => {
-    if (!visible || !onReviewItinerary || generation !== getAccountGeneration()) return;
+    if (!interactive || !visible || !onReviewItinerary || generation !== getAccountGeneration()) return;
     const ticket = request.current;
     try {
       const reader = await readTripJourneySnapshot();
@@ -140,8 +155,7 @@ export function JourneySnapshotWidget({
         current.localSource.scope.generation !== generation ||
         current.localSource.source.fingerprint !== visible.localSource.source.fingerprint
       ))) {
-        setRead(null);
-        setState("UNAVAILABLE");
+        markUnavailable();
         return;
       }
       await onReviewItinerary({
@@ -152,8 +166,7 @@ export function JourneySnapshotWidget({
       });
     } catch {
       if (generation === getAccountGeneration() && request.current === ticket) {
-        setRead(null);
-        setState("UNAVAILABLE");
+        markUnavailable();
       }
     }
   };
@@ -186,6 +199,7 @@ export function JourneySnapshotWidget({
             key={tag.itemId}
             accessibilityRole="button"
             accessibilityLabel={tag.title}
+            disabled={!interactive}
             onPress={() => void open(tag.itemId)}
             style={[styles.tag, tag.slot % 3 === 1 && styles.offset]}
           >
@@ -204,16 +218,16 @@ export function JourneySnapshotWidget({
           </Pressable>
         ))}
         {!visible?.snapshot.tags.length ? (
-          state === "LOADING" && !visible ? (
+          displayState === "LOADING" && !visible ? (
             <DayReadSkeleton compact />
           ) : (
             <Text style={styles.empty}>
-              {state === "UNAVAILABLE" ? copy.unavailable : copy.empty}
+              {displayState === "UNAVAILABLE" ? copy.unavailable : copy.empty}
             </Text>
           )
         ) : null}
       </View>
-      {state === "UNAVAILABLE" && visible?.snapshot.tags.length ? (
+      {displayState === "UNAVAILABLE" && visible?.snapshot.tags.length ? (
         <Text accessibilityRole="alert" style={styles.meta}>
           {copy.unavailable}
         </Text>
@@ -222,7 +236,7 @@ export function JourneySnapshotWidget({
         key: "review",
         label: copy.review,
         icon: "list.bullet",
-        disabled: !visible || !onReviewItinerary || !visible.candidateDays.length,
+        disabled: !interactive || !visible || !onReviewItinerary || !visible.candidateDays.length,
         press: () => void review(),
       }]} />
     </View>

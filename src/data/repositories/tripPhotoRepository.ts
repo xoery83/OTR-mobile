@@ -132,12 +132,13 @@ function probe(row: Row, fileStore: PhotoFiles) {
     return null;
   }
 }
-async function readCachedCover(
+// Call within the established Account apply gate and database transaction.
+export async function readTripCoverPhotoForPresentation(
   database: Database,
   account: () => Promise<string>,
   scope: AccountRequestContext,
   raw: unknown,
-  fileStore: PhotoFiles,
+  fileStore: PhotoFiles = files,
 ): Promise<TripPhoto | null> {
   await assertAccountRequestContext(scope, account);
   const cache = coverCache(fileStore, scope);
@@ -287,7 +288,7 @@ export function createTripPhotoRepository(
       return withAccountApplyGate(async () => {
         let result: TripPhoto | null = null;
         await database.withTransactionAsync(async () => {
-          result = await readCachedCover(database, account, scope, raw, fileStore);
+          result = await readTripCoverPhotoForPresentation(database, account, scope, raw, fileStore);
         });
         await assertAccountRequestContext(scope, account);
         return result;

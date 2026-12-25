@@ -43,8 +43,8 @@ export function useTripPersonalCover(tripId: string | null) {
   const pending = useRef<Intent | null>(null);
   const [read, setRead] = useState<{
     key: string;
-    selection: Selection;
-    repository: Repository;
+    selection: Selection | null;
+    repository?: Repository;
   } | null>(null);
   const current = useCallback(
     () => active.current === key && generation === getAccountGeneration(),
@@ -56,12 +56,12 @@ export function useTripPersonalCover(tripId: string | null) {
     try {
       const repository = await readLocalTripPersonalCoverRepository();
       if (!current()) return null;
-      const selection = await repository.read(tripId);
+      const selection = await repository.read(tripId, { includePhoto: true });
       if (!current() || ticket !== request.current) return null;
-      setRead(selection ? { key, selection, repository } : null);
+      setRead({ key, selection, repository });
       return selection;
     } catch {
-      if (current() && ticket === request.current) setRead(null);
+      if (current() && ticket === request.current) setRead({ key, selection: null });
       return null;
     }
   }, [tripId, current, key]);
@@ -78,7 +78,7 @@ export function useTripPersonalCover(tripId: string | null) {
   const snapshot =
     generation === getAccountGeneration() && read?.key === key ? read : null;
   useEffect(() => {
-    if (!snapshot) return;
+    if (!snapshot?.selection || !snapshot.repository) return;
     return snapshot.repository.subscribe(snapshot.selection.context, () => void reload());
   }, [snapshot, reload]);
 
@@ -132,5 +132,5 @@ export function useTripPersonalCover(tripId: string | null) {
       busy.current = false;
     }
   };
-  return { selection: snapshot?.selection ?? null, open, select };
+  return { selection: snapshot?.selection ?? null, loading: Boolean(tripId) && !snapshot, open, select };
 }

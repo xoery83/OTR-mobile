@@ -132,6 +132,7 @@ export function TripMembersSummary({
   tripId,
   generation,
   showInvitation,
+  loading = false,
   onAddTraveler,
   onSetup,
 }: {
@@ -139,6 +140,7 @@ export function TripMembersSummary({
   tripId: string;
   generation: number;
   showInvitation: boolean;
+  loading?: boolean;
   onAddTraveler?(input: AddTravelerInput): Promise<void>;
   onSetup?(setup: TripPreparationSetup): void;
 }) {
@@ -151,6 +153,7 @@ export function TripMembersSummary({
       key={JSON.stringify([tripId, generation, current?.context.accountId ?? null])}
       setup={current}
       showInvitation={showInvitation}
+      loading={loading}
       onSetup={onSetup}
       onAddTraveler={current ? onAddTraveler : undefined}
     />
@@ -159,11 +162,13 @@ export function TripMembersSummary({
 function ScopedMembersSummary({
   setup,
   showInvitation,
+  loading,
   onAddTraveler,
   onSetup,
 }: {
   setup: TripPreparationSetup | null;
   showInvitation: boolean;
+  loading: boolean;
   onAddTraveler?(input: AddTravelerInput): Promise<void>;
   onSetup?(setup: TripPreparationSetup): void;
 }) {
@@ -188,7 +193,7 @@ function ScopedMembersSummary({
     <>
       <UiFormRow
         label={label}
-        value={people ? "" : t("tripForm.membersUnknown")}
+        value={people ? "" : t(loading ? "common.loading" : "tripForm.membersUnknown")}
         accessibilityLabel={countLabel && !remaining ? `${label}, ${countLabel}` : undefined}
         trailing={preview.length ? (
           <View style={styles.avatars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -211,6 +216,7 @@ function ScopedMembersSummary({
             ) : null}
           </View>
         ) : null}
+        disabled={loading && !people}
         onPress={() => setOpen(true)}
       />
       <TripMembersSheet

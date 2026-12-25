@@ -650,3 +650,18 @@ it.each(["account", "trip", "unmount"])(
     expect(state.resolveSource).not.toHaveBeenCalled();
   },
 );
+
+it("loads setup and skips the Preparation projection when there is no Preparation card", async () => {
+  const onSetup = vi.fn();
+  const onPreparationReady = vi.fn();
+  state.setup.mockResolvedValue(null);
+  state.values = [];
+  state.cursor = 0;
+  expect(useTripPreparationWidget({
+    tripId: "trip", undated: false, showPreparation: false, onSetup, onPreparationReady,
+  })).toBeNull();
+  state.effects[0]();
+  await vi.waitFor(() => expect(onSetup).toHaveBeenCalledExactlyOnceWith(null));
+  expect(state.read).not.toHaveBeenCalled();
+  expect(onPreparationReady).not.toHaveBeenCalled();
+});

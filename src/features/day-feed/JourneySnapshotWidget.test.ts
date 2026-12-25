@@ -199,3 +199,23 @@ it("preserves null epoch and local provenance in the normal Snapshot callbacks",
   state.presses.find((press) => press.accessibilityLabel === copy.review).onPress();
   await vi.waitFor(() => expect(onReviewItinerary).toHaveBeenCalledWith({ scope, epoch: null, candidateDays: observed.candidateDays, localSource }));
 });
+
+
+it("shows a retained parent snapshot without repeating the read or enabling its actions", async () => {
+  const onOpenItem = vi.fn();
+  const props = { tripId: "trip", copy, onOpenItem, resolvedRead: observed, interactive: false };
+  expect(render(props)).toContain("Long current activity title");
+  state.effects[0]();
+  await Promise.resolve();
+  expect(state.reader.read).not.toHaveBeenCalled();
+  const tag = state.presses.find(press => press.accessibilityLabel === "Long current activity title");
+  expect(tag.disabled).toBe(true);
+  tag.onPress();
+  expect(state.reader.resolveItem).not.toHaveBeenCalled();
+
+  state.reader.resolveItem.mockResolvedValue(null);
+  render({ ...props, interactive: true });
+  state.presses.find(press => press.accessibilityLabel === "Long current activity title").onPress();
+  await vi.waitFor(() => expect(render(props)).toContain(copy.unavailable));
+  expect(onOpenItem).not.toHaveBeenCalled();
+});

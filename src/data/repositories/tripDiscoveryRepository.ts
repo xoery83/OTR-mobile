@@ -125,15 +125,20 @@ export function createTripDiscoveryRepository(
         "SELECT refreshed_at FROM trip_discovery_snapshots WHERE account_id=?",
         scope.accountId,
       );
+      const tripFilter = homeTripId === undefined ? [] : [homeTripId];
       const remote = snapshot
         ? await database.getAllAsync<SummaryRow>(
-            "SELECT id,name,destination,start_date,end_date,created_at,destinations_json,metadata_revision FROM trip_discovery_summaries WHERE account_id=?",
+            "SELECT id,name,destination,start_date,end_date,created_at,destinations_json,metadata_revision FROM trip_discovery_summaries WHERE account_id=?" +
+              (tripFilter.length ? " AND id=?" : ""),
             scope.accountId,
+            ...tripFilter,
           )
         : [];
       const local = await database.getAllAsync<LocalRow>(
-        "SELECT id,name,destination,start_date,end_date,created_at,accepted_at,selected_cover_asset_id FROM local_trip_containers WHERE account_id=?",
+        "SELECT id,name,destination,start_date,end_date,created_at,accepted_at,selected_cover_asset_id FROM local_trip_containers WHERE account_id=?" +
+          (tripFilter.length ? " AND id=?" : ""),
         scope.accountId,
+        ...tripFilter,
       );
       await assertAccountRequestContext(scope, account);
       const entries = new Map<string, TripListSummary>();
@@ -158,8 +163,9 @@ export function createTripDiscoveryRepository(
       if (remote.length) {
         const parents = await database.getAllAsync<{ trip_id: string }>(
           `SELECT trip_id FROM local_trip_metadata_confirmations
-           WHERE account_id=? AND source_kind='CREATE_RECEIPT' GROUP BY trip_id`,
+           WHERE account_id=? AND source_kind='CREATE_RECEIPT'${tripFilter.length ? " AND trip_id=?" : ""} GROUP BY trip_id`,
           scope.accountId,
+          ...tripFilter,
         );
         const metadata = createTripMetadataRepository(database, account, clock);
         for (const parent of parents) {

@@ -129,6 +129,9 @@ import {
   type WorkspaceResolution,
 } from "./tripWorkspaceRoute";
 import { JourneySnapshotWidget } from "./JourneySnapshotWidget";
+import { createRetainedTripHomeSnapshots } from "./retainedTripHomeSnapshot";
+import { shareCoreDisplayRead } from "@/data/repositories/coreDayProjectionContext";
+import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import {
   readTripJourneySnapshot,
   type createTripJourneySnapshotReader,
@@ -143,6 +146,35 @@ type LocalItem = NonNullable<
 >;
 type Reader = ReturnType<typeof createTripDayFeedReader>;
 type TripRead = Awaited<ReturnType<Reader["trip"]>>;
+function matchesSnapshotSource(snapshot: SnapshotRead | null, read: TripRead, tripId: string) {
+  if (!snapshot || snapshot.scope.accountId !== read.scope.accountId ||
+      snapshot.scope.generation !== read.scope.generation || snapshot.scope.tripId !== tripId)
+    return false;
+  if (snapshot.localSource && !read.observed) {
+    const local = snapshot.localSource;
+    return snapshot.epoch === null && !!local && !!read.localManual &&
+      local.scope.accountId === read.scope.accountId && local.scope.tripId === tripId &&
+      local.scope.generation === read.scope.generation &&
+      local.source.fingerprint === read.localManual.source.fingerprint;
+  }
+  const observed = read.observed;
+  if (!snapshot.coreSource || observed?.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" || observed.projection.version !== 2)
+    return false;
+  const source = observed.projection.source;
+  const pin = snapshot.coreSource;
+  return snapshot.epoch === source.epoch && pin.epoch === source.epoch &&
+    pin.revision === source.revision && pin.accessRevision === source.accessRevision &&
+    pin.actorPersonBindingHash === source.actorPersonBindingHash &&
+    pin.participatingRosterHash === source.participatingRosterHash &&
+    pin.manifestSha256 === source.manifestSha256 &&
+    pin.localRevision === source.localRevision && pin.serverGeneration === source.serverGeneration &&
+    pin.authority === source.authority;
+}
+
+const retainedHomeSnapshots = createRetainedTripHomeSnapshots();
+subscribeAccountGeneration(retainedHomeSnapshots.clear);
+subscribeLedgerOperationalSyncCompletion(retainedHomeSnapshots.invalidate);
+
 const value = (p: string | string[] | undefined) => (typeof p === "string" ? p : "");
 
 function savedTripZone(
@@ -437,22 +469,35 @@ function TripContent({
       ticket = ++request.current;
     await Promise.resolve();
     setStatus((previous) => (previous === "READY" ? previous : "LOADING"));
+    let presentationScope: AccountRequestContext | null = null;
     try {
       const principal = await readLocalTripPrincipal();
       if (getAccountGeneration() !== captured || ticket !== request.current) return;
       const isGuest = principal?.kind === "GUEST";
       setGuest(isGuest);
       if (requested) {
-        const reader = await readTripDayFeed();
-        const result = await reader.trip(requested);
-        if (getAccountGeneration() !== captured || ticket !== request.current) return;
-        const [rootFacts, localMetadata] = await Promise.all([
-          isGuest
-            ? Promise.resolve(undefined)
-            : readLocalTripDiscoveryRepository()
-                .then((reader) => reader.readMerged())
-                .then((read) => read.trips.find((row) => row.id === requested))
-                .catch(() => undefined),
+        const accountId = principal?.kind === "ACCOUNT" ? principal.accountId
+          : principal?.kind === "GUEST" ? principal.localId : null;
+        presentationScope = accountId ? { accountId, generation: captured, tripId: requested } : null;
+        const retained = home && !today && presentationScope
+          ? retainedHomeSnapshots.get(presentationScope) : null;
+        const readRoot = isGuest
+          ? Promise.resolve(undefined)
+          : readLocalTripDiscoveryRepository()
+              .then((reader) => reader.readMerged(requested))
+              .then((read) => read.trips.find((row) => row.id === requested))
+              .catch(() => undefined);
+        const readSnapshot = home && !today && !isGuest && presentationScope
+          ? shareCoreDisplayRead(presentationScope) : undefined;
+        const readSummary = () => readTripJourneySnapshot().then((reader) => reader.read(
+          requested,
+          readSnapshot ? { readSnapshot, readRoot: async () => (await readRoot) ?? null } : undefined,
+        )).catch(() => null);
+        const dayRead = readTripDayFeed(readSnapshot).then((reader) => reader.trip(requested));
+        const snapshotRead = home && !today && !retained ? readSummary() : null;
+        const [result, rootFacts, localMetadata] = await Promise.all([
+          dayRead,
+          readRoot,
           readLocalTripRepository()
             .then((reader) => reader.getTrip(requested))
             .catch(() => null),
@@ -523,25 +568,22 @@ function TripContent({
             result.observed.sourceStatus === "CURRENTLY_MATCHES_SOURCE") ||
           (isGuest && result.localManual?.scope.tripId === requested)
         ) {
-          const snapshot = await readTripJourneySnapshot()
-            .then((reader) => reader.read(requested))
-            .catch(() => null);
+          const canReuseSummary = retained && matchesSnapshotSource(retained, result, requested) &&
+            (isGuest ? localMetadata : rootFacts)?.startDate === retained.trip?.startDate &&
+            (isGuest ? localMetadata : rootFacts)?.endDate === retained.trip?.endDate;
+          const snapshot = canReuseSummary ? retained : await (snapshotRead ?? readSummary());
           if (getAccountGeneration() !== captured || ticket !== request.current) return;
-          if (
-            snapshot?.scope.accountId === result.scope.accountId &&
-            snapshot.scope.tripId === requested &&
-            snapshot.scope.generation === captured &&
-            (isGuest
-              ? snapshot.epoch === null && !!snapshot.localSource && !!result.localManual &&
-                snapshot.localSource.scope.accountId === result.scope.accountId &&
-                snapshot.localSource.scope.tripId === requested &&
-                snapshot.localSource.scope.generation === captured &&
-                snapshot.localSource.source.fingerprint === result.localManual.source.fingerprint
-              : result.observed?.projection.version === 2 && snapshot.epoch === result.observed.projection.source.epoch)
-          )
+          if (snapshot && matchesSnapshotSource(snapshot, result, requested)) {
             setHomeSnapshot(snapshot);
-          else setHomeSnapshot(null);
-        } else setHomeSnapshot(null);
+            if (home && !today) retainedHomeSnapshots.retain(snapshot);
+          } else {
+            setHomeSnapshot(null);
+            if (presentationScope) retainedHomeSnapshots.remove(presentationScope);
+          }
+        } else {
+          setHomeSnapshot(null);
+          if (presentationScope) retainedHomeSnapshots.remove(presentationScope);
+        }
         setHomeSnapshotReadScope(JSON.stringify([requested, captured]));
         if (!today && result.observed)
           setZone(
@@ -554,6 +596,7 @@ function TripContent({
     } catch (error) {
       if (getAccountGeneration() === captured && ticket === request.current) {
         if (requested && error instanceof Error && error.message === "CORE_ACCESS_REVOKED") {
+          if (presentationScope) retainedHomeSnapshots.remove(presentationScope);
           retireTrip(requested, captured);
           setAccessLoss({ tripId: requested, generation: captured });
           setDayTripFacts(null);
@@ -574,6 +617,7 @@ function TripContent({
   }, [
     requested,
     today,
+    home,
     switchTrip,
     retireTrip,
     confirmTripAccess,
@@ -594,8 +638,10 @@ function TripContent({
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void Promise.resolve().then(load);
-      if (requested) void refreshTripFromCloud(requested).catch(() => undefined);
+      void Promise.resolve().then(load).then(() => {
+        if (active && requested && generation === getAccountGeneration())
+          return refreshTripFromCloud(requested);
+      }).catch(() => undefined);
       const sub = AppState.addEventListener("change", (state) => {
         if (state === "active") void load();
       });
@@ -619,6 +665,12 @@ function TripContent({
         ) {
           const refresh = () => {
             if (!active || generation !== getAccountGeneration()) return;
+            retainedHomeSnapshots.remove({ accountId: event.accountId, generation, tripId: requested });
+            if (event.accessRevoked && event.journeyIds.includes(requested)) {
+              retireTrip(requested, generation);
+              setAccessLoss({ tripId: requested, generation });
+              setHomeSnapshot(null);
+            }
             setRevision((value) => value + 1);
             void load();
           };
@@ -638,7 +690,7 @@ function TripContent({
         request.current += 1;
         sub.remove();
       };
-    }, [load, generation, requested]),
+    }, [load, generation, requested, retireTrip]),
   );
   const open = (id: string) => {
     if (generation !== getAccountGeneration()) return;
@@ -1185,7 +1237,14 @@ function TripContent({
     tripStartDate?: string | null,
   ) => {
     if (id !== requested) return [];
-    if (lifecycle === "Active")
+    if (lifecycle === "Active") {
+      if (status === "LOADING" && !visibleTrip) return [];
+      const homeZone = homePerspective?.zone ??
+        savedTripZone(view, requested, generation) ??
+        savedTripZone(resumeView, requested, generation) ??
+        (visibleTrip?.observed ? boundaryZone(visibleTrip.observed.projection) : null);
+      const planningDate = homePerspective?.date ??
+        localCalendarDate(displayClock.instant, displayClock.deviceZone);
       return [
         {
           id: "todays-journey",
@@ -1196,19 +1255,10 @@ function TripContent({
               key={JSON.stringify([generation, requested])}
               tripId={requested}
               loadReader={guest ? readGuestTodaysJourney : undefined}
-              zone={
-                homePerspective?.zone ??
-                savedTripZone(view, requested, generation) ??
-                savedTripZone(resumeView, requested, generation) ??
-                (visibleTrip?.observed
-                  ? boundaryZone(visibleTrip.observed.projection)
-                  : null)
-              }
-              planningDate={
-                homePerspective?.date ??
-                localCalendarDate(displayClock.instant, displayClock.deviceZone)
-              }
-              now={homePerspective?.now}
+              zone={homeZone}
+              planningDate={planningDate}
+              sourceDayRead={visibleTrip}
+              now={homePerspective?.now ?? displayClock.instant}
               refreshKey={revision}
               tripStartDate={tripStartDate}
               destinationForDate={(date) => headerDestinationRead ? resolveDayHeaderDestination(headerDestinationRead, date).label : null}
@@ -1261,22 +1311,10 @@ function TripContent({
           ),
         },
       ];
+    }
     if (lifecycle !== "Past") return [];
-    const guestSnapshot = guest && !!homeSnapshot?.localSource && !!visibleTrip?.localManual && homeSnapshot.epoch === null &&
-      homeSnapshot.scope.accountId === visibleTrip?.scope.accountId &&
-      homeSnapshot.scope.tripId === requested && homeSnapshot.scope.generation === generation &&
-      homeSnapshot.localSource.scope.accountId === visibleTrip.scope.accountId &&
-      homeSnapshot.localSource.scope.tripId === requested && homeSnapshot.localSource.scope.generation === generation &&
-      homeSnapshot.localSource.source.fingerprint === visibleTrip.localManual.source.fingerprint;
-    if (!guestSnapshot && (
-      visibleTrip?.observed?.projection.version !== 2 ||
-      visibleTrip.observed.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
-      !homeSnapshot ||
-      homeSnapshot.scope.generation !== generation ||
-      homeSnapshot.scope.tripId !== requested ||
-      homeSnapshot.epoch !== visibleTrip.observed.projection.source.epoch
-    ))
-      return [];
+    if (!visibleTrip) return [];
+    if (!homeSnapshot || !matchesSnapshotSource(homeSnapshot, visibleTrip, requested)) return [];
     return [
       {
         id: "journey-snapshot",
@@ -1285,6 +1323,7 @@ function TripContent({
           <JourneySnapshotWidget
             key={JSON.stringify([generation, requested])}
             tripId={requested}
+            resolvedRead={homeSnapshot}
             copy={{
               title: t("tripHome.snapshot.title"),
               days: t("tripHome.snapshot.days"),
@@ -1897,6 +1936,7 @@ function TripContent({
           onChooseDay={canChooseDay ? chooseDay : undefined}
           homePerspective={homePerspective}
           widgetsForHome={widgetsForHome}
+          homeDayReady={status !== "LOADING" || !!visibleTrip}
           homeSnapshotRead={homeSnapshotReadScope === JSON.stringify([requested, generation])}
           onOpenLocalHomeItem={async (tripId, itemId, expected) => {
             if (tripId !== requested || generation !== getAccountGeneration()) return;

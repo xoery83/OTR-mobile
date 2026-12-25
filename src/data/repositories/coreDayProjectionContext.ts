@@ -15,6 +15,17 @@ export async function readCoreDisplaySnapshot(
     : repository.acceptedSnapshot(context);
 }
 
+// Created for a single presentation request, never reused by an action or refresh.
+export function shareCoreDisplayRead(scope: AccountRequestContext): typeof readCoreDisplaySnapshot {
+  let shared: ReturnType<typeof readCoreDisplaySnapshot> | undefined;
+  return (repository, context) => {
+    if (context.accountId !== scope.accountId || context.tripId !== scope.tripId ||
+        context.generation !== scope.generation)
+      throw Error("CORE_PRESENTATION_SCOPE_CHANGED");
+    return shared ??= readCoreDisplaySnapshot(repository, context);
+  };
+}
+
 export function coreDayProjectionContext(
   snapshot: NonNullable<Awaited<ReturnType<typeof readCoreDisplaySnapshot>>>,
   generation: number,
