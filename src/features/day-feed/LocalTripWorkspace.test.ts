@@ -819,7 +819,7 @@ it("opens a remote member chooser only through the independent owning capability
   expect(repo.selectBuiltInCover).not.toHaveBeenCalled();
 });
 
-it("seeds the Past Snapshot before finance once the independent local snapshot read settles", async () => {
+it("shows a qualified Past Snapshot before seeding the full widget order", async () => {
   state.repo.mockResolvedValue(
     repository([
       { ...trip("past", "Past"), startDate: "2026-01-01", endDate: "2026-01-02" },
@@ -834,7 +834,8 @@ it("seeds the Past Snapshot before finance once the independent local snapshot r
   render();
   await flush();
   render();
-  expect(state.nodes.find(node => node.frameWidgets)?.frameWidgets).toEqual([]);
+  expect(state.nodes.find(node => node.frameWidgets)?.frameWidgets.map((page: TripHomeWidget) => page.id))
+    .toEqual(["journey-snapshot"]);
   props.homeSnapshotRead = true;
   render();
   expect(

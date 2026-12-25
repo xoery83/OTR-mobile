@@ -1,3 +1,14 @@
+## Trip Home local loading
+
+Trip Home starts its scoped local reads together and renders the lead card
+while the other widgets qualify. On reentry, a previously verified Journey
+Snapshot can paint after the local Trip access check. Its actions wait for the
+current source. Account transitions and relevant sync events clear retained
+presentation data. The pager applies the normal initial ranking when its
+readers settle. The Snapshot card uses the parent result directly and keeps
+fresh source checks for opening items or reviewing the itinerary. Cold starts
+rebuild from existing SQLite data.
+
 ## My Trips and Trip Home cover presentation
 
 My Trips reveals the first visible batch of embedded and personal covers together

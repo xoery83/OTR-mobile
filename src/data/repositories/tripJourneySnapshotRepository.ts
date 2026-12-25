@@ -83,6 +83,7 @@ export function createTripJourneySnapshotReader(
             scope: result.context,
             trip: result.facts,
             epoch: result.snapshot?.certificate?.epoch ?? null,
+            ...(result.snapshot ? { coreSource: coreDayProjectionContext(result.snapshot, result.context.generation) } : {}),
             candidateDays: journeySnapshotDayCandidates(result.facts, result.items),
             snapshot: selectJourneySnapshot(result.facts, result.items),
             ...(result.manual ? { localSource: { scope: result.manual.scope, source: result.manual.source } } : {}),
@@ -161,7 +162,7 @@ export async function readTripJourneySnapshot() {
   return createTripJourneySnapshotReader(
     core,
     async (tripId) =>
-      (await discovery.readMerged()).trips.find((trip) => trip.id === tripId) ?? null,
+      (await discovery.readMerged(tripId)).trips.find((trip) => trip.id === tripId) ?? null,
     requireActiveUserId,
   );
 }

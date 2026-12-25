@@ -588,8 +588,8 @@ function LocalTripContent({
     let refreshedLocalList: Trip[] | null = null;
     setStatus((previous) => (previous === "UNAVAILABLE" ? "LOADING" : previous));
     try {
-      const session = await readCommittedLocalSession();
       const principal = await readLocalTripPrincipal();
+      const session = principal?.kind === "ACCOUNT" ? await readCommittedLocalSession() : null;
       if (
         !alive.current ||
         captured !== getAccountGeneration() ||
@@ -634,7 +634,9 @@ function LocalTripContent({
           ? await repo.listTrips()
           : [...filterNativeTripQaList(qaAccountId, await repo.listTrips())];
       refreshedLocalList = list;
-      const canEditMetadata = local ? await repo.canUpdateMetadata(local.id) : false;
+      const editPermission = local
+        ? repo.canUpdateMetadata(local.id).catch(() => false)
+        : Promise.resolve(false);
       const guestCurrencySetup =
         isGuest && local
           ? await readGuestTripCurrencyRepository()
@@ -682,7 +684,11 @@ function LocalTripContent({
       loadedGuest.current = guestLocalId;
       loadedListScope.current = principalScope;
       if (isGuest) setSetup(guestCurrencySetup);
-      setMetadataEditable(canEditMetadata);
+      if (!local) setMetadataEditable(false);
+      else void editPermission.then((editable) => {
+        if (alive.current && captured === getAccountGeneration() && ticket === request.current)
+          setMetadataEditable(editable);
+      });
       setTrips(list);
       const remoteList = tripId
         ? []
@@ -1637,13 +1643,16 @@ function LocalTripContent({
     showInvitation: guest === false, onSetup: receiveSetup, onAddTraveler: addTraveler,
     recentAddAt: recentTraveler?.scope === widgetScope ? recentTraveler.at : undefined, now,
   });
-  const pages = lifecycle && metadata && imports !== undefined && members !== undefined && finance !== undefined &&
-    (lifecycle !== "Past" || homeSnapshotRead)
+  const homeWidgets = lifecycle && metadata
+    ? widgetsForHome?.(metadata.id, lifecycle, metadata.startDate) ?? [] : [];
+  const widgetsReady = imports !== undefined && members !== undefined && finance !== undefined &&
+    (lifecycle !== "Past" || homeSnapshotRead);
+  const pages = lifecycle && widgetsReady
     ? rankTripHomeWidgets(lifecycle, [
-        ...(widgetsForHome?.(metadata.id, lifecycle, metadata.startDate) ?? []),
+        ...homeWidgets,
         ...[preparation, finance, imports, members].flatMap(widget => widget ?? []),
       ], now)
-    : [];
+    : homeWidgets;
   const openQuickAddTraveler = pages.some(page => page.id === "members") ? members?.openAddTraveler : undefined;
   useLayoutEffect(() => {
     quickAddTraveler.current = widgetTripId && openQuickAddTraveler
@@ -1682,6 +1691,7 @@ function LocalTripContent({
         generation={generation}
         showInvitation={guest === false}
         setup={homeSetup}
+        loading={setupResolutionScope !== widgetScope}
         onSetup={receiveSetup}
         onAddTraveler={addTraveler}
       />
@@ -1996,6 +2006,7 @@ function LocalTripContent({
             onEdit={canEditHomeTrip ? editHomeTrip : undefined}
             onHeroHeight={onHomeHeroHeight}
             widgets={pages}
+            widgetsReady={widgetsReady}
             widgetScope={widgetScope}
             tripId={selected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
@@ -2298,6 +2309,7 @@ function LocalTripContent({
             onHeroHeight={onHomeHeroHeight}
             modules={homeModules}
             widgets={pages}
+            widgetsReady={widgetsReady}
             widgetScope={widgetScope}
             tripId={remoteSelected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}

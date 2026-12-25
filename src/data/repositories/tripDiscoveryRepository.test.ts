@@ -79,6 +79,8 @@ it("caches a complete actor snapshot without inventing a local CREATE, and merge
       remote(idA, "Remote stale"),
       sharedTrip,
     ]);
+    expect((await repo.readMerged(idB)).trips.map(({ id }) => id)).toEqual([idB]);
+    expect((await repo.readMerged(idA)).trips.map(({ id }) => id)).toEqual([idA]);
     expect(await repo.readMerged()).toEqual({
       cachedAt: created,
       trips: [

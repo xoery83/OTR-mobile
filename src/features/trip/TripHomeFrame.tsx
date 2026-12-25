@@ -27,6 +27,7 @@ export function TripHomeFrame({
   cover,
   coverAssetId,
   widgets = [],
+  widgetsReady = true,
   widgetScope,
   modules,
   notice,
@@ -45,6 +46,7 @@ export function TripHomeFrame({
   cover: ImageSourcePropType;
   coverAssetId?: TripCoverAssetId;
   widgets?: readonly TripHomeWidget[];
+  widgetsReady?: boolean;
   widgetScope?: string;
   modules?: ReactNode;
   notice?: string;
@@ -116,7 +118,7 @@ export function TripHomeFrame({
       {notice ? <UiText accessibilityRole={noticeAccessibilityRole} style={styles.notice}>{notice}</UiText> : null}
       {widgets.length ? (
         <View style={styles.workspace}>
-          <TripHomeWidgetHost key={widgetScope ?? tripId} widgets={widgets} />
+          <TripHomeWidgetHost key={widgetScope ?? tripId} widgets={widgets} initialReadsReady={widgetsReady} />
         </View>
       ) : null}
       {modules ? (

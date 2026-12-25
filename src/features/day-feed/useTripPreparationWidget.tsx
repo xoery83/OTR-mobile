@@ -67,6 +67,7 @@ export function useTripPreparationWidget({
   const [state, setState] = useState<"LOADING" | "READY" | "UNAVAILABLE">("LOADING");
   const [setup, setSetup] = useState<TripPreparationSetup | null>(null);
   const request = useRef(0);
+  const observedAccount = useRef<{ tripId: string; generation: number; accountId: string } | null>(null);
   const metadataEdit = useRef<{
     tripId: string | null;
     generation: number;
@@ -104,11 +105,14 @@ export function useTripPreparationWidget({
         facts.context.generation === generation
           ? facts
           : null;
+      const accountId = value?.scope.accountId ?? scopedFacts?.context.accountId;
+      observedAccount.current = accountId ? { tripId, generation, accountId } : null;
       setSetup(scopedFacts);
       onSetup?.(scopedFacts);
       setState(value ? "READY" : "UNAVAILABLE");
     } catch {
       if (request.current === ticket && generation === getAccountGeneration()) {
+        observedAccount.current = null;
         setRead(null);
         setSetup(null);
         onSetup?.(null);
@@ -135,8 +139,9 @@ export function useTripPreparationWidget({
           active &&
           event.generation === generation &&
           generation === getAccountGeneration() &&
-          event.accountId === read?.scope.accountId &&
-          tripId &&
+          event.accountId === observedAccount.current?.accountId &&
+          observedAccount.current?.generation === generation &&
+          tripId && observedAccount.current.tripId === tripId &&
           event.journeyIds.includes(tripId)
         )
           void load();
@@ -147,7 +152,7 @@ export function useTripPreparationWidget({
         cancelPending();
         sub.remove();
       };
-    }, [load, cancelPending, generation, read?.scope.accountId, tripId]),
+    }, [load, cancelPending, generation, tripId]),
   );
   const visible =
     read?.scope.tripId === tripId && read.scope.generation === generation ? read : null;
