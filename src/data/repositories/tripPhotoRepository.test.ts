@@ -734,3 +734,31 @@ it("uses an authorized disk thumbnail after repository reopen without hashing th
     f.close();
   }
 });
+
+it("prepares a new cover thumbnail after the original commits and reuses it on the first list read", async () => {
+  const f = setup();
+  try {
+    const raw = tripPhotoCoverRef(photoId);
+    const uri = "file:///cache/new-cover.jpg";
+    let preview: string | null = null;
+    const thumbnails = {
+      read: vi.fn(() => preview),
+      prepare: vi.fn(async () => {
+        expect(f.sql.prepare("SELECT asset_id FROM local_trip_photos").get()).toEqual({ asset_id: photoId });
+        preview = uri;
+        return preview;
+      }),
+    };
+    const files = enableCache(f).files;
+    const open = () => createTripPhotoRepository(f.database(), f.getAccount, files, () => photoId, undefined, thumbnails);
+    await open().addTripPhoto(tripId, "file:///picker/selected.jpg", { prepareCoverThumbnail: true });
+    expect(thumbnails.prepare).toHaveBeenCalledTimes(1);
+    f.sql.prepare("UPDATE local_trip_containers SET selected_cover_asset_id=? WHERE account_id=? AND id=?")
+      .run(raw, accountA, tripId);
+    f.files.resolveRetainedTripPhoto.mockClear();
+    expect(await open().readSelectedTripCoverThumbnail(tripId, raw)).toMatchObject({ localUri: uri, thumbnail: true });
+    expect(f.files.resolveRetainedTripPhoto).not.toHaveBeenCalled();
+  } finally {
+    f.close();
+  }
+});

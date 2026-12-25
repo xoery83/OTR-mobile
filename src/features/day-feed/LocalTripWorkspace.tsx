@@ -1522,7 +1522,7 @@ function LocalTripContent({
     if (!uri?.startsWith("file://")) throw new Error("TRIP_PHOTO_PICKER_FILE_UNAVAILABLE");
     const repository = await readLocalTripPhotoRepository();
     if (!current()) return false;
-    const photo = await repository.addTripPhoto(requestedTripId, uri);
+    const photo = await repository.addTripPhoto(requestedTripId, uri, { prepareCoverThumbnail: true });
     if (!current()) return false;
     if (!photo.localUri) throw new Error("TRIP_PHOTO_FILE_UNAVAILABLE");
     await personalCover.select(tripPhotoCoverRef(photo.assetId));

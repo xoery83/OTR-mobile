@@ -18,7 +18,8 @@ My Trips displays each embedded or personal cover as soon as its own image is
 ready. A neutral placeholder uses the same size while the image decodes. Trip
 Home gets the selected cover and its verified local photo from one scoped
 repository read. Compact My Trips rows reuse a scoped on-disk thumbnail
-across app restarts. A local cache miss verifies the original in short slices,
+across app restarts. New cover picks prepare the preview when the original is
+saved. A legacy or evicted preview verifies the original in short slices,
 shows it when ready and independently prepares a disposable preview. Cached
 previews carry no authority to read a Trip or to change cover selection.
 

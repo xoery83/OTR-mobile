@@ -10,6 +10,7 @@ import {
   isRetainedTripPhotoLocation,
   discardRetainedTripPhoto,
   type RetainedTripPhoto,
+  type RetainedTripPhotoIdentity,
   type RetainTripPhotoResult,
 } from "../files/tripPhotoFileStore";
 import {
@@ -392,11 +393,15 @@ export function createTripPhotoRepository(
         return photos;
       });
     },
-    async addTripPhoto(tripId: string, temporaryFileUri: string): Promise<TripPhoto> {
+    async addTripPhoto(
+      tripId: string,
+      temporaryFileUri: string,
+      options?: { prepareCoverThumbnail: true },
+    ): Promise<TripPhoto> {
       coreUuid.parse(tripId);
       const assetId = coreUuid.parse(uuid());
       const scope = { ...(await captureAccountScope(account)), tripId };
-      return withAccountApplyGate(async () => {
+      const { original, identity } = await withAccountApplyGate(async () => {
         await assertAccountRequestContext(scope, account);
         const readAccess = createPersonalTripCoverAccess(database, account);
         let accessToken: string | null = null;
@@ -451,8 +456,32 @@ export function createTripPhotoRepository(
           if (retained?.createdNew) fileStore.discardRetainedTripPhoto(retained);
           throw error;
         }
-        return decode(row, fileStore);
+        const photo = retainedPhoto(row);
+        const identity = options?.prepareCoverThumbnail
+          ? fileStore.probeRetainedTripPhotoIdentity?.(photo) ?? null
+          : null;
+        return { original: decode(row, fileStore), identity };
       });
+      if (identity && original.localUri) {
+        const photo: RetainedTripPhoto = {
+          ...original, accountId: scope.accountId, localUri: original.localUri,
+        };
+        const identityMatches = (current: RetainedTripPhotoIdentity | null | undefined) =>
+          JSON.stringify(current) === JSON.stringify(identity);
+        const sourceIsCurrent = () => {
+          assertAccountRequestGeneration(scope);
+          return identityMatches(fileStore.probeRetainedTripPhotoIdentity?.(photo));
+        };
+        try {
+          const cache = thumbnails ?? await nativeThumbnailStore();
+          if (sourceIsCurrent() && !cache.read(photo, identity))
+            await cache.prepare(photo, identity, original.localUri, sourceIsCurrent);
+        } catch {
+          // A disposable preview cannot undo a successfully retained original.
+        }
+        await assertAccountRequestContext(scope, account);
+      }
+      return original;
     },
   };
 }
