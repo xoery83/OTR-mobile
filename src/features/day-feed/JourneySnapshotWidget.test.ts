@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { JourneySnapshotWidget } from "./JourneySnapshotWidget";
+
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup: (node: ReactNode) => string;
 };
@@ -9,213 +10,149 @@ const state = vi.hoisted(() => ({
   hooks: [] as unknown[],
   cursor: 0,
   effects: [] as (() => void)[],
-  presses: [] as any[],
-  reader: { read: vi.fn(), resolveItem: vi.fn() },
+  buttons: new Map<string, () => void>(),
+  read: vi.fn(),
+  generate: vi.fn(),
   generation: 1,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => {
-    const i = state.cursor++;
-    if (state.hooks[i] === undefined) state.hooks[i] = initial;
+    const index = state.cursor++;
+    if (state.hooks[index] === undefined) state.hooks[index] = initial;
     return [
-      state.hooks[i],
+      state.hooks[index],
       (value: unknown) => {
-        state.hooks[i] = value;
+        state.hooks[index] = value;
       },
     ];
   },
-  useRef: (initial: unknown) => ({ current: initial }),
-  useSyncExternalStore: () => state.generation,
-  useEffect: (fn: () => void) => {
-    state.effects.push(fn);
+  useRef: (initial: unknown) => {
+    const index = state.cursor++;
+    state.hooks[index] ??= { current: initial };
+    return state.hooks[index];
+  },
+  useLayoutEffect: (effect: () => void) => {
+    effect();
+  },
+  useEffect: (effect: () => void) => {
+    state.effects.push(effect);
   },
 }));
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
-  const primitive = (props: any) => {
-    if (props.onPress) state.presses.push(props);
-    return createElement(
-      "div",
-      { "aria-label": props.accessibilityLabel },
-      props.children,
-    );
-  };
   return {
-    AppState: { addEventListener: () => ({ remove: vi.fn() }) },
-    View: primitive,
-    Text: primitive,
-    Pressable: primitive,
+    View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
     StyleSheet: { create: (value: unknown) => value },
     useColorScheme: () => "light",
     useWindowDimensions: () => ({ fontScale: 1, width: 402, height: 874 }),
   };
 });
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
+vi.mock("@/ui/controls", async () => {
+  const { createElement } = await import("react");
+  return {
+    UiText: ({ children }: { children: ReactNode }) =>
+      createElement("span", null, children),
+    UiButton: ({ label, onPress }: { label: string; onPress: () => void }) => {
+      state.buttons.set(label, onPress);
+      return createElement("button", null, label);
+    },
+  };
+});
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
-  subscribeAccountGeneration: () => () => {},
 }));
-vi.mock("@/data/repositories/tripJourneySnapshotRepository", () => ({
-  readTripJourneySnapshot: async () => state.reader,
+vi.mock("@/data/repositories/journeyRecapRepository", () => ({
+  readJourneyRecapStore: async () => ({ read: state.read }),
+  materializeJourneyRecap: state.generate,
 }));
-const scope = { accountId: "account", tripId: "trip", generation: 1 };
-const copy = {
-  title: "Journey Snapshot",
-  days: "Days",
-  places: "Places",
-  activities: "Activities",
-  empty: "No formal itinerary",
-  loading: "Loading",
-  unavailable: "Unavailable",
-  review: "Review Full Itinerary",
+
+const recap = {
+  scope: { accountId: "account", tripId: "trip", generation: 1 },
+  sourceStamp: "version",
 };
-const observed = {
-  scope,
-  trip: null,
-  epoch: "accepted-epoch",
-  candidateDays: ["2027-01-01", "2027-01-12"],
-  snapshot: {
-    days: 12,
-    places: null,
-    activities: 28,
-    itemCount: 28,
-    tags: [
-      {
-        itemId: "item",
-        title: "Long current activity title",
-        family: "P1",
-        date: "2027-01-01",
-        slot: 0,
-      },
-    ],
+const root = {
+  id: "trip",
+  name: "Synthetic trip",
+  startDate: "2026-12-13",
+  endDate: "2026-12-22",
+};
+const readCurrentSource = vi.fn();
+const saved = {
+  schema: 1,
+  rules: 1,
+  generatedAt: "2026-12-23T00:00:00Z",
+  facts: {
+    calendar: { start: root.startDate, end: root.endDate, days: 10 },
+    participantCount: 7,
+    counts: { activity: 8, flight: 2, stay: 3, car: 1, transport: 2 },
+    itemCount: 16,
+    footprint: { mode: "single", name: "Synthetic destination" },
   },
 };
-const render = (props: Parameters<typeof JourneySnapshotWidget>[0]) => {
+const props = { recap, readCurrentSource };
+const render = (
+  overrides: Partial<typeof props> & { onReviewItinerary?: () => Promise<void> } = {},
+) => {
   state.cursor = 0;
   state.effects = [];
-  state.presses = [];
-  return renderToStaticMarkup(createElement(JourneySnapshotWidget, props));
+  state.buttons.clear();
+  return renderToStaticMarkup(
+    createElement(JourneySnapshotWidget, { ...props, ...overrides }),
+  );
 };
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 beforeEach(() => {
   state.hooks = [];
   state.generation = 1;
-  state.reader.read.mockReset().mockResolvedValue(observed);
-  state.reader.resolveItem.mockReset();
+  state.read.mockReset().mockResolvedValue(null);
+  state.generate.mockReset();
+  readCurrentSource.mockReset();
 });
-it("reads the normal owning repository and re-resolves stale tags before dispatch, with no navigation on rejection", async () => {
-  const onOpenItem = vi.fn(),
-    onReviewItinerary = vi.fn();
-  const props = { tripId: "trip", copy, onOpenItem, onReviewItinerary };
-  render(props);
+it("first open makes one cache read and generates only in response to a tap", async () => {
+  const onReviewItinerary = vi.fn().mockResolvedValue(undefined);
+  expect(render({ onReviewItinerary })).toContain("Review Full Itinerary");
   state.effects[0]();
-  await vi.waitFor(() => expect(state.reader.read).toHaveBeenCalledWith("trip"));
-  let html = render(props);
-  expect(html).toContain("Long current activity title");
-  expect(html).toContain("28");
-  expect(html).not.toContain("Places");
-  state.reader.resolveItem.mockResolvedValue(null);
-  state.presses
-    .find((press) => press.accessibilityLabel === "Long current activity title")
-    .onPress();
-  await vi.waitFor(() =>
-    expect(state.reader.resolveItem).toHaveBeenCalledWith(
-      "trip",
-      "item",
-      "accepted-epoch",
-    ),
+  await flush();
+  expect(state.read).toHaveBeenCalledExactlyOnceWith(recap);
+  expect(state.generate).not.toHaveBeenCalled();
+  expect(readCurrentSource).not.toHaveBeenCalled();
+  expect(render({ onReviewItinerary })).toContain("Create Journey Recap");
+  state.generate.mockResolvedValue(saved);
+  const generate = state.buttons.get("Create Journey Recap")!;
+  generate();
+  generate();
+  expect(state.generate).toHaveBeenCalledExactlyOnceWith(
+    recap,
+    readCurrentSource,
+    undefined,
   );
-  expect(onOpenItem).not.toHaveBeenCalled();
-  html = render(props);
-  expect(html).toContain("Unavailable");
-  expect(html).not.toContain("Long current activity title");
+  state.buttons.get("Review Full Itinerary")!();
+  expect(onReviewItinerary).toHaveBeenCalledOnce();
+  await flush();
+  expect(render()).toContain("Synthetic destination");
 });
-it("dispatches the current authorized Item separately from full-itinerary intent and withholds changed Account output", async () => {
-  const current = {
-    scope,
-    item: { itemId: "item" },
-    certificate: { epoch: "accepted-epoch" },
-  };
-  state.reader.resolveItem.mockResolvedValue(current);
-  const onOpenItem = vi.fn(),
-    onReviewItinerary = vi.fn(),
-    props = { tripId: "trip", copy, onOpenItem, onReviewItinerary };
-  render(props);
+it("restores facts without invoking a generator and hides them immediately on scope change", async () => {
+  state.read.mockResolvedValue(saved);
+  render();
   state.effects[0]();
-  await vi.waitFor(() => expect(state.reader.read).toHaveBeenCalled());
-  render(props);
-  state.presses
-    .find((press) => press.accessibilityLabel === "Long current activity title")
-    .onPress();
-  await vi.waitFor(() => expect(onOpenItem).toHaveBeenCalledWith(current));
-  expect(onReviewItinerary).not.toHaveBeenCalled();
-  state.presses.find((press) => press.accessibilityLabel === copy.review).onPress();
-  await vi.waitFor(() =>
-    expect(onReviewItinerary).toHaveBeenCalledWith({
-      scope,
-      epoch: "accepted-epoch",
-      candidateDays: ["2027-01-01", "2027-01-12"],
-    }),
+  await flush();
+  expect(render()).toContain("Synthetic destination");
+  expect(state.generate).not.toHaveBeenCalled();
+  expect(render({ recap: { ...recap, sourceStamp: "changed" } })).not.toContain(
+    "Synthetic destination",
   );
-  state.generation = 2;
-  expect(render(props)).not.toContain("Long current activity title");
+  expect(
+    render({ recap: { ...recap, scope: { ...recap.scope, accountId: "other" } } }),
+  ).not.toContain("Synthetic destination");
 });
-
-it.each(["item", "review"])("rejects a changed local fingerprint before the %s callback", async (action) => {
-  const localSource = { scope, source: { kind: "LOCAL_MANUAL_COMMITTED", fingerprint: "rendered-local" } };
-  state.reader.read.mockResolvedValue({ ...observed, epoch: null, localSource });
-  const onOpenItem = vi.fn(), onReviewItinerary = vi.fn();
-  const props = { tripId: "trip", copy, onOpenItem, onReviewItinerary };
-  render(props);
+it("shows the confirmed empty result without a generate prompt", async () => {
+  state.read.mockResolvedValue({ ...saved, facts: { ...saved.facts, itemCount: 0 } });
+  render();
   state.effects[0]();
-  await vi.waitFor(() => expect(state.reader.read).toHaveBeenCalled());
-  render(props);
-  const changed = { ...localSource, source: { ...localSource.source, fingerprint: "changed-local" } };
-  if (action === "item") {
-    state.reader.resolveItem.mockResolvedValue({ scope, certificate: null, item: { itemId: "item", localState: "PENDING" }, localSource: changed });
-    state.presses.find((press) => press.accessibilityLabel === "Long current activity title").onPress();
-  } else {
-    state.reader.read.mockResolvedValue({ ...observed, epoch: null, localSource: changed });
-    state.presses.find((press) => press.accessibilityLabel === copy.review).onPress();
-  }
-  await vi.waitFor(() => expect(render(props)).toContain("Unavailable"));
-  expect(onOpenItem).not.toHaveBeenCalled();
-  expect(onReviewItinerary).not.toHaveBeenCalled();
-});
-
-it("preserves null epoch and local provenance in the normal Snapshot callbacks", async () => {
-  const localSource = { scope, source: { kind: "LOCAL_MANUAL_COMMITTED", fingerprint: "local" } };
-  state.reader.read.mockResolvedValue({ ...observed, epoch: null, localSource });
-  const item = { scope, certificate: null, item: { itemId: "item", localState: "PENDING" }, localSource };
-  state.reader.resolveItem.mockResolvedValue(item);
-  const onOpenItem = vi.fn(), onReviewItinerary = vi.fn();
-  const props = { tripId: "trip", copy, onOpenItem, onReviewItinerary };
-  render(props);
-  state.effects[0]();
-  await vi.waitFor(() => expect(state.reader.read).toHaveBeenCalled());
-  render(props);
-  state.presses.find((press) => press.accessibilityLabel === "Long current activity title").onPress();
-  await vi.waitFor(() => expect(onOpenItem).toHaveBeenCalledExactlyOnceWith(item));
-  state.presses.find((press) => press.accessibilityLabel === copy.review).onPress();
-  await vi.waitFor(() => expect(onReviewItinerary).toHaveBeenCalledWith({ scope, epoch: null, candidateDays: observed.candidateDays, localSource }));
-});
-
-
-it("shows a retained parent snapshot without repeating the read or enabling its actions", async () => {
-  const onOpenItem = vi.fn();
-  const props = { tripId: "trip", copy, onOpenItem, resolvedRead: observed, interactive: false };
-  expect(render(props)).toContain("Long current activity title");
-  state.effects[0]();
-  await Promise.resolve();
-  expect(state.reader.read).not.toHaveBeenCalled();
-  const tag = state.presses.find(press => press.accessibilityLabel === "Long current activity title");
-  expect(tag.disabled).toBe(true);
-  tag.onPress();
-  expect(state.reader.resolveItem).not.toHaveBeenCalled();
-
-  state.reader.resolveItem.mockResolvedValue(null);
-  render({ ...props, interactive: true });
-  state.presses.find(press => press.accessibilityLabel === "Long current activity title").onPress();
-  await vi.waitFor(() => expect(render(props)).toContain(copy.unavailable));
-  expect(onOpenItem).not.toHaveBeenCalled();
+  await flush();
+  const html = render();
+  expect(html).toContain("There are no itinerary items to review.");
+  expect(html).not.toContain("Create Journey Recap");
 });

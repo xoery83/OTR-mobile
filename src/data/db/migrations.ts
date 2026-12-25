@@ -1828,4 +1828,27 @@ export const migrations: Migration[] = [
     name: "ledger_settlement_member_name_sources",
     sql: `ALTER TABLE ledger_settlements ADD COLUMN member_name_sources_json TEXT;`,
   },
+  {
+    id: 96,
+    name: "local_journey_recap",
+    sql: `
+      CREATE TABLE local_journey_recaps (
+        account_id TEXT NOT NULL,
+        trip_id TEXT NOT NULL,
+        source_stamp TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        PRIMARY KEY(account_id, trip_id)
+      );
+      CREATE TRIGGER local_journey_recap_trip_deleted
+      AFTER INSERT ON trip_deletion_tombstones
+      BEGIN
+        DELETE FROM local_journey_recaps WHERE account_id=NEW.account_id AND trip_id=NEW.trip_id;
+      END;
+      CREATE TRIGGER local_journey_recap_scope_revoked
+      AFTER UPDATE OF revoked ON trip_core_scopes WHEN NEW.revoked=1
+      BEGIN
+        DELETE FROM local_journey_recaps WHERE account_id=NEW.account_id AND trip_id=NEW.trip_id;
+      END;
+    `,
+  },
 ];

@@ -836,3 +836,14 @@ Existing Core runtimeFALSE/empty allowlists/NOLOGIN and write guard remain uncha
 ## CP-UX-01 Camera provenance — SQLite64 reserved (2026-10-15)
 
 Reserve local forward migration64 `capture_camera_inputs`, after63. It adds the explicit `camera` acquisition source for existing IMAGE inputs. Migration51 remains immutable. The forward table replacement must retain existing rows and rowids, constraints, self references, indexes, triggers and63 dependencies atomically; failure rolls back. Files/Photos values and all existing Batch/Job/recovery identities remain unchanged. No Hosted/PG schema change is included.
+
+
+### Local Journey Recap
+
+`local_journey_recaps` is a device-local derived cache keyed by the current
+workspace, principal identity and Trip. It stores one versioned snapshot,
+including generation time, authorized counts and compressed display names or
+stages. Dates, source and restricted access must still match the owning
+itinerary projection to present cached facts. Guest snapshots stay in the
+Guest database and are excluded from adoption inventories. The cache does not
+own navigation, business state, uploads or sync operations.

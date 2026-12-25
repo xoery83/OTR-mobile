@@ -45,6 +45,7 @@ export type CoreFlightDayProjection = {
     localTargetIds?: readonly string[];
     serverGeneration?: number | null;
   };
+  participatingPersonCount?: number;
   events: DayEvent[];
   items: NonNullable<ReturnType<typeof projectCoreItem>>[];
   flightFacts: Record<string, CoreFlightFacts>;

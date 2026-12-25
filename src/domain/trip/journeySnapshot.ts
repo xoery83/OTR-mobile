@@ -144,7 +144,7 @@ export function journeySnapshotDayCandidates(
   add(root?.endDate);
   for (const item of items) {
     if (item.hidden || ["cancelled", "skipped"].includes(String(item.status))) continue;
-    const schedule = item.schedule as {
+    const schedule = (item.schedule ?? {}) as {
       start?: CoreBoundaryView;
       end?: CoreBoundaryView;
       origin?: { time?: CoreBoundaryView };
@@ -157,7 +157,7 @@ export function journeySnapshotDayCandidates(
       schedule.destination?.time,
     ])
       add(boundary?.localDate);
-    const facts = item.details.operationalFacts;
+    const facts = item.details?.operationalFacts;
     if (Array.isArray(facts))
       for (const fact of facts)
         add((fact as { time?: CoreBoundaryView }).time?.localDate);

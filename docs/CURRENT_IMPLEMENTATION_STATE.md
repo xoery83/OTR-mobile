@@ -5,12 +5,20 @@ readers prepare a coherent widget batch. A confirmed Trip's identity can
 appear in the reserved hero before the batch. A missing or still-loading cover
 does not block the workspace. Returning from a child route preserves selection.
 
-An Account Home request shares a single scoped Core display read between Day
-and Journey Snapshot. It can reuse a verified summary when the current source
-and dates match. Today projects from the Home Day result. Both cards retain
-fresh repository checks for navigation. A cold start rebuilds from existing
-SQLite data. Account transitions, relevant sync events and access loss invalidate
-retained summaries.
+Trip Home derives Past navigation candidates and Today from the existing
+authorized Day projection. Past Journey Recap opens without sorting or sampling
+legacy item titles. The existing Day Feed resolves access and dates for the
+full-itinerary action.
+
+## Journey Recap V1
+
+Past only. An explicit generate action processes the authorized local itinerary
+and stores one versioned derived recap in the current account or Guest SQLite
+workspace. Regeneration replaces it atomically. Exact date, access, roster,
+Core and local manual source validation gates readback. Inconclusive changes
+invalidate the old snapshot without recalculation. Guest adoption inventories
+exclude this derived cache. No network, AI, maps or cloud business fields are
+involved. Device visual and cold/warm timing qualification remain pending.
 
 ## My Trips and Trip Home cover presentation
 

@@ -92,6 +92,7 @@ export function projectCoreP6Feed(
   });
   return {
     ...base,
+    participatingPersonCount: new Set(participatingPersonIds).size,
     items: [...base.items, ...items],
     events: [...base.events, ...events],
     ...coreFlightDayQuery(graph, actor, certificate, (date, zone, displayRows) => {

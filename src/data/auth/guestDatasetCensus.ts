@@ -145,7 +145,7 @@ export function createGuestDatasetCensus(
           "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
         );
         for (const { name } of catalog) {
-          if (name === "trip_deletion_tombstones") continue;
+          if (name === "trip_deletion_tombstones" || name === "local_journey_recaps") continue;
           const table = quote(name);
           const count = (await database.getFirstAsync<{ n: number }>(
             `SELECT count(*) AS n FROM ${table}`,

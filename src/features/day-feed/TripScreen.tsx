@@ -112,7 +112,7 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { boundaryZone, viewContext } from "./presentation";
 import { DayFeed } from "./DayFeed";
-import { wholeTripCalendarDates } from "./tripListPresentation";
+import { groupLocalTrips, wholeTripCalendarDates } from "./tripListPresentation";
 import { tripCoreDayNumber } from "./tripCoreDayNumber";
 import { createCoreExperienceRenderer } from "./coreExperienceRenderer";
 import { acceptedHomeHeader, useTripView } from "./TripViewContext";
@@ -129,6 +129,8 @@ import {
   type WorkspaceResolution,
 } from "./tripWorkspaceRoute";
 import { JourneySnapshotWidget } from "./JourneySnapshotWidget";
+import { journeyRecapContext } from "@/data/repositories/journeyRecapSource";
+import { calendarDate } from "./TripCalendarField";
 import { createRetainedTripHomeSnapshots } from "./retainedTripHomeSnapshot";
 import { shareCoreDisplayRead } from "@/data/repositories/coreDayProjectionContext";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
@@ -138,7 +140,7 @@ import {
 } from "@/data/repositories/tripJourneySnapshotRepository";
 type SnapshotReader = ReturnType<typeof createTripJourneySnapshotReader>;
 type SnapshotItem = NonNullable<Awaited<ReturnType<SnapshotReader["resolveItem"]>>>;
-type SnapshotRead = NonNullable<Awaited<ReturnType<SnapshotReader["read"]>>>;
+type SnapshotRead = Omit<NonNullable<Awaited<ReturnType<SnapshotReader["read"]>>>, "snapshot">;
 type LocalItem = NonNullable<
   Awaited<
     ReturnType<ReturnType<typeof createTripTodaysJourneyReader>["resolveLocalItem"]>
@@ -252,7 +254,7 @@ function TripContent({
   const colors = useUiTheme();
   const appearance = useUiAppearance();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const dayTitleMaxWidth = Math.max(
     0,
     width - insets.left - insets.right - 2 * (44 + visual.space.page + visual.space.heading),
@@ -433,6 +435,7 @@ function TripContent({
     params.homeQaScenario,
     generation,
   );
+  const homeReferenceDate = homePerspective?.date;
   const [workspaceResolution, setWorkspaceResolution] =
     useState<WorkspaceResolution | null>(null);
   const knownTrip = useCallback(
@@ -489,18 +492,18 @@ function TripContent({
               .catch(() => undefined);
         const readSnapshot = home && !today && !isGuest && presentationScope
           ? shareCoreDisplayRead(presentationScope) : undefined;
-        const readSummary = () => readTripJourneySnapshot().then((reader) => reader.read(
+        const readNonPastSummary = () => readTripJourneySnapshot().then(reader => reader.read(
           requested,
           readSnapshot ? { readSnapshot, readRoot: async () => (await readRoot) ?? null } : undefined,
         )).catch(() => null);
         const dayRead = readTripDayFeed(readSnapshot).then((reader) => reader.trip(requested));
-        const snapshotRead = home && !today && !retained ? readSummary() : null;
+        const readMetadata = async () => isGuest
+          ? (await (await import("@/data/auth/guestLocalWorkspace")).openGuestLocalWorkspace()).trips.getTrip(requested)
+          : (await readLocalTripRepository()).getTrip(requested);
         const [result, rootFacts, localMetadata] = await Promise.all([
           dayRead,
           readRoot,
-          readLocalTripRepository()
-            .then((reader) => reader.getTrip(requested))
-            .catch(() => null),
+          readMetadata().catch(() => null),
         ]);
         if (getAccountGeneration() !== captured || ticket !== request.current) return;
         const facts =
@@ -563,19 +566,32 @@ function TripContent({
             }
           });
         }
-        if (
-          (result.observed?.projection.version === 2 &&
-            result.observed.sourceStatus === "CURRENTLY_MATCHES_SOURCE") ||
-          (isGuest && result.localManual?.scope.tripId === requested)
-        ) {
-          const canReuseSummary = retained && matchesSnapshotSource(retained, result, requested) &&
-            (isGuest ? localMetadata : rootFacts)?.startDate === retained.trip?.startDate &&
-            (isGuest ? localMetadata : rootFacts)?.endDate === retained.trip?.endDate;
-          const snapshot = canReuseSummary ? retained : await (snapshotRead ?? readSummary());
+        const manual = result.localManual;
+        const observed = result.observed;
+        const projection = observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE" && observed.projection.version === 2
+          ? observed.projection : null;
+        const canReuseSummary = retained && matchesSnapshotSource(retained, result, requested) &&
+          facts?.startDate === retained.trip?.startDate && facts?.endDate === retained.trip?.endDate &&
+          retained.localSource?.source.fingerprint === manual?.source.fingerprint;
+        if ((projection || (isGuest && manual))) {
+          const pastHome = home && !today && facts &&
+            groupLocalTrips([facts], homeReferenceDate ?? calendarDate(new Date())).past.length > 0;
+          const projectNavigation = (): SnapshotRead => ({
+            scope: { ...result.scope, tripId: requested },
+            trip: facts ?? null,
+            epoch: projection?.source.epoch ?? null,
+            candidateDays: journeySnapshotDayCandidates(facts ?? null, [
+              ...(projection?.items ?? []).filter(item => !manual?.hasPendingItem(item.itemId)),
+              ...(manual?.items ?? []),
+            ]),
+            ...(projection ? { coreSource: { ...projection.source, generation: captured } } : {}),
+            ...(manual ? { localSource: { scope: manual.scope, source: manual.source } } : {}),
+          });
+          const summary = canReuseSummary ? retained : pastHome ? projectNavigation() : await readNonPastSummary();
           if (getAccountGeneration() !== captured || ticket !== request.current) return;
-          if (snapshot && matchesSnapshotSource(snapshot, result, requested)) {
-            setHomeSnapshot(snapshot);
-            if (home && !today) retainedHomeSnapshots.retain(snapshot);
+          if (summary && matchesSnapshotSource(summary, result, requested)) {
+            setHomeSnapshot(summary);
+            if (home && !today) retainedHomeSnapshots.retain(summary);
           } else {
             setHomeSnapshot(null);
             if (presentationScope) retainedHomeSnapshots.remove(presentationScope);
@@ -618,6 +634,7 @@ function TripContent({
     requested,
     today,
     home,
+    homeReferenceDate,
     switchTrip,
     retireTrip,
     confirmTripAccess,
@@ -1313,8 +1330,10 @@ function TripContent({
       ];
     }
     if (lifecycle !== "Past") return [];
-    if (!visibleTrip) return [];
-    if (!homeSnapshot || !matchesSnapshotSource(homeSnapshot, visibleTrip, requested)) return [];
+    if (!homeSnapshot || !visibleTrip || !dayFacts ||
+        !matchesSnapshotSource(homeSnapshot, visibleTrip, requested)) return [];
+    const recap = journeyRecapContext(visibleTrip, dayFacts);
+    if (!recap && !homeSnapshot.candidateDays.length) return [];
     return [
       {
         id: "journey-snapshot",
@@ -1322,20 +1341,24 @@ function TripContent({
         content: (
           <JourneySnapshotWidget
             key={JSON.stringify([generation, requested])}
-            tripId={requested}
-            resolvedRead={homeSnapshot}
-            copy={{
-              title: t("tripHome.snapshot.title"),
-              days: t("tripHome.snapshot.days"),
-              places: t("tripHome.snapshot.places"),
-              activities: t("tripHome.snapshot.activities"),
-              empty: t("tripHome.snapshot.empty"),
-              loading: t("tripHome.snapshot.loading"),
-              unavailable: t("tripHome.snapshot.unavailable"),
-              review: t("tripHome.snapshot.review"),
+            recap={recap}
+            qualifiedHomeSource={{ read: visibleTrip, root: dayFacts }}
+            availableHeight={height - Math.max(headerBottom, heroHeight.current || height * 0.32) -
+              Math.max(bottomBarHeight, insets.bottom) - 44 - 2 * visual.space.page}
+            onReviewItinerary={homeSnapshot.candidateDays.length ? () => reviewItinerary(homeSnapshot) : undefined}
+            readCurrentSource={async () => {
+              const [current, root] = await Promise.all([
+                readTripDayFeed().then(reader => reader.trip(requested)),
+                guest
+                  ? import("@/data/auth/guestLocalWorkspace").then(async ({ openGuestLocalWorkspace }) =>
+                      (await openGuestLocalWorkspace()).trips.getTrip(requested))
+                  : readLocalTripDiscoveryRepository().then(async reader =>
+                      (await reader.readMerged(requested)).trips.find(trip => trip.id === requested) ?? null),
+              ]);
+              return root && groupLocalTrips([root], homeReferenceDate ?? calendarDate(new Date())).past.length
+                ? { read: current, root }
+                : null;
             }}
-            onOpenItem={openHomeItem}
-            onReviewItinerary={reviewItinerary}
           />
         ),
       },
@@ -1629,11 +1652,15 @@ function TripContent({
     )
       return null;
     const manual = visibleTrip.localManual;
+    if (home && homeSnapshot && matchesSnapshotSource(homeSnapshot, visibleTrip, requested) &&
+        homeSnapshot.localSource?.source.fingerprint === manual?.source.fingerprint &&
+        homeSnapshot.trip?.startDate === calendarFacts?.startDate &&
+        homeSnapshot.trip?.endDate === calendarFacts?.endDate) return homeSnapshot.candidateDays;
     return journeySnapshotDayCandidates(calendarFacts, [
       ...projection.items.filter((item) => !manual?.hasPendingItem(item.itemId)),
       ...(manual?.items ?? []),
     ]);
-  }, [visibleTrip, requested, generation, calendarFacts]);
+  }, [visibleTrip, requested, generation, calendarFacts, home, homeSnapshot]);
   const snapshotDates = projectedCalendarDates ?? currentCalendarSnapshot?.candidateDays;
   const firstKnownDate =
     snapshotDates?.[0] ?? calendarFacts?.startDate ?? calendarFacts?.endDate;

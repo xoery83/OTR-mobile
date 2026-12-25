@@ -4,7 +4,7 @@ import {
   withAccountApplyGate,
   type AccountScope,
 } from "@/data/auth/accountRequestContext";
-import { requireActiveUserId } from "@/data/auth/authRepository";
+import { readCommittedLocalPrincipal, requireActiveUserId } from "@/data/auth/authRepository";
 import { readInitializedDatabase } from "@/data/db/database";
 import { collectionUuid } from "@/data/api/tripEventCollectionCodec";
 import { flightServicesSchema, type FlightService } from "@/domain/trip/flightAdmission";
@@ -130,6 +130,10 @@ export function createTripDayFeedReader(deps: Dependencies) {
   };
 }
 export async function readTripDayFeed(readSnapshot?: typeof readCoreDisplaySnapshot) {
+  if ((await readCommittedLocalPrincipal())?.kind === "GUEST") {
+    const { openGuestLocalWorkspace } = await import("../auth/guestLocalWorkspace");
+    return (await openGuestLocalWorkspace()).days;
+  }
   // Startup owns migrations. This entry never initializes storage, imports or rebuilds data.
   const database = await readInitializedDatabase();
   const days = createTripDayReadRepository(database, requireActiveUserId);

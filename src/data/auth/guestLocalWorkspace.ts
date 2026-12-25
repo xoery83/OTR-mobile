@@ -73,6 +73,7 @@ import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { createTripRepository } from "../repositories/tripRepository";
 import { requireLocalTripPersonCreator } from "../repositories/localTripPersonRepository";
 import { createTripPreparationReader } from "../repositories/tripPreparationRepository";
+import { createJourneyRecapStore } from "../repositories/journeyRecapRepository";
 import { createTripJourneySnapshotReader } from "../repositories/tripJourneySnapshotRepository";
 import { createLedgerReportingRepository } from "../repositories/ledgerReportingRepository";
 import { createGuestTripCurrencyRepository } from "../repositories/guestTripCurrencyRepository";
@@ -156,7 +157,7 @@ async function listGuestBusinessTables(database: GuestDatabase) {
   const tables = await database.getAllAsync<{ name: string }>(
     "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
   );
-  return tables.filter(({ name }) => name !== "schema_migrations" && name !== "sqlite_sequence");
+  return tables.filter(({ name }) => name !== "schema_migrations" && name !== "sqlite_sequence" && name !== "local_journey_recaps");
 }
 
 async function countGuestTableRows(database: GuestDatabase, name: string) {
@@ -877,6 +878,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
         });
       },
       trips,
+      journeyRecap: createJourneyRecapStore(database, repositoryOwner),
       journeySnapshot: createTripJourneySnapshotReader(core, trips.getTrip, repositoryOwner, localManual),
       preparation: createTripPreparationReader(
         core,
