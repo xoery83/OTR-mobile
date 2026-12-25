@@ -8,10 +8,11 @@ const f = vi.hoisted(() => ({
   accountId: "04a34f73-c2a7-4a71-8fa5-a44005037792",
   values: new Map<string, string>(),
   get: vi.fn(),
+  post: vi.fn(),
 }));
 vi.mock("./authRepository", () => ({ requireAdoptedUserId: async () => f.accountId }));
 vi.mock("@/data/api/authenticatedClient", () => ({
-  createAuthenticatedApiClient: () => ({ get: f.get }),
+  createAuthenticatedApiClient: () => ({ get: f.get, post: f.post }),
 }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async (key: string) => f.values.get(key) ?? null,
@@ -26,6 +27,7 @@ const repo = (accountId = f.accountId) =>
 afterEach(() => {
   f.values.clear();
   f.get.mockReset();
+  f.post.mockReset();
 });
 
 it("retains only the verified address across an offline restart and clears it on authoritative empty read", async () => {
@@ -59,4 +61,25 @@ it("rejects another Account's cache and clears the current cache after a denied 
   f.get.mockRejectedValueOnce(new ApiClientError("forbidden", "http", 403));
   await expect(repo().read()).rejects.toThrow("forbidden");
   await expect(repo().readCachedVerified()).resolves.toBeNull();
+});
+
+it("invalidates the cached address if verification or original-operation recovery is denied", async () => {
+  const operationId = "abb63c53-b440-4932-a64b-a7888fbee8b9";
+  const verified = { email: "verified@example.test", verifiedAt: "2026-12-06T06:00:00.000Z" };
+  const populate = () => f.values.set(
+    contactEmailCacheKey(f.accountId),
+    JSON.stringify({ accountId: f.accountId, verified }),
+  );
+  populate();
+  f.post.mockRejectedValueOnce(new ApiClientError("denied", "http", 403));
+  await expect(repo().execute({ kind: "REQUEST_VERIFICATION", operationId, email: "new@example.test" }))
+    .rejects.toThrow("denied");
+  await expect(repo().readCachedVerified()).resolves.toBeNull();
+  await expect(repo().rememberedOperation()).resolves.toBe(operationId);
+
+  populate();
+  f.get.mockRejectedValueOnce(new ApiClientError("session rejected", "http", 401));
+  await expect(repo().recover(operationId)).rejects.toThrow("session rejected");
+  await expect(repo().readCachedVerified()).resolves.toBeNull();
+  await expect(repo().rememberedOperation()).resolves.toBe(operationId);
 });

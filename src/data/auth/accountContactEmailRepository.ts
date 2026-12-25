@@ -61,6 +61,11 @@ export function createAccountContactEmailRepository(scope: AccountScope, signal:
       await (await secureStore()).deleteItemAsync(cacheKey);
     });
   }
+  async function invalidateCacheOnDenied(error: unknown): Promise<never> {
+    if (error instanceof ApiClientError && (error.status === 401 || error.status === 403))
+      await clearCachedVerified().catch(() => undefined);
+    throw error;
+  }
   return {
     rememberedOperation,
     async readCachedVerified() {
@@ -71,23 +76,19 @@ export function createAccountContactEmailRepository(scope: AccountScope, signal:
     },
     async read() {
       await assertCurrent();
-      try {
-        const snapshot = await checked(await client().get(accountContactEmailPath, accountContactEmailSnapshotSchema));
-        if (snapshot.verified) {
-          await withAccountApplyGate(async () => {
-            const store = await secureStore();
-            if (!signal.aborted)
-              await store.setItemAsync(cacheKey, JSON.stringify({ accountId, verified: snapshot.verified }));
-          }).catch(() => undefined);
-        } else if (!signal.aborted) {
-          await clearCachedVerified().catch(() => undefined);
-        }
-        return checked(snapshot);
-      } catch (error) {
-        if (error instanceof ApiClientError && (error.status === 401 || error.status === 403))
-          await clearCachedVerified().catch(() => undefined);
-        throw error;
+      const snapshot = await checked(await client()
+        .get(accountContactEmailPath, accountContactEmailSnapshotSchema)
+        .catch(invalidateCacheOnDenied));
+      if (snapshot.verified) {
+        await withAccountApplyGate(async () => {
+          const store = await secureStore();
+          if (!signal.aborted)
+            await store.setItemAsync(cacheKey, JSON.stringify({ accountId, verified: snapshot.verified }));
+        }).catch(() => undefined);
+      } else if (!signal.aborted) {
+        await clearCachedVerified().catch(() => undefined);
       }
+      return checked(snapshot);
     },
     async execute(input: AccountContactEmailCommand) {
       const command = accountContactEmailCommandSchema.parse(input);
@@ -97,13 +98,15 @@ export function createAccountContactEmailRepository(scope: AccountScope, signal:
       });
       await assertCurrent();
       const receipt = await checked(await client().post(operations, command,
-        accountContactEmailReceiptSchema, { "Idempotency-Key": command.operationId }), command.operationId);
+        accountContactEmailReceiptSchema, { "Idempotency-Key": command.operationId })
+        .catch(invalidateCacheOnDenied), command.operationId);
       await clearOperation(command.operationId);
       return receipt;
     },
     async recover(operationId: string) {
       await assertCurrent();
-      const result = await client().get(`${operations}/${coreUuid.parse(operationId)}`, recoverySchema);
+      const result = await client().get(`${operations}/${coreUuid.parse(operationId)}`, recoverySchema)
+        .catch(invalidateCacheOnDenied);
       if (result.status !== "RECORDED") return null;
       const receipt = await checked(result.receipt, operationId);
       await clearOperation(operationId);
