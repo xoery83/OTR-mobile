@@ -3,9 +3,12 @@ import {
   discardRetainedTripPhoto,
   probeRetainedTripPhotoIdentity,
   resolveRetainedTripPhoto,
+  resolveRetainedTripPhotoForThumbnail,
   retainTripPhoto,
   isRetainedTripPhotoLocation,
 } from "./tripPhotoFileStore";
+
+import { prepareTripPhotoThumbnail, readTripPhotoThumbnail } from "./tripPhotoThumbnailCache";
 
 const currentDocuments = vi.hoisted(
   () =>
@@ -87,9 +90,28 @@ vi.mock("expo-file-system", () => {
     Directory,
     File,
     FileMode: { ReadOnly: "r" },
-    Paths: { document: currentDocuments },
+    Paths: { document: currentDocuments, cache: "file:///app/cache" },
   };
 });
+
+const previewUri = "file:///app/cache/image-manipulator.jpg";
+vi.mock("expo-image-manipulator", () => ({
+  SaveFormat: { JPEG: "jpeg", PNG: "png" },
+  ImageManipulator: {
+    manipulate: () => ({
+      release() {},
+      renderAsync: async () => ({
+        width: 300,
+        height: 300,
+        release() {},
+        async saveAsync() {
+          stored.set(previewUri, new Uint8Array([255, 216, 255, 1]));
+          return { uri: previewUri };
+        },
+      }),
+    }),
+  },
+}));
 
 const accountId = "3a44420f-1111-4111-8111-111111111111";
 const tripId = "1cb68ab1-2222-4222-8222-222222222222";
@@ -277,4 +299,23 @@ it("recovers only a container UUID relocation after full byte verification", asy
   expect(resolveRetainedTripPhoto({ ...prior, mimeType: "image/png" })).toBeNull();
   stored.set(photo.localUri, new Uint8Array([255, 216, 255, 9, 9, 9, 9, 9]));
   expect(resolveRetainedTripPhoto(prior)).toBeNull();
+});
+
+
+it("reuses a private on-disk thumbnail only for the original identity that produced it", async () => {
+  const { photo } = await retainTripPhoto(input);
+  const identity = probeRetainedTripPhotoIdentity(photo)!;
+  const original = await resolveRetainedTripPhotoForThumbnail(photo, () => true);
+  expect(original).toBe(photo.localUri);
+  expect(readTripPhotoThumbnail(photo, identity)).toBeNull();
+  const uri = await prepareTripPhotoThumbnail(photo, identity, original!, () => true);
+  expect(uri).toContain(`/trip-cover-v1/${accountId}/${tripId}/${assetId}-`);
+  opened.mockClear();
+  expect(readTripPhotoThumbnail(photo, identity)).toBe(uri);
+  expect(readTripPhotoThumbnail(photo, { ...identity, modificationTime: 101 })).toBeNull();
+  expect(readTripPhotoThumbnail({ ...photo, accountId: assetId }, identity)).toBeNull();
+  expect(opened).not.toHaveBeenCalled();
+  stored.delete(uri!);
+  expect(await prepareTripPhotoThumbnail(photo, identity, original!, () => false)).toBeNull();
+  expect(stored.has(previewUri)).toBe(false);
 });

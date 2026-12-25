@@ -473,7 +473,7 @@ it("retains a picked photo through the owning photo repository, stages only its 
     )(processing),
   ).toBe(true);
   expect(processing).toHaveBeenCalledOnce();
-  expect(add).toHaveBeenCalledExactlyOnceWith(trip.id, "file://picker/temporary");
+  expect(add).toHaveBeenCalledExactlyOnceWith(trip.id, "file://picker/temporary", { prepareCoverThumbnail: true });
   expect(save).not.toHaveBeenCalled();
   view = render(save);
   (view.find((n) => n.type === TripMetadataFields)!.props.onName as (s: string) => void)(
@@ -512,7 +512,7 @@ it("does not import a picked photo until its hosted chooser returns to the origi
   expect(addTripPhoto).not.toHaveBeenCalled();
   returnToEditor.mockReturnValueOnce(true);
   await expect(choose(async () => {}, { isCurrent: () => true, returnToEditor })).resolves.toBe(true);
-  expect(addTripPhoto).toHaveBeenCalledExactlyOnceWith(trip.id, "file://picker/temporary");
+  expect(addTripPhoto).toHaveBeenCalledExactlyOnceWith(trip.id, "file://picker/temporary", { prepareCoverThumbnail: true });
   expect(save).not.toHaveBeenCalled();
 });
 

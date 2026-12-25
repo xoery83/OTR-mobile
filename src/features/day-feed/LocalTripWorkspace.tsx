@@ -106,6 +106,7 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { boundaryZone } from "./presentation";
 import { groupLocalTrips, possibleTodayTrips } from "./tripListPresentation";
+import { warmTripCoverThumbnails } from "./useTripCoverPhoto";
 import { TripInvitationsNotice } from "@/features/people/TripInvitationsNotice";
 import { MyTripsList, type TodayEntry } from "./MyTripsList";
 import { MyTripsListSkeleton } from "./MyTripsListSkeleton";
@@ -642,6 +643,15 @@ function LocalTripContent({
           ? await repo.listTrips()
           : [...filterNativeTripQaList(qaAccountId, await repo.listTrips())];
       refreshedLocalList = list;
+      if (!tripId && (mode === "LIST" || mode === "PAST") && alive.current &&
+          ticket === request.current && captured === getAccountGeneration()) {
+        const groups = groupLocalTrips(list, calendarDate(new Date()));
+        warmTripCoverThumbnails(mode === "PAST" ? groups.past.slice(0, 10) : [
+          ...groups.upcoming.slice(0, 3),
+          ...groups.undated.slice(0, 3),
+          ...groups.past.slice(0, 3),
+        ], captured);
+      }
       const editPermission = local
         ? repo.canUpdateMetadata(local.id).catch(() => false)
         : Promise.resolve(false);
@@ -1512,7 +1522,7 @@ function LocalTripContent({
     if (!uri?.startsWith("file://")) throw new Error("TRIP_PHOTO_PICKER_FILE_UNAVAILABLE");
     const repository = await readLocalTripPhotoRepository();
     if (!current()) return false;
-    const photo = await repository.addTripPhoto(requestedTripId, uri);
+    const photo = await repository.addTripPhoto(requestedTripId, uri, { prepareCoverThumbnail: true });
     if (!current()) return false;
     if (!photo.localUri) throw new Error("TRIP_PHOTO_FILE_UNAVAILABLE");
     await personalCover.select(tripPhotoCoverRef(photo.assetId));

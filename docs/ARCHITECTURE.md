@@ -216,6 +216,12 @@ owner. Its date selector returns a draft choice only to that editor.
 The personal cover chooser uses its own Sheet route and keeps the current Trip
 and Account bound through the original system Photos handoff.
 
+Compact My Trips rows can use a disposable thumbnail in the app's private
+cache directory. It is scoped to the Account or Guest workspace, Trip, asset,
+and retained original identity. The repository still checks live local access
+and selection. A thumbnail miss verifies the original before deriving a new
+copy. This cache does not own cover selection or the original and never syncs.
+
 For the default-off Trip Members QA entry, the roster and Add Traveler share
 one native Sheet Stack. The launching Trip and Account generation own the
 roster invocation. The child uses the existing editor, dismissal guard and

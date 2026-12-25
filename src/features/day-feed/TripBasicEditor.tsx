@@ -670,7 +670,7 @@ export function TripBasicEditor({
                     setSaving(true);
                   }
                   try {
-                    const photo = await repo.addTripPhoto(trip.id, uri);
+                    const photo = await repo.addTripPhoto(trip.id, uri, { prepareCoverThumbnail: true });
                     if (!current()) return false;
                     if (!photo.localUri) throw new Error("TRIP_PHOTO_FILE_UNAVAILABLE");
                     setDraftCover(tripPhotoCoverRef(photo.assetId));
