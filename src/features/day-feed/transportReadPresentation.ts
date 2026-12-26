@@ -1,6 +1,40 @@
 import type { CoreFlightDayProjection } from "@/domain/trip/tripCoreV2DayFeed";
 import type { CoreBoundaryView, CorePlaceView } from "@/domain/trip/tripCoreV2Day";
 import type { ScheduledTransportFacts } from "./ScheduledTransportRow";
+
+export function transportMode(subtype: string | undefined) {
+  switch (subtype) {
+    case "TRAIN":
+      return { key: "p5.mode.train", icon: "tram.fill" } as const;
+    case "BUS":
+    case "COACH":
+      return { key: "p5.mode.bus", icon: "bus.fill" } as const;
+    case "FERRY":
+      return { key: "p5.mode.ferry", icon: "ferry.fill" } as const;
+    case "WATER_TAXI":
+      return { key: "p5.mode.waterTaxi", icon: "ferry" } as const;
+    case "SHUTTLE":
+      return { key: "p5.mode.shuttle", icon: "bus" } as const;
+    case "TRANSFER":
+    case "PRIVATE_TRANSFER":
+      return { key: "p5.mode.privateTransfer", icon: "car.fill" } as const;
+    case "TAXI":
+    case "RIDESHARE":
+      return {
+        key: "p5.mode.taxi",
+        icon: "car.side.fill",
+      } as const;
+    case "CABLE_CAR":
+    case "GONDOLA":
+      return { key: "p5.mode.cableCar", icon: "cablecar.fill" } as const;
+    default:
+      return {
+        key: "p5.mode.other",
+        icon: "point.topleft.down.to.point.bottomright.curvepath",
+      } as const;
+  }
+}
+
 export function knownTransportClock(boundary: CoreBoundaryView | undefined) {
   return ["EXACT", "ESTIMATED"].includes(boundary?.quality ?? "") &&
     typeof boundary?.precision === "number" &&

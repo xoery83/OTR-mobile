@@ -4,7 +4,7 @@ import { fixture, sha256 } from "./__fixtures__/captureBatchAssessment";
 import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { createTripRepository } from "./tripRepository";
 import { createTripSearchRepository } from "./tripSearchRepository";
-import { coreFlightJourneyMigration } from "../db/migrations/coreFlightJourney";
+import { migrations } from "../db/migrations";
 import {
   referenceTripV1Full,
   seedReferenceTripV1Full,
@@ -14,7 +14,7 @@ vi.mock("../auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
 
 it("opens all accepted families through the owning Details route using only Item identity", async () => {
-  const f = fixture(true, coreFlightJourneyMigration.id),
+  const f = fixture(true, migrations.at(-1)!.id),
     account = f.getAccount;
   const core = createTripCoreV2Repository(f.db, account, sha256);
   const trips = createTripRepository(f.db, account, core);
@@ -50,6 +50,8 @@ it("opens all accepted families through the owning Details route using only Item
     const results = search.results.filter((result) => result.family === family);
     expect(results.length, family).toBeGreaterThan(0);
     for (const result of results) {
+      if (family === "P5") expect(result.transportSubtype).toBeTruthy();
+      else expect(result.transportSubtype).toBeUndefined();
       expect(await reader.resolve(result, search.proofs[0]), result.title).toEqual({
         kind: "ITEM_DETAIL_ROUTE",
         family,

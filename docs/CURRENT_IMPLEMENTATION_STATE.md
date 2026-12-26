@@ -1,3 +1,9 @@
+## Trip search
+
+Itinerary result icons use the same P1–P6 symbols as Create and Today.
+P5 uses its projected service subtype when available. This is presentation
+metadata only. Search scope, ranking, result identity and routing are unchanged.
+
 ## Trip Home local loading
 
 Trip Home reserves the cover, tabs and main-card positions while local

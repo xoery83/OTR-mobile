@@ -76,6 +76,15 @@ it("matches only projected Item allowlist, never private linked references or ra
   ).graph;
   const item = projectCoreItem(graph, actor, id)!;
   expect(matchSearchItem(item, trip, "2027-01-27")?.id).toBe(id);
+  const service = { transportSubtype: "WATER_TAXI", privateField: "UNEXPOSED" };
+  const transport = { ...item, family: "P5", details: { service } };
+  const match = matchSearchItem(transport, trip, "Museum");
+  expect(match?.transportSubtype).toBe("WATER_TAXI");
+  expect(match).not.toHaveProperty("details");
+  expect(JSON.stringify(match)).not.toContain("UNEXPOSED");
+  expect(
+    matchSearchItem({ ...transport, family: "P1" }, trip, "Museum"),
+  ).not.toHaveProperty("transportSubtype");
   item.details.rawPrivateReference = "UNEXPOSED";
   item.bookingSummaries.push({
     title: "UNEXPOSED",
