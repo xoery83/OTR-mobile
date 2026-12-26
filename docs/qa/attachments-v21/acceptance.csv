@@ -16,8 +16,8 @@ B14,B,P0,取件边界,使用受控模拟源覆盖任意 URL、重定向、不允
 B15,B,P0,临时 URL 失效,取件前过期、已成功取件后 URL 过期,前者请重新选取，后者从验真暂存继续，已提交查原回执,无重复对象,PARTIAL,8216cd69c / scoped,README.md#evidence,已验真重试未再取件，未模拟真实临时源过期
 B16,B,P0,文档大小,合成 10、11、12 MiB 与超限二进制，1 MiB 及超限 TXT,声明上限内可双端下载，超限保留本机并明确提示,读写边界矩阵,PARTIAL,8216cd69c / scoped,README.md#evidence,私有候选 PDF 上限 10 MiB，12 MiB 未开放
 C17,C,P0,离线导入,iPhone 飞行模式保存支持的本地资料，杀进程再联网,本地先可用；恢复单次上传，iPad 自动出现,重启前后 UI、队列和摘要,PARTIAL,8216cd69c / scoped,README.md#evidence,SQLite 冷重开与单次派发通过，未验飞行模式和真机
-C18,C,P0,多条目同原件,同一 PDF 关联 P2 和 P3；解除一项，再删除另一项,原文件只有一个，解绑不删原件和费用,文档 ID、两条链接、删除后读回,PARTIAL,8216cd69c / scoped,README.md#evidence,一个原件六个关联，待解绑删除验证
-C19,C,P0,六类项目,按 P1 至 P6 逐类从 App 和 MCP 添加、查找及解除关联,每类独立过，读写和权限一致，行程内容无意外变化,按类型记录 6 组结果,PARTIAL,8216cd69c / scoped,README.md#evidence,约简 PG 写入六类，待双端逐类核对和解绑
+C18,C,P0,多条目同原件,同一 PDF 关联 P2 和 P3；解除一项，再删除另一项,原文件只有一个，解绑不删原件和费用,文档 ID、两条链接、删除后读回,PARTIAL,PG17 expanded / synthetic,README.md#core-role-and-revocation-rehearsal,正式 Core 创建 P1–P6 后单原件六关联并独立读取通过。待真实双端和解除关联
+C19,C,P0,六类项目,按 P1 至 P6 逐类从 App 和 MCP 添加、查找及解除关联,每类独立过，读写和权限一致，行程内容无意外变化,按类型记录 6 组结果,PARTIAL,PG17 expanded / synthetic,README.md#core-role-and-revocation-rehearsal,正式 Core 创建 P1–P6 后单原件六关联并独立读取通过。待真实双端和解除关联
 C20,C,P0,存量回填,同一设备包含 LOCAL_ONLY、Capture、缺件、重复、超限、未决项目,先清单后选择，成功保留 ID 和链接，缺件不造空内容，失败可续,分类前后计数和异常列表,PARTIAL,8216cd69c / scoped,README.md#evidence,私有 PDF 显式入队，未完成整批盘点
 C21,C,P0,并发上传,两台设备同时为同一 documentId 上传，再换不同内容重试,同内容单绑定，异内容冲突不覆盖,双端回执及 CAS,PARTIAL,isolated PG17 / Native contract,README.md#concurrent-uploads-and-private-import,并发会话、单绑定和摘要冲突通过，待真机并发
 C22,C,P0,同内容不同身份,B 私有文件与 A 共享文件字节相同但名称、来源不同,目录不串行、来源和 OCR 不混、权限和删件独立,A、B、C 视图与导出,PARTIAL,8216cd69c / scoped,README.md#evidence,同摘要共享文件不复用本地来源，待三主体导出
@@ -30,7 +30,7 @@ D28,D,P0,私有性,B 上传到全团 P3 但未分享，A、C、D、E 分别查�
 D29,D,P0,选定成员,B 指定 C，随后替换为 D，A 为组织者,仅 B 与当前受权者可访问，A 不因组织者身份越权,前后清单及真实 GET,PARTIAL,PR 772 / isolated,README.md#native-and-access,指定 C 后改为 D，A 无权，合同通过，待实际数据库授权
 D30,D,P0,全团与新成员,B 共享全团，D 后加入，E 属另一 Trip,有效 D 增量获得存量，E 无任何读取,成员绑定与目录同步,PARTIAL,PR 772 / isolated,README.md#native-and-access,成员有效性及跨团拒绝合同通过，待真实新成员增量
 D31,D,P0,撤权竞态,C 下载中 B 改私有，旧版本重试；C 离线后再上线,后续请求拒绝；未通过最终校验不得交付，已收到的缓存按策略失效,授权代次、失效事件和本地访问,PARTIAL,PR 772 / isolated,README.md#native-and-access,撤权中断原件交付及本机副本失效通过，待共享租期及在线复核
-D32,D,P0,离团与重绑,C 离团，名额给另一个新账号，再让 C 重新加入,指定授权不自动继承；全团按当前成员范围重算,成员 ID 和前后授权结果,PARTIAL,PR 772 / isolated,README.md#native-and-access,重绑与同账号重入拒绝通过，待持久化成员代次
+D32,D,P0,离团与重绑,C 离团，名额给另一个新账号，再让 C 重新加入,指定授权不自动继承；全团按当前成员范围重算,成员 ID 和前后授权结果,PARTIAL,PG17 expanded / synthetic,README.md#core-role-and-revocation-rehearsal,有旧成员行及移除标记时目录和下载拒绝且直接查询返回零行。待重绑与设备复核
 D33,D,P0,链接边界,B 有文件上传权无目标修改权，关联其他成员受限项目,不能扩大目标权或列出隐藏关系；报告实际保存结果,独立查两个实体,PARTIAL,8216cd69c / scoped,README.md#evidence,只允许自己的可见条目，缺实际多主体及 ACL 核验
 D34,D,P0,跨端收权,B 用 App 改私有，C 在 MCP 和 App 均尝试获取；撤 MCP Consent,C 均拒绝；撤销后暂存不能提交，本人 App 文件保留,两端拒绝及本人读回,PARTIAL,1c2204a4f / isolated,README.md#managed-private-candidate,隔离库验证会话和分项撤销、重签后旧代次拒绝，待双端
 D35,D,P0,增量修复,丢弃一次通知、制造旧游标、冷启动补拉,重新对账移除失权条目，自己合法文件保留,游标前后、墓碑,NOT RUN,,,未执行完整场景

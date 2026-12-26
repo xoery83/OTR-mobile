@@ -2223,3 +2223,12 @@ X-OTR-Content-Version and revalidates custody after reading. It returns
 the same no-store binary envelope as Trip originals. Only an independent
 length and SHA-256 check advances an Inbox upload to SERVER_VERIFIED.
 No background transfer of existing private Capture sources is implied.
+
+### Attachment metadata after membership changes
+
+New private copies and their links and audiences are Backend-only for Native
+and MCP. Restrictive SELECT policies keep the authenticated table role from
+reading a new copy through a stale membership row. Core gateway and writer
+roles retain their own policies. Existing Source and local-only Documents
+keep their established access paths. Disabling uploads must not disable an
+authorized owner’s reads. Recheck access at download and after reading bytes.

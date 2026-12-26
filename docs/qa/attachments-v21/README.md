@@ -532,3 +532,67 @@ deadlines stay with that coordinator. The 22 focused suites passed 410 tests
 including the synthetic damaged Capture, wrong digest, terminal state,
 account scope, interrupted commit and the scheduled retry. Typecheck and
 UI guard passed. Cross-device and physical offline proof are still pending.
+
+### Core role and revocation rehearsal
+
+Main 36619c75a5adc466510ac9087e01a5b66dd7f568 includes PR 775 after independent
+review and Actions 51933329868. Continue on codex/documents-storage-core-v21.
+First isolated check without the new restrictive policies reproduced a
+stale metadata path. With a journey removal marker alongside earlier
+membership rows, Core refused the directory and original, but authenticated
+table reads still returned one Document and six links. Three restrictive
+SELECT policies now require the Backend projection for these new copies.
+After the fix, direct owner and trip creator reads returned zero rows and
+zero links. After removal, the original returned 404, refresh failed closed
+and direct reads remained empty. No remote DDL or business writes.
+
+The [PG17 role test](../../../backend/src/attachments/coreRole.sql.test.ts)
+creates a synthetic creator and ordinary member and authors P1–P6 with
+executeCoreCommandV2, including sparse flight, hotel and water taxi. One
+600-byte PDF, six links, one applied operation on replay. Verify the
+independent read collection manifest, receipt binding, original length,
+SHA-256 and exact bytes. Includes the real gateway and writer roles,
+lifecycle and deferred item checks, a local filesystem and a test scanner.
+No actual iOS or ChatGPT traffic. No claim of full hosted parity.
+
+Reproduced on a second empty socket-only PostgreSQL 17.12 cluster.
+The [fixture generator](../../../scripts/attachments/schema-fixture.py)
+takes a private directory of 35 pinned pg_get_functiondef values named
+after their routine with .sql suffix, preserving the final newline.
+Use --catalog for the read-only metadata queries. No auth secrets or
+business records are needed. The pin fields are digest, writer and gateway
+execute flags for the scoped Core routines. Auth utilities retain their
+platform execution convention. Render to a private script before applying.
+Only a new private cluster under /private/tmp/tripxo-attachments.XXXXXXXX/fullpg
+with data in data/, TCP disabled, socket mode 0700 and an empty isolated_N
+database (N numeric) is eligible. Set OTR_ATTACHMENT_SCHEMA_SOCKET to
+that fullpg directory, OTR_ATTACHMENT_SCHEMA_DATABASE to that database
+and run only coreRole.sql.test.ts with the existing Vitest runner.
+Keep installed instances disposable and outside the normal Dev project.
+
+This subset uses 109 of 110 base migrations, 12 DEV increments with
+historical preimages, selected current functions and the managed package.
+The platform-wide person activation inventory requires hosted roles and
+extensions. The isolated role test excludes that activation and uses
+minimal Auth, Storage and empty Guest tables. It does not reproduce all
+subsequent operational deltas, cleanup triggers or hosted configuration.
+The separate ordinary fixture passed 797 tests in 48 suites with this one
+socket-specific test skipped and run separately. The empty-only inverse
+and reinstall passed. Existing consent history correctly prevented removal.
+Next work includes ingress, paired operational restore, grant freshness,
+multi-member ACL, mobile delivery and remaining matrix rows.
+
+The 111d97243 review extended the same restriction to retained Booking and
+Entitlement links during promotion. The five installed predicates were
+also exercised in a rollback-only control schema. Each relation has
+nonempty synthetic rows for the new copy, an older Source and LOCAL_ONLY.
+Direct SELECT excluded the new copy and retained both controls, including
+audience rows. This is a predicate test. Only the real Document and six
+item links were exercised end to end using the Core gateway fixture.
+The expanded role test, guarded package reinstall and separate 797 tests
+passed after this change, as did TypeScript, SQL guard and scoped ESLint.
+
+The 36619c75a Native source was verified against the isolated external
+build tree. Shared build storage produced the signed Release bundle with
+the SQLite 98 marker. The approved wired iPad Air 5 installed and launched
+the separate QA application. This proves build and launch only.

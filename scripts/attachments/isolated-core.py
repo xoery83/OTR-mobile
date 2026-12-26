@@ -41,7 +41,8 @@ grant select on public.trips,public.profiles to otr_trip_core_v2_writer;
 foundation = read("supabase/migrations/20261011000100_trip_core_v2_foundation.sql")
 print(read("docs/ops/trip-p1-sustained-sync-20261024/DEV_CORE_GUARD_PREIMAGE.sql") + ";")
 for table in ("trip_operational_documents", "trip_item_document_links",
-              "trip_core_read_state", "trip_core_command_receipts", "itinerary_events"):
+              "trip_booking_document_links", "trip_entitlement_document_links",
+              "trip_document_visibility_people", "trip_core_read_state", "trip_core_command_receipts", "itinerary_events"):
     if table != "itinerary_events":
         print(re.search(r"create table public\." + table + r" \(.*?\n\);", foundation, re.S)[0])
     print(f"grant select,insert,update on public.{table} to otr_trip_core_v2_writer;")
