@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   realpath,
+  readdir,
   mkdtemp,
   mkdir,
   writeFile,
@@ -87,6 +88,16 @@ it("X01 three immutable roles and idempotent replay", async () => {
     );
   }
   expect(keys.size).toBe(3);
+  const entries = (
+    await Promise.all(
+      Object.values(fixture.stores).map((name) =>
+        readdir(join(dir, name, "objects"), { recursive: true }),
+      ),
+    )
+  ).flat();
+  expect(entries.filter((path) => firstIds.some((id) => path.endsWith(id)))).toHaveLength(
+    3,
+  );
 });
 const firstIds = f.renditions.map(() => randomUUID()),
   first = firstIds[0];
@@ -249,9 +260,41 @@ it("X08 unavailable source is never uploaded as empty", async () => {
   const saved = await put("V1");
   expect(sourceState(saved.size, true)).toBe("BOUND");
 });
-it("X09 closed production registry, distinct domains", () => {
+it("X09 closed production registry, distinct domains", async () => {
   const document = { ...original, domain: "DOCUMENT" },
     receipt = { ...original, domain: "RECEIPT" };
+  // Locally generated one-pixel JPEG, no EXIF.
+  const jpeg = Buffer.from(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAf/AABEIAAEAAQMBEQACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AP496/WD8vP/2Q==",
+    "base64",
+  );
+  const stored = await Promise.all(
+    [document, receipt].map(async (file) => {
+      requireRegistered(file);
+      return stores.V1.publish({ scope: scopeDigest(scope), id: randomUUID() }, [jpeg], {
+        max: 1024,
+        sha256: digest(jpeg),
+        inspect: async () => "image/jpeg",
+      });
+    }),
+  );
+  expect(stored[0].id).not.toBe(stored[1].id);
+  expect(stored[0].sha256).toBe(stored[1].sha256);
+  const grant = { ...ref(document), objectId: stored[0].id, sha256: stored[0].sha256 };
+  const read = vi.fn(async () => ({
+    file: document,
+    objectId: stored[0].id,
+    bytes: await stores.V1.read(stored[0]),
+  }));
+  await expect(
+    authorizeDelivery(
+      { ...grant, file: receipt, objectId: stored[1].id },
+      () => grant,
+      () => 1,
+      read,
+    ),
+  ).rejects.toThrow();
+  expect(read).not.toHaveBeenCalled();
   requireRegistered(document);
   requireRegistered(receipt);
   expect(logicalKey(document)).not.toBe(logicalKey(receipt));

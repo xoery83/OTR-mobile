@@ -1,10 +1,11 @@
+import { readCoreLifecycleState } from "../tripCoreLifecycleState";
 import { createHash } from "node:crypto";
 import type { FileTools, Save, Status } from "../../../mcp/attachmentTools";
 import type { McpAuthorization } from "../../../mcp/server";
 import type { FileRef } from "../../../src/domain/attachmentPolicy";
 import { coreHashValue } from "../../../src/domain/trip/tripCoreV2Read";
 import { coreReceiptSchema } from "../../../src/domain/trip/tripCoreV2Receipt";
-import { canonicalCoreJson } from "../../../src/domain/trip/tripCoreV2Json";
+import { canonicalCoreJson, type Json } from "../../../src/domain/trip/tripCoreV2Json";
 import type { CorePgLease } from "../tripCoreV2PgStorage";
 import {
   createTripDocumentOriginalRead,
@@ -122,6 +123,22 @@ export async function saveDocument(
   }
   const trip = file.id,
     document = file.resource;
+  await db.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+    "otr-core2-operation:" + actor.account + ":" + operation,
+  ]);
+  const collision = await db.query(
+    "select 1 from public.trip_event_operation_receipts where actor_account_id=$1 and operation_key=$2 limit 1",
+    [actor.account, operation],
+  );
+  if (collision.rows.length) throw Error("OPERATION_CONFLICT");
+  const life = await readCoreLifecycleState(db, actor.account, trip);
+  if (
+    life.tripState !== "ACTIVE" ||
+    dest.links.some(({ itemId }) => life.deletedItemIds.includes(itemId))
+  )
+    throw Error("ITEM_LINK_CONFLICT");
+  await db.query("SET LOCAL ROLE otr_trip_core_v2_writer");
   const now = new Date().toISOString();
   const key = "attachment:" + receipt;
   await db.query(
@@ -273,8 +290,15 @@ export function createFileTools(
       step: "STAGE" | "STATUS" | "PREVIEW" | "APPLY",
       signal: AbortSignal,
       db?: CorePgLease,
-      effect?: string,
     ) => Promise<number>;
+    admit: (
+      auth: McpAuthorization,
+      mode: "PREVIEW" | "APPLY",
+      effect: Json,
+      digest: string,
+      signal: AbortSignal,
+      transaction?: CorePgLease,
+    ) => Promise<void>;
     download: (
       url: string,
       signal: AbortSignal,
@@ -381,13 +405,24 @@ export function createFileTools(
         throw Error("STALE_FILE");
       if (base.file.kind === "INBOX" && input.links.length) throw Error("INVALID_INBOX");
       const dest = { title: input.title, links: input.links };
-      const previewDigest = intentDigest({
+      const effect = {
         ...base,
         stagedRef: row.id,
         sha256: row.sha256,
         dest,
         visibility: "PRIVATE",
-      });
+        byteSize: row.size_bytes,
+        mediaType: row.media_type,
+      };
+      const previewDigest = intentDigest(effect);
+      if (input.mode === "PREVIEW")
+        await ports.admit(
+          auth,
+          "PREVIEW",
+          structuredClone(effect),
+          previewDigest,
+          signal,
+        );
       if (input.mode === "PREVIEW")
         return {
           previewDigest,
@@ -400,11 +435,19 @@ export function createFileTools(
       const upload = { ...base, intent: row.intent };
       return projection(
         await catalog.bind(upload, previewDigest, async (db, object, id) => {
-          if (
-            (await ports.authorize(auth, "APPLY", signal, db, previewDigest)) !==
-            base.actor.consent
-          )
+          if ((await ports.authorize(auth, "APPLY", signal, db)) !== base.actor.consent)
             throw Error("STALE_CONSENT");
+          await ports.admit(
+            auth,
+            "APPLY",
+            structuredClone(effect),
+            previewDigest,
+            signal,
+            db,
+          );
+          signal.throwIfAborted();
+          if (auth.expiresAt <= Date.now() || intentDigest(effect) !== previewDigest)
+            throw Error("STALE_PREVIEW");
           await saveDocument(db, upload, dest, object, id);
         }),
       );

@@ -244,7 +244,12 @@ export function startDevBackend(
       const v3File = incoming.method === "PUT" && !!v3?.[2];
       const aiFormPost = incoming.method === "POST" && aiFormPath.test(incomingUrl.pathname);
       const documentUpload = uploadPath.exec(incomingUrl.pathname);
-      const streamBody = v3File || aiFormPost || (incoming.method === "PUT" && documentUpload?.[4] === "content");
+      const filePut = incoming.method === "PUT" && documentUpload?.[4] === "content";
+      if (filePut && Number(incoming.headers["content-length"]) > 10 * 1024 * 1024) {
+        outgoing.writeHead(413, { "Cache-Control": "private, no-store", "Connection": "close" }).end();
+        return;
+      }
+      const streamBody = v3File || aiFormPost || filePut;
       const chunks: Buffer[] = [];
       const textSourceRoute =
         /^\/v2\/trips\/[^/]+\/(?:sources\/(?:acquire|runs\/publish)|universal-source-originals\/(?:acquire|result))(?:\?|$)/.test(
@@ -399,7 +404,7 @@ export function startDevBackend(
       }
       const body = Buffer.concat(chunks);
       // For a rejected AI upload, cancel the reader without destroying the response socket.
-      const requestBody = aiFormPost
+      const requestBody = aiFormPost || filePut
         ? Readable.from(incoming.iterator({ destroyOnReturn: false }), { objectMode: false })
         : incoming;
       const request = new Request(
@@ -416,7 +421,7 @@ export function startDevBackend(
       );
       const response = await handle(request);
       if (outgoing.destroyed) return;
-      if (aiFormPost && !incoming.readableEnded) {
+      if ((aiFormPost || filePut) && !incoming.readableEnded) {
         outgoing.setHeader("Connection", "close");
         void request.body?.cancel().catch(() => {});
       }

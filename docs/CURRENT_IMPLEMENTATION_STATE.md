@@ -1,3 +1,12 @@
+## Documents & Storage 2.1 · private candidate only
+
+[Status, 60 cases and next work](qa/attachments-v21/README.md) ·
+[shared storage decision](adr/2026-12-26-attachment-storage.md).
+Sydney directory and isolated container persistence verified. New endpoints
+and tools remain disabled in live services. No hosted SQL or release.
+Next qualify full Core gates, managed consent and encrypted paired restore
+before the synthetic ChatGPT to clean iPad run.
+
 ## Documents image originals
 
 JPEG, PNG, HEIC, HEIF, WebP and GIF use the same Documents Sheet detail

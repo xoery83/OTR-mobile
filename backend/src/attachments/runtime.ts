@@ -22,8 +22,12 @@ const configSchema = z.strictObject({
     .regex(/^\/var\/lib\/tripxo\/attachments\/[a-zA-Z0-9-]+$/),
   accounts: z.array(z.uuid()).min(1).max(16),
   trips: z.array(z.uuid()).min(1).max(16),
-  reserveBytes: z.number().int().positive().safe(),
-  reserveInodes: z.number().int().positive().safe(),
+  reserveBytes: z
+    .number()
+    .int()
+    .min(32 * 1024 ** 3)
+    .safe(),
+  reserveInodes: z.number().int().min(1000000).safe(),
   sessionSeconds: z.number().int().positive().max(3600),
   nativeWrites: z.boolean(),
 });
@@ -54,6 +58,8 @@ export function createPrivateAttachmentRuntime(
 ) {
   const config = configSchema.parse(JSON.parse(raw));
   const { store, environment } = config;
+  if (config.root !== "/var/lib/tripxo/attachments/" + store)
+    throw Error("VOLUME_IDENTITY");
   const volume = new PrivateVolume({
     ...config,
     id: store,
@@ -102,6 +108,15 @@ export function createPrivateAttachmentRuntime(
         throw Error("ATTACHMENT_CLOSED");
       await db.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
       await setCoreReadIdentity(db, who.account, file.id, true);
+      if (action === "WRITE") {
+        const args = [who.account, file.id];
+        const gate = await db.query(
+          "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) as allowed",
+          args,
+        );
+        if (gate.rows[0]?.allowed !== true) throw Error("CORE_CAPABILITY_CLOSED");
+        await db.query("SELECT public.trip_import_scope_lock($1::uuid,$2::uuid)", args);
+      }
       await requireCoreReadActor(db, who.account, file.id, { sustainedDev: true });
       const life = await readCoreLifecycleState(db, who.account, file.id);
       if (
@@ -118,6 +133,13 @@ export function createPrivateAttachmentRuntime(
         return String(row.access) + "." + String(row.revision);
       }
       await db.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+      if (action === "WRITE") {
+        const gate = await db.query(
+          "select public.trip_sustained_dev_scope_allowed($1::uuid,$2::uuid,null,'CORE') as allowed",
+          [who.account, file.id],
+        );
+        if (gate.rows[0]?.allowed !== true) throw Error("CORE_CAPABILITY_CLOSED");
+      }
       return "native";
     },
   });
@@ -134,14 +156,16 @@ export function createPrivateAttachmentRuntime(
       environment,
       current.currentDocumentAccess,
     ),
-    documentUploads: config.nativeWrites
-      ? createNativeUploadPort(catalog, environment, async (bytes, media) => {
-          if (media !== "application/pdf" || bytes.length > 10 * 1024 * 1024)
-            throw Error("FORMAT_CLOSED");
-          const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
-          await extractUniversalV3Pdf(bytes);
-          return media;
-        })
-      : undefined,
+    documentUploads: createNativeUploadPort(
+      catalog,
+      environment,
+      async (bytes, media) => {
+        if (media !== "application/pdf" || bytes.length > 10 * 1024 * 1024)
+          throw Error("FORMAT_CLOSED");
+        const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
+        await extractUniversalV3Pdf(bytes);
+        return media;
+      },
+    ),
   };
 }

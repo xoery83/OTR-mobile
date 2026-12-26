@@ -270,7 +270,7 @@ export async function localItemImportOriginals(
     },
     async batches(id: string) {
       const document = (await documents()).find((row) => row.id === id);
-      if (!document || ("cloud" in document && document.cloud)) return [];
+      if (!document || ("cloud" in document && document.cloud && !document.cloud.retainedSource)) return [];
       const { getDefaultCaptureSubmissionRepository } =
         await import("./defaultCaptureSubmission");
       const submissions = await getDefaultCaptureSubmissionRepository();
@@ -297,7 +297,7 @@ export async function localItemImportOriginals(
       const result = [];
       for (const job of jobs) {
         const linkedDocuments = authorized.filter((row) =>
-          (!("cloud" in row) || !row.cloud) && job.inputs.some(
+          (!("cloud" in row) || !row.cloud || row.cloud.retainedSource) && job.inputs.some(
             (input) =>
               input.state === "ACCEPTED" &&
               input.contentSha256 === row.sha256 &&
@@ -503,6 +503,17 @@ export async function localItemImportOriginals(
         verificationRepresentatives,
         taskId: execution.taskId,
         operations: retained?.operations,
+      };
+    },
+    async privateUpload(id: string) {
+      if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT !== scope.accountId ||
+          process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP !== tripId) return null;
+      const { nativeTransfers } = await import("../sync/documentUploadQueue");
+      const queue = await nativeTransfers(scope, () => generation === getAccountGeneration());
+      if (!await queue.current(id)) return null;
+      return async () => {
+        await queue.enqueue(id);
+        void queue.wake().catch(() => { /* Retry from the existing trip synchronization lifecycle. */ });
       };
     },
     async restoreOriginalFromUri(id: string, uri: string | null) {

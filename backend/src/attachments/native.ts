@@ -53,6 +53,8 @@ export function createNativeUploadPort(
         const raw = await request.text();
         if (Buffer.byteLength(raw) > 8192) return deny(413);
         const data = uploadRequest.parse(JSON.parse(raw));
+        if (data.mediaType !== "application/pdf" || data.byteSize > 10 * 1024 * 1024)
+          return deny(413);
         if (!trip && (data.links.length || data.expectedRevision)) return deny();
         const file = documentRef(
           environment,

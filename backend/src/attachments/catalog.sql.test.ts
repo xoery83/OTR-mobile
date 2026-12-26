@@ -139,6 +139,16 @@ it.skipIf(!host)(
       await pool.query("update otr_attachment.stores set writable=true where id=$1", [
         store,
       ]);
+      await expect(
+        catalog.receive(
+          input,
+          async () => [bytes],
+          async () => {
+            throw Error("SCAN_CLOSED");
+          },
+        ),
+      ).rejects.toThrow("SCAN_CLOSED");
+      expect((await catalog.status(input))?.state).toBe("RESERVED");
       const open = vi.fn(async () => [bytes]);
       const receive = () => catalog.receive(input, open, async () => "application/pdf");
       expect(await receive()).toMatchObject({ state: "VERIFIED", sha256: digest });
@@ -252,8 +262,16 @@ it.skipIf(!host)(
       const sample = hotelPdf();
       const hash = createHash("sha256").update(sample).digest("hex");
       let permission = 1;
+      const approvals = new Set<string>();
       const tools = createFileTools(catalog, "test", {
         authorize: async () => permission,
+        async admit(_auth, mode, effect, digest, signal, tx) {
+          signal.throwIfAborted();
+          expect(intentDigest(effect)).toBe(digest);
+          expect(JSON.stringify(effect)).not.toContain("https://");
+          if (mode === "PREVIEW") approvals.add(digest);
+          else if (!tx || !approvals.has(digest)) throw Error("NOT_PREVIEWED");
+        },
         async *download() {
           yield sample.subarray(0, 64);
           yield sample.subarray(64);
@@ -297,6 +315,18 @@ it.skipIf(!host)(
       permission++;
       await expect(tools.save(auth, apply, signal)).rejects.toThrow("STALE_FILE");
       permission--;
+      await pool.query(
+        "insert into public.trip_event_operation_receipts values ($1,$2)",
+        [actor.account, operationId],
+      );
+      await expect(tools.save(auth, apply, signal)).rejects.toThrow("OPERATION_CONFLICT");
+      await pool.query(
+        "delete from public.trip_event_operation_receipts where actor_account_id=$1 and operation_key=$2",
+        [actor.account, operationId],
+      );
+      approvals.clear();
+      await expect(tools.save(auth, apply, signal)).rejects.toThrow("NOT_PREVIEWED");
+      await tools.save(auth, { ...save, mode: "PREVIEW" }, signal);
       const saved = await tools.save(auth, apply, signal);
       expect(saved).toMatchObject({ state: "BOUND", sha256: hash });
       expect(await tools.status(auth, { operationId, target }, signal)).toEqual(saved);

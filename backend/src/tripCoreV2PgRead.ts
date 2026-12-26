@@ -1,3 +1,4 @@
+import { localImportDocumentId } from "../../src/domain/trip/universalImportIdentity";
 import {
   canWriteFlightJourney,
   readReviewedP1Gate,
@@ -274,9 +275,21 @@ export function createCorePgReader(
             ledgerExpenseIds: [],
             sourceEvidenceRefs: [],
           };
-      if (privateCopies && localDocumentMetadata && !options.publicMcpProjection && options.attachmentDirectory) {
+      let projectedGraph = graph;
+      if (localDocumentMetadata && !options.publicMcpProjection && options.attachmentDirectory) {
         const copies = await options.attachmentDirectory(lease, actor.accountId, actor.tripId);
-        rights.originalDocumentIds = [...rights.originalDocumentIds, ...copies.map(row => coreUuid.parse(row.id))];
+        const ids = new Set(copies.map(row => coreUuid.parse(row.id)));
+        if (privateCopies) {
+          rights.originalDocumentIds = [...rights.originalDocumentIds, ...ids];
+        } else if (ids.size) {
+          // Preserve an older Native owner's established LOCAL_ONLY metadata and links.
+          projectedGraph = { ...graph, trip_operational_documents: graph.trip_operational_documents.map(doc =>
+            typeof doc.id === "string" && ids.has(doc.id) && doc.owner_account_id === actor.accountId &&
+            doc.visibility === "PRIVATE" && typeof doc.sha256 === "string" &&
+            doc.id === localImportDocumentId(actor.accountId, actor.tripId, doc.sha256)
+              ? { ...doc, custody: "LOCAL_ONLY", custody_receipt_id: null, storage_object_key: null }
+              : doc) };
+        }
       }
       if (expenseRelations)
         rights.ledgerExpenseIds = expenseRelations.authorizedExpenseIds;
@@ -300,7 +313,7 @@ export function createCorePgReader(
               storage_object_key: null,
             })),
           }
-        : graph;
+        : projectedGraph;
       const collection = await measureSourcePdfPhase("core_collection_projection", () =>
         buildCoreActorCollection(
           readGraph,

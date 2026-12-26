@@ -797,3 +797,14 @@ An ambiguous send recovers the original immutable receipt before making further
 changes to that Person. SQLite and Cloud retain the stable Person ID for Ledger
 and historical references. Account switches and revoked Trip authority invalidate
 access to the edit context.
+
+### Private PDF promotion candidate
+
+Explicitly selected accepted owner imports use DOCUMENT_ORIGINAL_V21 on
+the existing sync_operations queue. The target claim is fenced by active
+account, trip, document version, digest and expected Core revision. A normal
+online wake can resume after process loss. Check status before replay.
+SERVER_VERIFIED requires authenticated independent original readback.
+Retain the original through all outcomes and reconcile through Core.
+The first private rollout keeps downloaded copies in memory and does not
+promise offline retention of remote-only originals.

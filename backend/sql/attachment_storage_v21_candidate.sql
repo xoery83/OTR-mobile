@@ -7,7 +7,7 @@ grant usage on schema otr_attachment to otr_trip_core_v2_writer;
 
 create table otr_attachment.stores (
  id text primary key check(id ~ '^[a-zA-Z0-9-]{1,64}$'),
- budget bigint not null check(budget>0),
+ budget bigint not null check(budget between 1 and 10737418240),
  writable boolean not null default false
 );
 create table otr_attachment.placements (
@@ -96,6 +96,8 @@ begin
  if old.state in ('RESERVED','RECEIVING') and new.state='RECEIVING' and
     (old.state='RESERVED' or old.lease_until<=clock_timestamp()) and old.expires_at>clock_timestamp()
     and (old.store,old.location_revision)=(new.store,new.location_revision) then return new;end if;
+ if old.state='RECEIVING' and new.state='RESERVED' and
+    to_jsonb(old)-array['lease','lease_until','state']=to_jsonb(new)-array['lease','lease_until','state'] then return new;end if;
  if old.state='RECEIVING' and new.state='VERIFIED' and old.expires_at>clock_timestamp()
     and (old.store,old.location_revision)=(new.store,new.location_revision) then return new;end if;
  if old.state='VERIFIED' and new.state='BOUND' and old.expires_at>clock_timestamp()

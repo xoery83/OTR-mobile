@@ -16,7 +16,7 @@ export type Authorize = (
   lease: CorePgLease,
   actor: Principal,
   file: FileRef,
-  action: "WRITE" | "READ",
+  action: "WRITE" | "READ" | "STATUS",
 ) => Promise<string>;
 export type Transaction = <T>(run: (lease: CorePgLease) => Promise<T>) => Promise<T>;
 const rowSchema = z.object({
@@ -84,10 +84,10 @@ export function createAttachmentCatalog(config: {
   const { transaction, authorize, volumes } = config;
   if (!Number.isSafeInteger(config.sessionSeconds) || config.sessionSeconds < 1)
     throw Error("SESSION_LIMIT");
-  async function lookup(db: CorePgLease, input: Upload, lock = false) {
+  async function lookup(db: CorePgLease, input: Upload, lock = false, status = false) {
     const { actor, file } = input;
     requireRegistered(file);
-    await authorize(db, actor, file, "WRITE");
+    await authorize(db, actor, file, status ? "STATUS" : "WRITE");
     const { rows } = await db.query(
       "select * from otr_attachment.objects where actor=$1 and operation_id=$2 and client_id=$3 and consent_generation=$4 and domain=$5" +
         (lock ? " for update" : ""),
@@ -208,7 +208,8 @@ export function createAttachmentCatalog(config: {
     const row = await transaction(async (db) => {
       const current = await lookup(db, input, true);
       if (!current) throw Error("UNKNOWN_OPERATION");
-      if (["VERIFIED", "BOUND"].includes(current.state)) return current;
+      if (["VERIFIED", "BOUND"].includes(current.state))
+        return { ...current, firstAttempt: false };
       await capacity(db, current.store, input.max, current.id);
       const { rows } = await db.query(
         `update otr_attachment.objects set state='RECEIVING',lease=$2,lease_until=clock_timestamp()+interval '2 minutes'
@@ -216,7 +217,7 @@ export function createAttachmentCatalog(config: {
         [current.id, token],
       );
       if (!rows.length) throw Error("BUSY_OR_EXPIRED");
-      return rowSchema.parse(rows[0]);
+      return { ...rowSchema.parse(rows[0]), firstAttempt: current.state === "RESERVED" };
     });
     if (row.state !== "RECEIVING") {
       const saved = location(row);
@@ -225,13 +226,31 @@ export function createAttachmentCatalog(config: {
       return row;
     }
     const signal = AbortSignal.timeout(90000);
-    const bytes = await open(signal);
-    const loc = await volumes[row.store].publish(row, bytes, {
-      max: row.reserved,
-      inspect,
-      signal,
-      ...expected,
-    });
+    let publishing = false;
+    let loc: Location;
+    try {
+      const bytes = await open(signal);
+      loc = await volumes[row.store].publish(row, bytes, {
+        beforeLink: () => {
+          publishing = true;
+        },
+        max: row.reserved,
+        inspect,
+        signal,
+        ...expected,
+      });
+    } catch (error) {
+      // Only a first attempt known to have stopped before link can release its lease.
+      // A recovered RECEIVING operation may already have published an immutable file.
+      if (!publishing && row.firstAttempt)
+        await transaction(async (db) => {
+          await db.query(
+            "update otr_attachment.objects set state='RESERVED',lease=null,lease_until=null where id=$1 and lease=$2 and state='RECEIVING'",
+            [row.id, token],
+          );
+        });
+      throw error;
+    }
     return transaction(async (db) => {
       await authorize(db, input.actor, input.file, "WRITE");
       const { rows } = await db.query(
@@ -347,11 +366,11 @@ export function createAttachmentCatalog(config: {
           [base.actor.account, base.operation, base.actor.client, base.actor.consent],
         );
         return rows.length
-          ? lookup(db, { ...base, intent: String(rows[0].intent) })
+          ? lookup(db, { ...base, intent: String(rows[0].intent) }, false, true)
           : null;
       });
     },
-    status: (input: Upload) => transaction((db) => lookup(db, input)),
+    status: (input: Upload) => transaction((db) => lookup(db, input, false, true)),
   };
 }
 export type AttachmentCatalog = ReturnType<typeof createAttachmentCatalog>;

@@ -95,6 +95,8 @@ export function CoreDocumentDetail({
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
     [batchError, setBatchError] = useState(false);
+  const [upload, setUpload] = useState<(() => Promise<void>) | null>(null);
+  const [uploadState, setUploadState] = useState<"idle" | "saving" | "queued" | "failed">("idle");
   const openingOriginal = useRef(false);
   const [available, setAvailable] = useState(entry.localAvailable),
     [opening, setOpening] = useState(false);
@@ -110,6 +112,8 @@ export function CoreDocumentDetail({
       setLoading(true);
       setError(false);
       setBatchError(false);
+      setUpload(null);
+      setUploadState("idle");
       setOutcomes([]);
       setActionsState(null);
       const stop = subscribeLedgerOperationalSyncCompletion((event) => {
@@ -131,6 +135,10 @@ export function CoreDocumentDetail({
           setItems(directItems);
           setAcceptedTitle(doc.title);
           setLoading(false);
+          if (doc.localAvailable && !entry.cloud && process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP === tripId) {
+            const save = await reader.privateUpload(entry.id).catch(() => null);
+            if (valid()) setUpload(() => save);
+          }
           const actions = await reader.documentActions(entry.id).catch(() => null);
           if (valid()) setActionsState(actions);
         }
@@ -173,7 +181,7 @@ export function CoreDocumentDetail({
       };
     // Reopen the accepted projection after the existing sync worker advances it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [entry.id, tripId, generation, batchJobId, batchId, informationOnly, refresh]),
+    }, [entry.id, entry.cloud, tripId, generation, batchJobId, batchId, informationOnly, refresh]),
   );
   const openDocument = (document: { id: string }, origin = "CORE") => {
     if (current.current())
@@ -519,6 +527,21 @@ export function CoreDocumentDetail({
               disabled={opening}
               onPress={() => void openOriginal(!available && !entry.cloud)}
             />
+            {upload && available && !entry.cloud ? (
+              <UiButton
+                label={t(uploadState === "queued" ? "documents.uploadQueued" :
+                  uploadState === "failed" ? "documents.uploadRetry" : "documents.uploadPrivate")}
+                disabled={uploadState === "saving" || uploadState === "queued"}
+                onPress={() => {
+                  if (!current.current()) return;
+                  setUploadState("saving");
+                  void upload().then(
+                    () => { if (current.current()) setUploadState("queued"); },
+                    () => { if (current.current()) setUploadState("failed"); },
+                  );
+                }}
+              />
+            ) : null}
             {!available && !entry.cloud ? (
               <UiText style={styles.meta}>
                 {t("documents.originalMissingHelp", { name: displayTitle })}

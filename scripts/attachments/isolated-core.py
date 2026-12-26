@@ -13,6 +13,10 @@ def read(file):
 
 print("""
 grant otr_trip_core_v2_writer to otr_trip_core_v2_gateway;
+create table public.trip_event_operation_receipts(actor_account_id uuid,operation_key uuid);
+grant select on public.trip_event_operation_receipts to otr_trip_core_v2_gateway;
+create function public.trip_core_item_lifecycle_states(uuid,uuid) returns jsonb language sql as
+$$select '{"tripState":"ACTIVE","deletedItemIds":[]}'::jsonb$$;
 create table public.trip_core_activation_gate(singleton boolean,runtime_enabled boolean);
 insert into public.trip_core_activation_gate values(true,true);
 create function public.trip_core_event_row_valid(payload jsonb) returns boolean language sql as
