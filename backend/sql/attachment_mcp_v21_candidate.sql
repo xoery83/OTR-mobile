@@ -11,7 +11,8 @@ create table otr_attachment.file_decisions (
   generation bigint generated always as identity unique,
   previous_generation bigint not null check(previous_generation>=0),
   scopes text[] not null check(scopes <@ array['otr.files.read','otr.files.write']::text[] and cardinality(scopes)<=2),
-  decided_at timestamptz not null default clock_timestamp()
+  decided_at timestamptz not null default clock_timestamp(),
+  valid_until timestamptz not null check(valid_until>decided_at)
 );
 create index file_decisions_subject on otr_attachment.file_decisions(account_id,client_id,trip_id,generation desc);
 create table otr_attachment.file_admissions (

@@ -122,13 +122,18 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
     const auth = binding.parse(rows[0]);
     const last = (
       await db.query(
-        `select generation,scopes,evidence_id,policy_hash,operation_id from otr_attachment.file_decisions
+        `select generation,scopes,evidence_id,policy_hash,operation_id,
+      floor(extract(epoch from valid_until)*1000)::bigint as deadline,
+      valid_until>clock_timestamp() as live from otr_attachment.file_decisions
       where account_id=$1 and client_id=$2 and trip_id=$3 order by generation desc limit 1`,
         keys,
       )
     ).rows[0];
     const allowed =
-      last?.evidence_id === auth.evidence && last?.policy_hash === policyHash
+      last?.evidence_id === auth.evidence &&
+      last?.policy_hash === policyHash &&
+      last.live === true &&
+      Number(last.deadline) > Date.now()
         ? scopes.parse(last.scopes)
         : [];
     const generation = z.coerce
@@ -138,10 +143,14 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
       .safe()
       .parse(last?.generation ?? 0);
     signal.throwIfAborted();
-    const expiresAt = Math.min(config.expiresAt, auth.expires);
+    const issuanceLimit = Math.min(config.expiresAt, auth.expires);
+    const expiresAt = allowed.length
+      ? Math.min(issuanceLimit, Number(last.deadline))
+      : issuanceLimit;
     if (expiresAt <= Date.now()) deny();
     return {
       generation,
+      issuanceLimit,
       scopes: allowed,
       evidenceId: auth.evidence,
       sessionId: auth.session,
@@ -211,9 +220,9 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
             if (before.generation !== change.expectedGeneration) deny();
             await db.query(
               `insert into otr_attachment.file_decisions
-              (account_id,client_id,trip_id,evidence_id,policy_hash,operation_id,previous_generation,scopes)
-              values($1,$2,$3,$4,$5,$6,$7,$8::text[])`,
-              args,
+              (account_id,client_id,trip_id,evidence_id,policy_hash,operation_id,previous_generation,scopes,valid_until)
+              values($1,$2,$3,$4,$5,$6,$7,$8::text[],to_timestamp($9::bigint/1000.0))`,
+              [...args, before.issuanceLimit],
             );
           }
         }
@@ -299,9 +308,12 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
        join otr_attachment.file_admissions a on a.generation=d.generation and a.actor=d.account_id
        where d.account_id=$1 and d.client_id=$2 and d.trip_id=$3 and a.operation_id=$4 and a.phase='STAGE'
        and d.generation<=$5 and not exists(
-        select 1 from otr_attachment.file_decisions h where h.account_id=d.account_id and h.client_id=d.client_id and h.trip_id=d.trip_id
-        and h.generation between d.generation and $5 and
-        (h.evidence_id<>$6 or h.policy_hash<>$7 or not ('otr.files.read'=any(h.scopes))))`,
+        select 1 from (
+          select h.*, lead(h.decided_at,1,clock_timestamp()) over(order by h.generation) as needed_until
+          from otr_attachment.file_decisions h where h.account_id=d.account_id and h.client_id=d.client_id and h.trip_id=d.trip_id
+          and h.generation between d.generation and $5
+        ) chain where chain.valid_until<=chain.needed_until or chain.evidence_id<>$6
+        or chain.policy_hash<>$7 or not ('otr.files.read'=any(chain.scopes)))`,
         [...keys, operation, generation, auth.managedConsent?.evidenceId, policyHash],
       );
       return rows.length

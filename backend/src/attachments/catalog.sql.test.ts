@@ -24,6 +24,7 @@ vi.mock("../../../src/data/auth/sessionAccessToken", () => ({
 const host = process.env.OTR_ATTACHMENT_FIXTURE_SOCKET;
 it.skipIf(!host)(
   "PG17 reservation, atomic binding, rollback, lost response, CAS, consent and balance",
+  { timeout: process.env.OTR_ATTACHMENT_SSD_DRILL === "yes" ? 120000 : 15000 },
   async () => {
     if (
       !host ||

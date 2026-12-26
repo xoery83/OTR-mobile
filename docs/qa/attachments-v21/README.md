@@ -350,3 +350,28 @@ authorized identity. A loopback SDK session verified discovery, an excluded
 second account and revocation on a live session. 128 MCP tests in seven
 suites and 562 tests in 32 local suites passed, including a fresh PG17
 restore. Actual ChatGPT and Native have not exercised this path yet.
+
+### Grant deadline and paired SSD rehearsal
+
+Follow-up [PR 773](https://github.com/xoery83/OTR-mobile/pull/773).
+Independent review of 4ed51358b accepted the five corrections for closed
+integration and identified a renewal gap. Each decision now stores its
+own immutable deadline. A longer deployment window cannot revive expired
+scopes. Reauthorizing after the gap cannot recover the earlier operation
+through the later generation. PG17 checks both read and write denial and
+the need for a new explicit decision.
+
+At 09:27 UTC on 26 December, 562 tests in 32 suites passed with
+OTR_ATTACHMENT_RESTORE_DRILL=yes and OTR_ATTACHMENT_SSD_DRILL=yes on the
+isolated socket fixture. The [SSD drill](../../../scripts/attachments/ssd-drill.py)
+used an ephemeral AES-256 sparsebundle on the existing external SSD.
+The PG17 snapshot, manifest and four immutable objects were separately
+sealed with authenticated encryption. Sealing and snapshot took 58 ms.
+Writing six files took 687 ms including mount and detach. A fresh read-only
+mount and copy took 438 ms. The full SSD round trip, empty database restore,
+object verification and replay took 2434 ms. All four objects matched and
+three remained available after one simulated post-snapshot revocation.
+Document receipts, item links, file decisions and admission digests matched.
+The disposable test image and key were not retained. This measures one
+synthetic sample only. Live backup retention, post-snapshot deletion,
+legacy receipt access and production RPO/RTO remain unverified.

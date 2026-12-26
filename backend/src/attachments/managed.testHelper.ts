@@ -27,7 +27,7 @@ export async function exerciseManagedFiles(
     expiresAt,
     read: async () => Response.json({}),
   };
-  const authority = managedFileAuthority(transaction, {
+  const config = {
     accountId,
     tripId,
     clientId,
@@ -35,15 +35,16 @@ export async function exerciseManagedFiles(
     expiresAt,
     windowUnits: 3,
     origins: [{ host: "synthetic.invalid", pins: ["8.8.8.8"] }],
-  });
+  };
+  const authority = managedFileAuthority(transaction, config);
   const signal = new AbortController().signal;
   const actor = {
     accountId,
     clientIds: [clientId],
     grantedAt: new Date(Date.now() - 60000).toISOString(),
   };
-  const request = (change?: object, user = actor) =>
-    authority.firstParty(
+  const request = (change?: object, user = actor, host = authority) =>
+    host.firstParty(
       new Request(
         "https://api-dev.xoery.art/mcp/file-consent",
         change
@@ -216,6 +217,64 @@ export async function exerciseManagedFiles(
   );
   expect(await authority.statusGeneration(renewed, base.operation, signal)).not.toBe(
     generation,
+  );
+  const future = managedFileAuthority(transaction, {
+    ...config,
+    expiresAt: expiresAt + 30000,
+    windowUnits: 4,
+  });
+  expect((await (await request(undefined, actor, future)).json()).expiresAt).toBe(
+    expiresAt,
+  );
+  const expiredStage = {
+    ...stage,
+    operation: randomUUID(),
+    actor: { ...stage.actor, consent: renewed.fileConsentGeneration! },
+  };
+  await future.admit(
+    await lookup(),
+    "STAGE",
+    expiredStage,
+    intentDigest(expiredStage),
+    signal,
+  );
+  // Shift only the isolated fixture's clock interval to model a restart after expiry.
+  await pool.query(
+    `update otr_attachment.file_decisions set decided_at=clock_timestamp()-interval '2 seconds',
+    valid_until=clock_timestamp()-interval '1 second' where generation=$1`,
+    [renewed.fileConsentGeneration],
+  );
+  expect((await (await request(undefined, actor, future)).json()).scopes).toEqual([]);
+  for (const scope of scopes) {
+    await expect(
+      authorizeFile(
+        subject,
+        scope as "otr.files.read" | "otr.files.write",
+        signal,
+        future.readDecision,
+      ),
+    ).rejects.toThrow();
+  }
+  const fresh = await (
+    await request(
+      {
+        ...allow,
+        operationId: randomUUID(),
+        expectedGeneration: renewed.fileConsentGeneration,
+      },
+      actor,
+      future,
+    )
+  ).json();
+  expect(fresh.expiresAt).toBe(expiresAt + 30000);
+  const freshReader = await authorizeFile(
+    subject,
+    "otr.files.read",
+    signal,
+    future.readDecision,
+  );
+  expect(await future.statusGeneration(freshReader, expiredStage.operation, signal)).toBe(
+    fresh.generation,
   );
   await pool.query(
     "update public.otr_mcp_managed_consents set state='REVOKED' where session_key=$1",

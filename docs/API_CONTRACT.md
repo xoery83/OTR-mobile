@@ -2173,7 +2173,11 @@ an active decoder promise. Personal operations remain closed in this runtime.
 
 ### Private Shared DEV attachment consent increment
 
-The private managed host may opt into /mcp/file-consent. Only a first-party
+The private managed host may opt into /mcp/file-consent. Each immutable
+decision records the earlier of the configuration and base grant deadlines
+at issuance. Extending either deadline cannot renew a decision. Access
+after expiry requires an explicit new decision. Historical status requires
+continuous read permission through every intervening decision. Only a first-party
 session verified by the existing operation approver with an active registered
 OAuth client grant can inspect or decide. Bind one synthetic account,
 client, Trip, policy, approval evidence and session. GET returns the proposed

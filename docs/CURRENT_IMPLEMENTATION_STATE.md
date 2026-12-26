@@ -5,9 +5,9 @@
 PR [772](https://github.com/xoery83/OTR-mobile/pull/772) merged into
 9bf6d44e2. SQLite 97 covers owner downloads. iPad QA startup evidence
 predates that migration. Follow-up on codex/documents-storage-managed-v21
-adds first-party consent and isolated Sydney image checks. No hosted DDL
-or service activation. Qualify the host, IAM, full Core guards and paired
-encrypted restore before the synthetic ChatGPT to clean iPad run.
+adds first-party consent and isolated Sydney image checks. PR 773 covers
+immutable grant deadlines and a paired synthetic PG17 and SSD restore. No hosted DDL
+or service activation. Qualify the host, IAM, full Core guards and the actual backup procedure before the synthetic ChatGPT to clean iPad run.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 
