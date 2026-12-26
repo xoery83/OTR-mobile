@@ -526,7 +526,7 @@ it("opens a verified past itinerary in Floating mode when no named zone is known
   );
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
-    params: { tripId: reference, date: "2026-01-01", zone: "", viewMode: "FLOATING", view: "day" },
+    params: { dayIntent: "top", tripId: reference, date: "2026-01-01", zone: "", viewMode: "FLOATING", view: "day" },
   });
   expect(state.saveReading).not.toHaveBeenCalled();
 });
@@ -852,6 +852,7 @@ it("Home Day action enters the saved plan directly without a date/zone sheet", a
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2027-02-06",
       zone: "Asia/Tokyo",
@@ -876,6 +877,7 @@ it("Day entry prefers Trip start over item dates when no saved or explicit date 
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2026-10-16",
       zone: "",
@@ -1117,6 +1119,7 @@ it("a genuine local read selects explicit Floating context and connects actual r
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2027-02-06",
       zone: "",
@@ -1431,6 +1434,7 @@ it("Home returns to the current same-Trip Floating bookmark before its stale ent
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2027-02-12",
       zone: "",

@@ -1,3 +1,4 @@
+import { targetAnchor } from "./dayFeedLanding";
 import { transportDisplayOwningRow } from "./transportDisplayOwningRow";
 import { localDayDisplayOrder, mixedDayDisplayOrder } from "./localDayDisplayOrder";
 import { LocalManualDayFeed, LocalManualDayRows } from "./LocalManualDayFeed";
@@ -6,7 +7,6 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
 import {
   dayFeedEntryAnchor,
-  dayFeedTripHeaderKey,
   summarizeDay,
   type DayScrollAnchor,
   type DayWindowRow,
@@ -86,6 +86,7 @@ function ImmersiveHeaderSlot({
 }
 
 export type DayFeedPresentation = {
+  target?: import("./dayFeedLanding").DayTarget;
   localOnly?: boolean;
   p1Move?: P1MoveInteraction;
   contextForDate?: (
@@ -397,31 +398,15 @@ function AcceptedDayFeed({
     offset = useRef(entry?.reading.offset ?? 0),
     returnAnchor = useRef<DayScrollAnchor | null>(null);
   const interactedContext = useRef<string | null>(null);
-  const savedEntryAnchor = dayFeedEntryAnchor(
-    entry, date, presentation?.header != null ? calendar[0] : undefined,
-  );
-  // Tab/Home resume restores the browsed Day below navigation; Focus/Immersive keeps its Item anchor.
-  const initialAnchor =
-    dates && entry?.kind === "RESUME" && !entry.reading.focus &&
-    savedEntryAnchor && savedEntryAnchor.key !== dayFeedTripHeaderKey
-      ? { key: `day:${savedEntryAnchor.date}`, date: savedEntryAnchor.date, within: 0 }
-      : savedEntryAnchor;
-  useLayoutEffect(() => {
-    interactedContext.current = null;
-    if (initialAnchor) scroll.current?.restoreAnchor(initialAnchor);
-    // Explicit entry/date changes may reposition; ordinary scroll updates must not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewContext]);
   const remember = (nextFocus: string | null, anchor = scroll.current?.saveAnchor()) => {
-    if (!entry || entry.kind === "RESUME")
-      onReadingChange?.({
-        offset: offset.current,
-        focus: nextFocus,
-        ...(dates
-          ? { layout: "WHOLE_TRIP" as const, anchoredDate: anchor?.date ?? date }
-          : {}),
-        ...(anchor ? { anchor } : {}),
-      });
+    onReadingChange?.({
+      offset: offset.current,
+      focus: nextFocus,
+      ...(dates
+        ? { layout: "WHOLE_TRIP" as const, anchoredDate: anchor?.date ?? date }
+        : {}),
+      ...(anchor ? { anchor } : {}),
+    });
   };
   const summaries = useMemo(
     () => queries.map(({ query, localRows }) => summarizeDay(query, localRows)),
@@ -675,6 +660,7 @@ function AcceptedDayFeed({
       itemRows.push({
         position: entry.kind === "ITEM" ? entry.row.position : undefined,
         owningRow: transportDisplayOwningRow(owningRows),
+        sources: entry.kind === "ITEM" ? entry.row.coreRowKeys : undefined,
         key: entry.kind === "ITEM" ? entry.row.key : entry.block.key,
         date: section.date,
         value: () =>
@@ -707,6 +693,7 @@ function AcceptedDayFeed({
         position: row.position,
         owningRow: row,
         key: `local:${JSON.stringify(row.rowKey)}`,
+        sources: [row.rowKey],
         date: section.date,
         value: () => (
           <LocalManualDayRows
@@ -751,6 +738,15 @@ function AcceptedDayFeed({
         ),
       });
   }
+  const initialAnchor = targetAnchor(windowRows, presentation?.target) ?? dayFeedEntryAnchor(
+    entry, date, presentation?.header != null ? calendar[0] : undefined,
+  );
+  useLayoutEffect(() => {
+    interactedContext.current = null;
+    if (initialAnchor) scroll.current?.restoreAnchor(initialAnchor);
+    // Explicit entry/date changes may reposition; ordinary scroll updates must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewContext]);
   return (
     <>
       {!directItem ? (

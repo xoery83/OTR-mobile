@@ -24,6 +24,7 @@ export type TodaysJourney = {
   multipleStays: boolean;
   earlierCount?: number;
   remainingCount?: number;
+  firstRemaining?: CoreDayRow;
   empty?: boolean;
   items?: readonly TodayItem[];
   tomorrow?: CoreDayRow;
@@ -204,6 +205,7 @@ export function selectTodaysJourneyRows(
     later: later.slice(0, 3).map((x) => x.row),
     earlierCount,
     remainingCount: Math.max(0, later.length - 3),
+    firstRemaining: later[3]?.row,
     empty,
     tonight: singleStay && primary?.itemRef !== singleStay.itemRef ? singleStay : null,
     multipleStays,

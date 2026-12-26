@@ -259,6 +259,7 @@ it("keeps Home, Day and Ledger available for the generation-scoped accepted Day"
   expect(state.replace).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: "accepted-trip",
       view: "day",
       date: "2026-10-13",
@@ -295,6 +296,7 @@ it.each(["/trip-home", "/trip", "/expenses", "/updates"])(
     expect(openDay).toHaveBeenCalledExactlyOnceWith({
       pathname: "/trip-day",
       params: {
+        dayIntent: "continue",
         tripId: "a",
         view: "day",
         date: "2026-10-31",

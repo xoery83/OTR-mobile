@@ -89,7 +89,7 @@ export function CaptureProgress({
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onOpenManualFallback?(): void;
   onOpenDocument?(itemId: string, documentId: string): void;
-  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
+  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string, itemIds?: string[]): void;
   onResultsReady?(ready: boolean): void;
   onProgressAction?(action: ImportProgressAction | null): void;
   onDone?(): void;

@@ -92,8 +92,8 @@ export type TodaysJourneyWidgetProps = {
     occurrence: Occurrence,
   ) => Promise<void> | void;
   onOpenDayChooser?: () => Promise<void> | void;
-  onOpenLocalToday?: (read: LocalTodaysJourneyRead, date: string) => Promise<void> | void;
-  onOpenToday: (read: TodaysJourneyRead, date: string) => Promise<void> | void;
+  onOpenLocalToday?: (read: LocalTodaysJourneyRead, date: string, remaining?: CoreDayRow) => Promise<void> | void;
+  onOpenToday: (read: TodaysJourneyRead, date: string, remaining?: CoreDayRow) => Promise<void> | void;
   onOpenItem: (item: Item, occurrence: Occurrence) => Promise<void> | void;
 };
 const timeLabel = (time?: CoreBoundaryView) => {
@@ -328,7 +328,7 @@ export function TodaysJourneyWidget({
     selectedRead.today.zone === zone
       ? selectedRead : null;
   const open = useCallback(
-    async (row?: CoreDayRow, targetDate?: string) => {
+    async (row?: CoreDayRow, targetDate?: string, remaining = false) => {
       if (!visible || generation !== getAccountGeneration()) return;
       const ticket = request.current;
       const isCurrent = () =>
@@ -394,8 +394,9 @@ export function TodaysJourneyWidget({
             throw new Error("TODAY_HEADER_UNAVAILABLE");
           if (isCurrent()) {
             const date = targetDate ?? current.today.date;
-            if (localRead(current)) await onOpenLocalToday?.(current, date);
-            else await onOpenToday(current, date);
+            const next = remaining ? current.today.firstRemaining : undefined;
+            if (localRead(current)) await onOpenLocalToday?.(current, date, ...(next ? [next] : []));
+            else await onOpenToday(current, date, ...(next ? [next] : []));
           }
         }
       } catch {
@@ -462,7 +463,7 @@ export function TodaysJourneyWidget({
         </View>
         {canOpenDay || (!today && onOpenDayChooser) ? (
           <UiButton
-            label={copy.openToday}
+            label={canOpenDay || planningDate || zone ? copy.openToday : copy.chooseDay ?? copy.openToday}
             variant="text"
             size="compact"
             onPress={() => (canOpenDay ? void open() : void onOpenDayChooser?.())}
@@ -552,7 +553,7 @@ export function TodaysJourneyWidget({
               })}
               size="compact"
               variant="text"
-              onPress={() => void open()}
+              onPress={() => void open(undefined, undefined, true)}
             />
           ) : null}
           {canOpenDay && today.earlierCount ? (

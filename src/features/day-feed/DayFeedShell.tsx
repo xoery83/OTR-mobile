@@ -20,10 +20,12 @@ import {
 // Root keeps native Menu/Search/material and existing Capture action ownership.
 export function DayFeedShellTitle({
   label,
+  fullLabel,
   openCalendarLabel,
   onOpenCalendar,
 }: {
   label: string;
+  fullLabel?: string;
   openCalendarLabel: string;
   onOpenCalendar(): void;
 }) {
@@ -34,13 +36,13 @@ export function DayFeedShellTitle({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={openCalendarLabel}
-      accessibilityValue={{ text: label }}
+      accessibilityValue={{ text: fullLabel ?? label }}
       onPress={onOpenCalendar}
       style={styles.titleTarget}
     >
       <UiText
         style={styles.title}
-        numberOfLines={1}
+        numberOfLines={label.includes("\n") ? 2 : 1}
         ellipsizeMode="tail"
         adjustsFontSizeToFit
         maxFontSizeMultiplier={1.35}
@@ -59,6 +61,7 @@ export function DayFeedIntroduction({
   tripName,
   rangeLabel,
   locationSummary,
+  todayAction,
   openCalendarLabel,
   onOpenCalendar,
   backgroundEnd,
@@ -67,6 +70,7 @@ export function DayFeedIntroduction({
   tripName: string;
   rangeLabel?: string | null;
   locationSummary?: string | null;
+  todayAction?: React.ReactNode;
   openCalendarLabel?: string;
   onOpenCalendar?(): void;
   backgroundEnd?: string;
@@ -128,6 +132,7 @@ export function DayFeedIntroduction({
           </UiText>
         </>
       ) : locationRow}
+      {todayAction ? <View style={styles.introToday}>{todayAction}</View> : null}
       {rangeLabel ? (
         onOpenCalendar ? (
           <Pressable
@@ -189,18 +194,34 @@ export function DayFeedIntroduction({
   );
 }
 
-export function formatDayFeedVisibleDates(range: DayFeedShellVisibleDates): string {
+export function formatDayFeedVisibleDates(
+  range: DayFeedShellVisibleDates,
+  display: "full" | "active" | "short" | "stacked" = "full",
+): string {
   const date = (value: string) => new Date(`${value}T12:00:00Z`);
+  if (display === "short") {
+    const short = new Intl.DateTimeFormat(getFormatLocale(), {
+      month: "numeric", day: "numeric", timeZone: "UTC",
+    });
+    const start = short.format(date(range.first));
+    return range.first === range.last ? start : start + "–" + short.format(date(range.last));
+  }
   const formatter = new Intl.DateTimeFormat(getFormatLocale(), {
-    year: "numeric",
+    ...(display === "active" ? {} : { year: "numeric" }),
     month: "short",
     day: "numeric",
     timeZone: "UTC",
   });
   if (range.first === range.last) return formatter.format(date(range.first));
+  if (display === "stacked")
+    return formatter.format(date(range.first)) + " –\n" + formatter.format(date(range.last));
+  if (display === "active" && range.first.slice(0, 7) !== range.last.slice(0, 7))
+    return formatter.format(date(range.first)) + "–" + formatter.format(date(range.last));
   if (range.first.slice(0, 4) !== range.last.slice(0, 4))
     return `${formatter.format(date(range.first))} – ${formatter.format(date(range.last))}`;
   // Native formatRange can repeat Chinese years/months; share parts in locale order.
+  if (display === "active" && getFormatLocale().startsWith("zh"))
+    return formatter.format(date(range.first)).replace(/日$/, "") + "–" + Number(range.last.slice(8)) + "日";
   const parts = (value: string): Intl.DateTimeFormatPart[] => {
     const raw = formatter.formatToParts(date(value));
     if (
@@ -343,6 +364,7 @@ export function useDayFeedShellState(resetKey: string) {
 }
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
+    introToday: { position: "absolute", right: visual.space.page, bottom: visual.space.heading, zIndex: 1 },
     titleTarget: {
       minHeight: 44,
       minWidth: 44,

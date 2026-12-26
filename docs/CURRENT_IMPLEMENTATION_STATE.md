@@ -1,3 +1,11 @@
+## Day Feed V1.3 · iPhone candidate
+
+All Day entries share the current reading. Immediate tab returns restore the row,
+new visits restore a header or the full introduction, and Active defaults to today.
+Active uses a compact range and a separate Today action when today is offscreen.
+The existing account-scoped local hint now also remembers the phase. No API change.
+Device checks cover the header, quick returns, dates and re-entry. No release authorized.
+
 ## Documents image originals
 
 JPEG, PNG, HEIC, HEIF, WebP and GIF use the same Documents Sheet detail

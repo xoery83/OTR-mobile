@@ -1,3 +1,4 @@
+import { targetAnchor } from "./dayFeedLanding";
 import { TicketedActivityContent } from "./TicketedActivityRow";
 import { activityFactsFromItem } from "./activityReadPresentation";
 import { ScheduledTransportContent } from "./ScheduledTransportRow";
@@ -65,7 +66,7 @@ export function LocalManualDayFeed({
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const list = useRef<DayListHandle>(null);
-  const [p1Focus, setP1Focus] = useState<string | null>(null);
+  const [p1Focus, setP1Focus] = useState<string | null>(entry?.reading.focus ?? null);
   const calendar = useMemo(
     () => (dates?.length ? [...new Set([...dates, date])].sort() : [date]),
     [date, dates],
@@ -83,20 +84,6 @@ export function LocalManualDayFeed({
   useLayoutEffect(() => {
     reportSummaries?.(summaries);
   }, [summaries, reportSummaries]);
-  const initialAnchor = dayFeedEntryAnchor(
-    entry, date, presentation?.header != null ? calendar[0] : undefined,
-  );
-  const initialKey = initialAnchor?.key,
-    initialDate = initialAnchor?.date,
-    initialWithin = initialAnchor?.within;
-  useLayoutEffect(() => {
-    if (initialKey && initialDate)
-      list.current?.restoreAnchor({
-        key: initialKey,
-        date: initialDate,
-        within: initialWithin ?? 0,
-      });
-  }, [initialKey, initialDate, initialWithin, entry?.revision]);
   const rows: DayWindowRow<() => React.ReactNode>[] = [];
   for (const { day, items } of sections) {
     rows.push({
@@ -117,6 +104,7 @@ export function LocalManualDayFeed({
     for (const row of items)
       rows.push({
         key: `local:${JSON.stringify(row.rowKey)}`,
+        sources: [row.rowKey],
         date: day,
         value: () => (
           <LocalManualDayRows
@@ -127,13 +115,31 @@ export function LocalManualDayFeed({
             context={presentation?.contextForDate?.(day)}
             onInsert={presentation?.onLocalInsert}
             p1Focus={p1Focus}
-            onP1Focus={setP1Focus}
+            onP1Focus={focus => {
+              setP1Focus(focus);
+              const anchor = list.current?.saveAnchor();
+              if (anchor) onReadingChange?.({ offset: 0, focus, layout: "WHOLE_TRIP", anchoredDate: anchor.date, anchor });
+            }}
             move={presentation?.p1Move}
             onOpenItem={onOpenItem}
           />
         ),
       });
   }
+  const initialAnchor = targetAnchor(rows, presentation?.target) ?? dayFeedEntryAnchor(
+    entry, date, presentation?.header != null ? calendar[0] : undefined,
+  );
+  const initialKey = initialAnchor?.key,
+    initialDate = initialAnchor?.date,
+    initialWithin = initialAnchor?.within;
+  useLayoutEffect(() => {
+    if (initialKey && initialDate)
+      list.current?.restoreAnchor({
+        key: initialKey,
+        date: initialDate,
+        within: initialWithin ?? 0,
+      });
+  }, [initialKey, initialDate, initialWithin, entry?.revision]);
   // Cell measurements must include spacing; FlatList estimates omit container gaps.
   return (
     <WindowedDayList
@@ -177,14 +183,13 @@ export function LocalManualDayFeed({
       onInteraction={presentation?.onInteraction}
       onMountedRowsChange={presentation?.onMountedRowsChange}
       onAnchorChange={(anchor) => {
-        if (!entry || entry.kind === "RESUME")
-          onReadingChange?.({
-            offset: 0,
-            focus: null,
-            layout: "WHOLE_TRIP",
-            anchoredDate: anchor.date,
-            anchor,
-          });
+        onReadingChange?.({
+          offset: 0,
+          focus: p1Focus,
+          layout: "WHOLE_TRIP",
+          anchoredDate: anchor.date,
+          anchor,
+        });
       }}
     />
   );

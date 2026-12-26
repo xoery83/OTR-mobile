@@ -371,3 +371,17 @@ it.each([lightPalette, darkPalette])(
     expect(open).toHaveBeenCalledOnce();
   },
 );
+
+it("keeps both years outside Active and compacts the date across New Year in Active", () => {
+  const locale = vi.spyOn(uiLocale, "getFormatLocale").mockReturnValue("zh-Hans");
+  try {
+    const range = { first: "2026-12-31", last: "2027-01-02" };
+    expect(formatDayFeedVisibleDates(range, "active")).toBe("12月31日–1月2日");
+    expect(formatDayFeedVisibleDates(range, "stacked")).toMatch(/2026.*\n2027/);
+    expect(formatDayFeedVisibleDates({ first: "2026-12-15", last: "2026-12-17" }, "active")).toBe("12月15–17日");
+    locale.mockReturnValue("en-US");
+    expect(formatDayFeedVisibleDates(range, "active")).toBe("Dec 31–Jan 2");
+  } finally {
+    locale.mockRestore();
+  }
+});

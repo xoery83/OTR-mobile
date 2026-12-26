@@ -89,6 +89,15 @@ the last known sharing state and stops sharing a link known to have expired
 or been revoked. The server verifies each membership request and the existing
 reviewer still decides who joins.
 
+## Day Feed entry and reading position V1.3
+
+Full itinerary starts at the Trip introduction. Explicit dates including day one
+open their Day Header. All entries share one reading position per account and Trip.
+Within a visit keep the current row and Focus. On a new visit, Active starts at
+today, while planning and past trips resume at a date header or the introduction.
+The Active date control can omit the year and has a separate Today button only
+when today is offscreen. Other phases keep years and have no Today action.
+
 ## Overlapping stays in the Day Feed
 
 A person can have several stays on one night. Show each visible applicable

@@ -79,7 +79,7 @@ export function CaptureContent({
   onOpenReview?(jobId: string): void;
   progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
-  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
+  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string, itemIds?: string[]): void;
   activityPositionsRef?: { current: Record<string, number> };
   activityScope?: () => boolean;
   embeddedComposer?: boolean;

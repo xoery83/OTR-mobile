@@ -306,11 +306,13 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               },
             } as never);
           }}
-          onReturnToTrip={(view, resultTripId, resultJobId) => {
+          onReturnToTrip={(view, resultTripId, resultJobId, itemIds) => {
             if (isCurrent())
               router.push({
                 pathname: "/trip-home",
-                params: { tripId: resultTripId, view, importJobId: resultJobId },
+                params: { tripId: resultTripId, view, importJobId: resultJobId,
+                  ...(itemIds?.length ? { dayItems: itemIds.join(",") } : {}),
+                },
               });
           }}
           isCurrent={isCurrent}

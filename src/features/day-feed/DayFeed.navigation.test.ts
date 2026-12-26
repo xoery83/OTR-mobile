@@ -572,7 +572,7 @@ it("unknown-schedule prefix cannot replace the explicit first date Header index"
   );
 });
 
-it("resumes the saved Day identity rather than the obsolete pixel position inside an Item", () => {
+it("restores the exact Item and relative position for a same-visit return", () => {
   render({
     dates: [syntheticDate],
     entry: {
@@ -588,9 +588,9 @@ it("resumes the saved Day identity rather than the obsolete pixel position insid
     },
   });
   expect(state.window.initialAnchor).toEqual({
-    key: `day:${syntheticDate}`,
+    key: "item:still-existing",
     date: syntheticDate,
-    within: 0,
+    within: 90,
   });
 });
 
