@@ -27,17 +27,14 @@ type Revision = { local_writes: number; other_writes: number };
 export function createJourneyRecapStore(db: CoreDatabase, owner: () => Promise<string>) {
   const readRow = (scope: AccountRequestContext) =>
     db.getFirstAsync<Row>(
-      "SELECT source_stamp,snapshot_json FROM local_journey_recaps WHERE account_id=? AND trip_id=?",
+      `SELECT source_stamp,snapshot_json FROM local_journey_recaps AS recap
+        WHERE recap.account_id=? AND recap.trip_id=?
+          AND NOT EXISTS (SELECT 1 FROM trip_deletion_tombstones AS tombstone
+            WHERE tombstone.account_id=recap.account_id AND tombstone.trip_id=recap.trip_id)
+          AND NOT EXISTS (SELECT 1 FROM trip_core_scopes AS scope
+            WHERE scope.account_id=recap.account_id AND scope.trip_id=recap.trip_id AND scope.revoked=1)`,
       scope.accountId,
       scope.tripId,
-    );
-  const remove = (scope: AccountRequestContext, row: Row) =>
-    db.runAsync(
-      "DELETE FROM local_journey_recaps WHERE account_id=? AND trip_id=? AND source_stamp=? AND snapshot_json=?",
-      scope.accountId,
-      scope.tripId,
-      row.source_stamp,
-      row.snapshot_json,
     );
   const databaseRevision = async () => {
     const row = await db.getFirstAsync<Revision>(
@@ -48,24 +45,18 @@ export function createJourneyRecapStore(db: CoreDatabase, owner: () => Promise<s
   };
   return {
     databaseRevision,
-    async read({ scope, sourceStamp }: JourneyRecapContext) {
+    async read(scope: AccountRequestContext) {
       await assertAccountRequestContext(scope, owner);
       const row = await readRow(scope);
       await assertAccountRequestContext(scope, owner);
       if (!row) return null;
-      if (row.source_stamp === sourceStamp) {
-        try {
-          const result = snapshotSchema.safeParse(JSON.parse(row.snapshot_json));
-          if (result.success) return result.data;
-        } catch {
-          // Discard corrupt derived data with the same compare-and-delete as stale data.
-        }
+      // The saved Recap is a snapshot. Current source revisions only qualify a replacement.
+      try {
+        const result = snapshotSchema.safeParse(JSON.parse(row.snapshot_json));
+        return result.success ? result.data : null;
+      } catch {
+        return null;
       }
-      await withAccountApplyGate(async () => {
-        await assertAccountRequestContext(scope, owner);
-        await remove(scope, row);
-      });
-      return null;
     },
     async save(
       { scope, sourceStamp }: JourneyRecapContext,

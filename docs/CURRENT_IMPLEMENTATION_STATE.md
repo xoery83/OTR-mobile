@@ -59,9 +59,11 @@ No schema, admission or client update is part of this change.
 
 Past only. An explicit generate action processes the authorized local itinerary
 and stores one versioned derived recap in the current account or Guest SQLite
-workspace. Regeneration replaces it atomically. Exact date, access, roster,
-Core and local manual source validation gates readback. Inconclusive changes
-invalidate the old snapshot without recalculation. Guest adoption inventories
+workspace. The saved snapshot survives itinerary changes and sync revisions.
+A user can regenerate it manually. The existing date, access, roster, Core and
+local manual source checks qualify the replacement before the atomic save.
+An unsuccessful regeneration leaves the saved version available. Revocation
+and Trip deletion still clear it. Guest adoption inventories
 exclude this derived cache. No network, AI, maps or cloud business fields are
 involved. The Past card now shows every nonzero family separately when there
 are multiple families, plus distinct resolved areas when known. Stage snapshots
