@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { initialDayFeedShellDates, updateDayFeedShellDates } from "./dayFeedShellState";
 import {
   dayLanding,
   dayPosition,
@@ -22,6 +23,17 @@ const reading = {
 };
 
 describe("Day Feed V1.3", () => {
+  it("toggles Today within successive scroll frames without waiting for the scroll to end", () => {
+    const on = { first: dates[1], last: dates[2] };
+    const off = { first: dates[0], last: dates[1] };
+    const start = updateDayFeedShellDates(initialDayFeedShellDates, on, 0, true);
+    const away = updateDayFeedShellDates(start, off, 16, true);
+    expect(showTodayShortcut(active, away.visible)).toBe(true);
+    expect(updateDayFeedShellDates(away, { ...off }, 32, true)).toBe(away);
+    const back = updateDayFeedShellDates(away, on, 48, true);
+    expect(showTodayShortcut(active, back.visible)).toBe(false);
+    expect(back.pending).toBeNull();
+  });
   it.each([upcoming, past, active])(
     "preserves the exact position during $phase",
     (current) => {

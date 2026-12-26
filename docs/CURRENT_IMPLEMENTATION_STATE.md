@@ -5,8 +5,11 @@ zone to items. Expanded, toolbar and reading controls keep dates on one line
 with a separate Today action. Full dates remain available to accessibility.
 1217 on iPhone showed the separate button and returned to Dec 26, but counted
 days obscured by the bars. Active dates now update during scroll using measured
-cell bounds, without a settle timer. 271 checks, types, UI guard and scoped
-lint pass. Local UI only.
+cell bounds, without a settle timer. 272 checks, types, UI guard and scoped
+lint pass. Installed iPhone 1218 (6d01706e4). A 44-day Trip opened on day 37.
+Dec 30 to Jan 2 displayed on one line and Today returned to Dec 26. The
+within-scroll transition is covered synthetically. The device recording did
+not isolate that transition. Local UI only.
 
 ## Consecutive Trip date edits · local QA
 
