@@ -7,6 +7,7 @@ export type DayWindowRow<T> = {
   date: string;
   value: T;
   isDayHeader?: boolean;
+  sources?: readonly { itemId: string; projectionRole: string }[];
 };
 export type DayScrollAnchor = { key: string; date: string; within: number };
 export const dayFeedTripHeaderKey = "trip-header";
@@ -21,7 +22,7 @@ export function dayFeedEntryAnchor(
   if (entry.kind === "RESUME" && offset === 0) {
     if (!anchoredDate || (anchoredDate === introductionDate && !focus)) return null;
   }
-  return { key: `day:${date}`, date, within: offset };
+  return { key: `day:${date}`, date, within: entry.kind === "RESUME" && !focus ? 0 : offset };
 }
 export type DaySummary = {
   date: string;

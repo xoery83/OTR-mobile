@@ -19,7 +19,7 @@ vi.mock("@/native/p3FormScan", () => ({
 }));
 vi.mock("./useMinuteClock", () => ({
   useMinuteClock: () => ({
-    instant: "2026-10-26T00:00:00Z",
+    instant: state.clockInstant,
     deviceZone: "Pacific/Auckland",
   }),
 }));
@@ -54,6 +54,7 @@ vi.mock("@/data/repositories/dayNavigationBookmarkRepository", () => ({
 const reference = "b61a0000-0061-4000-8000-000000000001";
 const actor = "3a44420f-ec2b-4d7e-9770-410a5ed5e77e";
 const state = vi.hoisted(() => ({
+  clockInstant: "2026-10-26T00:00:00Z",
   hostedDayCalendarEnabled: false,
   moveCapture: false,
   preventRemove: null as null | ((event: any) => void),
@@ -103,6 +104,7 @@ const state = vi.hoisted(() => ({
   routeMode: "home" as "home" | "day" | "create" | "trips",
   pathname: "/trip-home",
   headerHeight: 103,
+  observeDates: vi.fn(),
   shellNavigationVisible: true,
   shellVisibleDates: null as null | { first: string; last: string },
   syncCompletion: null as
@@ -155,7 +157,7 @@ vi.mock("./DayFeedShell", () => ({
     visibleDates: state.shellVisibleDates,
     observeScroll: state.observeShellScroll,
     observeReadingMotion: state.observeReadingMotion,
-    observeVisibleDates: vi.fn(),
+    observeVisibleDates: state.observeDates,
   }),
 }));
 vi.mock("react", async (original) => ({
@@ -390,6 +392,7 @@ beforeEach(() => {
   state.routeMode = "home";
   state.pathname = "/trip-home";
   state.headerHeight = 103;
+  state.clockInstant = "2026-10-26T00:00:00Z";
   state.shellVisibleDates = null;
   state.shellNavigationVisible = true;
   state.routeTrip = null;
@@ -526,7 +529,7 @@ it("opens a verified past itinerary in Floating mode when no named zone is known
   );
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
-    params: { tripId: reference, date: "2026-01-01", zone: "", viewMode: "FLOATING", view: "day" },
+    params: { dayIntent: "top", tripId: reference, date: "2026-01-01", zone: "", viewMode: "FLOATING", view: "day" },
   });
   expect(state.saveReading).not.toHaveBeenCalled();
 });
@@ -852,6 +855,7 @@ it("Home Day action enters the saved plan directly without a date/zone sheet", a
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2027-02-06",
       zone: "Asia/Tokyo",
@@ -876,6 +880,7 @@ it("Day entry prefers Trip start over item dates when no saved or explicit date 
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2026-10-16",
       zone: "",
@@ -1117,6 +1122,7 @@ it("a genuine local read selects explicit Floating context and connects actual r
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2027-02-06",
       zone: "",
@@ -1431,6 +1437,7 @@ it("Home returns to the current same-Trip Floating bookmark before its stale ent
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-day",
     params: {
+      dayIntent: "continue",
       tripId: reference,
       date: "2027-02-12",
       zone: "",
@@ -1615,7 +1622,7 @@ it.each([103, 147])(
     state.mount = true;
     render(true);
     expect(state.setOptions.mock.lastCall?.[0].title).toBe("navigation.trip");
-    feed.presentation.onOffsetChange(92);
+    feed.presentation.onOffsetChange(91.67);
     state.mount = true;
     render(true);
     expect(state.setOptions.mock.lastCall?.[0].title).toBe("visible dates");
@@ -2832,4 +2839,68 @@ it("shows the qualified Home itinerary on the first Day frame while the replacem
     // Retire the synthetic presentation so no other fixture can observe it.
     state.syncCompletion?.({ accountId: actor, generation: 5, journeyIds: [reference], accessRevoked: true });
   }
+});
+
+it.each([true, false])("Active Today is separate from the calendar with bars visible=%s", async visible => {
+  state.routeMode = "day";
+  state.view = { ...state.view, date: "2026-10-25" };
+  state.discovery = [{ id: reference, name: "Fixture", destination: null,
+    startDate: "2026-10-25", endDate: "2026-10-30" }];
+  state.shellVisibleDates = { first: "2026-10-25", last: "2026-10-25" };
+  const feed = find(await loaded(false), DayFeed);
+  state.mount = true;
+  render(false);
+  state.view = state.select.mock.lastCall![0];
+  const jumpToDayHeader = vi.fn(() => true);
+  feed.presentation.listRef({ jumpToDayHeader });
+  feed.presentation.header.props.onLayout({ nativeEvent: { layout: { height: 195 } } });
+  feed.presentation.onOffsetChange(150);
+  state.shellNavigationVisible = visible;
+  state.mount = true;
+  render(false);
+  const tree = render(false);
+  const controls = visible ? state.setOptions.mock.lastCall?.[0].headerTitle({}) : tree;
+  const button = find(controls, "Button");
+  expect(button?.label).toBe("dayShell.calendar.today");
+  button.onPress();
+  expect(jumpToDayHeader).toHaveBeenCalledWith("2026-10-26", false);
+  expect(state.saveReading).toHaveBeenCalledWith(expect.objectContaining({ tripId: reference }),
+    expect.objectContaining({ anchoredDate: "2026-10-26", focus: null }));
+});
+
+it.each(["intro", "bar", "reading"])("uses the calendar day for a floating 44-day Trip at %s", async mode => {
+  state.routeMode = "day";
+  state.clockInstant = "2026-12-25T22:00:00Z"; // Dec 26 on the Auckland device.
+  state.view = { ...state.view, date: "2026-11-20", zone: null, viewMode: "FLOATING" } as any;
+  state.discovery = [{ id: reference, name: "Fixture", destination: null,
+    startDate: "2026-11-20", endDate: "2027-01-02" }];
+  state.shellVisibleDates = mode === "intro" ? { first: "2026-11-20", last: "2026-11-23" }
+    : mode === "bar" ? { first: "2026-11-27", last: "2026-12-03" }
+    : { first: "2026-12-30", last: "2027-01-02" };
+  const feed = find(await loaded(false), DayFeed);
+  state.mount = true;
+  render(false);
+  state.view = state.select.mock.lastCall![0];
+  const jumpToDayHeader = vi.fn(() => true);
+  feed.presentation.listRef({ jumpToDayHeader });
+  feed.presentation.header.props.onLayout({ nativeEvent: { layout: { height: 195 } } });
+  feed.presentation.onOffsetChange(mode === "intro" ? 0 : 150);
+  feed.presentation.onViewportChange({
+    scrollOffset: 150, originIndex: 0,
+    firstVisibleDate: state.shellVisibleDates.first, lastVisibleDate: state.shellVisibleDates.last,
+  });
+  expect(state.observeDates).toHaveBeenLastCalledWith(state.shellVisibleDates, true);
+  state.shellNavigationVisible = mode !== "reading";
+  state.mount = true;
+  render(false);
+  const tree = render(false);
+  const current = find(tree, DayFeed);
+  const controls = mode === "intro"
+    ? find(current.presentation.header, DayFeedIntroduction).todayAction
+    : mode === "bar" ? state.setOptions.mock.lastCall?.[0].headerTitle({}) : tree;
+  const button = find(controls, "Button");
+  expect(button?.label).toBe("dayShell.calendar.today");
+  button.onPress();
+  expect(jumpToDayHeader).toHaveBeenCalledWith("2026-12-26", false);
+  expect(current.zone).toBeNull();
 });

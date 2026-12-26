@@ -371,3 +371,36 @@ it.each([lightPalette, darkPalette])(
     expect(open).toHaveBeenCalledOnce();
   },
 );
+
+it("keeps the expanded range and Today side by side with the complete accessible dates", () => {
+  const full = "2026年11月20日 – 2027年1月2日 · 44 天";
+  const label = "11月20日–1月2日 · 44 天";
+  const html = renderToStaticMarkup(createElement(DayFeedIntroduction, {
+    fidelity: true, tripName: "Fixture", rangeLabel: label, fullRangeLabel: full,
+    todayAction: createElement("button", null, "Today"), onOpenCalendar: vi.fn(),
+  }));
+  expect(html).toContain("</button><button>Today</button>");
+  expect(state.nodes[0].accessibilityValue.text).toBe(full);
+  expect(state.texts.find(t => t.children === label)).toMatchObject({
+    numberOfLines: 1, adjustsFontSizeToFit: true,
+  });
+  expect(state.views.some(v => v.style?.flexDirection === "row")).toBe(true);
+});
+
+it("keeps both years outside Active and compacts the date across New Year in Active", () => {
+  const locale = vi.spyOn(uiLocale, "getFormatLocale").mockReturnValue("zh-Hans");
+  try {
+    const range = { first: "2026-12-31", last: "2027-01-02" };
+    expect(formatDayFeedVisibleDates(range, "active")).toBe("12月31日–1月2日");
+    expect(formatDayFeedVisibleDates(range, "numeric")).toBe("2026/12/31–2027/1/2");
+    const november = { first: "2026-11-27", last: "2026-12-03" };
+    expect(formatDayFeedVisibleDates(november, "active")).toBe("11月27日–12月3日");
+    expect(formatDayFeedVisibleDates(november, "numeric")).toBe("2026/11/27–12/3");
+    expect(formatDayFeedVisibleDates(november, "short")).toBe("11/27–12/3");
+    expect(formatDayFeedVisibleDates({ first: "2026-12-15", last: "2026-12-17" }, "active")).toBe("12月15–17日");
+    locale.mockReturnValue("en-US");
+    expect(formatDayFeedVisibleDates(range, "active")).toBe("Dec 31–Jan 2");
+  } finally {
+    locale.mockRestore();
+  }
+});

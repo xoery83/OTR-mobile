@@ -355,6 +355,11 @@ export function ExperienceBottomShell({
                 renderedTarget !== currentTarget.current
               )
                 return;
+              if (isDay && dayShellChrome?.tripId === shellTripId &&
+                  dayShellChrome.generation === generation && dayShellChrome.resetDay) {
+                dayShellChrome.resetDay();
+                return;
+              }
               const savedDay = resumeView ?? view;
               if (
                 savedDay?.tripId === shellTripId &&
@@ -366,6 +371,7 @@ export function ExperienceBottomShell({
                   params: {
                     tripId: savedDay.tripId,
                     view: "day",
+                    dayIntent: "continue",
                     date: savedDay.date,
                     zone: savedDay.zone ?? "",
                     viewMode: savedDay.zone === null ? "FLOATING" : "NAMED_ZONE",

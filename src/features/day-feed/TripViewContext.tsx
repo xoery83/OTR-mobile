@@ -23,6 +23,7 @@ import {
   dayNavigationBookmarkRepository,
   type DayNavigationBookmark,
 } from "@/data/repositories/dayNavigationBookmarkRepository";
+import { dayPosition, type DayVisit } from "./dayFeedLanding";
 export type TripView = DayViewContext & {
   tripId: string;
   date: string;
@@ -38,8 +39,9 @@ export type DayReading = {
 export type DayEntryKind =
   "RESUME" | "EXPLICIT_TODAY_HEADER" | "FIRST_VALID_PAST_DAY_HEADER";
 export type DayEntry = { revision: number; kind: DayEntryKind; reading: DayReading };
-type Bookmark = { view: TripView; reading: DayReading };
+type Bookmark = { view: TripView; reading: DayReading; phase?: DayVisit["phase"] };
 export type TripNavigation = {
+  visit?: DayVisit;
   view: TripView | null;
   entry: DayEntry;
   bookmarks: Record<string, Bookmark>;
@@ -62,6 +64,7 @@ export function hydrateDayReadingHints(
   for (const hint of hints) {
     if (bookmarks[hint.tripId]?.view.generation === generation) continue;
     bookmarks[hint.tripId] = {
+      phase: hint.phase,
       view: {
         tripId: hint.tripId,
         date: hint.date,
@@ -83,7 +86,7 @@ export function hydrateDayReadingHints(
   return { ...state, bookmarks };
 }
 export function dayReadingHint(state: TripNavigation): DayNavigationBookmark | null {
-  if (state.entry.kind !== "RESUME" || !state.view) return null;
+  if (!state.view) return null;
   const saved = state.bookmarks[state.view.tripId];
   if (
     !saved ||
@@ -94,6 +97,7 @@ export function dayReadingHint(state: TripNavigation): DayNavigationBookmark | n
     return null;
   return {
     tripId: saved.view.tripId,
+    ...(saved.phase ? { phase: saved.phase } : {}),
     date: saved.reading.anchoredDate,
     ...(saved.view.zone === null
       ? { zone: null, viewMode: "FLOATING" as const }
@@ -105,27 +109,26 @@ export function enterTripDay(
   state: TripNavigation,
   view: TripView | null,
   kind: DayEntryKind = "RESUME",
+  landing?: { reading: DayReading; visit: DayVisit },
 ): TripNavigation {
-  if (!view) return { ...state, view: null };
+  if (!view) return { ...state, view: null, visit: undefined };
   const saved = state.bookmarks[view.tripId];
-  const reading =
-    kind === "RESUME" &&
-    saved?.view.generation === view.generation &&
-    saved.view.date === view.date &&
-    saved.view.zone === view.zone &&
-    (saved.view.viewMode ?? "NAMED_ZONE") === (view.viewMode ?? "NAMED_ZONE")
-      ? saved.reading
-      : { offset: 0, focus: null };
+  const prior = saved?.view.generation === view.generation ? saved : undefined;
+  const reading = landing?.reading ?? (kind !== "RESUME"
+    ? dayPosition(view.date, kind === "FIRST_VALID_PAST_DAY_HEADER")
+    : prior && prior.view.date === view.date && prior.view.zone === view.zone &&
+        (prior.view.viewMode ?? "NAMED_ZONE") === (view.viewMode ?? "NAMED_ZONE")
+      ? prior.reading : { offset: 0, focus: null });
   return {
     ...state,
     view,
+    workingTrip: { tripId: view.tripId, generation: view.generation },
+    visit: landing?.visit ?? (state.visit?.tripId === view.tripId ? state.visit : undefined),
     entry: { revision: state.entry.revision + 1, kind, reading },
-    ...(kind === "RESUME"
-      ? {
-          bookmarks: { ...state.bookmarks, [view.tripId]: { view, reading } },
-          lastTrip: view.tripId,
-        }
-      : {}),
+    bookmarks: { ...state.bookmarks, [view.tripId]: {
+      view, reading, phase: landing?.visit.phase ?? prior?.phase,
+    } },
+    lastTrip: view.tripId,
   };
 }
 export function saveTripReading(
@@ -136,7 +139,6 @@ export function saveTripReading(
 ) {
   if (
     state.entry.revision !== revision ||
-    state.entry.kind !== "RESUME" ||
     state.view?.tripId !== view.tripId ||
     state.view.generation !== view.generation ||
     state.view.date !== view.date ||
@@ -186,7 +188,7 @@ export function saveTripReading(
     ...state,
     bookmarks: {
       ...state.bookmarks,
-      [view.tripId]: { view: bookmarkView, reading: nextReading },
+      [view.tripId]: { view: bookmarkView, reading: nextReading, phase: previous?.phase },
     },
   };
 }
@@ -201,6 +203,7 @@ export function switchWorkingTrip(
   return {
     ...state,
     workingTrip: { tripId, generation },
+    visit: undefined,
     view: saved?.view.generation === generation ? saved.view : null,
     entry: {
       revision: state.entry.revision + 1,
@@ -230,6 +233,7 @@ export type DayShellChrome = {
   generation: number;
   owner: symbol;
   navigationVisible: boolean;
+  resetDay?: () => void;
 };
 const Context = createContext<{
   dayShellChrome: DayShellChrome | null;
@@ -254,7 +258,10 @@ const Context = createContext<{
   view: TripView | null;
   resumeView: TripView | null;
   entry: DayEntry;
-  select: (view: TripView | null) => void;
+  visit?: DayVisit;
+  bookmarkFor?: (tripId: string) => Bookmark | undefined;
+  endVisit?: () => void;
+  select: (view: TripView | null, landing?: { reading: DayReading; visit: DayVisit }) => void;
   enterHeader: (view: TripView, kind: Exclude<DayEntryKind, "RESUME">) => void;
   resume: () => void;
   saveReading: (view: TripView, reading: DayReading) => void;
@@ -426,14 +433,14 @@ export function TripViewProvider({
     },
     [isTripRetired],
   );
-  const select = useCallback((view: TripView | null) => {
+  const endVisit = useCallback(() => {
+    setState(previous => previous.visit ? { ...previous, visit: undefined } : previous);
+  }, []);
+  const select = useCallback((view: TripView | null, landing?: { reading: DayReading; visit: DayVisit }) => {
     if (view && view.generation !== getAccountGeneration()) return;
     setState((previous) => {
       if (view && isTripRetired(view.tripId, view.generation)) return previous;
-      return enterTripDay(
-        view ? { ...previous, workingTrip: { tripId: view.tripId, generation: view.generation } } : previous,
-        view,
-      );
+      return enterTripDay(previous, view, "RESUME", landing);
     });
   }, [isTripRetired]);
   const current = state.view?.generation === generation ? state.view : null;
@@ -474,6 +481,7 @@ export function TripViewProvider({
       return {
         ...previous,
         view: clearView ? null : previous.view,
+        visit: undefined,
         workingTrip: clearWorkingTrip ? undefined : previous.workingTrip,
       };
     });
@@ -497,6 +505,10 @@ export function TripViewProvider({
         confirmTripAccess,
         retiredTripIds,
         isTripRetired,
+        visit: state.visit?.generation === generation ? state.visit : undefined,
+        endVisit,
+        bookmarkFor: id => !isTripRetired(id, generation) && state.bookmarks[id]?.view.generation === generation
+          ? state.bookmarks[id] : undefined,
         view: current,
         resumeView,
         entry: state.entry,

@@ -1873,9 +1873,10 @@ function LocalTripContent({
                 expectedMetadataRevision: base.metadataRevision,
                 before: beforeMetadata,
                 after: next,
-              }, ...(adoptedDraftSlot ? [adoptedDraftSlot] as const : []));
+              }, adoptedDraftSlot, remoteMetadataEditor.predecessorOperationId ?? undefined);
               if (alive.current && generation === getAccountGeneration()) {
                 setRemoteMetadataReady(null);
+                onTripMetadataSaved?.(base.tripId, generation);
                 setRemoteSelected((previous) =>
                   previous?.id === base.tripId ? { ...previous, ...next } : previous,
                 );

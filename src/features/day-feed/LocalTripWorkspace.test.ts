@@ -2457,6 +2457,7 @@ it.each(["success", "pending", "cover", "revoked", "switched"])(
     const base = {
       context,
       editMetadata,
+      predecessorOperationId: mode === "pending" ? "20000000-0000-4000-8000-000000000002" : null,
       pendingOperationIds: mode === "pending" ? ["20000000-0000-4000-8000-000000000002"] : [],
       snapshot: {
         formatVersion: 3,
@@ -2558,7 +2559,10 @@ it.each(["success", "pending", "cover", "revoked", "switched"])(
         before: editMetadata,
         after: { ...editMetadata, name: "Updated remote" },
       }),
+      undefined,
+      base.predecessorOperationId ?? undefined,
     );
+    expect(props.onTripMetadataSaved).toHaveBeenCalledExactlyOnceWith(tripId, context.generation);
     expect(repo.updateMetadata).not.toHaveBeenCalled();
     expect(repo.createTrip).not.toHaveBeenCalled();
   },

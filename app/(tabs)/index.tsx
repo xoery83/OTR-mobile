@@ -43,6 +43,7 @@ export default function TodayRoute() {
           ...params,
           tripId,
           view: "day",
+          ...(params.date ? {} : { dayIntent: "continue" }),
           date: params.date ?? matching?.date ?? "",
           zone:
             params.zone ?? (params.viewMode === "FLOATING" ? "" : (matching?.zone ?? "")),

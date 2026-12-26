@@ -219,6 +219,18 @@ it("stages cover and metadata together through one owning callback, without an i
     render(save, cover).some((n) => n.props.children === "actionIsland.savedLocally"),
   ).toBe(true);
 });
+it("keeps edited dates and distinguishes a stale version from a date validation error", async () => {
+  const save = vi.fn().mockRejectedValue(new Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED"));
+  const range = { start: "2026-11-20", end: "2026-12-26" };
+  const fields = render(save).find(node => node.type === TripMetadataFields)!;
+  (fields.props.onRange as (r: typeof range) => void)(range);
+  (render(save).find(node => node.type === SheetHeader)!.props.onRight as () => void)();
+  await flush();
+  const nodes = render(save);
+  expect(nodes.find(node => node.type === TripMetadataFields)!.props.range).toEqual(range);
+  expect(nodes.some(node => node.props.children === "tripMetadata.editConflict")).toBe(true);
+});
+
 it("retains unsaved fields after a failed local save and blocks invalid date ranges", async () => {
   const save = vi.fn().mockRejectedValue(new Error("disk"));
   let nodes = render(save);

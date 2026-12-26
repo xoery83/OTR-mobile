@@ -20,10 +20,12 @@ import {
 // Root keeps native Menu/Search/material and existing Capture action ownership.
 export function DayFeedShellTitle({
   label,
+  fullLabel,
   openCalendarLabel,
   onOpenCalendar,
 }: {
   label: string;
+  fullLabel?: string;
   openCalendarLabel: string;
   onOpenCalendar(): void;
 }) {
@@ -34,7 +36,7 @@ export function DayFeedShellTitle({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={openCalendarLabel}
-      accessibilityValue={{ text: label }}
+      accessibilityValue={{ text: fullLabel ?? label }}
       onPress={onOpenCalendar}
       style={styles.titleTarget}
     >
@@ -58,7 +60,9 @@ export function DayFeedIntroduction({
   fidelity = false,
   tripName,
   rangeLabel,
+  fullRangeLabel,
   locationSummary,
+  todayAction,
   openCalendarLabel,
   onOpenCalendar,
   backgroundEnd,
@@ -66,7 +70,9 @@ export function DayFeedIntroduction({
   fidelity?: boolean;
   tripName: string;
   rangeLabel?: string | null;
+  fullRangeLabel?: string | null;
   locationSummary?: string | null;
+  todayAction?: React.ReactNode;
   openCalendarLabel?: string;
   onOpenCalendar?(): void;
   backgroundEnd?: string;
@@ -91,6 +97,20 @@ export function DayFeedIntroduction({
     </View>
   ) : null;
   const rangeIconColor = fidelity ? colors.accent : colors.textSecondary;
+  const rangeContent = rangeLabel ? (
+    <>
+      <AppIcon name="calendar" size={18} color={rangeIconColor} />
+      <UiText
+        style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}
+        numberOfLines={fidelity ? 1 : undefined}
+        adjustsFontSizeToFit={fidelity || undefined}
+        minimumFontScale={0.75}
+        maxFontSizeMultiplier={1.35}
+      >
+        {rangeLabel}
+      </UiText>
+    </>
+  ) : null;
   return (
     <View
       style={[
@@ -129,28 +149,23 @@ export function DayFeedIntroduction({
         </>
       ) : locationRow}
       {rangeLabel ? (
-        onOpenCalendar ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={openCalendarLabel}
-            accessibilityValue={{ text: rangeLabel }}
-            onPress={onOpenCalendar}
-            style={fidelity ? [styles.rangeTarget, styles.expandedRange] : styles.rangeTarget}
-          >
-            <AppIcon name="calendar" size={18} color={rangeIconColor} />
-            <UiText style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}>
-              {rangeLabel}
-            </UiText>
-            <AppIcon name="chevron.down" size={12} color={rangeIconColor} />
-          </Pressable>
-        ) : (
-          <View style={styles.contextRow}>
-            <AppIcon name="calendar" size={18} color={rangeIconColor} />
-            <UiText style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}>
-              {rangeLabel}
-            </UiText>
-          </View>
-        )
+        <View style={styles.introControls}>
+          {onOpenCalendar ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={openCalendarLabel}
+              accessibilityValue={{ text: fullRangeLabel ?? rangeLabel }}
+              onPress={onOpenCalendar}
+              style={fidelity ? [styles.rangeTarget, styles.expandedRange] : styles.rangeTarget}
+            >
+              {rangeContent}
+              <AppIcon name="chevron.down" size={12} color={rangeIconColor} />
+            </Pressable>
+          ) : (
+            <View style={styles.contextRow}>{rangeContent}</View>
+          )}
+          {todayAction}
+        </View>
       ) : null}
       {!fidelity ? locationRow : null}
       {fidelity && backgroundEnd ? (
@@ -189,18 +204,37 @@ export function DayFeedIntroduction({
   );
 }
 
-export function formatDayFeedVisibleDates(range: DayFeedShellVisibleDates): string {
+export function formatDayFeedVisibleDates(
+  range: DayFeedShellVisibleDates,
+  display: "full" | "active" | "short" | "numeric" = "full",
+): string {
   const date = (value: string) => new Date(`${value}T12:00:00Z`);
+  if (display === "short" || display === "numeric") {
+    const short = new Intl.DateTimeFormat(getFormatLocale(), {
+      month: "numeric", day: "numeric", timeZone: "UTC",
+    });
+    const numeric = display === "numeric" ? new Intl.DateTimeFormat(getFormatLocale(), {
+      year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC",
+    }) : short;
+    const start = numeric.format(date(range.first));
+    if (range.first === range.last) return start;
+    const end = range.first.slice(0, 4) === range.last.slice(0, 4) ? short : numeric;
+    return start + "–" + end.format(date(range.last));
+  }
   const formatter = new Intl.DateTimeFormat(getFormatLocale(), {
-    year: "numeric",
+    ...(display === "active" ? {} : { year: "numeric" }),
     month: "short",
     day: "numeric",
     timeZone: "UTC",
   });
   if (range.first === range.last) return formatter.format(date(range.first));
+  if (display === "active" && range.first.slice(0, 7) !== range.last.slice(0, 7))
+    return formatter.format(date(range.first)) + "–" + formatter.format(date(range.last));
   if (range.first.slice(0, 4) !== range.last.slice(0, 4))
     return `${formatter.format(date(range.first))} – ${formatter.format(date(range.last))}`;
   // Native formatRange can repeat Chinese years/months; share parts in locale order.
+  if (display === "active" && getFormatLocale().startsWith("zh"))
+    return formatter.format(date(range.first)).replace(/日$/, "") + "–" + Number(range.last.slice(8)) + "日";
   const parts = (value: string): Intl.DateTimeFormatPart[] => {
     const raw = formatter.formatToParts(date(value));
     if (
@@ -343,6 +377,13 @@ export function useDayFeedShellState(resetKey: string) {
 }
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
+    introControls: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      maxWidth: "100%",
+      gap: visual.space.heading,
+    },
     titleTarget: {
       minHeight: 44,
       minWidth: 44,
@@ -391,6 +432,7 @@ const createStyles = (colors: UiColors) =>
       flexShrink: 1,
     },
     expandedRange: {
+      flexShrink: 1,
       justifyContent: "center",
       maxWidth: "100%",
       paddingHorizontal: visual.space.page,

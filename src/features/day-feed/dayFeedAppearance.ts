@@ -1,6 +1,6 @@
 import { localCalendarDate } from "@/domain/trip/dayReadModel";
 import type { UiColors } from "@/ui/palette";
-// Decoration only. A device-date fallback never qualifies an Item clock, NOW or Reader context.
+// Calendar display and navigation only. A device-date fallback never qualifies an Item clock, NOW or Reader context.
 export function dayFeedAppearanceDate(
   instant: string,
   viewZone: string | null | undefined,

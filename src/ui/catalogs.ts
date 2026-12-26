@@ -2255,6 +2255,8 @@ export const en = {
     "Saved Trips could not be opened. Sign in or refresh and try again.",
   "tripMetadata.confirmedBaseUnavailable":
     "This Trip’s confirmed cloud version is not ready for another edit. Your saved changes are retained.",
+  "tripMetadata.editConflict":
+    "Trip details changed. Your edits weren’t saved. Reopen the editor and check the latest details before trying again.",
   "tripCreate.saveFailed": "Could not save. Check the name and dates, then try again.",
 
   "dayLab.snapshotScenario": "Synthetic Flexible snapshots + TTR",
@@ -6486,6 +6488,8 @@ export const zhHans: Record<MessageKey, string> = {
   "tripCreate.unavailable": "无法打开已保存的旅行。请登录或刷新后重试。",
   "tripMetadata.confirmedBaseUnavailable":
     "此旅行的已确认云端版本暂不可用于新的编辑，已保存的修改会保留。",
+  "tripMetadata.editConflict":
+    "旅行信息已更新，本次修改未保存。请重新打开编辑页，核对最新信息后再试。",
   "tripCreate.saveFailed": "未能保存，请检查名称和日期后重试。",
 
   "dayLab.snapshotScenario": "合成 Flexible 快照与 TTR",
