@@ -1,5 +1,38 @@
 # Documents & Storage Beta V2.1
 
+## 27 December candidate preparation
+
+[PR 778](https://github.com/xoery83/OTR-mobile/pull/778) merged at 18:10 UTC from reviewed head 0640ad44c.
+Main is `53d20ec291c54bd2a37c0cf12335eff6a882ac37`. [CI 51986425603](https://github.com/xoery83/OTR-mobile/actions/runs/51986425603)
+passed on that head. The loaded Shared DEV tool inventory still lists 59
+tools and no file stage tool.
+
+The 18:04 UTC Shared DEV catalog read returned PostgreSQL 17.6, no
+otr_attachment namespace, the expected no-login writer and gateway,
+all four exact candidate preimages and RLS on the five relevant Core
+tables. The query used a read-only transaction and inspected catalog
+metadata. Repeat this check before applying any DDL.
+
+The Sydney incumbent image IDs were unchanged. The 0700 attachment
+directory was owned by 10001:999 with 165277872128 bytes available.
+The incumbent Issuer configuration is read-only, 0:1000, with 0550
+directories and 0440 files. The new image runs as 10001:999 for private
+storage. Two offline container checks used the same synthetic file
+and read-only attachment marker. With no supplemental group the
+configuration read was denied. With GID 1000 it succeeded, and both
+runs could read the volume marker. Use the supplemental group in the
+private candidate assembly for the reviewed read-only configuration.
+The test did not mount the incumbent configuration or start a listener.
+
+The rendered managed forward SQL SHA-256 is
+`1ffbfbd25d9359286a48ab3d73e1b2d24c09cad3db65ddf2b75a5498e407842c`.
+The empty-only inverse SHA-256 is
+`a322311779015e7e7f5d8735ceff93a573ed8641c4be3972fd0022718358e50d`.
+The inverse must refuse retained attachment or consent history.
+Deployment is still candidate preparation. Record the retained paired
+backup, restore and actual route checks separately from the synthetic
+rehearsal before authorizing file writes.
+
 ## 26 December overnight handoff
 
 [PR 777](https://github.com/xoery83/OTR-mobile/pull/777)
