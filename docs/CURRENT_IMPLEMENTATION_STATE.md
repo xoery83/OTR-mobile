@@ -2,15 +2,21 @@
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
-Main ed6a057279188cd30780182e2a19be75eeca6932 includes PRs 772–779.
+Main b41a6a133dfa629f0b12eafe658eea4962629495 includes PRs 772–780.
 Continue in codex/documents-storage-pilot-v21. Three dedicated synthetic
 identities and a new shared DEV Trip were verified by owning receipts
 and independent readback. Both ordinary member bindings are verified. See
 [live fixture](qa/attachments-v21/README.md#27-december-live-synthetic-fixture).
 The retained preactivation package passed an isolated empty rollback.
 The Shared DEV attachment schema is installed with seven empty RLS tables.
-Next qualify the private standby, eligible ChatGPT Grant and authenticated
-iPad delivery. No active file route. A02 and B08 remain blocked.
+PR 780 passed its exact-head CI and merged. Sydney validated the immutable
+image offline and its draft route in memory. The follow-up loopback run
+reached post-stop after its scoped route checks. A subsequent authenticated
+Core collection returned the ordinary synthetic uploader's private P3 on
+the Sydney candidate. Cleanup and session revocation passed. The distinct
+personal private ChatGPT QA plugin exists and its configuration readback
+passed. Next complete the synthetic Grant and iPad delivery. No active file
+route. A02 and B08 remain blocked.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 

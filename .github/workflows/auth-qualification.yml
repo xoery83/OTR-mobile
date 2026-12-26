@@ -179,6 +179,7 @@ on:
       - "browser/auth-consent/**"
       - "scripts/auth/build-oauth-consent.mjs"
       - "scripts/attachments/prepare-synthetic-account.ts"
+      - "scripts/attachments/volume-fault-probe.ts"
       - "src/features/auth/ProviderSignInPill.tsx"
       - "assets/apple-sign-in-mark.png"
       - "assets/google-sign-in-mark.png"

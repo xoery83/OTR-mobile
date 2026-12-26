@@ -42,7 +42,7 @@ E40,E,P0,私有文档转收据,B 的私有 PDF 尝试向更广的费用参与者
 E41,E,P1,格式扩展,逐类测试 PDF、六种图像、TXT、PKPASS、ICS、GPX、CSV、Office、EML,分列允许上传、可打开、可解析和仅归档；拒绝异常和未验证类别,按 Native 与 MCP 出格式表,PARTIAL,8216cd69c / scoped,README.md#evidence,仅合成 PDF 归档，扩展格式未验
 E42,E,渠道,客户端差异,Claude 用独立普通账号实测；Codex 和 Dot 各实测最短交接,逐端给出直传、受控接力或不支持，未测不能标通过,入口、步骤数、总耗时,NOT RUN,,,未执行完整场景
 F43,F,P0,新旧版本共存,旧 TestFlight 拉含新文件的 Trip，冷启并正常编辑无关行程,无整图失败、误删、ACL 退化或账本损坏,版本和回归截图,PARTIAL,8216cd69c / scoped,README.md#evidence,旧目录投影单测通过，未运行旧 TestFlight
-F44,F,P0,容量与隔离,隔离环境模拟磁盘满、inode 满、只读卷、挂载丢失和扫描器异常,新写安全停用，普通 API 可用，无误报成功或写错卷,告警与恢复读回,PARTIAL,8216cd69c / scoped,README.md#evidence,预算、停写、标记、扫描失败已测，未验完整故障集
+F44,F,P0,容量与隔离,隔离环境模拟磁盘满、inode 满、只读卷、挂载丢失和扫描器异常,新写安全停用，普通 API 可用，无误报成功或写错卷,告警与恢复读回,PARTIAL,78e55db0 / Sydney isolated Linux,README.md#linux-volume-fault-rehearsal,实际块与 inode ENOSPC，停写与缺挂载及扫描异常，读回及恢复通过。待故障期间普通 API 对照
 F45,F,P0,日志与备份,用可识别测试标记检查应用、边缘代理、任务、APM 和错误回执,无秘密、临时地址、正文或文件名泄漏；备份加密可恢复,脱敏检查摘要,PARTIAL,db1b966a9 / scoped,README.md#evidence,临时加密 SSD 镜像复读通过，待全链路日志核查
 F46,F,P0,备份恢复,在干净隔离环境恢复 DB 与文件卷，重放撤权及删除,全部获准样本 SHA-256 一致，已失权者不可读，旧收据可用,RPO、RTO、清单和负例,PARTIAL,PR 773 / PG17 isolated,README.md#grant-deadline-and-paired-ssd-rehearsal,加密 SSD 只读重挂，空库恢复与四个对象校验、撤权重放通过。待删除及历史收据
 F47,F,P0,账号注销,删除一次性合成账号，含私件、Inbox、共享账单和在途任务,本人私件按规则消除，其他合法记录保留，旧设备不得重传,注销核验、引用与通知,NOT RUN,,,未执行完整场景
