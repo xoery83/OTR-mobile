@@ -6561,8 +6561,9 @@ async function readFinalizedSettlements(
     .order("finalized_at", { ascending: false });
   if (settlementIds) settlementQuery = settlementQuery.in("id", settlementIds);
   const settlements = await settlementQuery;
-  if (settlements.error) throw new Error("Supabase Dev Settlement read failed.");
-  const ids = (settlements.data ?? []).map((row) => String(row.id));
+  if (settlements.error || !Array.isArray(settlements.data))
+    throw new Error("Supabase Dev Settlement read failed.");
+  const ids = settlements.data.map((row) => String(row.id));
   if (!ids.length) return [];
   const [inputs, balances, transfers, audits, adjustmentDeltas, correctionLinks, names] =
     await Promise.all([
@@ -6607,6 +6608,7 @@ async function readFinalizedSettlements(
   // can also signal stale schema metadata, so never erase evidence on error.
   if (
     names.error ||
+    !Array.isArray(names.data) ||
     inputs.error ||
     balances.error ||
     transfers.error ||
@@ -6649,10 +6651,10 @@ async function readFinalizedSettlements(
   if (valuations.error || discharges.error)
     throw new Error("Supabase Dev Settlement Payment evidence read failed.");
 
-  const sources = new Map((names.data ?? []).map((row) => [
+  const sources = new Map(names.data.map((row) => [
     String(row.settlement_id), settlementMemberNameSourcesSchema.parse(row.evidence),
   ] as const));
-  return (settlements.data ?? []).map((row) => {
+  return settlements.data.map((row) => {
     const id = String(row.id);
     const savedNames = sources.get(id);
     const savedInputs = (inputs.data ?? [])

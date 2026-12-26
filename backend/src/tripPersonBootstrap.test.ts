@@ -393,6 +393,22 @@ describe("Settlement name evidence during Ledger bootstrap", () => {
     await expect(run()).rejects.toThrow();
   });
 
+  it.each([404, 204, 200])("rejects empty or null evidence responses (%s)", async (status) => {
+    const { run } = withSettlements(() => new Response(status === 200 ? "null" : null, { status }));
+    await expect(run()).rejects.toThrow("Settlement aggregate read failed");
+  });
+
+  it("does not treat an empty HTTP response as a trip without settlements", async () => {
+    const { gateway } = fixture(active);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string) =>
+      new URL(input).pathname.endsWith("/settlements")
+        ? Promise.resolve(new Response(null, { status: 404 }))
+        : original(input),
+    );
+    await expect(gateway.bootstrapLedger(userId, tripId)).rejects.toThrow("Settlement read failed");
+  });
+
   it("fails closed on malformed evidence", async () => {
     const { run } = withSettlements(() => Response.json([{ settlement_id: id, evidence: [{}] }]));
     await expect(run()).rejects.toThrow();
