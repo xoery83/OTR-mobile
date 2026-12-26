@@ -107,6 +107,9 @@ function mountedContext() {
       selectedJourneyIdRef,
       selectedMemberIdRef: { current: null },
       loadProjection,
+      cancelSettlement: vi.fn(),
+      retainedSpending: { get: () => null, remove: vi.fn() },
+      setVerifiedExpenseJourney: vi.fn(),
       t: (key: string) => key,
       setProjection: (value: typeof state.projection) => {
         state.projection = value;

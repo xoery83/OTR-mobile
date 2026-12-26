@@ -28,6 +28,15 @@ Itinerary result icons use the same P1–P6 symbols as Create and Today.
 P5 uses its projected service subtype when available. This is presentation
 metadata only. Search scope, ranking, result identity and routing are unchanged.
 
+## Returning to Trip sections
+
+Day and scoped Ledger can display their last verified in-memory presentation
+on a native section switch. A scoped sync update, Account transition or
+retired Trip disqualifies reuse. The normal background reads still confirm the
+current Account and Trip. Spending appears before the optional settlement
+comparison and FX maintenance. Journey Recap leaves only the destination
+qualification before navigation and gives immediate feedback on its button.
+
 ## Trip Home local loading
 
 Trip Home reserves the cover, tabs and main-card positions while local

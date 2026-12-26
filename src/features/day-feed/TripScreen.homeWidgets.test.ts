@@ -2812,3 +2812,24 @@ it("does not retire the displayed Trip when a different Trip loses access", asyn
   expect(state.retireTrip).not.toHaveBeenCalled();
   expect(find(render(), LocalTripWorkspace)).toBeTruthy();
 });
+
+it("shows the qualified Home itinerary on the first Day frame while the replacement read waits", async () => {
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "ACCOUNT", accountId: actor });
+  await loaded();
+  const expected = state.result.observed.projection;
+  for (const cleanup of state.focusCleanups.splice(0)) cleanup();
+  state.hooks = [];
+  state.refs = [];
+  state.callbacks = [];
+  state.mount = true;
+  state.pathname = "/trip-day";
+  state.routeMode = "day";
+  state.read.mockImplementation(() => new Promise(() => {}));
+  try {
+    expect(find(render(false, true, true), DayFeed)?.projection).toBe(expected);
+  } finally {
+    for (const cleanup of state.focusCleanups.splice(0)) cleanup();
+    // Retire the synthetic presentation so no other fixture can observe it.
+    state.syncCompletion?.({ accountId: actor, generation: 5, journeyIds: [reference], accessRevoked: true });
+  }
+});
