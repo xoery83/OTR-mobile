@@ -57,9 +57,11 @@ export const localAuthoredFlightPayloadSchema = authoredFlightDetailsSchema.exte
   participation: f.coreParticipationSchema,
   acl: f.coreAclSchema,
 });
+export const localDeleteItemPayloadSchema = corePayloadSchemas.DELETE_ITEM.pick({ reason: true });
 export const localPayloadSchemas = {
   CREATE_SPARSE_FLIGHT: corePayloadSchemas.CREATE_SPARSE_FLIGHT,
   SAVE_AUTHORED_FLIGHT_LOCAL: localAuthoredFlightPayloadSchema,
+  DELETE_ITEM: localDeleteItemPayloadSchema,
   QUALIFY_FLIGHT: corePayloadSchemas.QUALIFY_FLIGHT,
   CREATE_BOOKING: corePayloadSchemas.CREATE_BOOKING,
   CREATE_BOOKING_EVIDENCED_FLIGHT_LOCAL: localBookedFlightPayloadSchema,
@@ -84,7 +86,7 @@ const operation = {
 };
 const manualOutput = z.strictObject({
   ...operation,
-  command: z.enum(["CREATE_SPARSE_FLIGHT", "SAVE_AUTHORED_FLIGHT_LOCAL"]),
+  command: z.enum(["CREATE_SPARSE_FLIGHT", "SAVE_AUTHORED_FLIGHT_LOCAL", "DELETE_ITEM"]),
   manualProvenance: z.strictObject({
     kind: z.literal("MANUAL"),
     actorPersonId: f.coreUuid,
@@ -295,7 +297,9 @@ export function parseLocalCommitEnvelope(input: unknown): LocalCommitEnvelope {
     localPayloadSchemas[x.command].parse(x.reviewedPayload);
     if ((x.command === "CREATE_BOOKING" ? "BOOKING" : "ITEM") !== x.target.kind)
       throw new Error("LOCAL_TARGET_MISMATCH");
-    if (!x.baseVector.some((v) => v.kind === x.target.kind && v.id === x.target.id))
+    const targetBase = x.baseVector.find((v) => v.kind === x.target.kind && v.id === x.target.id);
+    if (!targetBase) throw new Error("INVALID_BASE_VECTOR");
+    if (x.command === "DELETE_ITEM" && (x.baseVector.length !== 1 || targetBase.revision === null))
       throw new Error("INVALID_BASE_VECTOR");
     if (
       x.baseVector.some(
@@ -309,8 +313,8 @@ export function parseLocalCommitEnvelope(input: unknown): LocalCommitEnvelope {
     if (
       x.command !== "QUALIFY_FLIGHT" &&
       x.command !== "SAVE_AUTHORED_FLIGHT_LOCAL" &&
-      x.baseVector.find((v) => v.kind === x.target.kind && v.id === x.target.id)!
-        .revision !== null
+      x.command !== "DELETE_ITEM" &&
+      targetBase.revision !== null
     )
       throw new Error("LOCAL_CREATE_BASE_REQUIRED");
     if (
@@ -371,7 +375,7 @@ export type LocalMutationCommand = {
   tripId: string;
   target: z.infer<typeof target>;
   baseVector: z.infer<typeof base>;
-  command: z.infer<typeof command> | "SAVE_AUTHORED_FLIGHT_LOCAL";
+  command: z.infer<typeof manualOutput>["command"] | z.infer<typeof command>;
   payload: Json;
   admission: {
     mode: "MANUAL" | "LOCAL_REVIEWED_SOURCE";

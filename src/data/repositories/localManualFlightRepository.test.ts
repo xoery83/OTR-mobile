@@ -316,7 +316,7 @@ it("fills the real 68+70 registry gap transactionally, preserving photos and fou
   const coverSchema = () =>
     f.sql
       .prepare(
-        "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name LIKE '%cover%' OR name='local_trip_photos' ORDER BY name",
+        "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB '*_cover_*' OR name='local_trip_photos' ORDER BY name",
       )
       .all();
   const schema = coverSchema();
@@ -1552,4 +1552,18 @@ it("retains both original commands when recovering an older date-only flight sav
   expect(pending.map(({ command }) => command.command)).toEqual([
     "CREATE_SPARSE_FLIGHT", "SET_AUTHORED_FLIGHT_DETAILS",
   ]);
+});
+
+it("routes a journal-only flight through the same deletion preview without an Account upload", async () => {
+  const { createTripItemDeleteRepository } = await import("./tripItemDeleteRepository");
+  const f = fixture();
+  const d = await draft(f);
+  await f.repo.save(d, fields, () => true);
+  const repo = createTripItemDeleteRepository(f.db, f.account, f.core);
+  const preview = await repo.preview(d.tripId, d.itemId, "P2");
+  expect(preview).toMatchObject({ blocked: null, shared: false });
+  await repo.commit(preview!);
+  expect(await repo.preview(d.tripId, d.itemId, "P2")).toBeNull();
+  await expect(f.repo.createDraft(d.tripId, d.itemId)).rejects.toThrow();
+  expect(await f.core.pending(await f.core.captureContext(d.tripId))).toEqual([]);
 });

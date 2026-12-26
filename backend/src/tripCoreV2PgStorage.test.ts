@@ -1930,3 +1930,19 @@ it("binds the real P3 parent and immutable instruction identities for manual Bet
       ["CORRECT_INSTRUCTION", id, correction.operationId, successor, entry, actor, trip, "ARRIVAL"],
     ]);
 });
+
+it("checks all flight memberships inside the locked delete graph", async () => {
+  const f = fixture();
+  const deletion = validateCoreCommand({
+    ...command(), command: "DELETE_ITEM",
+    baseVector: [{ kind: "ITEM", id, revision: 1 }],
+    payload: { reason: "Synthetic deletion", graphHash: "0".repeat(64) },
+  });
+  await f.storage.withLockedCommand(
+    { ...commandScope(), operationId: deletion.operationId, baseVector: deletion.baseVector },
+    async tx => { await tx.readLockedGraph(deletion); },
+  );
+  const lock = f.queries.findIndex(q => q.params.includes("otr-core2-trip:" + trip));
+  expect(lock).toBeGreaterThan(-1);
+  expect(f.queries.findIndex(q => q.sql.includes("trip_flight_journeys"))).toBeGreaterThan(lock);
+});

@@ -24,6 +24,7 @@ import {
 import {
   localHash,
   localAuthoredFlightPayloadSchema,
+  localDeleteItemPayloadSchema,
   parseLocalCommitEnvelope,
   verifyLocalCommit,
   localCoreReceiptSchema,
@@ -105,6 +106,7 @@ const outputs = (e: LocalCommitEnvelope) =>
   e.authority === "LOCAL_MANUAL" ? e.outputs : e.slots;
 const isUpdate = (x: ReturnType<typeof outputs>[number]) =>
   x.command === "QUALIFY_FLIGHT" ||
+  x.command === "DELETE_ITEM" ||
   (x.command === "SAVE_AUTHORED_FLIGHT_LOCAL" &&
     x.baseVector.some(
       (v) => v.kind === x.target.kind && v.id === x.target.id && v.revision !== null,
@@ -159,6 +161,15 @@ export function createLocalCoreCommitRepository(
       )?.revision;
       if (revision != null && !manualIds.has(output.target.id))
         throw new Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+      if (revision != null) {
+        const item = g.itinerary_events.find(({ id }) => id === output.target.id);
+        if (item?.hidden_at != null) throw new Error("ITEM_DELETED");
+        if (output.command === "DELETE_ITEM" &&
+            (item?.experience_family !== "P2" || item.owner_account_id !== c.accountId ||
+             !g.trip_flight_intents.some((flight) => flight.event_id === item.id &&
+               flight.qualification === "SPARSE")))
+          throw new Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+      }
     }
     const legacy = await database.getFirstAsync<{ n: number }>(
       "SELECT count(*) AS n FROM trip_source_output_slots s JOIN trip_source_confirmations c ON c.cache_account_id=s.cache_account_id AND c.id=s.confirmation_id WHERE c.cache_account_id=? AND c.trip_id=?",
@@ -533,7 +544,7 @@ export function createLocalCoreCommitRepository(
       operationId: string;
       itemId: string;
       payload: unknown;
-      command?: "SAVE_AUTHORED_FLIGHT_LOCAL";
+      command?: "SAVE_AUTHORED_FLIGHT_LOCAL" | "DELETE_ITEM";
       expectedRevision?: number;
     },
   ) {
@@ -545,10 +556,13 @@ export function createLocalCoreCommitRepository(
     const payload =
       command === "SAVE_AUTHORED_FLIGHT_LOCAL"
         ? localAuthoredFlightPayloadSchema.parse(input.payload)
-        : corePayloadSchemas.CREATE_SPARSE_FLIGHT.parse(input.payload);
+        : command === "DELETE_ITEM"
+          ? localDeleteItemPayloadSchema.parse(input.payload)
+          : corePayloadSchemas.CREATE_SPARSE_FLIGHT.parse(input.payload);
     if (
-      input.expectedRevision !== undefined &&
-      (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)
+      (command === "DELETE_ITEM" || input.expectedRevision !== undefined) &&
+      (input.expectedRevision === undefined ||
+        !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)
     )
       throw new Error("INVALID_BASE_VECTOR");
     return withAccountApplyGate(async () => {

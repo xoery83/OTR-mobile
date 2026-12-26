@@ -36,6 +36,7 @@ const confirmations = new WeakMap<
     ctx: AccountRequestContext;
     pin: string;
     operationId: string;
+    journalRevision?: number;
   }
 >();
 
@@ -67,7 +68,17 @@ export function createTripItemDeleteRepository(
     const predecessor = local.predictedManualItemOperationIds.get(itemId);
     // Legacy journal-only flights have no formal Item to target. Do not promote
     // them into the Account queue or synthesize an accepted base.
-    if (!predecessor && !accepted?.graph.itinerary_events.some((r) => r.id === itemId))
+    const journalOnly =
+      !predecessor && !accepted?.graph.itinerary_events.some((r) => r.id === itemId);
+    if (
+      journalOnly &&
+      (family !== "P2" ||
+        !local.predictedIds.has(itemId) ||
+        row.owner_account_id !== ctx.accountId ||
+        !graph.trip_flight_intents.some(
+          (flight) => flight.event_id === itemId && flight.qualification === "SPARSE",
+        ))
+    )
       return null;
     // A successful predecessor can be chained. Never guess the result of a conflict,
     // unprojectable edit or a pending group change that still owns this flight.
@@ -118,7 +129,7 @@ export function createTripItemDeleteRepository(
       documentCount: docs.size,
       bookingCount: item.bookingSummaries.length,
       expenseCount: expenses.size,
-      shared: item.visibility !== "PRIVATE",
+      shared: !!cert && !journalOnly && item.visibility !== "PRIVATE",
       inFlightJourney: !!journey,
       blocked: journey ? "JOURNEY" : pending ? "PENDING" : null,
     });
@@ -140,6 +151,7 @@ export function createTripItemDeleteRepository(
       graph,
       actor,
       certified: !!accepted,
+      journalOnly,
       revision: item.itemRevision,
     };
   }
@@ -159,7 +171,12 @@ export function createTripItemDeleteRepository(
         if (!state) return;
         result = state.preview;
         if (!result.blocked)
-          confirmations.set(result, { ctx, pin: state.pin, operationId: createUuid() });
+          confirmations.set(result, {
+            ctx,
+            pin: state.pin,
+            operationId: createUuid(),
+            journalRevision: state.journalOnly ? Number(state.revision) : undefined,
+          });
       });
       return result;
     });
@@ -170,11 +187,31 @@ export function createTripItemDeleteRepository(
     if (!confirmation) throw Error("ITEM_DELETE_STALE");
     const { ctx, pin, operationId } = confirmation;
     const { itemId, tripId, family } = input;
+    const reason = "User confirmed Item deletion in Trip.XO";
+    if (confirmation.journalRevision !== undefined) {
+      const envelope = await core.prepareLocalManualSparse(ctx, {
+        commitId: createUuid(),
+        slotId: createUuid(),
+        operationId,
+        itemId,
+        command: "DELETE_ITEM",
+        expectedRevision: confirmation.journalRevision,
+        payload: { reason },
+      });
+      const result = await core.commitLocal(ctx, envelope);
+      if (
+        !result.receipts.some(
+          (r) => r.operationId === operationId && r.target.id === itemId,
+        )
+      )
+        throw Error("ITEM_DELETE_READBACK_FAILED");
+      confirmations.delete(input);
+      return ctx;
+    }
     await core.commitManualBatch(ctx, async () => {
       const state = await inspect(ctx, itemId, family);
-      if (!state || state.preview.blocked || state.pin !== pin)
+      if (!state || state.journalOnly || state.preview.blocked || state.pin !== pin)
         throw Error("ITEM_DELETE_STALE");
-      const reason = "User confirmed Item deletion in Trip.XO";
       const intent = validateCoreCommand({
         contractVersion: 2,
         intentVersion: 2,

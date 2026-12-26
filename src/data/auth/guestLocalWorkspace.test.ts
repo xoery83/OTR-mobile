@@ -4030,7 +4030,7 @@ it("Guest Item deletion survives a cold workspace reopen and never enables dispa
     ...draft.fields, title: "Synthetic Guest outing", startDate: input.startDate,
   });
   const preview = await workspace.itemDelete.preview(input.tripId, saved.itemId, "P1");
-  expect(preview).toMatchObject({ blocked: null, title: "Synthetic Guest outing" });
+  expect(preview).toMatchObject({ blocked: null, shared: false, title: "Synthetic Guest outing" });
   await workspace.itemDelete.commit(preview!);
   f.close();
   advanceAccountGeneration();

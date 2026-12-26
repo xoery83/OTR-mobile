@@ -3,7 +3,9 @@
 P1–P6 Edit and detail More share one confirmation and the existing MANUAL
 DELETE_ITEM operation. Local projection follows verified pending operations,
 with receipt-first recovery and a scoped readback. Detach grouped flights before
-deletion. No schema or supplier change. Synthetic SQLite, Guest cold reopen and
+deletion. The server rechecks membership in the locked graph, requiring
+a backend rollout for concurrent grouping protection. Legacy local-only
+flights retain their existing local journal. No schema or supplier change. Synthetic SQLite, Guest cold reopen and
 mocked transport tests cover the local and contract paths. Physical-device and
 real DEV receipt evidence are tracked separately in the delivery PR.
 

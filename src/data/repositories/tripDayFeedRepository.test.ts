@@ -317,13 +317,13 @@ it("production local reader includes accepted P1–P6 occurrences while keeping 
       .coreRows.filter((row) => row.family === "P4")
       .map((row) => row.rowKey.projectionRole),
   ).toEqual(["PICKUP", "RETURN"]);
-  const original = accepted.observed;
-  const deleted = new Set(original.projection.items
+  const original = accepted.observed.projection;
+  const deleted = new Set(original.items
     .filter(({ family }) => family !== "P6")
     .map(({ itemId }) => itemId));
   const staleRead = createTripDayFeedReader({
     account: async () => accountId,
-    coreProjection: async () => original as import("./tripCoreV2DayFeedRepository").ObservedCoreFlightProjection,
+    coreProjection: async () => ({ ...accepted.observed!, projection: original }),
     projection: async () => null,
     localManual: async () => ({
       scope: { accountId, tripId, generation: getAccountGeneration() },
@@ -348,7 +348,7 @@ it("production local reader includes accepted P1–P6 occurrences while keeping 
   expect(suppressed.nightStayCount?.("2026-10-14")).toBe(0);
   const filtered = suppressed.query("2026-10-14", "UTC");
   expect(filtered.coreRows.map(({ family }) => family)).toEqual(["P6"]);
-  expect(original.projection.items.some(({ itemId }) => itemId === flightId)).toBe(true);
+  expect(original.items.some(({ itemId }) => itemId === flightId)).toBe(true);
   expect(factory.legacyProjection).not.toHaveBeenCalled();
   factory.acceptedSnapshot.mockResolvedValue(null);
   expect((await reader.trip(tripId)).observed).toEqual(observed);
