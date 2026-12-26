@@ -94,8 +94,12 @@ reviewer still decides who joins.
 Owner approved four tap-to-cycle DayHeader styles with one device-local preference
 per Trip, including Guest/offline use. This changes presentation only. A retains
 the existing format; B/C/D use exact date/day fallbacks when the authorized Reader
-cannot prove a shared city/region destination. No inferred travel or new Reader
-authority is introduced. See `ops/native-day-fidelity-20261025/DAY_HEADER_STYLES_20261027.md`.
+cannot prove a shared city/region destination. DayHeader, Today's Journey and
+Journey Recap prefer an accepted country and locality or region on each
+whole-group stay or activity. If incomplete, use the same item's structured
+authored country and locality or region together. Never mix sources, infer
+places from free text or use private or subgroup places. No inferred travel or
+new Reader authority is introduced. See `ops/native-day-fidelity-20261025/DAY_HEADER_STYLES_20261027.md`.
 
 ## Positioning
 
@@ -271,11 +275,8 @@ Trip Home uses the [V1.3 Widget contract](trip/OTR_TRIP_HOME_WIDGETS_V1_3_2026-1
 for local ordering and native role-scoped entry points. Past replaces Journey
 Snapshot with Journey Recap under the same widget identity. It displays
 authorized itinerary counts and available group destination evidence. A user
-chooses when to generate or replace the local recap. For whole-group stays
-and activities, the recap prefers accepted country and locality or region.
-If unavailable, it can use the same item's structured authored country and
-locality or region together. Free text and subgroup places never fill gaps.
-Day headers still require accepted address evidence. Review Full Itinerary
+chooses when to generate or replace the local recap. Destination evidence
+follows the shared DayHeader rules above. Review Full Itinerary
 uses current access and does not depend on creating a recap.
 
 Within a Trip, the native return hierarchy is My Trips → Trip Home → one

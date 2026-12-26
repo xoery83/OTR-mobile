@@ -189,3 +189,55 @@ it("resolves only the explicit P1 civil span, never an inferred nearby day or in
   item.schedule.end.localDate = "2026-11-04";
   expect(resolveDayHeaderDestination(read([item]), "2026-11-05")).toEqual(none);
 });
+
+const authoredPlace = (city?: string, region?: string) => ({
+  qualification: "TEXT_ONLY",
+  authoredAddressCountry: "New Zealand",
+  authoredAddressLocality: city,
+  authoredAddressRegion: region,
+});
+
+it("uses whole-group authored stays through checkout, ahead of activities, with a route on moving day", () => {
+  const from = {
+    ...stay("first", "2026-10-26", "2026-10-28"),
+    place: authoredPlace("Mārahau"),
+  };
+  const to = {
+    ...stay("next", "2026-10-28", "2026-10-30"),
+    place: authoredPlace(undefined, "Tasman"),
+  };
+  const trip = read([from, to, plan("activity", "Nelson", "2026-10-28")]);
+  expect(resolveDayHeaderDestination(trip, "2026-10-27").label).toBe("Mārahau");
+  expect(resolveDayHeaderDestination(trip, "2026-10-28")).toEqual({
+    kind: "route",
+    source: "stay",
+    label: "Mārahau → Tasman",
+  });
+  expect(resolveDayHeaderDestination(trip, "2026-10-30").label).toBe("Tasman");
+  expect(resolveDayHeaderDestination(trip, "2026-10-31")).toEqual(none);
+});
+
+it("uses a unique whole-group authored activity without blending addresses or exposing subgroup places", () => {
+  const activity = { ...plan(), place: authoredPlace(" Rural Town ") };
+  const resolve = (...items: any[]) =>
+    resolveDayHeaderDestination(read(items), "2026-11-05");
+  expect(resolve(activity)).toEqual({
+    kind: "single",
+    source: "activity",
+    label: "Rural Town",
+  });
+  expect(resolve(activity, plan("other", "Wellington"))).toEqual(none);
+  expect(resolve({ ...activity, visibility: "PRIVATE" })).toEqual(none);
+  expect(resolve({ ...activity, participation: { mode: "SELECTED_MEMBERS" } })).toEqual(
+    none,
+  );
+  const partial = {
+    ...activity.place,
+    authoredAddressCountry: " ",
+    acceptedAddressCountry: "New Zealand",
+  };
+  expect(resolve({ ...activity, place: partial })).toEqual(none);
+  expect(
+    resolve({ ...activity, place: { ...activity.place, ...plan().place } }).label,
+  ).toBe("Auckland");
+});
