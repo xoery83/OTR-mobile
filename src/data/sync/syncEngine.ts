@@ -177,6 +177,7 @@ export function createSyncEngine(
   calculateNextAttemptAt: (attemptCount: number, error: Error) => string =
     (attemptCount) => nextSyncAttemptAt(attemptCount),
   shouldProcess: (operation: SyncOperation) => boolean = (operation) =>
+    operation.operationType !== "DOCUMENT_ORIGINAL_V21" &&
     operation.operationType !== "CORE_V2_COMMAND" &&
     operation.operationType !== "CREATE_TRIP" &&
     operation.operationType !== "UPDATE_TRIP_METADATA" &&

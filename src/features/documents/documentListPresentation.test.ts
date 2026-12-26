@@ -165,3 +165,11 @@ it.each([
 ] as const)("formats document sizes for %s bytes", (bytes, expected) => {
   expect(formatDocumentSize(bytes)).toMatch(expected);
 });
+
+it("keeps shared cloud identities apart from same-byte Capture and private OCR text",()=>{
+ const base={...row("capture","application/pdf"),sha256:"b".repeat(64),byteCount:500};
+ const shared={...base,id:"shared",visibility:"GROUP" as const,cloud:{contentVersion:1,receipt:"a",revision:1,owner:false,retainedSource:false}};
+ const captured={...base,origin:"CAPTURE" as const,retainedText:"private notes"};
+ expect(mergeDocumentRows([shared],[captured])).toEqual([shared,captured]);
+ expect(searchDocumentRows([shared,captured],"private notes")).toEqual([[captured]]);
+});

@@ -226,6 +226,9 @@ async function main() {
       ...(trip && "managedMcpApprovalConnection" in trip
         ? { managedMcpApprovalConnection: trip.managedMcpApprovalConnection }
         : {}),
+      ...(trip && "documentOriginalReader" in trip
+        ? { documentOriginalReader: trip.documentOriginalReader, documentUploads: trip.documentUploads }
+        : {}),
       ...(trip && "coreConnection" in trip
         ? { coreConnection: trip.coreConnection }
         : {}),

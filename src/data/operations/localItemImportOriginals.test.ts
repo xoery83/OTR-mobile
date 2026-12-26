@@ -682,3 +682,42 @@ it("shows the original in the Trip directory and its Item offline, then deduplic
   expect(await directory.relationships(id)).toMatchObject([{ id: item }]);
   expect(h.task).not.toHaveBeenCalled();
 });
+
+const cloudRead = vi.hoisted(() => vi.fn());
+vi.mock("../api/tripDocumentOriginalTransport", () => ({
+  createTripDocumentOriginalTransport: () => ({ read: cloudRead }),
+}));
+it("does not merge shared originals with matching local bytes or deliver after revocation", async () => {
+  const doc = h.snapshot!.graph.trip_operational_documents[0];
+  const receipt = randomUUID();
+  Object.assign(doc, { owner_account_id: member, visibility:"GROUP", custody:"AUTHORIZED_COPY",
+    custody_receipt_id:receipt, storage_object_key:"attachment:"+receipt,
+    source_representation_id:null, content_version:1, revision:1 });
+  h.files.set(path,bytes);
+  cloudRead.mockReset().mockResolvedValue(bytes);
+  const current=await reader();
+  expect(await current.metadata()).toMatchObject([{id,localAvailable:false,canOpenOriginal:true}]);
+  expect(cloudRead).not.toHaveBeenCalled();
+  expect((await current.original(id))?.bytes).toEqual(bytes);
+  expect(h.read).not.toHaveBeenCalled();
+  expect(h.originalName).not.toHaveBeenCalled();
+  cloudRead.mockImplementationOnce(async()=>{doc.visibility="PRIVATE";return bytes});
+  expect(await current.original(id)).toBeNull();
+  expect(await current.metadata()).toEqual([]);
+  expect(h.files.get(path)).toBe(bytes);
+});
+
+it("opens a verified owner copy without overwriting a damaged Import source", async () => {
+  const doc = h.snapshot!.graph.trip_operational_documents[0];
+  const receipt = randomUUID();
+  const damaged = new Uint8Array(bytes.length);
+  h.files.set(path, damaged);
+  await expect((await reader()).original(id)).rejects.toThrow("IMPORT_ORIGINAL_INTEGRITY");
+  Object.assign(doc, { custody: "AUTHORIZED_COPY", custody_receipt_id: receipt,
+    storage_object_key: "attachment:" + receipt, source_representation_id: null,
+    content_version: 1, revision: 2 });
+  cloudRead.mockReset().mockResolvedValue(bytes);
+  expect((await (await reader()).original(id))?.bytes).toEqual(bytes);
+  expect(cloudRead).toHaveBeenCalledOnce();
+  expect(h.files.get(path)).toBe(damaged);
+});

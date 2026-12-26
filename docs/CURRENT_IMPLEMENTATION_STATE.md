@@ -1,3 +1,14 @@
+## Documents & Storage 2.1 · private candidate only
+
+[Status, 60 cases and next work](qa/attachments-v21/README.md) ·
+[shared storage decision](adr/2026-12-26-attachment-storage.md).
+Sydney directory and isolated container persistence verified. New endpoints
+and tools remain disabled in live services. No hosted SQL or release.
+PR 772 adds SQLite 97 for verified owner downloads. Isolated iPad QA
+installation and physical launch only. Next qualify full Core gates,
+managed consent and encrypted paired restore
+before the synthetic ChatGPT to clean iPad run.
+
 ## Day Feed and consecutive Trip date edits · PR 771
 
 Local-only days account for the bottom shell. Mixed feeds remember expanded

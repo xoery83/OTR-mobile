@@ -29,6 +29,7 @@ import {
 
 type ManagedDependencies = Parameters<typeof managedNativeAuthorization>[0]["dependencies"] & {
   managedMcpApprovalConnection?: CorePgConnection;
+  privateAttachmentCandidate?: import("./managedAttachmentConsent").ManagedFiles;
   managedTripLifecycleForGrant?: Parameters<typeof managedNativeAuthorization>[0]["lifecyclePort"];
 };
 
@@ -169,6 +170,10 @@ export function createManagedDevConfiguredHost(
     createBetaMcpHandler({
       resource: managedDevBetaResource,
       authorize: native.authorize,
+      ...(standing && approvalConnection && dependencies.privateAttachmentCandidate && {
+        attachmentTools: dependencies.privateAttachmentCandidate.tools,
+        fileDecision: dependencies.privateAttachmentCandidate.readDecision,
+      }),
       unapproved: native.unapproved,
       discoveryIdentity: native.discoveryIdentity,
       legacyTripRead: true,

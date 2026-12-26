@@ -1,0 +1,41 @@
+{
+  "version": "otr.mcp.attachments/2.1",
+  "channel": "private-shared-dev",
+  "defaultEnabled": false,
+  "baseCapabilities": 103,
+  "capabilities": [
+    {
+      "capabilityId": "otr.file.stage",
+      "toolName": "stage_trip_file",
+      "businessScope": "otr.files.write",
+      "minimumRisk": "L1",
+      "effect": "STAGE",
+      "registration": "PRIVATE_CANDIDATE"
+    },
+    {
+      "capabilityId": "otr.document.save",
+      "toolName": "save_trip_document",
+      "businessScope": "otr.files.write",
+      "minimumRisk": "L1",
+      "effect": "PRIVATE_DOCUMENT_AND_EXACT_LINKS",
+      "registration": "PRIVATE_CANDIDATE"
+    },
+    {
+      "capabilityId": "otr.file.operation.read",
+      "toolName": "get_file_operation",
+      "businessScope": "otr.files.read",
+      "minimumRisk": "READ",
+      "effect": "OPERATION_METADATA",
+      "registration": "PRIVATE_CANDIDATE"
+    }
+  ],
+  "unregistered": [
+    "otr.document.list",
+    "otr.document.get",
+    "otr.document.link",
+    "otr.document.unlink",
+    "otr.document.share",
+    "otr.document.private",
+    "otr.expense.receipt.attach"
+  ]
+}

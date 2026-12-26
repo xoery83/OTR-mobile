@@ -63,7 +63,7 @@ type Descriptor = Readonly<{
   mediaType: string;
   scope: OriginalCustodyScope;
 }>;
-const MAX_BINARY_BYTES = 10 * 1024 * 1024;
+const MAX_BINARY_BYTES = 12 * 1024 * 1024;
 const MAX_TEXT_BYTES = 1024 * 1024;
 
 function authorizedDocument(

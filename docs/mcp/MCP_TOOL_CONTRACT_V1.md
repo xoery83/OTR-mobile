@@ -158,3 +158,31 @@ an atomic snapshot. Current Revision drift stays visible without rewriting the
 submitted expected_revision or canonical operation digest; changed duplicate
 observations continue to invalidate the existing batch digest. Apply/partial/
 confirmation-required responses retain the same review structure.
+
+### Private attachment candidate
+
+Three optional registrations behind private ordinary-write admission.
+Existing public tools, grants, issuer scopes and capabilities stay unchanged.
+These scope names are proposals until consent, policy, aggregate risk and
+the managed runtime are registered together.
+
+| Tool | Requested grant | Effects and checks |
+| --- | --- | --- |
+| stage_trip_file | otr.files.write | Explicit synthetic hotel PDF archive only. External transfer and private staging, no Document or AI run. Require file_id and download_url, name and media optional. |
+| save_trip_document | otr.files.write | PREVIEW and APPLY of one private archive. Include subject, client, consent generation, target, staged reference, content facts, title, visibility, links and revisions. Require admission of the full effect and transaction-bound confirmation. |
+| get_file_operation | otr.files.read | Same subject, target, operation, client and consent. Read only, no source URL, file bytes or filesystem location. |
+
+Use the existing risk tiers and cumulative budget. A digest alone conveys
+no approval. Refuse if the admission service is unavailable. Never treat a
+request to extract information as an archive request. No invitation,
+delegation, distribution, OCR or sharing grant follows from upload.
+
+[Private registry delta](ATTACHMENT_DELTA_V21.json) lists three unique
+additional capability IDs, minimum risk and business scope. The managed
+adapter requires a standing policy, approval connection and a separately
+injected file decision reader. Each call checks explicit consent for its
+one scope and matches the exact resource, account, client, consent evidence,
+session, policy, expiry and generation. No capture of bearer credentials
+or reuse of the file scope by other tools. The active issuer has no file
+decision producer. The adapter must remain absent until that producer and
+transactional risk admission are qualified.

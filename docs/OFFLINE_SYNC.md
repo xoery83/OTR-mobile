@@ -797,3 +797,25 @@ An ambiguous send recovers the original immutable receipt before making further
 changes to that Person. SQLite and Cloud retain the stable Person ID for Ledger
 and historical references. Account switches and revoked Trip authority invalidate
 access to the edit context.
+
+### Private PDF promotion candidate
+
+Explicitly selected accepted owner imports use DOCUMENT_ORIGINAL_V21 on
+the existing sync_operations queue. The target claim is fenced by active
+account, trip, document version, digest and expected Core revision. A normal
+online wake can resume after process loss. Check status before replay.
+SERVER_VERIFIED requires authenticated independent original readback.
+Retain the original through all outcomes and reconcile through Core.
+Shared downloads remain memory-only. Device storage pressure may evict
+owner copies. Reconcile the download index after an interruption.
+
+### Local managed copies
+
+Use a private cache index in SQLite 97. It references transient random file
+IDs under a dedicated Expo cache directory. Only successful, digest-verified
+downloads with a matching current Core certificate can publish a local
+reference. Access requires an exact source, content, receipt, revision and
+account match. Protect sole Import originals by keeping them out of this
+store. Clear a cache reference before removing its bytes. The first private
+rollout only caches owner downloads. Shared leases stay disabled until
+authenticated grant expiry, revocation and membership generation are available.

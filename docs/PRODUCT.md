@@ -669,3 +669,12 @@ flight from a journey keeps the flight. No supplier cancellation, status change,
 financial mutation, original-file deletion or deletion of independent records
 is implied. Guest writes remain local. Account writes follow the existing
 offline queue and receipt recovery contract.
+
+## Documents & Storage Beta V2.1 · 26 December 2026
+
+Owner scope covers explicit attachment archiving through Native and MCP,
+private Account Inbox, Trip Documents with optional P1–P6 links, opt-in
+Import recovery and Ledger receipts. Default private, with explicit selected
+members or Group sharing for bound Trip originals. Keep existing receipts
+readable. [Shared storage decision](adr/2026-12-26-attachment-storage.md).
+Photos, billing, general drive storage and expiry of originals remain outside scope.

@@ -8,7 +8,7 @@ import { migrations } from "./migrations";
 import { runMigrations, type MigrationDatabase } from "./migrationRunner";
 import { serverParentMetadataConfirmationsSql } from "./migrations/serverParentMetadataConfirmations.candidate";
 
-it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("preserves both lane stores across %s upgrade and cold reopen", async (baseline) => {
+it.each(["fresh", "import78", "auth76", "native81", "manual82", "recap96"] as const)("preserves both lane stores across %s upgrade and cold reopen", async (baseline) => {
   const dir = mkdtempSync(join(tmpdir(), "otr-four-lane-"));
   const path = join(dir, "app.sqlite");
   let db = new DatabaseSync(path);
@@ -21,7 +21,7 @@ it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("prese
   try {
     db.exec("PRAGMA foreign_keys=ON; CREATE TABLE schema_migrations(id INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at TEXT NOT NULL)");
     if (baseline !== "fresh") {
-      const last = { auth76: 75, import78: 78, native81: 81, manual82: 82 }[baseline];
+      const last = { auth76: 75, import78: 78, native81: 81, manual82: 82, recap96: 96 }[baseline];
       for (const m of migrations.filter(m => m.id <= last)) {
         db.exec("PRAGMA foreign_keys=OFF");
         db.exec(m.sql);
@@ -78,6 +78,10 @@ it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("prese
       );
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(await isKnownGuestSqliteSchema(adapter(), latestVersion)).toBe(true);
+      expect(db.prepare("SELECT * FROM document_managed_copies").all()).toEqual([]);
+      db.exec("UPDATE schema_migrations SET name='unknown' WHERE id=97");
+      expect(await isKnownGuestSqliteSchema(adapter(), latestVersion)).toBe(false);
+      db.exec("UPDATE schema_migrations SET name='document_managed_copies' WHERE id=97");
       db.exec("UPDATE schema_migrations SET name='unknown' WHERE id=76");
       expect(await isKnownGuestSqliteSchema(adapter(), latestVersion)).toBe(false);
       expect(() => db.exec("UPDATE local_trip_containers SET id='other'")).toThrow(

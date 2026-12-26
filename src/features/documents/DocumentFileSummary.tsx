@@ -10,7 +10,7 @@ import { documentFormat, documentFormatLabel, formatDocumentSize, type DocumentL
 const icons = { PDF: "doc.richtext", IMAGE: "photo", TEXT: "text.alignleft", FILE: "doc" } as const;
 
 export function DocumentFileSummary({ entry }: {
-  entry: Pick<DocumentListEntry, "title" | "mediaType" | "byteCount" | "recordedAt" | "acquiredAt" | "visibility" | "localAvailable">;
+  entry: Pick<DocumentListEntry, "title" | "mediaType" | "byteCount" | "recordedAt" | "acquiredAt" | "visibility" | "localAvailable" | "cloud">;
 }) {
   const styles = useThemedStyles(createStyles);
   const format = documentFormat(entry);
@@ -32,7 +32,7 @@ export function DocumentFileSummary({ entry }: {
       <UiText style={styles.meta}>
         {[visibility, date && formatUiDate(new Date(date), { dateStyle: "medium" })].filter(Boolean).join(" · ")}
       </UiText>
-      <UiText style={styles.meta}>{t(entry.localAvailable ? "documents.originalLocal" : "documents.originalUnavailable")}</UiText>
+      <UiText style={styles.meta}>{t(entry.localAvailable ? "documents.originalLocal" : entry.cloud ? "documents.originalCloud" : "documents.originalUnavailable")}</UiText>
     </UiSection>
   );
 }

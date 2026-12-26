@@ -1,3 +1,4 @@
+import { createPrivateAttachmentRuntime } from "./attachments/runtime";
 import { createTargetedMemberLinkAuthority } from "./tripTargetedMemberLink";
 import { composeTripInvitationPreview } from "./tripInvitationPreview";
 import { readFlightJourneyWriteScope } from "./tripSustainedGate";
@@ -165,6 +166,14 @@ export async function loadDevTripCreateRuntime(
   }
   if (config.version === 3) {
     const rawCoreConnection = createCorePgConnection(config.corePg, true, config.coreCapacity);
+    let attachments;
+    if (environment.OTR_DEV_ATTACHMENT_V21_CONFIG) {
+      try {
+        attachments = createPrivateAttachmentRuntime(rawCoreConnection, environment.OTR_DEV_ATTACHMENT_V21_CONFIG);
+      } catch {
+        console.info("ATTACHMENT_RUNTIME_CLOSED");
+      }
+    }
     const managedConfig = environment.OTR_DEV_MCP_MANAGED_DEV_CONFIG;
     const managedMcpApprovalConnection =
       managedConfig !== undefined && config.mcpApprovalPg
@@ -238,11 +247,13 @@ export async function loadDevTripCreateRuntime(
           readUniversalP1,
           {
             memberAccess: true,
+            attachmentDirectory: attachments?.directory,
             ...(options?.retainedPng ? { retainedPng: options.retainedPng } : {}),
           },
         ),
       },
       true,
+      attachments?.active,
     );
     if (!sustained) throw new Error("TRIP_CREATE_RUNTIME_UNAVAILABLE");
     const managedTripLifecycleForGrant = enableMcpLifecycle
@@ -389,6 +400,7 @@ export async function loadDevTripCreateRuntime(
     };
     return {
       ...sustained,
+      ...(attachments && { documentUploads: attachments.documentUploads, documentOriginalReader: attachments.documentOriginalReader }),
       managedNativeConsent,
       managedMcpApprovalConnection,
       managedTripLifecycleForGrant,

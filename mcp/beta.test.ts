@@ -49,7 +49,7 @@ const call = {
 function fixture(
   riskBasedWrites = false,
   resourceUrl = resource,
-  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "publicCoreAccountReference" | "evidence" | "preserveCompletedWriteReceipt"> = {},
+  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "attachmentTools" | "publicCoreAccountReference" | "evidence" | "preserveCompletedWriteReceipt"> = {},
 ) {
   const backend = vi.fn<BetaBackend>(async () =>
     Response.json(create.response, { status: 201 }),
@@ -1715,3 +1715,26 @@ it.each([resource, publicMcpResource])("validates Trip plans against the corresp
     expect(Boolean((await f.tool(toolName, { plan })).isError)).toBe(url === publicMcpResource);
   }
 });
+
+it("private attachment tools require new managed consent and both file identity fields",async()=>{
+ const stage=vi.fn(async()=>({state:"VERIFIED"}))
+ const attachmentTools={stage,save:vi.fn(),status:vi.fn()}
+ const f=fixture(true,resource,{attachmentTools})
+ const tools=(await f.rpc("tools/list")).result.tools
+ const item=tools.find((t:{name:string})=>t.name==="stage_trip_file")
+ expect(item._meta["openai/fileParams"]).toEqual(["file"])
+ expect(item.annotations.readOnlyHint).toBe(false)
+ expect(item.inputSchema.properties.file.required.sort()).toEqual(["download_url","file_id"])
+ const input={operationId:randomUUID(),target:{kind:"TRIP",tripId:randomUUID()},purpose:"ARCHIVE_SYNTHETIC_HOTEL_PDF",file:{file_id:"synthetic",download_url:"https://test.invalid/file"}}
+ expect((await f.tool(item.name,input)).isError).toBe(true)
+ expect(stage).not.toHaveBeenCalled()
+ f.auth.scopes=[...f.auth.scopes,"otr.files.write"]
+ f.auth.managedConsent={evidenceId:randomUUID(),sessionId:randomUUID(),policyHash:"a".repeat(64)}
+ for(const key of ["file_id","download_url"])
+ expect((await f.tool(item.name,{...input,file:{...input.file,[key]:undefined}})).isError).toBe(true)
+ expect(stage).not.toHaveBeenCalled()
+ await f.tool(item.name,input)
+ expect(stage).toHaveBeenCalledTimes(1)
+ const publicServer=fixture(true,publicMcpResource,{attachmentTools})
+ expect((await publicServer.rpc("tools/list")).result.tools.some((t:{name:string})=>t.name===item.name)).toBe(false)
+})

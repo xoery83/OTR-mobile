@@ -39,6 +39,7 @@ it("uses normal Auth and strict Actor/Trip DTO without accepting a raw Trip revi
   const headers = new Headers(init?.headers);
   expect(headers.get("authorization")).toBe("Bearer synthetic-test-only");
   expect(headers.get("x-otr-core-contract-version")).toBe("2");
+  expect(headers.get("x-otr-document-copies")).toBe("1");
   f.fetchImplementation.mockResolvedValueOnce(
     new Response(JSON.stringify({ ...f.body, revision: 100 })),
   );

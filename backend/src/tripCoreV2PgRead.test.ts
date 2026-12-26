@@ -1276,3 +1276,19 @@ it("omits booking and ticket access references from the public reader before has
     .resolves.toMatchObject({ manifest: minimized.manifest });
   expect(f.graph.itinerary_reservations[0].confirmation_code).toBe(code);
 });
+
+it("preserves a promoted owner's LOCAL_ONLY metadata for legacy collection clients", async () => {
+  const { localImportDocumentId } = await import("../../src/domain/trip/universalImportIdentity");
+  const { actor, document, connection } = fixture();
+  document.id = localImportDocumentId(actor.accountId, actor.tripId, document.sha256) as typeof document.id;
+  document.storage_object_key = "attachment:" + document.custody_receipt_id;
+  const reader = createCorePgReader(connection, async value => createHash("sha256").update(value).digest("hex"), undefined, undefined, {
+    attachmentDirectory: async () => [{ id: document.id }],
+  });
+  const get = (copies: boolean) => reader.collection(actor.accountId,actor.tripId,undefined,true,undefined,undefined,copies);
+  const old = JSON.stringify(await get(false));
+  expect(old).toContain(document.id);
+  expect(old).toContain("LOCAL_ONLY");
+  expect(old).not.toContain(document.custody_receipt_id);
+  expect(JSON.stringify(await get(true))).toContain("AUTHORIZED_COPY");
+});

@@ -2153,3 +2153,20 @@ A new Beta database includes the existing
 [public preview SQL](../backend/sql/tripInvitationPublicPreview.sql) in its
 invitation baseline alongside Core Claim. The App uses its normal API
 configuration and needs no account list or feature flag for previews.
+
+### Documents & Storage 2.1 candidate
+
+Private Shared DEV only. See [activation and evidence](qa/attachments-v21/README.md)
+and [MCP binding](mcp/MCP_TOOL_CONTRACT_V1.md#private-attachment-candidate).
+Authenticated Native callers use `/v2/trips/{trip}/document-uploads/{operation}`.
+GET checks the original operation. POST reserves or resumes. PUT to
+`/content` streams the bounded PDF. POST to `/commit` binds the verified
+object and the Core receipt together. The last two require X-OTR-Upload.
+GET and PUT carry X-OTR-Document-Upload with the strict descriptor and
+canonical metadata digest, omitting the title. An expired lease cannot
+authorize another operation. A conflict or lost response requires checking
+the original identity first. The existing collection and version endpoints
+opt in with X-OTR-Document-Copies and local Document metadata. Existing
+original GET rechecks authority, version, size and SHA-256. The configured
+Trip runtime admits PDF up to 10 MiB. The generic 12 MiB envelope is not
+an active decoder promise. Personal operations remain closed in this runtime.

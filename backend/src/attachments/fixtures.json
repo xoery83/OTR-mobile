@@ -1,0 +1,116 @@
+{
+  "purpose": "仅限合成接口测试。适配仓库实际 ID 或类型，不把占位符、策略或临时目录写入生产。不得根据期望值硬编码结果。",
+  "scope": "T",
+  "actors": {
+    "A": "组织者",
+    "B": "上传成员及所有者",
+    "C": "只获预览的成员",
+    "D": "未获授权成员",
+    "agentB": "在 B 明确授权下的合成上传适配器，不具备独立业务权限"
+  },
+  "stores": {
+    "V1": "temporary-volume-1",
+    "V2": "temporary-volume-2"
+  },
+  "resource": {
+    "businessId": "test-photo-01",
+    "kind": "synthetic-photo",
+    "owner": "B",
+    "actor": "B",
+    "via": "agentB",
+    "billingSubject": null,
+    "sourceVersion": 1,
+    "renditions": [
+      {
+        "role": "ORIGINAL",
+        "spec": "original",
+        "volume": "V2",
+        "contentSeed": "original-v1"
+      },
+      {
+        "role": "PREVIEW",
+        "spec": "preview-1",
+        "volume": "V1",
+        "contentSeed": "preview-v1"
+      },
+      {
+        "role": "THUMBNAIL",
+        "spec": "thumbnail-1",
+        "volume": "V1",
+        "contentSeed": "thumbnail-v1"
+      }
+    ]
+  },
+  "controls": {
+    "document": "T 的文档原件使用 V1",
+    "receipt": "T 的收据原件使用 V1，保持独立 Ledger 规则",
+    "bytes": "测试中用不同 seed 生成可校验的字节。格式验证与同 JPEG 测试使用合法无敏感合成文件，禁止使用用户照片。",
+    "auth": "合成业务授权器给 C 两个预览授权来源，D 无权。用可控时钟模拟代次、过期和撤销。",
+    "local": "以测试 stub 模拟本地媒体未下载和恢复，不接 PhotoKit 或 iCloud。"
+  },
+  "cases": [
+    {
+      "id": "X01",
+      "scenario": "多角色身份",
+      "action": "给同一合成资源绑定原图、预览、缩略图，重复提交原图",
+      "expected": "一个资源、三个独立角色，同一原操作不产生第四个对象；文档、费用只用原件也可工作",
+      "evidence": "绑定唯一性及引用清单"
+    },
+    {
+      "id": "X02",
+      "scenario": "角色分盘",
+      "action": "同一 Trip 的文档在 V1，照片原件在 V2，预览在 V1；复制原件并切回",
+      "expected": "角色独立定位，新增节点与迁移不改变业务 ID、旧引用、ACL 或其他角色",
+      "evidence": "双目录 provider 测试及迁移前后摘要"
+    },
+    {
+      "id": "X03",
+      "scenario": "预览权限",
+      "action": "C 只有预览权限，尝试读取原图、导出、重新分享，另测预览缺失",
+      "expected": "只能取指定预览；原件、越权动作和自动降级请求全部拒绝",
+      "evidence": "分角色授权结果和实际读取调用次数"
+    },
+    {
+      "id": "X04",
+      "scenario": "派生版本",
+      "action": "替换源版本后提交上一版缩略图任务，再单独改变预览规格",
+      "expected": "旧结果不能覆盖新版；新预览不改原图摘要、版本和位置",
+      "evidence": "版本序列及缓存键"
+    },
+    {
+      "id": "X05",
+      "scenario": "离线与回收",
+      "action": "预览自动取，原件按需，用户固定预览，制造缓存压力和离线授权过期",
+      "expected": "不误取原件，压力下保护固定副本和唯一来源，授权到期仍不能打开受限副本",
+      "evidence": "策略、下载记录和驱逐结果"
+    },
+    {
+      "id": "X06",
+      "scenario": "撤权与多人",
+      "action": "同一资源有两个独立授权来源，依次撤销；下载中切换到 D",
+      "expected": "按剩余有效权利重判；最后一个授权消失后不能打开，迟到写入不串号",
+      "evidence": "两次授权决策和跨账号缓存检查"
+    },
+    {
+      "id": "X07",
+      "scenario": "所有权与计量",
+      "action": "区分 B 所有、授权代理代传、T 所属、未来容量承担者未定，重复关联资源并改变计量归属",
+      "expected": "实际上传主体可追溯，归属变化不授予读取或转移所有权；链接数不放大原件计数",
+      "evidence": "用量、归属和 ACL 前后对照"
+    },
+    {
+      "id": "X08",
+      "scenario": "本地来源暂不可取",
+      "action": "只有模拟媒体标识、无可读字节，随后恢复一个受控本地来源",
+      "expected": "不得标记已上云或持久化空对象，来源可用后按意图恢复一次",
+      "evidence": "从无可读内容到有内容的任务状态"
+    },
+    {
+      "id": "X09",
+      "scenario": "域隔离与未开放角色",
+      "action": "文档和收据使用相同 JPEG；尝试从正式入口提交照片角色或未知角色",
+      "expected": "按所属业务检查，不合并权限，不生成相册记录，生产入口拒绝未登记角色，不引入 Photos 业务表或工具",
+      "evidence": "真实入口拒绝断言、变更清单和合同测试"
+    }
+  ]
+}

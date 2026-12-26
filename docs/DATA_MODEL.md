@@ -847,3 +847,16 @@ stages. Dates, source and restricted access must still match the owning
 itinerary projection to present cached facts. Guest snapshots stay in the
 Guest database and are excluded from adoption inventories. The cache does not
 own navigation, business state, uploads or sync operations.
+
+### Attachment candidate
+
+[Storage ADR](adr/2026-12-26-attachment-storage.md) and the two candidate
+scripts in backend/sql define PostgreSQL placement, immutable objects,
+migration copies, private Inbox and Core custody. A physical object is
+identified independently from its content hash and its mutable store
+pointer. SQLite 97 adds document_managed_copies for local disposable downloads.
+The index is private to each account and Trip. A Guest never adopts or
+uploads copies. Reconcile inaccessible entries after a Core read or
+revocation and sweep unindexed files only in the dedicated cache directory
+on startup. No new Auth tables. Changes remain unapplied to
+Shared DEV. Only the owning business domain can grant use.
