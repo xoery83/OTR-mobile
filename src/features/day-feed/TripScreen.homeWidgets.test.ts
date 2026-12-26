@@ -2837,3 +2837,32 @@ it("shows the qualified Home itinerary on the first Day frame while the replacem
     state.syncCompletion?.({ accountId: actor, generation: 5, journeyIds: [reference], accessRevoked: true });
   }
 });
+
+it.each([true, false])("Active Today is separate from the calendar with bars visible=%s", async visible => {
+  state.routeMode = "day";
+  state.view = { ...state.view, date: "2026-10-25" };
+  state.discovery = [{ id: reference, name: "Fixture", destination: null,
+    startDate: "2026-10-25", endDate: "2026-10-30" }];
+  state.shellVisibleDates = { first: "2026-10-25", last: "2026-10-25" };
+  const feed = find(await loaded(false), DayFeed);
+  state.mount = true;
+  render(false);
+  state.view = state.select.mock.lastCall![0];
+  const jumpToDayHeader = vi.fn(() => true);
+  feed.presentation.listRef({ jumpToDayHeader });
+  feed.presentation.header.props.onLayout({ nativeEvent: { layout: { height: 195 } } });
+  feed.presentation.onOffsetChange(150);
+  state.shellNavigationVisible = visible;
+  state.mount = true;
+  render(false);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  state.mount = true;
+  const tree = render(false);
+  const controls = visible ? state.setOptions.mock.lastCall?.[0].headerTitle({}) : tree;
+  const button = find(controls, "Button");
+  expect(button?.label).toBe("dayShell.calendar.today");
+  button.onPress();
+  expect(jumpToDayHeader).toHaveBeenCalledWith("2026-10-26", false);
+  expect(state.saveReading).toHaveBeenCalledWith(expect.objectContaining({ tripId: reference }),
+    expect.objectContaining({ anchoredDate: "2026-10-26", focus: null }));
+});

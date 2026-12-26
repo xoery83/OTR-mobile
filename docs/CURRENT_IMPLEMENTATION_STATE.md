@@ -4,7 +4,10 @@ All Day entries share the current reading. Immediate tab returns restore the row
 new visits restore a header or the full introduction, and Active defaults to today.
 Active uses a compact range and a separate Today action when today is offscreen.
 The existing account-scoped local hint now also remembers the phase. No API change.
-Device checks cover the header, quick returns, dates and re-entry. No release authorized.
+iPhone 1215 verified the Past introduction, day-one header, quick Ledger return,
+and cold restoration to day 7. Active and Upcoming have synthetic coverage only.
+475 focused checks pass. Three existing hosted-sheet/currency test suites fail
+on the base as well. No release authorized.
 
 ## Documents image originals
 
