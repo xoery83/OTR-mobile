@@ -6554,7 +6554,7 @@ async function readFinalizedSettlements(
   let settlementQuery = service
     .from("settlements")
     .select(
-      "id, journey_id, settlement_kind, root_settlement_id, parent_adjustment_id, lineage_sequence, prior_input_digest, adjustment_reason, eligibility_version, status, through_timestamp, settlement_currency, settlement_scale, settings_revision, algorithm_version, input_digest, revision, finalized_by, finalized_at, settlement_member_name_evidence(evidence)",
+      "id, journey_id, settlement_kind, root_settlement_id, parent_adjustment_id, lineage_sequence, prior_input_digest, adjustment_reason, eligibility_version, status, through_timestamp, settlement_currency, settlement_scale, settings_revision, algorithm_version, input_digest, revision, finalized_by, finalized_at",
     )
     .eq("journey_id", tripId)
     .eq("algorithm_version", SETTLEMENT_ALGORITHM_VERSION)
@@ -6564,7 +6564,7 @@ async function readFinalizedSettlements(
   if (settlements.error) throw new Error("Supabase Dev Settlement read failed.");
   const ids = (settlements.data ?? []).map((row) => String(row.id));
   if (!ids.length) return [];
-  const [inputs, balances, transfers, audits, adjustmentDeltas, correctionLinks] =
+  const [inputs, balances, transfers, audits, adjustmentDeltas, correctionLinks, names] =
     await Promise.all([
       service
         .from("settlement_inputs")
@@ -6598,8 +6598,17 @@ async function readFinalizedSettlements(
         .from("expense_correction_successors")
         .select("correction_settlement_id, source_expense_id, successor_expense_id")
         .in("correction_settlement_id", ids),
+      service
+        .from("settlement_member_name_evidence")
+        .select("settlement_id, evidence")
+        .in("settlement_id", ids),
     ]);
+  // Before the name-evidence migration, finalized rows only have snapshot labels.
+  // Never treat access failures, malformed evidence or unrelated errors as legacy data.
+  const legacyNames = names.status === 404 && names.error?.code === "PGRST205" &&
+    names.error.message.includes("'public.settlement_member_name_evidence'");
   if (
+    (names.error && !legacyNames) ||
     inputs.error ||
     balances.error ||
     transfers.error ||
@@ -6642,12 +6651,12 @@ async function readFinalizedSettlements(
   if (valuations.error || discharges.error)
     throw new Error("Supabase Dev Settlement Payment evidence read failed.");
 
+  const sources = new Map((names.data ?? []).map((row) => [
+    String(row.settlement_id), settlementMemberNameSourcesSchema.parse(row.evidence),
+  ] as const));
   return (settlements.data ?? []).map((row) => {
     const id = String(row.id);
-    const evidenceRow: unknown = row.settlement_member_name_evidence;
-    const savedNames = z.object({
-      evidence: settlementMemberNameSourcesSchema,
-    }).nullish().parse(Array.isArray(evidenceRow) ? evidenceRow[0] : evidenceRow);
+    const savedNames = sources.get(id);
     const savedInputs = (inputs.data ?? [])
       .filter((item) => String(item.settlement_id) === id)
       .map((item) => item.normalized_snapshot as SettlementInputSnapshot)
@@ -6659,7 +6668,7 @@ async function readFinalizedSettlements(
       id,
       ...(savedNames ? {
         memberNames: restoreSettlementMemberNames(
-          savedNames.evidence,
+          savedNames,
           savedInputs,
           [...(balances.data ?? []), ...(adjustmentDeltas.data ?? [])]
             .filter((item) => String(item.settlement_id) === id)
