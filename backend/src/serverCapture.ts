@@ -10,6 +10,7 @@ import { loadDevTripMetadataV2Runtime } from "./tripMetadataRuntime";
 import { loadDevCaptureCustody } from "./captureCustodyRuntime";
 import { loadDevTripCreateWithMemberClaimQaRuntime } from "./tripMemberClaimQaRuntime";
 import { startDevBackend } from "./serverStartup";
+import { loadDevTripCreateRuntime } from "./tripCreateRuntime";
 import { loadDevUniversalRuntime } from "./universalFiniteRuntime";
 import { loadDevUniversalOriginalSourceRuntime } from "./universalOriginalSourceRuntime";
 import { loadSettledUniversalReadRuntime } from "./universalSettledRecoveryOperator";
@@ -17,6 +18,30 @@ import { settledReadSettings } from "./universalSettledReadBootstrap";
 
 // Opt-in image command only. The ordinary server.ts remains CLOSED and unchanged.
 async function main() {
+  if (process.env.OTR_DEV_BACKEND_ATTACHMENT_STANDBY === "1") {
+    const candidate = await loadDevTripCreateRuntime(process.env);
+    if (!candidate || !("attachmentStandbyTrips" in candidate) || !candidate.attachmentStandbyTrips?.length) {
+      await candidate?.close();
+      throw Error("ATTACHMENT_STANDBY_RUNTIME_UNAVAILABLE");
+    }
+    try {
+      const server = startDevBackend({
+        attachmentStandbyTrips: candidate.attachmentStandbyTrips,
+        coreConnection: candidate.coreConnection,
+        documentUploads: candidate.documentUploads,
+        documentOriginalReader: candidate.documentOriginalReader,
+      });
+      server.once("close", () => {
+        void candidate.close().catch(() => console.info("ATTACHMENT_STANDBY_CLOSE_FAILED"));
+      });
+      process.once("SIGTERM", () => server.close());
+      process.once("SIGINT", () => server.close());
+    } catch (error) {
+      await candidate.close();
+      throw error;
+    }
+    return;
+  }
   let enrichment: Awaited<ReturnType<typeof loadDevFlightEnrichmentRuntime>>;
   try {
     enrichment = await loadDevFlightEnrichmentRuntime(process.env);

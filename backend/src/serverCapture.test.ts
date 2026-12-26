@@ -353,3 +353,30 @@ it("passes the existing general and directed invitation ports without executing 
   });
   expect(mocks.start.mock.calls[0][0]).toMatchObject(ports);
 });
+
+it("loads only the scoped Trip runtime for an attachment standby", async () => {
+  vi.stubEnv("OTR_DEV_BACKEND_ATTACHMENT_STANDBY", "1");
+  const tripId = randomUUID();
+  const available = {
+    attachmentStandbyTrips: [tripId],
+    documentUploads: vi.fn(),
+    documentOriginalReader: { read: vi.fn() },
+    coreConnection: { read: {} },
+    close: vi.fn(async () => {}),
+  };
+  mocks.trip.mockResolvedValue(available);
+  await import("./serverCapture");
+  await vi.waitFor(() =>
+    expect(mocks.start).toHaveBeenCalledWith({
+      attachmentStandbyTrips: [tripId],
+      documentUploads: available.documentUploads,
+      documentOriginalReader: available.documentOriginalReader,
+      coreConnection: available.coreConnection,
+    }),
+  );
+  expect(mocks.trip).toHaveBeenCalledOnce();
+  expect(mocks.custody).not.toHaveBeenCalled();
+  expect(mocks.universal).not.toHaveBeenCalled();
+  expect(mocks.continuous).not.toHaveBeenCalled();
+  expect(mocks.metadata).not.toHaveBeenCalled();
+});

@@ -227,6 +227,7 @@ export function createPrivateAttachmentRuntime(
     privateAttachmentCandidate,
     directory,
     active,
+    standbyTripIds: config.trips,
     documentOriginalReader: originalReader(
       catalog,
       environment,

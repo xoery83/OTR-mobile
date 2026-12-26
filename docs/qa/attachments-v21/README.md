@@ -26,6 +26,49 @@ remain outstanding. No attachment DDL has been applied and the private
 candidate is inactive. A02 and B08 remain blocked pending the real client,
 the attachment storage route and authenticated device verification.
 
+### Retained preactivation backup and roster
+
+Both synthetic Person slots were authored by the organizer through the
+ordinary parent-bound V1 Person path and independently read back as
+unlinked. No Trip member binding has yet been claimed from these receipts.
+
+The SSD retained `attachments-dev-preactivation-20261226T183344Z.sparsebundle`
+using AES-256 with a separate Keychain entry. It contains a consistent
+Shared DEV public schema-only snapshot while the attachment catalog was
+absent, the forward and empty-only inverse SQL, and the exact 600-byte
+synthetic Sydney probe. No user rows were exported. The CLI Keychain read
+timed out. The OS Keychain API then retrieved the original key with UI
+interaction disabled, and a new process reopened the **same** archive
+read-only, verified all four hashes and inspected its schema-only TOC.
+
+A separate temporary PG17 Unix-only fixture installed the archived
+forward SQL, applied the archived inverse, checked the four original
+function fingerprints through the inverse guard, and confirmed the
+attachment namespace was removed. It restored the probe independently
+and matched length and SHA-256. The fixture shut down normally. This is
+paired empty preactivation rollback and synthetic original recovery. The
+full post-activation operational restore, deletion and retention evidence
+remain open. Keep the exact archive and its Keychain reference separate.
+
+### Membership and dormant Shared DEV installation
+
+Both planned ordinary members independently read their linked Person
+bindings and original claim receipts. A check of the owning
+`journey_members` roster verified each synthetic account, matching Person,
+`group_member` role and no removal marker. Both have their own profiles.
+The one test invitation was limited to two uses and twenty minutes.
+All three temporary sessions passed server-side revocation checks.
+
+The managed forward package was applied once after rechecking the four
+original function fingerprints and the absent namespace. Independent
+readback verified the seven empty RLS relations, four installed
+fingerprints and five restrictive authenticated SELECT policies. The
+existing writer gained the expected storage schema grants. There are no
+store registrations, persisted attachment bytes bound to business
+records or new file grants. The schema is installed in Shared DEV.
+The two live service images and the private file routing arrangement
+are still in their pre-candidate state.
+
 ## 27 December candidate preparation
 
 [PR 778](https://github.com/xoery83/OTR-mobile/pull/778) merged at 18:10 UTC from reviewed head 0640ad44c.

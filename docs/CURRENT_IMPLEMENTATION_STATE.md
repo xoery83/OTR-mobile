@@ -5,11 +5,12 @@
 Main ed6a057279188cd30780182e2a19be75eeca6932 includes PRs 772–779.
 Continue in codex/documents-storage-pilot-v21. Three dedicated synthetic
 identities and a new shared DEV Trip were verified by owning receipts
-and independent readback. The Trip has zero ordinary members. See
+and independent readback. Both ordinary member bindings are verified. See
 [live fixture](qa/attachments-v21/README.md#27-december-live-synthetic-fixture).
-Next complete ordinary membership, paired operational restore, private
-ChatGPT registration and authenticated iPad delivery. No attachment
-DDL or active candidate. A02 and B08 remain blocked.
+The retained preactivation package passed an isolated empty rollback.
+The Shared DEV attachment schema is installed with seven empty RLS tables.
+Next qualify the private standby, eligible ChatGPT Grant and authenticated
+iPad delivery. No active file route. A02 and B08 remain blocked.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 
