@@ -1,3 +1,4 @@
+import { useSettlementPdfAction } from "./SettlementPdfAction";
 import { segmentedControlTokens } from "@/ui/segmented";
 import { categoryLabel, systemMessage } from "@/ui/domainLabels";
 import { UiButton, UiText } from "@/ui/controls";
@@ -23,7 +24,7 @@ import {
   View,
 } from "react-native";
 import PagerView from "react-native-pager-view";
-import { router, useFocusEffect } from "expo-router";
+import { router, Stack, useFocusEffect } from "expo-router";
 import { advanceScrollAnchor, restoredScrollY } from "./settlementScrollAnchor";
 
 import { AppIcon } from "@/components/AppIcon";
@@ -88,6 +89,8 @@ export function SettlementReadinessScreen({
   pageProgress,
   showNavigation = true,
   ledgerChangeSeq,
+  pdfEnabled = true,
+  onPdfExportChange,
 }: {
   activeSection?: SettlementSectionName;
   debugMode?: boolean;
@@ -105,6 +108,8 @@ export function SettlementReadinessScreen({
   pageProgress?: PageProgress;
   showNavigation?: boolean;
   ledgerChangeSeq?: number;
+  pdfEnabled?: boolean;
+  onPdfExportChange?(open: (() => void) | null): void;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -136,6 +141,17 @@ export function SettlementReadinessScreen({
       : undefined,
   });
   const displayedFinal = comparison.usesConfirmedSnapshot ? currentFinal : null;
+  const pdf = useSettlementPdfAction(settlement.journeyId, displayedFinal
+    ? { kind: "final", id: displayedFinal.id, revision: displayedFinal.revision }
+    : settlement.preview?.state === "PREVIEW_READY"
+      ? { kind: "preview", digest: settlement.preview.inputDigest, asOf: settlement.preview.sourceAsOf }
+      : null, pdfEnabled && !settlement.updating);
+  const openPdf = pdf.open;
+  useEffect(() => {
+    onPdfExportChange?.(openPdf);
+    return () => onPdfExportChange?.(null);
+  }, [onPdfExportChange, openPdf]);
+
   const sections = useSettlementSections(
     settlement.journeyId,
     settlement.actorMemberId,
@@ -343,6 +359,7 @@ export function SettlementReadinessScreen({
   if (embedded)
     return (
       <View style={styles.embedded}>
+        {pdf.sheet}
         {showNavigation ? (
           <SettlementSectionTabs
             active={active}
@@ -432,6 +449,13 @@ export function SettlementReadinessScreen({
     );
 
   return (
+    <>
+      {openPdf ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel={t("settlementPdf.export")} onPress={openPdf} />
+        </Stack.Toolbar>
+      ) : null}
+      {pdf.sheet}
     <ScrollView
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
@@ -443,6 +467,7 @@ export function SettlementReadinessScreen({
       ) : null}
       {content(active)}
     </ScrollView>
+    </>
   );
 }
 

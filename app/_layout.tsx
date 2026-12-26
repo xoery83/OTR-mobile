@@ -110,6 +110,9 @@ export default function RootLayout() {
   const nativeTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
   useEffect(() => {
     void hydrateUiLocale().catch(() => undefined);
+    void import("@/native/settlementPdf")
+      .then(({ getSettlementPdfNative }) => getSettlementPdfNative())
+      .catch(() => undefined);
     void hydrateUiAppearance().catch(() => undefined);
   }, []);
   const [queryClient] = useState(

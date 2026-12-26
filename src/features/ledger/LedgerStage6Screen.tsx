@@ -934,6 +934,11 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
     });
   };
 
+  const [openSettlementPdf, setOpenSettlementPdf] = useState<(() => void) | null>(null);
+  const registerSettlementPdf = useCallback((open: (() => void) | null) => {
+    setOpenSettlementPdf(() => open);
+  }, []);
+
   const changeMode = (nextMode: Mode) => {
     if (nextMode === "SETTLEMENT" && journey)
       setSettlementActivatedJourneyId(journey.journeyId);
@@ -970,6 +975,10 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
         }}
       />
       <Stack.Toolbar placement="right">
+        {mode === "SETTLEMENT" && openSettlementPdf ? (
+          <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel={t("settlementPdf.export")}
+            onPress={openSettlementPdf} />
+        ) : null}
         <Stack.Toolbar.Button
           hidden={Boolean(explicitTrip) && !journey}
           accessibilityLabel={
@@ -1767,6 +1776,8 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                       if (mode === "SETTLEMENT") setModeNavHidden(collapsed);
                     }}
                     onSectionChange={setSettlementSection}
+                    onPdfExportChange={registerSettlementPdf}
+                    pdfEnabled={mode === "SETTLEMENT"}
                     pageProgress={settlementPageProgress}
                     sharedHeaderOffset={settlementHeaderOffset}
                     sharedCollapseRef={sharedCollapse}

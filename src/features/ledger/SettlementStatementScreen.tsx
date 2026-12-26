@@ -1,3 +1,4 @@
+import { useSettlementPdfAction } from "./SettlementPdfAction";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -14,7 +15,7 @@ import {
   View,
 } from "react-native";
 import { useState } from "react";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 
 import { useStage7Settlement } from "@/hooks/useStage7Settlement";
 
@@ -38,6 +39,18 @@ export function SettlementStatementScreen() {
       ? [finalized]
       : [];
   const selected = versionId ? allRows.find((row) => row.id === versionId) : null;
+  const pdfVersion = versionId ? selected : (allRows.length === 1 ? allRows[0] : null);
+  const pdf = useSettlementPdfAction(journeyId, pdfVersion
+    ? { kind: "final", id: pdfVersion.id, revision: pdfVersion.revision } : null,
+    !settlement.updating && (view === "statement" || Boolean(selected)));
+  const pdfEntry = pdf.open ? (
+    <>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel={t("settlementPdf.export")} onPress={pdf.open} />
+      </Stack.Toolbar>
+      {pdf.sheet}
+    </>
+  ) : null;
   const history = settlement.actorMemberId
     ? settlementHistory(allRows, settlement.actorMemberId)
     : [];
@@ -72,6 +85,8 @@ export function SettlementStatementScreen() {
   if (view !== "statement") {
     const entries = selectedHistory ? [selectedHistory] : [...history].reverse();
     return (
+      <>
+      {pdfEntry}
       <ScrollView
         keyboardShouldPersistTaps="handled"
         style={styles.viewport}
@@ -173,10 +188,13 @@ export function SettlementStatementScreen() {
           );
         })}
       </ScrollView>
+      </>
     );
   }
 
   return (
+    <>
+    {pdfEntry}
     <ScrollView
       keyboardShouldPersistTaps="handled"
       style={styles.viewport}
@@ -374,6 +392,7 @@ export function SettlementStatementScreen() {
         ))}
       </View>
     </ScrollView>
+    </>
   );
 }
 

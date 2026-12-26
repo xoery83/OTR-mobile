@@ -185,12 +185,16 @@ async function pullJourneyLedger(journeyId: string, context: AccountRequestConte
     pullApiRequestCount,
     reviewOutcome,
   });
+  let readForbidden = false;
   const changed = await pullLedgerChanges(journeyId, context, countRequest, {
     onTripReadForbidden: () => {
+      readForbidden = true;
       if (personalError) throw personalError;
       return false;
     },
   });
+  if (!readForbidden && context.generation === getAccountGeneration() &&
+      isFocusedExpenseLedgerReadDenied(journeyId)) deniedExpenseReads.delete(journeyId);
   return finish(changed || personalChanged);
 }
 
@@ -201,6 +205,15 @@ export function isTripReadForbidden(error: unknown) {
 
 export function isFocusedExpenseLedgerReadDenied(journeyId: string) {
   return deniedExpenseReadGeneration === getAccountGeneration() && deniedExpenseReads.has(journeyId);
+}
+
+function rememberLedgerReadDenial(journeyId: string, generation: number) {
+  if (generation !== getAccountGeneration()) return;
+  if (deniedExpenseReadGeneration !== generation) {
+    deniedExpenseReadGeneration = generation;
+    deniedExpenseReads.clear();
+  }
+  deniedExpenseReads.add(journeyId);
 }
 
 export function refreshFocusedExpenseLedger(
@@ -220,13 +233,7 @@ export function refreshFocusedExpenseLedger(
       if (restoredAccess) deniedExpenseReads.delete(journeyId);
       return { changed: changed || restoredAccess, requestCount };
     } catch (error) {
-      if (isTripReadForbidden(error) && context.generation === getAccountGeneration()) {
-        if (deniedExpenseReadGeneration !== context.generation) {
-          deniedExpenseReadGeneration = context.generation;
-          deniedExpenseReads.clear();
-        }
-        deniedExpenseReads.add(journeyId);
-      }
+      if (isTripReadForbidden(error)) rememberLedgerReadDenial(journeyId, context.generation);
       throw error;
     }
   }).finally(() => {
@@ -256,23 +263,30 @@ async function pullLedgerChanges(
     if (!canDispatch()) throw new Error("Focused Expense read no longer current.");
   });
   const transport = createLedgerReadTransport();
+  const rememberDenial = async () => {
+    rememberLedgerReadDenial(journeyId, context.generation);
+    await repository.recordReadDenial(context);
+  };
+  const handleDenied = async (error: unknown): Promise<boolean> => {
+    await rememberDenial();
+    if (onTripReadForbidden) return onTripReadForbidden();
+    throw error;
+  };
   const bootstrap = async () => {
     countRequest();
-    const response = await (assertRequestCurrent
-      ? transport.bootstrap(journeyId, context, assertRequestCurrent)
-      : transport.bootstrap(journeyId, context));
-    await assertAccountRequestContext(context, requireActiveUserId);
-    await repository.applyBootstrap(response, context);
-    return true;
-  };
-  if (!cursor) {
     try {
-      return await bootstrap();
+      const response = await (assertRequestCurrent
+        ? transport.bootstrap(journeyId, context, assertRequestCurrent)
+        : transport.bootstrap(journeyId, context));
+      await assertAccountRequestContext(context, requireActiveUserId);
+      await repository.applyBootstrap(response, context);
+      return true;
     } catch (error) {
-      if (onTripReadForbidden && isTripReadForbidden(error)) return onTripReadForbidden();
+      if (isTripReadForbidden(error)) return handleDenied(error);
       throw error;
     }
-  }
+  };
+  if (!cursor) return bootstrap();
   let nextCursor: string | null = cursor;
   let changed = false;
   try {
@@ -293,7 +307,7 @@ async function pullLedgerChanges(
       if (!response.hasMore) break;
     }
   } catch (error) {
-    if (onTripReadForbidden && isTripReadForbidden(error)) return onTripReadForbidden();
+    if (isTripReadForbidden(error)) return handleDenied(error);
     if (!(error instanceof ApiClientError) || error.code !== "INVALID_CURSOR")
       throw error;
     if (!canDispatch || canDispatch()) return bootstrap();
@@ -304,10 +318,21 @@ async function pullLedgerChanges(
 export function revalidateJourneyLedger(journeyId: string, requestContext?: AccountRequestContext) {
   if (requestContext && requestContext.tripId !== journeyId) throw new Error("Journey context mismatch.");
   return scopedCycle(journeyId, async (context) => {
-    const response = await createLedgerReadTransport().bootstrap(journeyId, context);
-    await assertAccountRequestContext(context, requireActiveUserId);
-    await (await getDefaultLedgerReadRepository()).applyBootstrap(response, context);
-    return response;
+    const repository = await getDefaultLedgerReadRepository();
+    try {
+      const response = await createLedgerReadTransport().bootstrap(journeyId, context);
+      await assertAccountRequestContext(context, requireActiveUserId);
+      await repository.applyBootstrap(response, context);
+      if (context.generation === getAccountGeneration() &&
+          isFocusedExpenseLedgerReadDenied(journeyId)) deniedExpenseReads.delete(journeyId);
+      return response;
+    } catch (error) {
+      if (isTripReadForbidden(error)) {
+        rememberLedgerReadDenial(journeyId, context.generation);
+        await repository.recordReadDenial(context);
+      }
+      throw error;
+    }
   }, requestContext);
 }
 

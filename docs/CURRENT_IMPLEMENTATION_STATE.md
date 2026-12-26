@@ -1,3 +1,14 @@
+## Native Ledger Settlement PDF v1
+
+Export sheet is available from the current Settlement and explicit history
+versions when a valid local Ledger grant and snapshot exist. Three scopes and
+independent Chinese/English output reuse the original minor-unit inputs and
+transfer state. The iOS renderer paginates measured text, writes an account
+partitioned timestamped copy to private Documents, and uses the system share
+sheet. No new database table, sync mutation, or remote file path. See the
+[module verification instructions](../modules/settlement-pdf/tests/README.md)
+and PR evidence for build and device scope.
+
 ## Documents & Storage 2.1 · private candidate only
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
