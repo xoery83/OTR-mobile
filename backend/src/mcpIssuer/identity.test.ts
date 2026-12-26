@@ -393,6 +393,55 @@ it("isolates Shared DEV first-party attachment decisions from MCP and public ses
       request(token),
     ),
   ).toBeNull();
+  const disabled = createMcpIssuerResourceHost({ ...options, enabled: () => false });
+  for (const method of ["GET", "POST"]) {
+    for (const authorization of [undefined, "Basic malformed", "Bearer invalid token"]) {
+      const makeRequest = () =>
+        new Request(resource + "/file-consent", {
+          method,
+          headers: authorization ? { Authorization: authorization } : {},
+          ...(method === "POST" && { body: "{}" }),
+        });
+      for (const [endpoint, status] of [
+        [disabled, 503],
+        [handler, 401],
+      ] as const) {
+        const res = await endpoint(makeRequest());
+        expect(res?.status).toBe(status);
+        expect(res?.headers.get("Cache-Control")).toContain("no-store");
+        expect(await res?.text()).toBe("");
+      }
+    }
+  }
+  const outage = createMcpIssuerResourceHost({
+    ...options,
+    identity: {
+      bindLogin: async () => {
+        throw Error("identity offline");
+      },
+    },
+  });
+  expect((await outage(request(token)))?.status).toBe(503);
+  const uncertain = createMcpIssuerResourceHost({
+    ...options,
+    privateFiles: {
+      ...options.privateFiles,
+      firstParty: async () => {
+        throw Object.assign(Error("late response"), { status: 401 });
+      },
+    },
+  });
+  expect(
+    (
+      await uncertain(
+        new Request(resource + "/file-consent", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token },
+          body: "{}",
+        }),
+      )
+    )?.status,
+  ).toBe(503);
   expect((await handler(request("opaque-session")))?.status).toBe(401);
   expect((await handler(request(await f.token({ client_id: clientId }))))?.status).toBe(
     401,

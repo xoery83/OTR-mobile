@@ -2,13 +2,15 @@
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
-Main ad59f724c33b080c09329f5d5a477da67f7d9fa5 includes PRs 772–776.
-Resume on codex/documents-storage-mcp-qa-v21. SQLite 98 survived Guest cold
-launch on the iPad and simulator. Expanded PG17 proved P1–P6 association,
-verified owner bytes and denial after removal. MCP transfer deadlines now
-include resolution and grant recheck. Recover an expired handoff by status.
-No hosted DDL or service activation. Verify private ingress, actual backup,
-synthetic ordinary member and Grant before ChatGPT to iPad.
+Main 59e1f90fd6b5b795ea1c0039a231b2c81c60e0b5 includes PRs 772–777.
+Resume on codex/documents-storage-consent-qa-v21. The reviewed 5c117eb6b
+consent fix still needs its PR and CI. See the [handoff](qa/attachments-v21/README.md#26-december-overnight-handoff).
+SQLite 98 survived Guest cold launch on iPad and simulator. Isolated PG17
+proved P1–P6 association, verified owner bytes and denial after removal.
+The real file consent route is closed. Its proposed change passed an
+in-memory Caddy comparison only. No hosted DDL or service activation.
+Next verify private routing, paired operational restore and a synthetic
+ordinary member Grant before ChatGPT to iPad. A02 and B08 remain blocked.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 

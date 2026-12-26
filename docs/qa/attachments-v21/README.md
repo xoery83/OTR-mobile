@@ -1,5 +1,70 @@
 # Documents & Storage Beta V2.1
 
+## 26 December overnight handoff
+
+[PR 777](https://github.com/xoery83/OTR-mobile/pull/777)
+[CI 51936453165](https://github.com/xoery83/OTR-mobile/actions/runs/51936453165)
+passed for b07990a18. Merged at 10:54 UTC. Main
+`59e1f90fd6b5b795ea1c0039a231b2c81c60e0b5` has the same tree as that reviewed
+head. Continue in `codex/documents-storage-consent-qa-v21`.
+The private ingress delta at `5c117eb6b63ce0bb7f3fe054e622ed3ccd618406`
+passed independent review for default-off merge only. Its candidate Issuer
+`sha256:64c0131709c935dc9cf18ae4b8ce2180d00f3754e8340ac807797d726f14758c` passed
+8 file comparisons, module load, 600-byte marker read, decoder controls
+and six simulated ingress checks inside the offline Sydney container.
+Pair it with the b07990a18 Backend from [private consent ingress](#private-consent-ingress).
+These are inactive QA images.
+
+The final targeted run on that branch passed 32 overlapping cases for
+identity, transfer and PG17. The encrypted SSD synthetic rehearsal sealed
+six files and read them back from a read-only mount. Four originals restored,
+three readable after revocation. Snapshot 45 ms, round trip with restore
+2216 ms. No real data or retained operational pair. All four private PG17
+fixtures stopped cleanly. Both iPad jobs finished with their QA builds
+retained for the next session.
+
+At handoff the 60 cases are 9 synthetic design passes, one controlled-source
+pass, 40 partial, 8 not run and 2 blocked (A02 and B08). No L3 pass inferred.
+No service replacement, hosted DDL, live grant change or public release.
+
+The active edge file matched SHA-256
+`eb71d034da51541dc44026d51c33554b2da1a6dcd41c7aa789af24dfda251310`.
+The DEV resourceReader handles GET and POST for /mcp/connections. The
+file-consent path instead reaches the closed MCP 503 fallback. An in-memory
+Caddy adapt of the same file plus /mcp/file-consent on **only that DEV
+matcher** gave candidate source hash
+`835e4d3a2be5fa085b7d04c7611c9bbf9d701320c273bafc8dfba471bdfb1745`.
+Removing just that path from the adapted matcher gave exactly the original
+adapted JSON. The host file digest stayed unchanged. No file write, load,
+restart, traffic cutover or live validation of the proposed route.
+If the preimage changes, re-evaluate the diff. Keep the closed fallback
+until the correct private handler is mounted and verified. Roll back that
+single route only with a reviewed preimage and keep all bound objects.
+
+The supplied CSV and repo match on all 60 IDs and seven definition fields.
+The stored shared fixtures equal the supplied JSON. All referenced evidence
+files and Markdown anchors exist. Use the row-specific evidence levels.
+
+### Next session
+
+1. Fetch main, confirm no competing change, publish the reviewed private
+   consent branch and follow its PR, CI and independent review to completion.
+   The latest local changes after code review are handoff records. Do not
+   conflate the built Issuer with a merged or enabled one.
+2. Validate the isolated candidate pair, current grants, role and DB
+   preimages. Rehearse a retained operational pair and restore, including
+   access changes, before activating synthetic-only ingress. No new volume.
+3. Confirm an ordinary synthetic member, Trip and private ChatGPT Grant.
+   The connected session and Host fixture are insufficient. Owner queue
+   remains only interactive login or registration when needed. No tokens
+   in reports. Start A02 and B08 with the known PDF and a clean recipient.
+4. Continue independent gaps in the matrix, including Import inventory,
+   Inbox to Trip with provenance, sharing and revocation, new Ledger
+   writes and old receipt access, offline and recovery. Photos remains
+   limited to the [shared design](../../adr/2026-12-26-attachment-storage.md).
+
+## Starting baseline
+
 Baseline and branch · 2f9d9c0f01c9d7287b807141fdd711db279dcc4c,
 codex/documents-storage-beta-v21. [Decision](../../adr/2026-12-26-attachment-storage.md)
 and [60 independent cases](acceptance.csv). Resume with git status and log.
@@ -644,3 +709,33 @@ response. The private guide requires a fresh handoff for an expired RESERVED
 source. No real client re-selection. 811 scoped tests passed with the
 separate expanded PG test excluded, plus 70 MCP SDK and host tests with
 loopback enabled. Root and MCP TypeScript and scoped lint passed.
+
+## Private consent ingress
+
+PR [777](https://github.com/xoery83/OTR-mobile/pull/777) was reviewed at
+b07990a18ce8899b48835ec1779c6d7a055b5310 for a default-off merge. Sydney
+built Backend `sha256:af7635c26f2ee740bda95ad15d3c8d6ed65d9f0b87c823a0a962fca58fe39763`
+and Issuer `sha256:029ee0a3a05e1fa843293e6981744233ca5561599fcd07289172771a787ca3da`
+from that exact source. Both matched the package hashes, loaded the
+modules, read the 600-byte marker with the recorded digest, decoded the
+valid original and rejected the malformed sample. No network, credentials
+or live service change. The [overnight handoff](#26-december-overnight-handoff) records the
+subsequent Issuer rebuild with the ingress change.
+
+At 10:46 UTC, the volume root was 0700, UID/GID 10001/999 with
+165245124608 bytes free. The 10 GiB budget fits. The running Backend and
+Issuer remained b4d460f18922 and 03192d8fef03 respectively. At 10:49 UTC
+an unsigned GET of the actual Shared DEV /mcp/connections returned 401 and
+/mcp/file-consent returned 503. Both were empty and no-store. The second
+result cannot identify the serving process or prove correct routing.
+
+The [issuer test](../../../backend/src/mcpIssuer/identity.test.ts)
+reproduced a 503 for missing credentials on the candidate before the fix.
+Reject missing or malformed credentials before binding. Disabled and
+uncertain cases retain 503, including a late 401 after decision handling.
+116 tests passed across 11 Issuer suites, plus 16 configuration, TLS and
+[ingress tests](../../../deploy/mcp-issuer-candidate/check-ingress.test.mjs).
+TypeScript and scoped lint passed. The probe requires explicit opt-in and
+exact Shared DEV targets. This is handler and controlled ingress evidence.
+Use the [runbook](../../mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#optional-private-attachment-check)
+after private mounting. Do not use the unsigned baseline as a grant test.
