@@ -2249,6 +2249,81 @@ it("requires an owning v3 missing receipt before dispatch can proceed", async ()
   expect(post).not.toHaveBeenCalled();
 });
 
+it.each(["normal", "remote-revert", "local-revert"])("keeps the next date edit bound to its predecessor (%s)", async mode => {
+  const f = await serverParentFixture();
+  const repo = createTripMetadataRepository(f.db, f.readAccount, () => "2026-12-26T07:50:00Z");
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  const metadata = {
+    name: f.parent.name, destination: null, destinations: [],
+    startDate: "2026-11-20", endDate: "2026-11-27",
+  };
+  await repo.retainMetadataSnapshot({
+    formatVersion: 3, actorAccountId: f.account, tripId: f.trip, metadataRevision: 2, metadata,
+  }, randomUUID(), f.parent);
+  const first = {
+    formatVersion: 3 as const, operationId: randomUUID(), tripId: f.trip,
+    expectedMetadataRevision: 2, before: metadata, after: { ...metadata, endDate: "2026-12-04" },
+  };
+  await saveServerParentTripMetadata(f.scope, first);
+  const editor = await readServerParentMetadataEditBase(f.scope, true);
+  expect(editor.editMetadata).toEqual(first.after);
+  const second = {
+    ...first, operationId: randomUUID(), expectedMetadataRevision: editor.snapshot.metadataRevision,
+    before: editor.editMetadata, after: { ...editor.editMetadata, endDate: "2026-12-26" },
+  };
+  const conflict = "TRIP_METADATA_CONFIRMED_BASE_REQUIRED";
+  if (mode === "local-revert") {
+    await saveServerParentTripMetadata(f.scope, { ...second, operationId: randomUUID() }, undefined, first.operationId);
+    const pending = await readServerParentMetadataEditBase(f.scope, true);
+    await saveServerParentTripMetadata(f.scope, {
+      ...second, operationId: randomUUID(), before: second.after, after: first.after,
+    }, undefined, pending.predecessorOperationId!);
+    await expect(saveServerParentTripMetadata(f.scope, second, undefined, first.operationId)).rejects.toThrow(conflict);
+    return;
+  }
+  await repo.acceptMetadataUpdate({ ...first, actorAccountId: f.account, resultMetadataRevision: 3 });
+  await expect(saveServerParentTripMetadata(f.scope, second)).rejects.toThrow(conflict);
+  await expect(saveServerParentTripMetadata(f.scope, second, undefined, randomUUID())).rejects.toThrow(conflict);
+  await expect(saveServerParentTripMetadata(f.scope, {
+    ...second, before: metadata,
+  }, undefined, first.operationId)).rejects.toThrow(conflict);
+  expect(editor.predecessorOperationId).toBe(first.operationId);
+  const save = () => saveServerParentTripMetadata(f.scope, second, undefined, editor.predecessorOperationId ?? undefined);
+  await save();
+  await save();
+  expect((await readServerParentMetadataEditBase(f.scope, true)).editMetadata).toEqual(second.after);
+  if (mode === "remote-revert") {
+    await repo.retainMetadataSnapshot({
+      formatVersion: 3, actorAccountId: f.account, tripId: f.trip, metadataRevision: 5, metadata: first.after,
+    }, randomUUID(), f.parent);
+    const { readyServerParentDeferredMetadata, serverParentQueueSql } = await import("../sync/tripNormalSync");
+    const actions = await f.db.getAllAsync<Parameters<typeof readyServerParentDeferredMetadata>[2]>(
+      serverParentQueueSql, f.account, "1970-01-01T00:00:00Z",
+    );
+    const row = actions.find(action => action.operation_type === "TRIP_METADATA_DEFERRED")!;
+    expect(await readyServerParentDeferredMetadata(f.db, f.account, row)).toBeNull();
+    await expect(repo.materializeDeferredMetadata(f.trip)).rejects.toThrow("TRIP_METADATA_CONFIRMED_BASE_CONFLICT");
+    expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(second.operationId)).toBeUndefined();
+    return;
+  }
+  await repo.resumeMetadataUpdates({ accountId: f.account, tripId: f.trip, operationId: second.operationId });
+  const queued = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?").get(second.operationId);
+  const wire = { ...second, expectedMetadataRevision: 3 };
+  expect(JSON.parse(String(queued!.payload_json))).toEqual(wire);
+  await save();
+  await repo.acceptMetadataUpdate({ ...wire, actorAccountId: f.account, resultMetadataRevision: 4 });
+  // Another device changed the dates back. Equal values cannot authorize a stale edit.
+  await repo.retainMetadataSnapshot({
+    formatVersion: 3, actorAccountId: f.account, tripId: f.trip, metadataRevision: 5, metadata: first.after,
+  }, randomUUID(), f.parent);
+  await expect(saveServerParentTripMetadata(f.scope, {
+    ...second, operationId: randomUUID(),
+  }, undefined, first.operationId)).rejects.toThrow(conflict);
+  expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations WHERE operation_type='UPDATE_TRIP_METADATA'").get()!.n).toBe(2);
+  expect(parentRead).not.toHaveBeenCalled();
+});
+
 it("retains multiple server-parent Metadata edits without rewriting an earlier wire request", async () => {
   const f = await serverParentFixture();
   const repo = createTripMetadataRepository(f.db, f.readAccount, () => "2026-11-14T00:00:00Z");

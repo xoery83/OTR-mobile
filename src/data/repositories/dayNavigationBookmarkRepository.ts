@@ -15,6 +15,7 @@ import {
 export type DayNavigationBookmark = DayViewContext & {
   tripId: string;
   date: string;
+  phase?: "Upcoming" | "Active" | "Past" | "Unknown";
   anchor?: { key: string; date: string; within: number };
 };
 type SavedBookmark = DayNavigationBookmark & { updatedAt: number };
@@ -44,6 +45,7 @@ function parseHint(value: unknown): DayNavigationBookmark | null {
   const hint: DayNavigationBookmark = {
     tripId: row.tripId!,
     date: row.date,
+    ...(["Upcoming", "Active", "Past", "Unknown"].includes(row.phase ?? "") ? { phase: row.phase } : {}),
     ...context,
   };
   const anchor = row.anchor;

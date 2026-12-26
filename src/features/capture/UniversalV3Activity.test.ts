@@ -361,7 +361,9 @@ it("return navigation uses the Batch Trip/job identity and ignores invalidated c
   await vi.advanceTimersByTimeAsync(0);
   render({ onReturnToTrip: go });
   h.buttons.get(t("capture.results.day")).onPress();
-  expect(go).toHaveBeenCalledWith("day", "original-trip", "original-job");
+  expect(go).toHaveBeenCalledExactlyOnceWith("day", "original-trip", "original-job", [
+    "saved-item",
+  ]);
   go.mockClear();
   h.current = false;
   h.buttons.get(t("capture.results.day")).onPress();

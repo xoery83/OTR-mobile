@@ -21,7 +21,7 @@ import {
   readLocalTripDestinations,
   replaceLocalTripDestinations,
 } from "./tripDestinationRepository";
-import { readTripMetadataConfirmation } from "./tripMetadataConfirmation";
+import { matchesMetadataPredecessor, readTripMetadataConfirmation } from "./tripMetadataConfirmation";
 
 import {
   deferredTripMetadataSchema,
@@ -300,7 +300,8 @@ export function createTripDeferredMetadataRepository(
               tripId,
             );
             if (!confirmed) break;
-            if (json(confirmed.metadata) !== json(action.before))
+            if (json(confirmed.metadata) !== json(action.before) ||
+                (!local && !(await matchesMetadataPredecessor(database, confirmed, action.dependencyOperationId))))
               throw Error("TRIP_METADATA_CONFIRMED_BASE_CONFLICT");
             const wire = structuredTripMetadataUpdateSchema.parse({
               formatVersion: 3,

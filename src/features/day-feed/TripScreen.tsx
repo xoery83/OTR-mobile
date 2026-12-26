@@ -13,6 +13,8 @@ import {
   readLocalTripRepository,
   readLocalTripPrincipal,
 } from "@/data/auth/localTripAccess";
+import { dayLanding, dayPosition, dayVisit, showTodayShortcut } from "./dayFeedLanding";
+import type { CoreDayRow } from "@/domain/trip/tripCoreV2Day";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
 import { useHostedDayInsertion } from "./useHostedDayInsertion";
 import { TripDayHeading } from "./TripDayHeading";
@@ -259,7 +261,7 @@ function TripContent({
   const colors = useUiTheme();
   const appearance = useUiAppearance();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const dayTitleMaxWidth = Math.max(
     0,
     width - insets.left - insets.right - 2 * (44 + visual.space.page + visual.space.heading),
@@ -289,6 +291,7 @@ function TripContent({
   const {
     view,
     resumeView,
+    visit, bookmarkFor, endVisit,
     select,
     switchTrip,
     retireTrip,
@@ -309,6 +312,9 @@ function TripContent({
     view?: string;
     homeQaScenario?: string;
     importJobId?: string;
+    dayIntent?: string;
+    dayItems?: string;
+    dayRole?: string;
   }>();
   const warmTripId = value(params.tripId);
   const [warmDay] = useState(() => sectionDay && !retiredTripIds?.has(warmTripId)
@@ -318,7 +324,7 @@ function TripContent({
     generation: number;
     trip: TripListSummary;
   } | null>(warmDay?.facts ? { generation, trip: warmDay.facts } : null);
-  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarVisible, setCalendarVisible] = useState(params.dayIntent === "calendar");
   const [daySummaries, setDaySummaries] = useState<DaySummary[]>([]);
   const dayList = useRef<DayListHandle>(null);
   const calendarAnchor = useRef<{
@@ -387,23 +393,23 @@ function TripContent({
       : null;
   const dayName = dayFacts?.name ?? t("navigation.trip");
   const dayBounds = dayFeedCalendarBounds(dayFacts?.startDate, dayFacts?.endDate);
-  const dayRangeLabel = dayBounds
-    ? (() => {
-        const days =
-          Math.round(
-            (Date.parse(dayBounds.end + "T00:00:00Z") -
-              Date.parse(dayBounds.start + "T00:00:00Z")) /
-              86400000,
-          ) + 1;
-        return t(days === 1 ? "dayShell.range.one" : "dayShell.range.many", {
-          range: formatDayFeedVisibleDates({
-            first: dayBounds.start,
-            last: dayBounds.end,
-          }),
-          days: formatUiNumber(days),
-        });
-      })()
-    : null;
+  const tripRangeLabel = (display: "full" | "active" | "short" | "numeric") => {
+    if (!dayBounds) return null;
+    const days =
+      Math.round(
+        (Date.parse(dayBounds.end + "T00:00:00Z") -
+          Date.parse(dayBounds.start + "T00:00:00Z")) /
+          86400000,
+      ) + 1;
+    return t(days === 1 ? "dayShell.range.one" : "dayShell.range.many", {
+      range: formatDayFeedVisibleDates({
+        first: dayBounds.start,
+        last: dayBounds.end,
+      }, display),
+      days: formatUiNumber(days),
+    });
+  };
+  const dayRangeLabel = tripRangeLabel("full");
   const dayActive = !!requested && (today || sectionDay || params.view === "day");
   const dayTitle =
     dayPastIntroduction && dayShell.visibleDates
@@ -448,7 +454,7 @@ function TripContent({
     params.homeQaScenario,
     generation,
   );
-  const homeReferenceDate = homePerspective?.date;
+  const homeReferenceDate = homePerspective?.date ? String(homePerspective.date) : undefined;
   const [workspaceResolution, setWorkspaceResolution] =
     useState<WorkspaceResolution | null>(null);
   const knownTrip = useCallback(
@@ -661,6 +667,9 @@ function TripContent({
     knownTrip,
     navigation,
   ]);
+  useFocusEffect(useCallback(() => {
+    if (isMyTrips) endVisit?.();
+  }, [isMyTrips, endVisit]));
   const foregroundAccountId = trip?.scope.accountId;
   useFocusEffect(
     useCallback(() => {
@@ -768,7 +777,7 @@ function TripContent({
     select(null);
     router.setParams({ tripId: "", date: "", zone: "", view: "create" });
   };
-  const openToday = (id: string, context: TodayEntry) => {
+  const openToday = (id: string, context: TodayEntry, remaining?: CoreDayRow) => {
     if (generation !== getAccountGeneration()) return;
     const display = viewContext(
       context.date,
@@ -781,6 +790,7 @@ function TripContent({
         view: "day",
         tripId: id,
         date: context.date,
+        ...(remaining ? { dayItems: remaining.itemRef, dayRole: remaining.rowKey.projectionRole } : {}),
         zone: display.zone ?? "",
         viewMode: display.viewMode ?? "NAMED_ZONE",
         ...(homePerspective ? { homeQaScenario: value(params.homeQaScenario) } : {}),
@@ -791,7 +801,7 @@ function TripContent({
     !!visibleTrip?.localManual ||
     visibleTrip?.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE";
   const enterDay = useCallback(
-    async (requestedDate?: string | null, requestedZone: string | null = zone) => {
+    async (requestedDate?: string | null, requestedZone: string | null = zone, choose = false) => {
       if (generation !== getAccountGeneration() || !canChooseDay || !visibleTrip) return;
       try {
         const selectedDate = requestedDate || value(params.date);
@@ -819,6 +829,7 @@ function TripContent({
         if (context) select({ tripId: requested, ...context, generation });
         const dayParams = {
           tripId: requested,
+          dayIntent: choose ? "calendar" : "continue",
           date: dateValue,
           zone: context?.zone ?? "",
           ...(context?.zone === null
@@ -1095,7 +1106,7 @@ function TripContent({
         enterHeader({ tripId: requested, ...context, generation }, "FIRST_VALID_PAST_DAY_HEADER");
         router.push({
           pathname: "/trip-day",
-          params: { tripId: requested, date, zone: context.zone ?? "", viewMode: context.viewMode, view: "day" },
+          params: { tripId: requested, dayIntent: "top", date, zone: context.zone ?? "", viewMode: context.viewMode, view: "day" },
         });
       }
     : async ({
@@ -1134,6 +1145,7 @@ function TripContent({
           pathname: "/trip-day",
           params: {
             tripId: requested,
+            dayIntent: "top",
             date: context.date,
             zone: context.zone ?? "",
             view: "day",
@@ -1319,15 +1331,22 @@ function TripContent({
                   tripId: requested, origin: "TRIP", originGeneration: String(generation),
                 } });
               } : undefined}
-              onOpenDayChooser={canChooseDay ? chooseDay : undefined}
-              onOpenLocalToday={async (read, date = read.today.date) => {
+              onOpenDayChooser={canChooseDay ? () => {
+                const target = homeZone ? dayFeedAppearanceDate(
+                  homePerspective?.now ?? displayClock.instant, homeZone, displayClock.deviceZone,
+                ) : planningDate;
+                if (target && dayBounds && target >= dayBounds.start && target <= dayBounds.end)
+                  openToday(requested, { date: target, zone: homeZone ?? "" });
+                else void enterDay(tripStartDate, homeZone, true);
+              } : undefined}
+              onOpenLocalToday={async (read, date = read.today.date, remaining) => {
                 const result = await freshLocalRead(read);
                 if (read.today.zone) viewContext(date, read.today.zone);
                 setTrip(result);
                 openToday(requested, {
                   date,
                   zone: read.today.zone ?? "",
-                });
+                }, remaining);
               }}
               onOpenLocalItem={(value, occurrence) => openLocalItem(value.item.itemId, value, occurrence)}
               copy={{
@@ -1349,12 +1368,12 @@ function TripContent({
                 loading: t("tripHome.today.loading"),
                 unavailable: t("tripHome.today.unavailable"),
               }}
-              onOpenToday={async (read, date = read.today.date) => {
+              onOpenToday={async (read, date = read.today.date, remaining) => {
                 await freshHomeRead(read.scope, read.source.epoch);
                 openToday(requested, {
                   date,
                   zone: read.today.zone ?? "",
-                });
+                }, remaining);
               }}
               onOpenItem={openHomeItem}
             />
@@ -1488,6 +1507,33 @@ function TripContent({
       ...(manual?.items ?? []),
     ]);
   }, [visibleTrip, requested, generation, calendarFacts, home, homeSnapshot]);
+  const snapshotDates = projectedCalendarDates ?? currentCalendarSnapshot?.candidateDays;
+  const firstKnownDate =
+    snapshotDates?.[0] ?? calendarFacts?.startDate ?? calendarFacts?.endDate;
+  const dateChoices = useMemo(() => (
+    snapshotDates && firstKnownDate
+      ? wholeTripCalendarDates(calendarFacts, snapshotDates, firstKnownDate)
+      : [
+          ...new Set(
+            visibleTrip?.localManual?.items.flatMap((item) => {
+              const schedule = item.schedule as {
+                start?: { localDate?: string };
+                end?: { localDate?: string };
+                origin?: { time?: { localDate?: string } };
+                destination?: { time?: { localDate?: string } };
+              };
+              return [
+                schedule.start?.localDate,
+                schedule.end?.localDate,
+                schedule.origin?.time?.localDate,
+                schedule.destination?.time?.localDate,
+              ].filter((date): date is string => !!date);
+            }) ?? [],
+          ),
+        ].sort()
+  ), [calendarFacts, firstKnownDate, snapshotDates, visibleTrip?.localManual]);
+  const inferredZone = useMemo(() => visibleTrip?.observed
+    ? boundaryZone(visibleTrip.observed.projection) : null, [visibleTrip]);
   const routeDay = (() => {
     if (today || home || !visibleTrip) return null;
     try {
@@ -1522,7 +1568,7 @@ function TripContent({
           currentSnapshot?.trip?.endDate ||
           localCalendarDate(new Date().toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone),
       );
-      const routeZone = explicitZone || (params.viewMode === "FLOATING" ? "" : zone);
+      const routeZone = explicitZone || (params.viewMode === "FLOATING" ? "" : zone || inferredZone);
       if (routeZone)
         return { tripId: requested, ...viewContext(routeDate, routeZone), generation };
       if (visibleTrip.observed?.projection.version === 1)
@@ -1539,20 +1585,47 @@ function TripContent({
     }
   })();
   const candidateDay = today || home ? savedDay : (routeDay ?? savedDay);
-  const dayContext =
-    candidateDay?.zone === null && visibleTrip?.observed?.projection.version === 1
-      ? null
-      : candidateDay;
-  const selected =
-    savedDay?.date === dayContext?.date &&
-    savedDay?.zone === dayContext?.zone &&
-    savedDay?.viewMode === dayContext?.viewMode
-      ? savedDay
-      : null;
-  useEffect(() => {
-    if (!today && dayActive && dayContext && !selected && canChooseDay && navigation.isFocused())
-      select(dayContext);
-  }, [today, dayActive, dayContext, selected, canChooseDay, navigation, select]);
+  const sourceDay = candidateDay?.zone === null && visibleTrip?.observed?.projection.version === 1
+    ? null : candidateDay;
+  const displayClock = useMinuteClock(sourceDay?.zone ?? null);
+  // Floating views use the same civil day as the calendar. Keep the query zone untouched.
+  const localToday = homePerspective?.date ?? dayFeedAppearanceDate(
+    displayClock.instant, sourceDay?.zone, displayClock.deviceZone,
+  );
+  const currentVisit = sourceDay ? dayVisit(sourceDay, localToday, dayBounds) : null;
+  const activeToday = currentVisit?.phase === "Active" && currentVisit.today ? String(currentVisit.today) : null;
+  const start = String(dayBounds?.start ?? "");
+  const validDays = useMemo(() => start && !snapshotDates
+    ? wholeTripCalendarDates(calendarFacts, dateChoices, start)
+    : dateChoices, [calendarFacts, dateChoices, start, snapshotDates]);
+  // Resolve once per route. A clock tick, cache refresh or layout change cannot replay a jump.
+  const landingKey = JSON.stringify([workspaceRouteKey, requested, generation, params.date,
+    params.zone, params.viewMode, params.dayIntent, params.importJobId, params.dayItems]);
+  const landed = visit?.routeKey === landingKey;
+  const saved = bookmarkFor?.(requested);
+  const intent = params.dayIntent === "top" ? "top"
+    : params.dayIntent === "continue" || params.dayIntent === "calendar" || !value(params.date) ? "continue" : "date";
+  const landing = dayActive && sourceDay && currentVisit && !landed
+    ? dayLanding(currentVisit, validDays, intent, sourceDay.date,
+        saved?.view.zone === sourceDay.zone ? saved?.reading : undefined, visit, saved?.phase)
+    : null;
+  const dayContext = landing && sourceDay
+    ? { ...sourceDay, date: landing.anchoredDate! }
+    : landed && savedDay ? savedDay : sourceDay;
+  const selected = savedDay?.date === dayContext?.date && savedDay?.zone === dayContext?.zone &&
+    savedDay?.viewMode === dayContext?.viewMode ? savedDay : null;
+  useLayoutEffect(() => {
+    if (!dayActive || !sourceDay || !currentVisit || !landing || !canChooseDay ||
+        !navigation.isFocused() || accessRevoked) return;
+    select({ ...sourceDay, date: landing.anchoredDate! }, {
+      reading: landing, visit: { ...currentVisit, routeKey: landingKey },
+    });
+  }, [dayActive, sourceDay, currentVisit, landing, canChooseDay, navigation, select, landingKey, accessRevoked]);
+  const entryTarget = useMemo(() => {
+    const ids = value(params.dayItems).split(",").filter(Boolean);
+    if (!ids.length) return undefined;
+    return params.dayRole ? { ids, role: value(params.dayRole), date: value(params.date) } : { ids };
+  }, [params.dayItems, params.dayRole, params.date]);
   const visibleLocalItem =
     localItem &&
     visibleTrip?.localManual &&
@@ -1705,31 +1778,6 @@ function TripContent({
         }}
       />
     ) : null;
-  const snapshotDates = projectedCalendarDates ?? currentCalendarSnapshot?.candidateDays;
-  const firstKnownDate =
-    snapshotDates?.[0] ?? calendarFacts?.startDate ?? calendarFacts?.endDate;
-  const dateChoices = useMemo(() => (
-    snapshotDates && firstKnownDate
-      ? wholeTripCalendarDates(calendarFacts, snapshotDates, firstKnownDate)
-      : [
-          ...new Set(
-            visibleTrip?.localManual?.items.flatMap((item) => {
-              const schedule = item.schedule as {
-                start?: { localDate?: string };
-                end?: { localDate?: string };
-                origin?: { time?: { localDate?: string } };
-                destination?: { time?: { localDate?: string } };
-              };
-              return [
-                schedule.start?.localDate,
-                schedule.end?.localDate,
-                schedule.origin?.time?.localDate,
-                schedule.destination?.time?.localDate,
-              ].filter((date): date is string => !!date);
-            }) ?? [],
-          ),
-        ].sort()
-  ), [calendarFacts, firstKnownDate, snapshotDates, visibleTrip?.localManual]);
   const firstItemDate = String(dateChoices[0] ?? "");
   const routeDate = value(params.date);
   const chooseDay = useCallback(
@@ -1755,14 +1803,13 @@ function TripContent({
     () => calendarDates ?? (activeDayDate ? [activeDayDate] : undefined),
     [activeDayDate, calendarDates],
   );
-  const displayClock = useMinuteClock(dayContext?.zone ?? null);
   const appearanceToday = dayFeedAppearanceDate(
     displayClock.instant,
     dayContext?.zone,
     displayClock.deviceZone,
   );
   const phase = (date: string) => dayFeedPhaseColor(date, appearanceToday, colors);
-  const firstDay = calendarDates?.[0] ?? dayContext?.date;
+  const firstDay = String(calendarDates?.[0] ?? dayContext?.date ?? "");
   const introductionEnd = firstDay ? phase(firstDay) : colors.background;
   const move = useP1CivilMove(
     dayList,
@@ -1781,6 +1828,49 @@ function TripContent({
     dayActive ? move.confirmationModel : null, dayActive, today, requested, generation,
   );
   const readingOnly = dayActive && dayPastIntroduction && !dayShell.navigationVisible;
+  const jump = useRef<(date: string, top?: boolean) => void>(() => {});
+  useLayoutEffect(() => {
+    jump.current = (date, top = false) => {
+      if (!selected || generation !== getAccountGeneration() || moveActive ||
+          accessRevoked || !navigation.isFocused()) return;
+      if (dayList.current?.jumpToDayHeader(date, top)) {
+        dayShell.observeScroll(0, false);
+        saveReading(selected, dayPosition(date, top));
+      }
+    };
+  });
+  const resetDay = useCallback(() => {
+    const target = activeToday ?? firstDay;
+    if (target) jump.current(target, !activeToday);
+  }, [firstDay, activeToday]);
+  const range = dayShell.visibleDates;
+  const showToday = showTodayShortcut(currentVisit, range) && !moveActive && !calendarVisible;
+  const todayAction = useMemo(() => showToday ? (
+    <UiGlassSurface style={styles.todayIsland}>
+      <UiButton variant="text" size="compact" label={t("dayShell.calendar.today")} onPress={resetDay} />
+    </UiGlassSurface>
+  ) : null, [showToday, styles.todayIsland, resetDay]);
+  const crossMonth = range && range.first.slice(0, 7) !== range.last.slice(0, 7);
+  const titleFormat = activeToday
+    ? (dayTitleMaxWidth / (fontScale || 1) < (crossMonth ? 255 : 210) ? "short" : "active")
+    : crossMonth ? "numeric" : "full";
+  const introLabel = activeToday
+    ? tripRangeLabel(width / (fontScale || 1) < 375 ? "short" : "active")
+    : dayBounds && dayBounds.start.slice(0, 7) !== dayBounds.end.slice(0, 7)
+      ? tripRangeLabel("numeric") : dayRangeLabel;
+  const barLabel = range && dayPastIntroduction ? formatDayFeedVisibleDates(range, titleFormat) : dayTitle;
+  const dateButton = useMemo(() => (
+    <UiGlassSurface style={[styles.dateIsland, { maxWidth: Math.min(250, dayTitleMaxWidth) }]}>
+      <DayFeedShellTitle label={barLabel} fullLabel={dayTitle}
+        openCalendarLabel={t("dayShell.calendar.open")} onOpenCalendar={openCalendar} />
+    </UiGlassSurface>
+  ), [styles.dateIsland, dayTitleMaxWidth, barLabel, dayTitle, openCalendar]);
+  const dateControls = useMemo(() => todayAction ? (
+    <View style={[styles.dateControls, { maxWidth: dayTitleMaxWidth }]}>
+      {dateButton}
+      {todayAction}
+    </View>
+  ) : dateButton, [todayAction, dateButton, styles.dateControls, dayTitleMaxWidth]);
   useLayoutEffect(() => {
     if (accessRevoked || !dayActive || !navigation.isFocused()) return;
     publishDayShellChrome(
@@ -1788,6 +1878,7 @@ function TripContent({
         tripId: requested,
         generation,
         owner: dayChromeOwner,
+        resetDay,
         navigationVisible: !dayPastIntroduction || dayShell.navigationVisible,
       },
       dayChromeOwner,
@@ -1799,6 +1890,7 @@ function TripContent({
     requested,
     generation,
     dayChromeOwner,
+    resetDay,
     dayShell.navigationVisible,
     dayPastIntroduction,
     publishDayShellChrome,
@@ -1859,13 +1951,7 @@ function TripContent({
             dayActive ? (
               dayTitle ? (
                 dayPastIntroduction ? (
-                  <UiGlassSurface style={styles.dateIsland}>
-                    <DayFeedShellTitle
-                      label={dayTitle}
-                      openCalendarLabel={t("dayShell.calendar.open")}
-                      onOpenCalendar={openCalendar}
-                    />
-                  </UiGlassSurface>
+                  dateControls
                 ) : (
                   <ThemedText
                     onLayout={onLayout}
@@ -1909,7 +1995,7 @@ function TripContent({
     styles.expandedDayTitle,
     dayTitleMaxWidth,
     styles.navWordmark,
-    styles.dateIsland,
+    dateControls,
     readingOnly,
     immersiveHome,
     pathname,
@@ -2086,6 +2172,7 @@ function TripContent({
           <DayFeed
             bottomInset={bottomBarHeight}
             presentation={{
+              target: entryTarget,
               localOnly: guest,
               // Changing the native scroll recognizer at pickup interrupts the held touch.
               scrollEnabled: dayActive,
@@ -2193,6 +2280,7 @@ function TripContent({
                 dayList.current = value;
               },
               topInset: dayTopInset,
+              coveredBottom: readingOnly ? insets.bottom : bottomBarHeight,
               header: (
                 <View
                   style={{
@@ -2202,7 +2290,8 @@ function TripContent({
                   onLayout={({ nativeEvent }) => {
                     dayIntroductionBottom.current = Math.max(
                       0,
-                      nativeEvent.layout.height - dayTopInset,
+                      // Fractional UIKit offsets can land just below the measured boundary.
+                      nativeEvent.layout.height - dayTopInset - 0.5,
                     );
                     setDayPastIntroduction(
                       dayOrigin.current > 0 ||
@@ -2214,7 +2303,9 @@ function TripContent({
                     fidelity
                     backgroundEnd={introductionEnd}
                     tripName={dayName}
-                    rangeLabel={dayRangeLabel}
+                    rangeLabel={introLabel}
+                    fullRangeLabel={dayRangeLabel}
+                    todayAction={!dayPastIntroduction ? todayAction : null}
                     locationSummary={dayFacts ? tripDestinationDisplay(dayFacts) : null}
                     openCalendarLabel={t("dayShell.calendar.open")}
                     onOpenCalendar={openCalendar}
@@ -2263,14 +2354,16 @@ function TripContent({
                 dayShell.observeVisibleDates({
                   first: viewport.firstVisibleDate,
                   last: viewport.lastVisibleDate,
-                });
+                }, !!activeToday);
               },
             }}
             instant={homePerspective?.now}
             key={`${requested}/${generation}`}
-            entry={entry}
+            entry={landing ? { ...entry, kind: "RESUME", reading: landing } : entry}
             onReadingChange={
-              selected ? (reading) => saveReading(selected, reading) : undefined
+              selected ? (reading) => {
+                if (navigation.isFocused()) saveReading(selected, reading);
+              } : undefined
             }
             projection={visibleTrip.observed?.projection}
             localManual={visibleTrip.localManual}
@@ -2298,13 +2391,7 @@ function TripContent({
               pointerEvents="box-none"
               style={[styles.dateOverlay, { top: insets.top }]}
             >
-              <UiGlassSurface style={styles.dateIsland}>
-                <DayFeedShellTitle
-                  label={dayTitle}
-                  openCalendarLabel={t("dayShell.calendar.open")}
-                  onOpenCalendar={openCalendar}
-                />
-              </UiGlassSurface>
+              {dateControls}
             </View>
           ) : null}
           {move.overlay}
@@ -2343,7 +2430,7 @@ function TripContent({
             calendarRestore.current = null;
             calendarAnchor.current = null;
             setCalendarVisible(false);
-            dayList.current?.jumpToDayHeader(target, target === dayFacts?.startDate);
+            jump.current(target);
           }}
         />
       </>
@@ -2420,7 +2507,13 @@ const createStyles = (c: UiColors) =>
     homeContent: { paddingHorizontal: 0, paddingTop: 0 },
     header: { paddingHorizontal: visual.space.page, paddingTop: visual.space.heading },
     dateOverlay: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+    dateControls: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: visual.space.heading },
+    todayIsland: {
+      minHeight: 44, minWidth: 44, justifyContent: "center", borderRadius: visual.radius.pill,
+      borderWidth: StyleSheet.hairlineWidth, borderColor: c.separator, overflow: "hidden",
+    },
     dateIsland: {
+      flexShrink: 1,
       minHeight: 44,
       maxWidth: 250,
       paddingHorizontal: 12,

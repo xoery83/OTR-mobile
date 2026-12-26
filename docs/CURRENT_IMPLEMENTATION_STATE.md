@@ -1,3 +1,47 @@
+## Day Feed and consecutive Trip date edits · PR 771
+
+Local-only days account for the bottom shell. Mixed feeds remember expanded
+local rows on quick return. Deferred Trip date edits check their exact
+predecessor and revision through dispatch, even after a change and revert.
+757 focused tests, types, UI/SQL guards and lint on the review fixes pass.
+These follow-up fixes have synthetic coverage and postdate iPhone 1218.
+
+## Day Feed · Active dates
+
+Floating navigation uses the calendar’s device date without assigning a time
+zone to items. Expanded, toolbar and reading controls keep dates on one line
+with a separate Today action. Full dates remain available to accessibility.
+1217 on iPhone showed the separate button and returned to Dec 26, but counted
+days obscured by the bars. Active dates now update during scroll using measured
+cell bounds, without a settle timer. 272 checks, types, UI guard and scoped
+lint pass. Installed iPhone 1218 (6d01706e4). A 44-day Trip opened on day 37.
+Dec 30 to Jan 2 displayed on one line and Today returned to Dec 26. The
+within-scroll transition is covered synthetically. The device recording did
+not isolate that transition. Local UI only.
+
+## Consecutive Trip date edits · local QA
+
+An editor opened on pending Trip details now retains the predecessor operation ID
+in memory. If that operation confirms mid-edit, the existing deferred queue can
+continue from its verified receipt and unchanged preimage. Other revisions still
+require reconciliation. A successful save refreshes Day Feed dates. No schema,
+permission or wire change. 347 focused tests, types and UI/SQL guards pass.
+Scoped lint reproduces two existing deletion ref errors and 13 import warnings.
+iPhone 1216 (8a3ed5aed) installed in place and launched. Another 79 date and
+navigation checks pass. The race was reproduced on synthetic SQLite only.
+No live Trip edit or cloud write was performed for verification.
+
+## Day Feed V1.3 · iPhone candidate
+
+All Day entries share the current reading. Immediate tab returns restore the row,
+new visits restore a header or the full introduction, and Active defaults to today.
+Active uses a compact range and a separate Today action when today is offscreen.
+The existing account-scoped local hint now also remembers the phase. No API change.
+iPhone 1215 verified the Past introduction, day-one header, quick Ledger return,
+and cold restoration to day 7. Active and Upcoming have synthetic coverage only.
+475 focused checks pass. Three existing hosted-sheet/currency test suites fail
+on the base as well. No release authorized.
+
 ## Documents image originals
 
 JPEG, PNG, HEIC, HEIF, WebP and GIF use the same Documents Sheet detail

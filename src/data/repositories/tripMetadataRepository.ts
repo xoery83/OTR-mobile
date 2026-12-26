@@ -6,6 +6,7 @@ import { createTripDeferredMetadataRepository, enqueueDeferredTripMetadata } fro
 import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMetadata";
 import { createUuid } from "@/domain/localId";
 import {
+  matchesMetadataPredecessor,
   readTripMetadataConfirmation,
   retainTripMetadataConfirmation,
 } from "./tripMetadataConfirmation";
@@ -230,6 +231,7 @@ export function createTripMetadataRepository(
       snapshot: StructuredTripMetadataSnapshot;
       hasPending: boolean;
       pendingOperationIds: readonly string[];
+      predecessorOperationId: string | null;
       editMetadata: StructuredTripMetadataSnapshot["metadata"] | null;
       displayMetadata: StructuredTripMetadataSnapshot["metadata"];
     } | null> {
@@ -240,6 +242,7 @@ export function createTripMetadataRepository(
           snapshot: StructuredTripMetadataSnapshot;
           hasPending: boolean;
           pendingOperationIds: readonly string[];
+          predecessorOperationId: string | null;
           editMetadata: StructuredTripMetadataSnapshot["metadata"] | null;
           displayMetadata: StructuredTripMetadataSnapshot["metadata"];
         } | null = null;
@@ -269,6 +272,7 @@ export function createTripMetadataRepository(
             snapshot: base.confirmed,
             hasPending: base.pending.length > 0,
             pendingOperationIds: base.pending.map(({ id }) => id),
+            predecessorOperationId: edit?.predecessor ?? null,
             editMetadata: edit?.metadata ?? null,
             displayMetadata: edit?.metadata ?? retainedDisplayMetadata(base.confirmed, base.pending),
           };
@@ -402,6 +406,7 @@ export function createTripMetadataRepository(
       destinationInput?: LocalTripDestinationsChange,
       serverParent?: unknown,
       adoptedDraftSlot?: AdoptedEditorDraftSlot,
+      openedPredecessor?: string,
     ) {
       const request = tripMetadataWireUpdateSchema.parse(input);
       // V3 local creators can stage the private cover in the same transaction.
@@ -562,14 +567,22 @@ export function createTripMetadataRepository(
               const base = await readMetadataEditBase(scope, request.tripId);
               if (!base.confirmed) throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
               const edit = pendingEditBase(base.confirmed, base.pending);
-              if (!edit || json(edit.metadata) !== json(request.before) ||
-                  (!edit.predecessor && base.confirmed.metadataRevision !== request.expectedMetadataRevision))
+              if (!edit || json(edit.metadata) !== json(request.before))
                 throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
+              let predecessor = edit.predecessor;
+              if (predecessor && openedPredecessor && predecessor !== openedPredecessor)
+                throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
+              if (!predecessor && base.confirmed.metadataRevision !== request.expectedMetadataRevision) {
+                if (!openedPredecessor || base.confirmed.metadataRevision < request.expectedMetadataRevision ||
+                    !(await matchesMetadataPredecessor(database, base.confirmed, openedPredecessor)))
+                  throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
+                predecessor = openedPredecessor;
+              }
               if (json(request.before) !== json(request.after)) {
-                if (edit.predecessor) await enqueueDeferredTripMetadata(database, scope.accountId, {
+                if (predecessor) await enqueueDeferredTripMetadata(database, scope.accountId, {
                   localActionVersion: 1, actionId: createUuid(), operationId: request.operationId,
                   tripId: request.tripId, before: request.before, after: request.after,
-                }, edit.predecessor, clock());
+                }, predecessor, clock());
                 else await enqueueMetadata(request, scope, null);
               }
               await assertAccountRequestContext(scope, account);
@@ -865,6 +878,7 @@ export async function readServerParentMetadataEditBase(
   if (access.cached) {
     if (!access.cached.editMetadata) throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
     return { context: access.scope, snapshot: access.cached.snapshot, editMetadata: access.cached.editMetadata,
+      predecessorOperationId: access.cached.predecessorOperationId,
       pendingOperationIds: access.cached.pendingOperationIds, fromCache: true };
   }
   const { createTripMetadataTransport } = await import("../sync/tripMetadataTransport");
@@ -883,6 +897,7 @@ export async function readServerParentMetadataEditBase(
   await access.account();
   if (!base?.editMetadata) throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
   return { context: access.scope, snapshot: base.snapshot, editMetadata: base.editMetadata,
+    predecessorOperationId: base.predecessorOperationId,
     pendingOperationIds: base.pendingOperationIds, fromCache: false };
 }
 
@@ -890,10 +905,11 @@ export async function saveServerParentTripMetadata(
   origin: import("../auth/accountRequestContext").AccountRequestContext,
   request: TripMetadataWireUpdate,
   adoptedDraftSlot?: AdoptedEditorDraftSlot,
+  openedPredecessor?: string,
 ) {
   const frozen = tripMetadataWireUpdateSchema.parse(request);
   if (frozen.tripId !== origin.tripId) throw Error("TRIP_METADATA_ACCOUNT_MISMATCH");
   const access = await serverParentMetadataAccess(origin, true);
-  await access.repository.updateMetadata(frozen, undefined, undefined, access.parent, adoptedDraftSlot);
+  await access.repository.updateMetadata(frozen, undefined, undefined, access.parent, adoptedDraftSlot, openedPredecessor);
   await access.account();
 }

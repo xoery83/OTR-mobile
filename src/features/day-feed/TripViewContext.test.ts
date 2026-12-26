@@ -174,12 +174,12 @@ describe("cold reading hints are preferences, never navigation authority", () =>
     });
     expect(hydrateDayReadingHints(state, [hint], 1).bookmarks.a).toBe(state.bookmarks.a);
   });
-  it("explicit Today remains authoritative and is not persisted over saved reading", () => {
+  it("explicit Today replaces the old reading immediately", () => {
     const state = hydrateDayReadingHints(emptyTripNavigation, [hint], 1);
     const today = enterTripDay(state, a, "EXPLICIT_TODAY_HEADER");
     expect(today.view?.date).toBe(a.date);
-    expect(today.entry.reading).toEqual({ offset: 0, focus: null });
-    expect(dayReadingHint(today)).toBeNull();
+    expect(today.entry.reading).toMatchObject({ offset: 0, focus: null, anchoredDate: a.date });
+    expect(dayReadingHint(today)?.date).toBe(a.date);
   });
   it("stale account generation cannot hydrate the current account", () => {
     expect(hydrateDayReadingHints(emptyTripNavigation, [hint], 2)).toBe(
@@ -211,19 +211,17 @@ describe("single transient Day reading owner", () => {
     expect(state.bookmarks.b.reading.offset).toBe(82);
   });
   it.each(["EXPLICIT_TODAY_HEADER", "FIRST_VALID_PAST_DAY_HEADER"] as const)(
-    "%s clears visible focus/scroll without replacing Day bookmark",
+    "%s replaces the previous bookmark and accepts further scrolling",
     (kind) => {
       let state = enterTripDay(emptyTripNavigation, a);
       state = saveTripReading(state, a, { offset: 640, focus: "saved-item" });
-      const saved = state.bookmarks;
       state = enterTripDay(state, { ...a, date: "2026-10-01" }, kind);
-      expect(state.entry.reading).toEqual({ offset: 0, focus: null });
-      state = saveTripReading(state, state.view!, { offset: 90, focus: "header-item" });
-      expect(state.bookmarks).toBe(saved);
-      expect(enterTripDay(state, saved.a.view).entry.reading).toEqual({
-        offset: 640,
-        focus: "saved-item",
-      });
+      expect(state.entry.reading.anchor?.key).toBe(
+        kind === "EXPLICIT_TODAY_HEADER" ? "day:2026-10-01" : "trip-header",
+      );
+      const fresh = { offset: 90, focus: "header-item" };
+      state = saveTripReading(state, state.view!, fresh);
+      expect(enterTripDay(state, state.view!).entry.reading).toEqual(fresh);
     },
   );
   it("does not restore another account generation or previous date/zone", () => {
@@ -310,14 +308,14 @@ it("explicit working Trip switch restores only that Trip bookmark and never cros
   expect(state.entry.reading).toEqual({ offset: 0, focus: null });
 });
 
-it("temporary explicit target inspection preserves the prior working Trip and Day bookmark", () => {
+it("explicit target changes the working Trip and preserves the other Trip bookmark", () => {
   let state = enterTripDay(emptyTripNavigation, a);
   state = saveTripReading(state, a, { offset: 144, focus: "a-item" });
   state = switchWorkingTrip(state, "a", 1);
   const before = state.bookmarks;
   state = enterTripDay(state, b, "EXPLICIT_TODAY_HEADER");
-  expect(state.workingTrip?.tripId).toBe("a");
-  expect(state.bookmarks).toBe(before);
+  expect(state.workingTrip?.tripId).toBe("b");
+  expect(state.bookmarks.a).toBe(before.a);
   expect(state.bookmarks.a.reading).toEqual({ offset: 144, focus: "a-item" });
 });
 it("uses an explicit saved view zone only for a null boundary zone and only with current query membership", () => {

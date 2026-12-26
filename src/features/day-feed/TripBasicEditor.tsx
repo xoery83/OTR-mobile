@@ -189,7 +189,7 @@ export function TripBasicEditor({
     [start, setStart] = useState(trip.startDate ?? ""),
     [end, setEnd] = useState(trip.endDate ?? ""),
     [saving, setSaving] = useState(false),
-    [error, setError] = useState(false),
+    [error, setError] = useState<{ conflict: boolean } | null>(null),
     [deleteStatus, setDeleteStatus] = useState<TripDeleteStatus | null>(null),
     [coverPhotoError, setCoverPhotoError] = useState(false),
     [saved, setSaved] = useState(false);
@@ -287,7 +287,7 @@ export function TripBasicEditor({
           if (!restored || !retained) onClose?.();
           else void retained.store.dismiss(retained.context, restored).then(() => {
             if (current()) onClose?.();
-          }, () => { if (current()) setError(true); });
+          }, () => { if (current()) setError({ conflict: false }); });
         },
       },
     ]);
@@ -322,7 +322,7 @@ export function TripBasicEditor({
       setBeforeCover(savedDraft.beforeCover);
       setDraftCover(isTripCoverAssetId(savedDraft.draftCover) ? savedDraft.draftCover : null);
       setCoverChanged(savedDraft.coverChanged);
-      setError(false);
+      setError(null);
     } catch (failure) {
       if (current()) {
         if (failure instanceof Error && failure.message === "ADOPTED_EDITOR_DRAFT_CONFLICT") {
@@ -334,11 +334,11 @@ export function TripBasicEditor({
                 if (!current() || busy.current) return;
                 void retained.store.dismiss(retained.context, slot).then(() => {
                   if (current()) setRetained({ ...retained, slots: retained.slots.filter(candidate => candidate !== slot) });
-                }, () => { if (current()) setError(true); });
+                }, () => { if (current()) setError({ conflict: false }); });
               },
             },
           ]);
-        } else setError(true);
+        } else setError({ conflict: false });
       }
     } finally {
       busy.current = false;
@@ -466,13 +466,13 @@ export function TripBasicEditor({
         ? destinationInputs(destinationItems)
         : undefined;
     } catch {
-      setError(true);
+      setError({ conflict: false });
       return;
     }
     busy.current = true;
     onSavingChange?.(true);
     setSaving(true);
-    setError(false);
+    setError(null);
     setSaved(false);
     const cover: TripCoverUpdate | undefined =
       coverChanged && beforeCover !== undefined && draftCover !== beforeCover
@@ -531,8 +531,14 @@ export function TripBasicEditor({
         saveIntent.current = null;
         setSaved(true);
       })
-      .catch(() => {
-        if (current()) setError(true);
+      .catch((cause: unknown) => {
+        if (!current()) return;
+        const conflict = cause instanceof Error && [
+          "TRIP_METADATA_CONFIRMED_BASE_REQUIRED",
+          "TRIP_METADATA_LOCAL_CONFLICT",
+          "TRIP_METADATA_CONFIRMED_BASE_CONFLICT",
+        ].includes(cause.message);
+        setError({ conflict });
       })
       .finally(() => {
         busy.current = false;
@@ -767,7 +773,7 @@ export function TripBasicEditor({
         ) : null}
         {error ? (
           <UiText accessibilityRole="alert" style={styles.error}>
-            {t("tripCreate.saveFailed")}
+            {error.conflict ? t("tripMetadata.editConflict") : t("tripCreate.saveFailed")}
           </UiText>
         ) : null}
       </UiSection>

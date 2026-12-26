@@ -1,7 +1,7 @@
 import { readTripPersonManagementIntent, tripPersonManageKind } from "./tripPersonManagementIntent";
 import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMetadata";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
-import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
+import { matchesMetadataPredecessor, readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
 import type { CoreInstructionParentScope } from "@/domain/trip/tripCoreInstructionParent";
 import {
   personCloudCreateKind,
@@ -158,17 +158,10 @@ export async function readyServerParentDeferredMetadata(
 ) {
   if (!database.getFirstAsync) return null;
   const action = retainedDeferredTripMetadataSchema.parse(JSON.parse(row.payload_json));
-  const parent = await database.getFirstAsync(
-    `SELECT 1 FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND id=?
-       AND entity_type='TRIP' AND entity_id=trip_id AND operation_type='UPDATE_TRIP_METADATA'
-       AND idempotency_key=id AND status='COMPLETED'`,
-    accountId, row.trip_id, action.dependencyOperationId,
-  );
-  if (!parent) return null;
-  const confirmed = await readTripMetadataConfirmation(
-    { getFirstAsync: database.getFirstAsync.bind(database) }, accountId, row.trip_id,
-  );
+  const reader = { getFirstAsync: database.getFirstAsync.bind(database) };
+  const confirmed = await readTripMetadataConfirmation(reader, accountId, row.trip_id);
   return confirmed && canonicalCoreJson(confirmed.metadata as Json) === canonicalCoreJson(action.before as Json)
+    && await matchesMetadataPredecessor(reader, confirmed, action.dependencyOperationId)
     ? action.operationId : null;
 }
 

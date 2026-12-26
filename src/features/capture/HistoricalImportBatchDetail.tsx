@@ -80,7 +80,7 @@ export function HistoricalImportBatchDetail({
   onOpenMaterial?(captureId: string, tripId?: string): void;
   onReview?(jobId: string): void;
   renderAnalysis?(onReady: (ready: boolean) => void, onStatus: (status: HistoricalAnalysisStatus | null) => void): ReactNode;
-  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
+  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string, itemIds?: string[]): void;
   onOpenManualFallback?(): void;
   localOnly?: boolean;
   originalPreview?(captureId: string): ReactNode;
@@ -311,7 +311,7 @@ export function HistoricalImportBatchDetail({
     }
     : canCheck ? { label: t("capture.importStatus.check"), press: checkOriginal }
     : allVerified && tripId && onReturnToTrip ? {
-      label: t("capture.importStatus.viewTrip"), press: () => onReturnToTrip("day", tripId, model.batch.jobId),
+      label: t("capture.importStatus.viewTrip"), press: () => onReturnToTrip("day", tripId, model.batch.jobId, items.map(item => item.itemId)),
     }
     : (state === "empty" || notAdded > 0) && !applying && !uncertain && onOpenManualFallback
       ? { label: t("capture.results.addManually"), press: onOpenManualFallback }

@@ -95,7 +95,7 @@ export function UniversalCaptureResults({
   progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onOpenDocument?(itemId: string, documentId: string): void;
-  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
+  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string, itemIds?: string[]): void;
   processingDetails?: boolean;
   onResultsReady?(ready: boolean): void;
   onProgressAction?(action: ImportProgressAction | null): void;
@@ -366,7 +366,7 @@ export function UniversalV3Activity({
   progressFocused?: boolean;
   onOpenRelatedUpdates?(activity: RelatedImportActivity): void;
   onOpenDocument?(itemId: string, documentId: string): void;
-  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
+  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string, itemIds?: string[]): void;
   processingDetails?: boolean;
 }) {
   const navigating = useRef(false);
@@ -605,6 +605,7 @@ export function UniversalV3Activity({
                   "day",
                   model.batch.context.tripPrior?.id ?? model.assignedTripId!,
                   model.batch.jobId,
+                  savedResults.filter(item => item.state === "complete").map(item => item.itemId),
                 );
             }
           : undefined
