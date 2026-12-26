@@ -1,8 +1,9 @@
+import { ApiClientError } from "@/data/api/client";
 import { getAccountGeneration } from "./accountGeneration";
 import { assertAccountRequestGeneration, type AccountScope } from "./accountRequestContext";
 import { loadNativeApple } from "./appleSignIn";
 import { readCommittedLocalSession } from "./authRepository";
-import { readSupabaseDevAppleSubject } from "./devSupabaseAuth";
+import { readSupabaseDevAppleSubject, SupabaseDevAuthError } from "./devSupabaseAuth";
 import { sessionAccessToken } from "./sessionAccessToken";
 
 type ConfirmedSession = AccountScope & { accessToken: string };
@@ -46,7 +47,7 @@ export function observeAppleCredentialRevocation(
       if (lifetime.signal.aborted || session?.signInMethod !== "apple" || !accountId) return;
       const scope = { accountId, generation };
       assertAccountRequestGeneration(scope);
-      const { token } = await dependencies.accessToken({ expectedUserId: accountId });
+      let token = session.accessToken;
       const verifyToken = async (accessToken: string) => {
         if (lifetime.signal.aborted) return;
         assertAccountRequestGeneration(scope);
@@ -63,10 +64,27 @@ export function observeAppleCredentialRevocation(
       };
 
       try {
-        await verifyToken(token);
+        ({ token } = await dependencies.accessToken({ expectedUserId: accountId }));
+        try {
+          await verifyToken(token);
+        } catch (error) {
+          if (lifetime.signal.aborted || !(error instanceof SupabaseDevAuthError) ||
+              ![401, 403, 404].includes(error.status ?? 0)) throw error;
+          // An old access token may fail before the Apple subject can be read.
+          // Confirm with Hosted Auth before treating that session as invalid.
+          ({ token } = await dependencies.accessToken({ expectedUserId: accountId, forceRefresh: true, rejectedToken: token }));
+          await verifyToken(token);
+        }
       } catch (error) {
+        if (lifetime.signal.aborted) return;
+        if (token && error instanceof ApiClientError && error.code === "AUTH_REQUIRED" &&
+            error.details === "provider_refresh_rejected") {
+          assertAccountRequestGeneration(scope);
+          await invalidateSession({ ...scope, accessToken: token });
+          return;
+        }
         // A refresh may supersede the checked token before the transition takes its lease.
-        if (lifetime.signal.aborted || !(error instanceof Error) || error.message !== "AUTH_CONTEXT_CHANGED")
+        if (!(error instanceof Error) || error.message !== "AUTH_CONTEXT_CHANGED")
           return;
         assertAccountRequestGeneration(scope);
         const latest = await dependencies.readSession();
