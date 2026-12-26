@@ -795,3 +795,11 @@ tests, missing DEV guard, incorrect team guard and the correct receiving
 preflight passed. Independent re-review approved code 29ec3082d. The
 synthetic account is ready for Trip admission. Membership, attachment
 grant, Native sign-in and real file transfer remain pending.
+
+The organizer and recipient preparations each passed one real DEV OTP
+and independent identity and local-session revocation checks using the
+same reviewed source. Three separate private journals are COMPLETE.
+Those labels describe fixture roles. The normal Trip and membership
+receipts still need to prove the corresponding business access. The
+[auth workflow](../../../.github/workflows/auth-qualification.yml) path
+filter now includes the operator tool so its PR gets normal CI.

@@ -178,6 +178,7 @@ on:
       - "docs/ops/import-b2-slice3-20261113/dev-functions-before.json"
       - "browser/auth-consent/**"
       - "scripts/auth/build-oauth-consent.mjs"
+      - "scripts/attachments/prepare-synthetic-account.ts"
       - "src/features/auth/ProviderSignInPill.tsx"
       - "assets/apple-sign-in-mark.png"
       - "assets/google-sign-in-mark.png"
