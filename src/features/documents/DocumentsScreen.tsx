@@ -737,6 +737,21 @@ function DocumentDirectory({
     [accountId, generation, directory, tripId],
   );
   useEffect(() => {
+    if (!visible || offline || scope !== "PERSONAL_INBOX" ||
+        process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX !== "1" ||
+        process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT !== accountId) return;
+    let canceled = false;
+    let stop: (() => void) | undefined;
+    void import("@/data/operations/defaultImportDocuments")
+      .then(({ observePersonalDocuments }) => {
+        if (canceled || !active()) return;
+        stop = observePersonalDocuments({ accountId, generation, tripId: "" }, () => {
+          if (active()) setRefresh((v) => v + 1);
+        });
+      }).catch(() => undefined);
+    return () => { canceled = true; stop?.(); };
+  }, [visible, offline, scope, accountId, generation, active, addedFileVersion]);
+  useEffect(() => {
     alive.current = true;
     if (!visible) return;
     let canceled = false;

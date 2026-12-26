@@ -94,6 +94,7 @@ export function captureDocumentRow(
     captureId: doc.captureId,
     acquiredAt: doc.recordedAt,
     origin: "CAPTURE",
+    ...(doc.cloud ? { cloud: { ...doc.cloud, retainedSource: false } } : {}),
     title: doc.originalFilename ?? fallbackTitle,
     sha256: doc.sha256 ?? undefined,
     mediaType: doc.kind === "TEXT" ? "text/plain" : doc.declaredContentType,

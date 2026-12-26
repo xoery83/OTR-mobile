@@ -1,3 +1,4 @@
+import { createPersonalRead, inboxAccess, personalPath } from "./inbox";
 import { z } from "zod";
 import type { CorePgConnection, CorePgLease } from "../tripCoreV2PgStorage";
 import {
@@ -31,6 +32,7 @@ const configSchema = z.strictObject({
   reserveInodes: z.number().int().min(1000000).safe(),
   sessionSeconds: z.number().int().positive().max(3600),
   nativeWrites: z.boolean(),
+  personalInbox: z.boolean().default(false),
   managed: managedFileConfig.optional(),
   importPromotion: z.boolean().default(false),
 });
@@ -97,12 +99,28 @@ export function createPrivateAttachmentRuntime(
   }
   const qa = config.managed;
   if (qa && !active(qa.accountId, qa.tripId)) throw Error("ATTACHMENT_SCOPE");
+  const allowInbox = (account: string) =>
+    config.personalInbox && config.accounts.includes(account);
   const catalog = createAttachmentCatalog({
     transaction: attachmentTransaction(connection),
     sessionSeconds: config.sessionSeconds,
     volumes: { [store]: volume },
     policy: { default: store, domains: {} },
     async authorize(db, who, file, action) {
+      if (file.kind === "INBOX") {
+        if (
+          file.environment !== environment ||
+          file.domain !== "DOCUMENT" ||
+          who.client !== "native" ||
+          file.id !== who.account ||
+          !allowInbox(who.account) ||
+          (action === "WRITE" && !config.nativeWrites)
+        )
+          throw Error("ATTACHMENT_CLOSED");
+        if (action === "READ")
+          return inboxAccess(db, environment, who.account, file.resource, file.version);
+        return "native";
+      }
       if (
         file.environment !== environment ||
         file.domain !== "DOCUMENT" ||
@@ -187,6 +205,24 @@ export function createPrivateAttachmentRuntime(
           }),
         }
       : undefined;
+  const personalRead = createPersonalRead(
+    catalog,
+    environment,
+    attachmentTransaction(connection),
+    allowInbox,
+  );
+  const uploads = createNativeUploadPort(
+    catalog,
+    environment,
+    async (bytes, media) => {
+      if (media !== "application/pdf" || bytes.length > 10 * 1024 * 1024)
+        throw Error("FORMAT_CLOSED");
+      const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
+      await extractUniversalV3Pdf(bytes);
+      return media;
+    },
+    config.importPromotion,
+  );
   return {
     privateAttachmentCandidate,
     directory,
@@ -196,17 +232,9 @@ export function createPrivateAttachmentRuntime(
       environment,
       current.currentDocumentAccess,
     ),
-    documentUploads: createNativeUploadPort(
-      catalog,
-      environment,
-      async (bytes, media) => {
-        if (media !== "application/pdf" || bytes.length > 10 * 1024 * 1024)
-          throw Error("FORMAT_CLOSED");
-        const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
-        await extractUniversalV3Pdf(bytes);
-        return media;
-      },
-      config.importPromotion,
-    ),
+    documentUploads: (request: Request, account: string) =>
+      personalPath.test(new URL(request.url).pathname)
+        ? personalRead(request, account)
+        : uploads(request, account),
   };
 }

@@ -5,7 +5,7 @@ export function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
-  return isKnownGuestSqliteLayout(database, version, [91, 92, 93, 94, 95, 96, 97].includes(version));
+  return isKnownGuestSqliteLayout(database, version, [91, 92, 93, 94, 95, 96, 97, 98].includes(version));
 }
 
 async function isKnownGuestSqliteLayout(
@@ -13,6 +13,17 @@ async function isKnownGuestSqliteLayout(
   version: number,
   hasPrivateProfileOperation: boolean,
 ): Promise<boolean> {
+  if (version === 98) {
+    if (!(await isKnownGuestSqliteLayout(database, 97, hasPrivateProfileOperation))) return false;
+    const marker = await database.getFirstAsync<{ n: number }>(`
+      SELECT COUNT(*) AS n FROM pragma_table_info('personal_document_directory')
+      WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE id=98 AND name='personal_document_directory')
+        AND "notnull"=1 AND type='TEXT' AND (
+          (name='account_id' AND pk=1) OR (name='document_id' AND pk=2)
+          OR (name IN ('descriptor','created_at') AND pk=0))
+    `);
+    return marker?.n === 4;
+  }
   if (version === 97) {
     if (!(await isKnownGuestSqliteLayout(database, 96, hasPrivateProfileOperation))) return false;
     const marker = await database.getFirstAsync<{ n: number }>(`

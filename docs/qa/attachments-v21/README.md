@@ -488,3 +488,32 @@ and Import suites passed 102 tests. A shared, hidden, wrong-owner or wrong-Trip
 deterministic document now stops private Import planning, including when the
 link already exists. A new private replacement identity and source mapping
 still need end-to-end qualification. No dual-device transfer was run.
+
+### Personal Inbox and Native queue
+
+PR 774 merged as db23015dd224ec8fd27be725703191948273087e after independent
+review and Actions 51930297947. Continue on codex/documents-storage-inbox-v21.
+Retain all earlier deployment limits. Sydney images above predate this work.
+
+1. The adopted Native QA owner alone can read and upload private PDFs.
+   No MCP expansion or implicit access to personal files via a Trip grant.
+2. SQLite 98 caches the descriptor per account. Retained Capture bytes
+   stay local. Remote originals use the managed cache after verification.
+3. The Native file information action enqueues an explicit copy on the
+   existing sync queue. The nullable trip selects the account endpoint.
+   The app requires EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX=1 plus the
+   specific QA account. Backend requires personalInbox and the account
+   allowlist, plus nativeWrites for writes. All switches default closed.
+4. Complete snapshots only. A page conflict, account change or offline
+   error leaves the previous directory. Recover a lost commit by querying
+   the original operation. Require independent readback before completion.
+5. PG17 isolated run 796 tests in 48 suites including backup and restore,
+   AUTH V2 and actual HTTP handlers. A separate overlapping run of 308
+   tests includes Guest through schema 98. The 154-test focused run
+   includes 101-row pagination, owner and generation checks, late result,
+   SQLite reopen, corruption, reassignment, lost commit and failed readback.
+   Typecheck and UI/SQL guards passed. Scoped lint has three pre-existing
+   React dependency warnings. All these are local checks, no Native L3.
+6. C24 remains partial. Exercise independent private copy to Trip with
+   provenance, actual DEV write, device discovery and recovery. Verify
+   full Core and role grants first. Owner queue unchanged.

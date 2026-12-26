@@ -114,7 +114,7 @@ export function ImportDocumentsList({
                 {t(
                   doc.custody === "UNAVAILABLE"
                     ? "importDocuments.originalUnavailable"
-                    : "importDocuments.localRecorded",
+                    : doc.cloudOriginal === "INBOX" ? "documents.originalCloud" : "importDocuments.localRecorded",
                 )}
               </UiText>
               <UiButton
@@ -184,7 +184,7 @@ export function ImportDocumentDetail({
     );
   const canOpenOriginal =
     document.custody !== "UNAVAILABLE" &&
-    (systemOpen ? document.localAvailable === true : document.kind === "TEXT" ||
+    (systemOpen ? document.localAvailable === true || document.cloudOriginal === "INBOX" : document.kind === "TEXT" ||
       (document.kind === "FILE" && document.declaredContentType === "text/plain") ||
       isImportOriginalPreviewAvailable());
   const open = () => {
@@ -242,7 +242,7 @@ export function ImportDocumentDetail({
           <UiText style={s.meta}>{recordedTime(document.recordedAt)}</UiText>
           <UiText style={s.meta}>{t("importDocuments.private")}</UiText>
           <UiText style={s.meta}>
-            {t("importDocuments.custodyExplanation")}
+            {t(document.cloudOriginal === "INBOX" ? document.localAvailable ? "documents.originalLocal" : "documents.originalCloud" : "importDocuments.custodyExplanation")}
           </UiText>
           <UiButton
             label={t("importDocuments.openOriginal")}

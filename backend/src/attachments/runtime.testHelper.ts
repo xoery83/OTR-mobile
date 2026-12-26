@@ -480,6 +480,77 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
         )
       ).rows,
     ).toEqual([{ receipt_id: proofs[0].receiptId }]);
+    const outsider = randomUUID();
+    const personal = createPrivateAttachmentRuntime(
+      connection,
+      JSON.stringify({ ...input, personalInbox: true, accounts: [accountId, outsider] }),
+    ).documentUploads;
+    const base = "https://synthetic.invalid/v2/me/";
+    const inbox = (path: string, user = accountId, headers?: HeadersInit) =>
+      personal(new Request(base + path, { headers }), user);
+    expect((await uploads(new Request(base + "documents"), accountId)).status).toBe(404);
+    expect((await inbox("documents?accountId=" + accountId, outsider)).status).toBe(404);
+    const before = await (await inbox("documents")).json();
+    expect(before.documents).toEqual([]);
+    const personalId = randomUUID();
+    const data = { ...dest, documentId: personalId };
+    const path = "document-uploads/" + randomUUID();
+    const post = (commit?: string) =>
+      personal(
+        new Request(base + path + (commit ? "/commit" : ""), {
+          method: "POST",
+          headers: commit ? { "X-OTR-Upload": commit } : {},
+          body: JSON.stringify(data),
+        }),
+        accountId,
+      );
+    const session = await (await post()).json();
+    expect(session.state).toBe("RESERVED");
+    const put = await personal(
+      new Request(base + path + "/content", {
+        method: "PUT",
+        headers: {
+          "Content-Type": data.mediaType,
+          "X-OTR-Upload": session.sessionId,
+          "X-OTR-Document-Upload": JSON.stringify(describeUpload(data)),
+        },
+        body: Uint8Array.from(sample).buffer,
+      }),
+      accountId,
+    );
+    expect((await put.json()).state).toBe("VERIFIED");
+    const applied = await (await post(session.sessionId)).json();
+    expect(applied.state).toBe("BOUND");
+    const page = await (await inbox("documents")).json();
+    expect(page.documents).toMatchObject([
+      { documentId: personalId, sha256: hash, receiptId: applied.receiptId },
+    ]);
+    expect(page.version).not.toBe(before.version);
+    expect(
+      (await inbox("documents?after=" + personalId + "&version=" + before.version))
+        .status,
+    ).toBe(409);
+    expect((await (await inbox("documents", outsider)).json()).documents).toEqual([]);
+    const headers = { "If-Match": '"' + hash + '"', "X-OTR-Content-Version": "1" };
+    const pathRead = "documents/" + personalId + "/original";
+    expect((await inbox(pathRead, outsider, headers)).status).toBe(404);
+    expect(
+      (
+        await inbox(pathRead, accountId, {
+          ...headers,
+          "If-Match": '"' + "f".repeat(64) + '"',
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      Buffer.from(await (await inbox(pathRead, accountId, headers)).arrayBuffer()),
+    ).toEqual(sample);
+    await pool.query(
+      "update otr_attachment.inbox set hidden_at=now(),revision=revision+1 where id=$1",
+      [personalId],
+    );
+    expect((await inbox(pathRead, accountId, headers)).status).toBe(404);
+    expect((await (await inbox("documents")).json()).documents).toEqual([]);
   } finally {
     vi.doUnmock("./volume");
     vi.doUnmock("./platform");

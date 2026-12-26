@@ -2207,3 +2207,19 @@ the same Core transaction and verify identity continuity. Never pass an
 opaque MCP credential as a Native session or consult legacy Hosted
 consents as a fallback. No public Resource or alternate issuer can opt in.
 The Native Backend and Resource use the same storage root and catalog.
+
+### Account-only document directory
+
+The separate personalInbox flag on the private Native candidate enables
+/v2/me/document-uploads and GET /v2/me/documents. Identity comes only
+from the verified normal Native session and the synthetic allowlist.
+No account path, caller-selected owner, managed bearer or synthetic Trip.
+List up to 100 active private originals per page ordered by UUID. Continue
+with after and the original directory version. A changed version returns
+409 and callers discard the incomplete snapshot. A successful empty page
+is authoritative. A failed or partial response cannot erase the local list.
+GET /v2/me/documents/{documentId}/original requires If-Match and
+X-OTR-Content-Version and revalidates custody after reading. It returns
+the same no-store binary envelope as Trip originals. Only an independent
+length and SHA-256 check advances an Inbox upload to SERVER_VERIFIED.
+No background transfer of existing private Capture sources is implied.

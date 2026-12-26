@@ -829,3 +829,21 @@ Previously queued IDs stay unchanged. A changed request or an independent
 collision must stop in conflict without replacing a bound original.
 An existing shared, hidden, foreign or otherwise incompatible deterministic
 Import document cannot serve as the target of a new private import.
+
+### Personal PDF directory · private candidate
+
+On a visible Inbox for an opted-in adopted QA account, load SQLite first and
+refresh metadata in the background. Require one stable, ordered snapshot across
+all pages and the original account generation before replacing the mirror in a
+transaction. Failed or interrupted reads leave the previous directory intact.
+Remove obsolete managed downloads only after commit. Fetch bytes on demand
+with authenticated readback and the existing cache integrity checks. Never
+infer upload consent from discovery of a local Capture.
+
+A user action on a retained Inbox PDF may queue DOCUMENT_ORIGINAL_V21
+with a null trip and base version, keyed by account, Capture UUID and the
+descriptor digest. It uses the same claims, deadlines, retry and receipt
+lookup as trip uploads. A new personal upload cannot be a promotion or
+carry any trip links. On each handoff revalidate the local account,
+Capture state and identity. Mark complete only after verified binary
+readback. A private copy is never created by scanning earlier captures.

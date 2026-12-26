@@ -22,7 +22,7 @@ C20,C,P0,存量回填,同一设备包含 LOCAL_ONLY、Capture、缺件、重复�
 C21,C,P0,并发上传,两台设备同时为同一 documentId 上传，再换不同内容重试,同内容单绑定，异内容冲突不覆盖,双端回执及 CAS,PARTIAL,isolated PG17 / Native contract,README.md#concurrent-uploads-and-private-import,并发会话、单绑定和摘要冲突通过，待真机并发
 C22,C,P0,同内容不同身份,B 私有文件与 A 共享文件字节相同但名称、来源不同,目录不串行、来源和 OCR 不混、权限和删件独立,A、B、C 视图与导出,PARTIAL,8216cd69c / scoped,README.md#evidence,同摘要共享文件不复用本地来源，待三主体导出
 C23,C,P0,同一内容再导入,原先共享的旧确定性 ID 再次按私有导入,不自动复用旧公开范围或复活已删记录,ID 及可见性对照,PARTIAL,isolated PG17 / Native contract,README.md#concurrent-uploads-and-private-import,共享、隐藏、其他行程及其他所有者旧文档均拒绝复用，待独立私有身份映射验证
-C24,C,P1,个人收件箱,B 未指定旅行保存至 Inbox，换设备打开后添加到 T,Inbox 仅 B 可见，T 默认私有，原件和来源关系保留,两个目录读回,PARTIAL,8216cd69c / scoped,README.md#evidence,隔离库验证 Inbox 绑定与越权拒绝，运行时未启用
+C24,C,P1,个人收件箱,B 未指定旅行保存至 Inbox，换设备打开后添加到 T,Inbox 仅 B 可见，T 默认私有，原件和来源关系保留,两个目录读回,PARTIAL,SQLite 98 / isolated PG17,README.md#personal-inbox-and-native-queue,本人目录和原件读取、断线回执及本地重开通过。待跨设备与保留来源添加到旅行
 C25,C,P0,Guest 与换号,Guest 保存后采用为 B，再切换 C，中途结束下载,未授权不自动传，C 无 B 的缓存、缩略图或任务,分账号清单和任务日志,PARTIAL,PR 772 / isolated,README.md#native-and-access,账号切换及在途失效拒绝，待 Guest 真机
 C26,C,P1,旅行离线包,C 保存离线、无网重开、超过授权期、重新联网,有效期内可用，过期核验，清空间不删唯一来源,时间模拟、断网和恢复,PARTIAL,PR 772 / isolated,README.md#native-and-access,所有者副本 SQLite 冷启动及清理通过，待共享离线授权与真机
 C27,C,P1,网络设置,仅 Wi-Fi、暂停、低空间、多个后台任务和切前台,尊重用户选择，显示剩余大小，前台可恢复；普通业务不堵塞,队列和前台性能,PARTIAL,8216cd69c / scoped,README.md#evidence,仅策略和队列测试，未测完整调度和界面

@@ -122,14 +122,16 @@ export function createDocumentUploadWorker(
       status = await call("POST", "/commit", status.sessionId);
     if (status?.state !== "BOUND" || !status.receiptId) throw Error("UPLOAD_UNKNOWN");
     await check();
-    if (!scope.tripId) return { state: "SERVER_ACCEPTED" as const, receipt: status };
-    const original = await createTripDocumentOriginalTransport(account, options).read({
-      tripId: scope.tripId,
+    const transportReader = createTripDocumentOriginalTransport(account, options);
+    const identity = {
       documentId: data.documentId,
       contentVersion: data.contentVersion,
       sha256: data.sha256,
       byteSize: data.byteSize,
-    });
+    };
+    const original = scope.tripId
+      ? await transportReader.read({ ...identity, tripId: scope.tripId })
+      : await transportReader.readInbox(scope.accountId, identity);
     await check();
     if (!original) throw Error("UPLOAD_READBACK_REQUIRED");
     return { state: "SERVER_VERIFIED" as const, receipt: status };

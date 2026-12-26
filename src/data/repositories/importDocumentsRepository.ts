@@ -1,3 +1,4 @@
+import type { createPersonalDocumentRepository } from "./personalDocumentRepository";
 import { z } from "zod";
 import {
   assertAccountRequestContext,
@@ -45,8 +46,9 @@ const metadataSchema = z.object({
   retainedText: z.string().nullable().optional(),
 });
 export type ImportDocument = z.infer<typeof metadataSchema> & {
-  custody: "LOCAL_RECORDED" | "UNAVAILABLE";
-  cloudOriginal: "NOT_ASSERTED";
+  custody: "LOCAL_RECORDED" | "UNAVAILABLE" | "CLOUD_PRIVATE";
+  cloudOriginal: "NOT_ASSERTED" | "INBOX";
+  cloud?: import("./documentCache").CacheDocument["cloud"];
   visibility: "PRIVATE";
 };
 export type ImportDocumentScope = "PERSONAL_INBOX" | "TRIP";
@@ -122,7 +124,12 @@ export function createImportDocumentsRepository(
     ReturnType<typeof createLocalCaptureInboxRepository>,
     "getForSourceHandoff"
   >,
+  personal?: ReturnType<typeof createPersonalDocumentRepository>,
 ) {
+  const inbox = (context: AccountRequestContext, scope: ImportDocumentScope) =>
+    scope === "PERSONAL_INBOX" && !context.tripId && personal?.enabled(context)
+      ? personal
+      : undefined;
   async function authorize(context: AccountRequestContext, scope: ImportDocumentScope) {
     z.enum(["PERSONAL_INBOX", "TRIP"]).parse(scope);
     await assertAccountRequestContext(context, getAccountId);
@@ -192,7 +199,12 @@ export function createImportDocumentsRepository(
         return original;
       }
     },
-    read,
+    async read(context: AccountRequestContext, scope: ImportDocumentScope, id: string) {
+      const remote = inbox(context, scope);
+      if (remote && id.startsWith("inbox:")) return remote.read(context, id);
+      const local = await read(context, scope, id);
+      return remote ? remote.withReceipt(context, local) : local;
+    },
     async list(
       context: AccountRequestContext,
       scope: ImportDocumentScope,
@@ -224,14 +236,34 @@ export function createImportDocumentsRepository(
         limit,
       );
       const documents = rows.map((row) => project(row, context, scope));
+      const remote = inbox(context, scope);
+      if (remote) {
+        documents.push(...(await remote.list(context, limit, before)));
+        documents.sort((a, b) =>
+          a.recordedAt !== b.recordedAt
+            ? a.recordedAt < b.recordedAt
+              ? 1
+              : -1
+            : a.captureId === b.captureId
+              ? 0
+              : a.captureId < b.captureId
+                ? 1
+                : -1,
+        );
+      }
       await authorize(context, scope);
-      return documents;
+      return documents.slice(0, limit);
     },
     async sourceLinks(
       context: AccountRequestContext,
       scope: ImportDocumentScope,
       captureId: string,
     ) {
+      const remote = inbox(context, scope);
+      if (remote && captureId.startsWith("inbox:")) {
+        await remote.read(context, captureId);
+        return [];
+      }
       const document = await read(context, scope, captureId);
       if (scope !== "TRIP") return [];
       const rows = await db.getAllAsync(
@@ -270,6 +302,9 @@ export function createImportDocumentsRepository(
       scope: ImportDocumentScope,
       captureId: string,
     ) {
+      const remote = inbox(context, scope);
+      if (remote && captureId.startsWith("inbox:"))
+        return remote.original(context, captureId);
       const before = await read(context, scope, captureId);
       const original = await captures.getForSourceHandoff(captureId);
       const after = await read(context, scope, captureId);

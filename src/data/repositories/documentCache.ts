@@ -75,7 +75,7 @@ export async function reconcileDocumentCache(
   await db.withTransactionAsync(async () => {
     const rows = await db.getAllAsync<{ file_id: string; usable: number }>(
       `
-      SELECT m.file_id, m.invalid=0 AND EXISTS (
+      SELECT m.file_id, m.invalid=0 AND ((m.trip_id<>'' AND EXISTS (
         SELECT 1 FROM trip_core_scopes s
         JOIN trip_core_trip_operational_documents d ON d.cache_account_id=s.account_id AND d.trip_id=s.trip_id
         WHERE s.account_id=m.account_id AND s.trip_id=m.trip_id AND s.revoked=0 AND s.access_revision=m.access_revision
@@ -83,7 +83,15 @@ export async function reconcileDocumentCache(
         AND d.custody='AUTHORIZED_COPY' AND d.custody_receipt_id=m.receipt_id
         AND d.storage_object_key='attachment:'||m.receipt_id AND d.source_representation_id IS NULL
         AND d.revision=m.revision AND d.content_version=m.content_version AND d.sha256=m.sha256 AND d.byte_size=m.byte_size
-      ) AS usable FROM document_managed_copies m
+      )) OR (m.trip_id='' AND EXISTS (
+        SELECT 1 FROM personal_document_directory d
+        WHERE d.account_id=m.account_id AND d.document_id=m.document_id
+        AND json_extract(d.descriptor,'$.documentId')=m.document_id
+        AND json_extract(d.descriptor,'$.receiptId')=m.receipt_id
+        AND json_extract(d.descriptor,'$.revision')=m.revision AND m.access_revision=m.revision
+        AND json_extract(d.descriptor,'$.contentVersion')=m.content_version
+        AND json_extract(d.descriptor,'$.sha256')=m.sha256 AND json_extract(d.descriptor,'$.byteSize')=m.byte_size
+      ))) AS usable FROM document_managed_copies m
       ${scope ? "WHERE account_id=? AND trip_id=?" : ""}`,
       ...(scope ? [scope.accountId, scope.tripId] : []),
     );
@@ -136,6 +144,24 @@ export function createDocumentCache(
   async function authorized(d: CacheDocument) {
     await check();
     if (!d.cloud.owner) return false;
+    if (!scope.tripId) {
+      const row = await db.getFirstAsync(
+        `SELECT 1 FROM personal_document_directory WHERE account_id=? AND document_id=?
+         AND json_extract(descriptor,'$.documentId')=document_id
+         AND json_extract(descriptor,'$.receiptId')=? AND json_extract(descriptor,'$.revision')=?
+         AND json_extract(descriptor,'$.contentVersion')=? AND json_extract(descriptor,'$.sha256')=?
+         AND json_extract(descriptor,'$.byteSize')=?`,
+        scope.accountId,
+        d.id,
+        d.cloud.receipt,
+        d.cloud.revision,
+        d.cloud.contentVersion,
+        d.sha256,
+        d.byteCount,
+      );
+      await check();
+      return !!row && d.cloud.accessRevision === d.cloud.revision;
+    }
     const found = await db.getFirstAsync(
       `SELECT 1 FROM trip_core_trip_operational_documents d
   JOIN trip_core_scopes s ON s.account_id=d.cache_account_id AND s.trip_id=d.trip_id

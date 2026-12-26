@@ -2,12 +2,12 @@
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
-Main 14395af6573dab8596393c4d31a087ded4a37c4f includes PRs 772 and
-773. Resume on codex/documents-storage-issuer-v21. SQLite 97 covers
-owner downloads. iPad startup evidence predates it. The private AUTH V2
-Resource now has an opt-in integration under test. No hosted DDL or
-service activation. Verify the isolated issuer image, ingress, synthetic
-member, full Core guards and actual backup before the ChatGPT to iPad run.
+Main db23015dd224ec8fd27be725703191948273087e includes PRs 772–774.
+Resume on codex/documents-storage-inbox-v21. SQLite 98 adds
+a private account directory with explicit PDF uploads. iPad startup
+evidence predates SQLite 97 and 98. The AUTH V2 Resource and Inbox
+are opt-in. No hosted DDL or service activation. Verify full Core guards,
+ingress, synthetic membership and actual backup before ChatGPT to iPad.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 

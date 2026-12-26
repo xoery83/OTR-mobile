@@ -1878,4 +1878,16 @@ export const migrations: Migration[] = [
       END;
     `,
   },
+  {
+    id: 98,
+    name: "personal_document_directory",
+    sql: `
+      CREATE TABLE personal_document_directory (
+        account_id TEXT NOT NULL, document_id TEXT NOT NULL,
+        created_at TEXT NOT NULL, descriptor TEXT NOT NULL,
+        PRIMARY KEY(account_id,document_id)
+      );
+      CREATE INDEX personal_document_order ON personal_document_directory(account_id,created_at DESC,document_id DESC);
+    `,
+  },
 ];

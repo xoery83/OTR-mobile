@@ -860,3 +860,12 @@ uploads copies. Reconcile inaccessible entries after a Core read or
 revocation and sweep unindexed files only in the dedicated cache directory
 on startup. No new Auth tables. Changes remain unapplied to
 Shared DEV. Only the owning business domain can grant use.
+
+### Private Inbox · attachment candidate
+
+SQLite 98 mirrors only the current account’s authenticated Inbox PDF descriptors.
+The composite key is account and document UUID. No URLs, payloads, credentials
+or trip identifiers enter the descriptor. Local Capture remains authoritative
+for retained local bytes. The existing managed-copy index uses the empty trip
+scope for owner-only Inbox copies and verifies receipt, revision, version,
+size and digest against that account’s directory.
