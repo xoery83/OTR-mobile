@@ -1,5 +1,78 @@
 # Documents & Storage Beta V2.1
 
+## 27 December standby CI and Sydney preflight
+
+[PR 780](https://github.com/xoery83/OTR-mobile/pull/780) merged as
+`b41a6a133dfa629f0b12eafe658eea4962629495` after independent review and
+[CI 51993381434](https://github.com/xoery83/OTR-mobile/actions/runs/51993381434)
+on `78e55db0e00572f38dec8e29048656ae7849b243`.
+
+Sydney built Backend image
+`sha256:41e4dfc7c29e36b58382c04d40e3916c2af606a99c7fb9e438e546d11437d357`.
+An offline container verified nine artifact digests, loaded the runtime
+as user `10001:999`, and read and decoded the exact 600-byte synthetic PDF.
+The corrupt sample was rejected. Caddy's in-memory comparison matched the
+adapted incumbent configuration after removing the single synthetic Trip
+matcher to port 8788. The source and draft digests are respectively
+`eb71d034da51541dc44026d51c33554b2da1a6dcd41c7aa789af24dfda251310` and
+`26b5683092869c7ff9e881e8962b0c38000b7e21451c2ef7b5380a4cd7897a99`.
+No Caddy reload occurred. The initial loopback script stopped at its
+container-absence precheck. The independently reviewed revision used an
+explicit container inspect and reached its post-stop assertion after the
+loopback health, authentication and out-of-scope route checks. Docker had
+yet to finish auto-removal when the script checked. A subsequent separate
+inspect confirmed the container absent, 8788 free and the incumbent image
+healthy on 8787. Record the runtime checks and subsequent cleanup as
+separate evidence. No public route or authenticated file was exercised.
+
+The follow-up opened one normal OTP session for the verified ordinary
+synthetic uploader. An authenticated attachment-aware Core collection
+request reached the isolated Sydney candidate on loopback and returned
+HTTP 200. The response matched the account and Trip and included the
+known private P3 Item at revision 1. A different Trip returned 404.
+The exact standby stopped, completed bounded auto-removal, and confirmed
+the incumbent process start time and health. The OTP session was revoked,
+then refresh was independently rejected by Auth. This verifies the
+authenticated server metadata path. It did not bind or download a file.
+
+The [ChatGPT file input schema](https://developers.openai.com/plugins/reference#define-file-inputs)
+uses `file_id` and `download_url` with optional string `mime_type` and
+`file_name`. The pilot descriptor uses this shape with a PDF-only media
+constraint. The reference does not specify a fixed download host or its
+addresses. The configured exact hostname and IPv4 set still require
+qualification with a real handoff. Do not retain signed URLs in evidence.
+
+A separate read-only query found zero issued, active Shared DEV OAuth
+Grants for the verified synthetic uploader. It searched only that
+account, the DEV issuer and the DEV resource. The current ChatGPT
+connection represents another identity. The Owner Action Queue is to
+identify the existing private ChatGPT test entry, or confirm one is
+needed, so the uploader can authorize a separate test connection. The
+Owner confirmed that no private entry exists. The published Shared DEV
+OAuth metadata advertises `openid` and `offline_access` with the existing
+issuer. It advertises no dynamic registration or client metadata support.
+The owning ChatGPT registration uses HTTP Basic client authentication.
+The separate `Trip.XO Documents QA` plugin was created in personal scope
+with PRIVATE visibility. A platform readback verified the current release,
+both connection manifest formats, the exact Shared DEV resource and
+registered client identifier, and no packaged credentials. Keep client
+secret entry in the platform interface and synthetic Grant authorization
+in the ordinary account flow. Connection activation and attachment tool
+discovery have yet to be verified.
+
+### Linux volume fault rehearsal
+
+The exact [fault probe](../../../scripts/attachments/volume-fault-probe.ts)
+bundle `ac8c056017e9efe357edc3e8dc725fa37456d189f26ec90451ab9910613fb4d2`
+ran in the Sydney candidate image under UID 10001 with no networking or
+host mounts. Linux actually returned ENOSPC for a two MiB tmpfs and a
+separate 48-inode tmpfs. In each case the provider refused a new publish,
+returned the exact existing PDF, kept staging empty, and published and
+read back verified bytes after the filler was removed. It also refused a
+read-only provider, a missing mount and a synthetic scanner exception,
+then recovered the valid file. The ordinary API was outside this fixture.
+This is isolated provider evidence for F44.
+
 ## 27 December live synthetic fixture
 
 [PR 779](https://github.com/xoery83/OTR-mobile/pull/779) merged after
