@@ -375,3 +375,37 @@ Document receipts, item links, file decisions and admission digests matched.
 The disposable test image and key were not retained. This measures one
 synthetic sample only. Live backup retention, post-snapshot deletion,
 legacy receipt access and production RPO/RTO remain unverified.
+
+### Runtime and V2 qualification
+
+Independent engineering review accepted cbf3828c6 for closed integration.
+Sydney static image b30b34af96e5 lacked the Import decoder. Do not use
+it for file writes. The updated multistage recipe copies only the sandbox
+from b4d460f18922 onto the same pinned Node base. The resulting image
+`sha256:b563cb61b20c3dcdb40d84af1bf7e7c1df92990b8d892227122b0b8e53511025`
+uses the nine cbf3828c6 artifacts. Read-only, offline processes checked
+all nine hashes, loaded the module, read the synthetic mounted file and
+ran [the decoder probe](../../../scripts/attachments/pdf-probe.ts).
+One page, 600 bytes, same SHA-256. The malformed PDF was rejected.
+No change to the served image, route, credentials or mount configuration.
+
+The isolated runtime used an ordinary synthetic member, real Core gateway
+session role, writer and catalog, staged one PDF, previewed and bound it,
+then restarted with writes disabled. The owner saw the file in the new
+collection and recovered the operation and original. A stranger and the
+revoked object returned 404. The legacy projection omitted the new receipt.
+The platform, scanner, mount and non-document parent fixtures were local
+substitutes. The seven function grants were checked against Shared DEV
+metadata only.
+
+The new forward-managed and inverse-managed modes of package-sql.py
+include the two file authority tables. Isolated PG17 applied forward,
+empty inverse and forward again. A single historical decision then blocked
+inverse and remained present. The plain package hashes are unchanged.
+Managed forward SHA-256 dcf9d909872dde1383723d50c7e7e83c30bd4cebde5592d055f9c3590ecd6155.
+Managed inverse SHA-256 04f3069210be61d941cde2306baed1761e2a0371720ac2285453bb26496f0211.
+
+The live /mcp route terminates at the AUTH V2 Resource, separate from
+the Backend's older Hosted adapter. Never activate the older adapter as
+a substitute. Qualify both existing service images and the V2 locks before
+any real write.
