@@ -132,6 +132,7 @@ import {
 import { JourneySnapshotWidget } from "./JourneySnapshotWidget";
 import { journeyRecapContext } from "@/data/repositories/journeyRecapSource";
 import { calendarDate } from "./TripCalendarField";
+import { createRetainedTripSection } from "./retainedTripSection";
 import { createRetainedTripHomeSnapshots } from "./retainedTripHomeSnapshot";
 import { shareCoreDisplayRead } from "@/data/repositories/coreDayProjectionContext";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
@@ -175,6 +176,9 @@ function matchesSnapshotSource(snapshot: SnapshotRead | null, read: TripRead, tr
 }
 
 const retainedHomeSnapshots = createRetainedTripHomeSnapshots();
+const retainedDay = createRetainedTripSection<{ read: TripRead; facts: TripListSummary | null; guest: boolean }>();
+subscribeAccountGeneration(retainedDay.clear);
+subscribeLedgerOperationalSyncCompletion(retainedDay.invalidate);
 subscribeAccountGeneration(retainedHomeSnapshots.clear);
 subscribeLedgerOperationalSyncCompletion(retainedHomeSnapshots.invalidate);
 
@@ -288,6 +292,7 @@ function TripContent({
     select,
     switchTrip,
     retireTrip,
+    retiredTripIds,
     confirmTripAccess,
     entry,
     saveReading,
@@ -305,11 +310,14 @@ function TripContent({
     homeQaScenario?: string;
     importJobId?: string;
   }>();
-  const [guest, setGuest] = useState(false);
+  const warmTripId = value(params.tripId);
+  const [warmDay] = useState(() => sectionDay && !retiredTripIds?.has(warmTripId)
+    ? retainedDay.get(warmTripId, generation) : null);
+  const [guest, setGuest] = useState(warmDay?.guest ?? false);
   const [dayTripFacts, setDayTripFacts] = useState<{
     generation: number;
     trip: TripListSummary;
-  } | null>(null);
+  } | null>(warmDay?.facts ? { generation, trip: warmDay.facts } : null);
   const [calendarVisible, setCalendarVisible] = useState(false);
   const [daySummaries, setDaySummaries] = useState<DaySummary[]>([]);
   const dayList = useRef<DayListHandle>(null);
@@ -352,8 +360,8 @@ function TripContent({
     draft: ManualTransportDraft;
   } | null>(null);
   const [zone, setZone] = useState(value(params.zone));
-  const [trip, setTrip] = useState<TripRead | null>(null);
-  const [status, setStatus] = useState<"LOADING" | "UNAVAILABLE" | "READY">("LOADING");
+  const [trip, setTrip] = useState<TripRead | null>(warmDay?.read ?? null);
+  const [status, setStatus] = useState<"LOADING" | "UNAVAILABLE" | "READY">(warmDay ? "READY" : "LOADING");
   const [homeItem, setHomeItem] = useState<{
     read: TripRead;
     date: string;
@@ -475,6 +483,7 @@ function TripContent({
   const load = useCallback(async () => {
     const captured = getAccountGeneration(),
       ticket = ++request.current;
+    const dayCacheVersion = retainedDay.version(requested);
     await Promise.resolve();
     setStatus((previous) => (previous === "READY" ? previous : "LOADING"));
     let presentationScope: AccountRequestContext | null = null;
@@ -522,17 +531,20 @@ function TripContent({
                 remoteListed: false,
               }
             : undefined);
-        setDayTripFacts(
-          facts
-            ? {
-                generation: captured,
-                trip: {
-                  ...facts,
-                  ...(localMetadata ? { destinations: localMetadata.destinations } : {}),
-                },
-              }
-            : null,
-        );
+        const displayFacts = facts ? {
+          ...facts,
+          ...(localMetadata ? { destinations: localMetadata.destinations } : {}),
+        } : null;
+        setDayTripFacts(displayFacts ? { generation: captured, trip: displayFacts } : null);
+        if (presentationScope && result.scope.accountId === presentationScope.accountId &&
+            result.scope.generation === captured &&
+            ((result.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE" &&
+              result.observed.projection.tripId === requested) ||
+              result.localManual?.scope.tripId === requested)) {
+          retainedDay.retain(presentationScope, { read: result, facts: displayFacts, guest: isGuest }, dayCacheVersion);
+        } else {
+          retainedDay.remove(requested, captured);
+        }
         if (
           !result.observed &&
           result.localManual?.scope.tripId === requested &&
@@ -579,7 +591,7 @@ function TripContent({
         const canReuseSummary = retained && matchesSnapshotSource(retained, result, requested) &&
           facts?.startDate === retained.trip?.startDate && facts?.endDate === retained.trip?.endDate &&
           retained.localSource?.source.fingerprint === manual?.source.fingerprint;
-        if ((projection || (isGuest && manual))) {
+        if (!sectionDay && (projection || (isGuest && manual))) {
           const pastHome = home && !today && facts &&
             groupLocalTrips([facts], homeReferenceDate ?? calendarDate(new Date())).past.length > 0;
           const projectNavigation = (): SnapshotRead => ({
@@ -617,6 +629,7 @@ function TripContent({
       } else setStatus("READY");
     } catch (error) {
       if (getAccountGeneration() === captured && ticket === request.current) {
+        retainedDay.remove(requested, captured);
         if (requested && error instanceof Error && error.message === "CORE_ACCESS_REVOKED") {
           if (presentationScope) retainedHomeSnapshots.remove(presentationScope);
           retireTrip(requested, captured);
@@ -640,6 +653,7 @@ function TripContent({
     requested,
     today,
     home,
+    sectionDay,
     homeReferenceDate,
     switchTrip,
     retireTrip,
@@ -661,10 +675,16 @@ function TripContent({
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void Promise.resolve().then(load).then(() => {
-        if (active && requested && generation === getAccountGeneration())
-          return refreshTripFromCloud(requested);
-      }).catch(() => undefined);
+      const loadOnFocus = () => {
+        if (!active) return;
+        void load().then(() => {
+          if (active && requested && generation === getAccountGeneration())
+            return refreshTripFromCloud(requested);
+        }).catch(() => undefined);
+      };
+      // A quick exit should not start another full read during the native transition.
+      const warmRefresh = warmDay ? setTimeout(loadOnFocus, 240) : null;
+      if (warmRefresh === null) void Promise.resolve().then(loadOnFocus);
       const sub = AppState.addEventListener("change", (state) => {
         if (state === "active") void load();
       });
@@ -709,11 +729,12 @@ function TripContent({
       });
       return () => {
         active = false;
+        if (warmRefresh !== null) clearTimeout(warmRefresh);
         stopSync();
         request.current += 1;
         sub.remove();
       };
-    }, [load, generation, requested, retireTrip]),
+    }, [load, generation, requested, retireTrip, warmDay]),
   );
   const open = (id: string) => {
     if (generation !== getAccountGeneration()) return;
@@ -985,6 +1006,7 @@ function TripContent({
         captured !== getAccountGeneration()
       )
         return;
+      retainedDay.remove(tripId, captured);
       setRevision((value) => value + 1);
       setLocalItem(null);
       void load();
@@ -1009,7 +1031,8 @@ function TripContent({
         captured !== getAccountGeneration()
       )
         return;
-      setRevision((value) => value + 1);
+      retainedDay.remove(tripId, captured);
+    setRevision((value) => value + 1);
       void load();
     },
     [requested, generation, load],
@@ -1080,7 +1103,10 @@ function TripContent({
         epoch,
         candidateDays,
       }: Pick<SnapshotRead, "scope" | "epoch" | "candidateDays">) => {
-        await freshHomeRead(scope, epoch);
+        if (scope.tripId !== requested || scope.generation !== generation ||
+            scope.generation !== getAccountGeneration() || !navigation.isFocused() ||
+            scope.accountId !== visibleTrip?.scope.accountId)
+          throw new Error("HOME_NAV_SCOPE");
         const date = candidateDays[0];
         if (!date) throw new Error("HOME_HEADER_UNAVAILABLE");
         const ticket = request.current;
@@ -1093,6 +1119,7 @@ function TripContent({
         if (
           !resolved ||
           ticket !== request.current ||
+          !navigation.isFocused() ||
           resolved.scope.accountId !== scope.accountId ||
           resolved.scope.generation !== generation ||
           generation !== getAccountGeneration()
@@ -1419,6 +1446,48 @@ function TripContent({
     homeSnapshot.epoch === visibleTrip.observed.projection.source.epoch
       ? homeSnapshot
       : null;
+  const currentCalendarSnapshot =
+    visibleTrip?.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE"
+      ? currentSnapshot
+      : null;
+  // Non-null readMerged localStatus identifies the existing local container,
+  // including after metadata ACK. Remote-only Discovery cannot replace a newer Snapshot.
+  const calendarFacts = currentCalendarSnapshot
+    ? dayFacts?.localStatus
+      ? dayFacts
+      : currentCalendarSnapshot.trip
+    : dayFacts;
+  // Home reads can be cancelled on hosted-sheet blur or lag behind Day in the same epoch.
+  // Use the complete, actor-scoped Core Items already available to Day.
+  const projectedCalendarDates = useMemo(() => {
+    const observed = visibleTrip?.observed;
+    const projection = observed?.projection;
+    if (
+      !visibleTrip ||
+      generation !== getAccountGeneration() ||
+      visibleTrip.localManualStatus === "UNAVAILABLE" ||
+      observed?.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
+      projection?.version !== 2 ||
+      projection.accountId !== visibleTrip.scope.accountId ||
+      projection.tripId !== requested ||
+      projection.generation !== generation ||
+      projection.source.epoch == null ||
+      projection.source.revision == null ||
+      projection.source.accessRevision == null ||
+      !projection.source.actorPersonBindingHash ||
+      !projection.source.manifestSha256
+    )
+      return null;
+    const manual = visibleTrip.localManual;
+    if (home && homeSnapshot && matchesSnapshotSource(homeSnapshot, visibleTrip, requested) &&
+        homeSnapshot.localSource?.source.fingerprint === manual?.source.fingerprint &&
+        homeSnapshot.trip?.startDate === calendarFacts?.startDate &&
+        homeSnapshot.trip?.endDate === calendarFacts?.endDate) return homeSnapshot.candidateDays;
+    return journeySnapshotDayCandidates(calendarFacts, [
+      ...projection.items.filter((item) => !manual?.hasPendingItem(item.itemId)),
+      ...(manual?.items ?? []),
+    ]);
+  }, [visibleTrip, requested, generation, calendarFacts, home, homeSnapshot]);
   const routeDay = (() => {
     if (today || home || !visibleTrip) return null;
     try {
@@ -1437,6 +1506,7 @@ function TripContent({
           bookmark?.date ||
           dayFacts?.startDate ||
           currentSnapshot?.trip?.startDate ||
+          projectedCalendarDates?.[0] ||
           currentSnapshot?.candidateDays[0] ||
           visibleTrip.localManual?.items
             .flatMap((item) => {
@@ -1635,48 +1705,6 @@ function TripContent({
         }}
       />
     ) : null;
-  const currentCalendarSnapshot =
-    visibleTrip?.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE"
-      ? currentSnapshot
-      : null;
-  // Non-null readMerged localStatus identifies the existing local container,
-  // including after metadata ACK. Remote-only Discovery cannot replace a newer Snapshot.
-  const calendarFacts = currentCalendarSnapshot
-    ? dayFacts?.localStatus
-      ? dayFacts
-      : currentCalendarSnapshot.trip
-    : dayFacts;
-  // Home reads can be cancelled on hosted-sheet blur or lag behind Day in the same epoch.
-  // Use the complete, actor-scoped Core Items already available to Day.
-  const projectedCalendarDates = useMemo(() => {
-    const observed = visibleTrip?.observed;
-    const projection = observed?.projection;
-    if (
-      !visibleTrip ||
-      generation !== getAccountGeneration() ||
-      visibleTrip.localManualStatus === "UNAVAILABLE" ||
-      observed?.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
-      projection?.version !== 2 ||
-      projection.accountId !== visibleTrip.scope.accountId ||
-      projection.tripId !== requested ||
-      projection.generation !== generation ||
-      projection.source.epoch == null ||
-      projection.source.revision == null ||
-      projection.source.accessRevision == null ||
-      !projection.source.actorPersonBindingHash ||
-      !projection.source.manifestSha256
-    )
-      return null;
-    const manual = visibleTrip.localManual;
-    if (home && homeSnapshot && matchesSnapshotSource(homeSnapshot, visibleTrip, requested) &&
-        homeSnapshot.localSource?.source.fingerprint === manual?.source.fingerprint &&
-        homeSnapshot.trip?.startDate === calendarFacts?.startDate &&
-        homeSnapshot.trip?.endDate === calendarFacts?.endDate) return homeSnapshot.candidateDays;
-    return journeySnapshotDayCandidates(calendarFacts, [
-      ...projection.items.filter((item) => !manual?.hasPendingItem(item.itemId)),
-      ...(manual?.items ?? []),
-    ]);
-  }, [visibleTrip, requested, generation, calendarFacts, home, homeSnapshot]);
   const snapshotDates = projectedCalendarDates ?? currentCalendarSnapshot?.candidateDays;
   const firstKnownDate =
     snapshotDates?.[0] ?? calendarFacts?.startDate ?? calendarFacts?.endDate;

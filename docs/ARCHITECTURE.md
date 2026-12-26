@@ -229,6 +229,13 @@ save callback. Directed Invite opens after the owning roster dismisses and
 rechecks the exact local member. See the Sheet acceptance matrix for device
 and role coverage.
 
+Day and Trip-scoped Ledger keep their last verified presentation in bounded
+memory for native section replacement. Account transitions, scoped sync
+updates and Trip retirement invalidate entries. First paint can reuse the
+presentation while ordinary readers qualify current data and actions. Ledger
+Spending publishes independently of the settlement comparison. Journey Recap
+uses one current Day destination read and shows progress on the existing button.
+
 PDF and supported image details opened from Documents stay in the owning Sheet Stack.
 The route repeats the scoped read for the exact document, Trip (when present)
 and invoking Account generation. Back returns to the directory.

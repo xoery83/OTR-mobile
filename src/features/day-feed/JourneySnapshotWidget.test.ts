@@ -246,3 +246,17 @@ it("keeps the saved card while manual regeneration runs and if it fails", async 
   expect(html).toContain("Synthetic destination");
   expect(html).toContain("Your last recap is still available.");
 });
+
+it("shows immediate feedback and sends only one request to open the full itinerary", async () => {
+  let complete!: () => void;
+  const open = vi.fn(() => new Promise<void>((resolve) => { complete = resolve; }));
+  render({ onReviewItinerary: open });
+  const press = state.buttons.get("Review Full Itinerary")!;
+  press();
+  press();
+  expect(open).toHaveBeenCalledOnce();
+  expect(render({ onReviewItinerary: open })).toContain("Loading");
+  complete();
+  await flush();
+  expect(render({ onReviewItinerary: open })).toContain("Review Full Itinerary");
+});

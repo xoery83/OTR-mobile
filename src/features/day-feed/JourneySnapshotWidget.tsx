@@ -249,6 +249,8 @@ export function JourneySnapshotWidget({
   const [state, setState] = useState<State | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [navError, setNavError] = useState(false);
+  const [openingDay, setOpeningDay] = useState<string | null>(null);
+  const openingTask = useRef<string | null>(null);
   const key = JSON.stringify([scope.generation, scope.accountId, scope.tripId]);
   const live = useRef(key);
   useLayoutEffect(() => {
@@ -382,7 +384,8 @@ export function JourneySnapshotWidget({
       ) : null}
       {onReviewItinerary ? (
         <UiButton
-          label={t("tripHome.snapshot.review")}
+          label={t(openingDay === key ? "common.loading" : "tripHome.snapshot.review")}
+          disabled={openingDay === key}
           variant={ready || empty ? "primary" : "text"}
           size="compact"
           icon={
@@ -393,8 +396,16 @@ export function JourneySnapshotWidget({
             />
           }
           onPress={() => {
+            if (openingTask.current === key || live.current !== key) return;
+            openingTask.current = key;
             setNavError(false);
-            void onReviewItinerary().catch(() => setNavError(true));
+            setOpeningDay(key);
+            void onReviewItinerary()
+              .catch(() => { if (live.current === key) setNavError(true); })
+              .finally(() => {
+                if (openingTask.current === key) openingTask.current = null;
+                if (live.current === key) setOpeningDay(null);
+              });
           }}
         />
       ) : null}
