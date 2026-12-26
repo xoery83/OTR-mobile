@@ -38,7 +38,10 @@ type Database = Pick<
 type Core = Pick<
   ReturnType<typeof createTripCoreV2Repository>,
   "captureContext" | "acceptedSnapshot"
->;
+> & Partial<Pick<
+  ReturnType<typeof createTripCoreV2Repository>,
+  "manualReadSnapshot" | "readAcceptedSnapshotWithinTransaction"
+>>;
 export type SearchProof = {
   scope: AccountScope;
   tripId: string;
@@ -88,6 +91,7 @@ type SearchSource = {
     mayHaveLocal: boolean;
   }>;
   accepted?(scope: AccountScope, tripId: string, includesItems: boolean): Promise<CoreAcceptedSnapshot | null>;
+  pendingDeletions?(scope: AccountScope, tripId: string): Promise<readonly string[]>;
   local?(tripId: string): Promise<LocalManualRead | null>;
   validateAccountFence?(
     proofs: readonly SearchProof[],
@@ -95,6 +99,10 @@ type SearchSource = {
   ): Promise<boolean>;
 };
 const itemFamilies = ["P1", "P2", "P3", "P4", "P5", "P6"] as const;
+
+function searchFingerprint(metadata: string, local: string | null, deletions: readonly string[]) {
+  return JSON.stringify([metadata, local, deletions]);
+}
 
 export function createTripSearchRepository(
   database: Database,
@@ -154,11 +162,42 @@ export function createTripSearchRepository(
       mayHaveLocal: false,
     };
   }
+  async function pendingDeletionsWithinTransaction(scope: AccountScope, tripId: string) {
+    if (!core.readAcceptedSnapshotWithinTransaction || !core.manualReadSnapshot) return [];
+    const pending = await database.getFirstAsync(
+      `SELECT 1 FROM trip_core_pending_intents
+       WHERE account_id=? AND trip_id=? AND reconciled_revision IS NULL
+         AND state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED')
+         AND json_extract(canonical_intent_text, '$.command')='DELETE_ITEM'
+       LIMIT 1`,
+      scope.accountId,
+      tripId,
+    );
+    if (!pending) return [];
+    const context = { ...scope, tripId };
+    const accepted = await core.readAcceptedSnapshotWithinTransaction(context);
+    if (!accepted) return [];
+    const { graph, predictedIds } = await core.manualReadSnapshot(context, accepted.actor, true);
+    return graph.itinerary_events.flatMap((row) =>
+      typeof row.id === "string" && row.hidden_at && predictedIds.has(row.id)
+        ? [row.id]
+        : [],
+    ).sort();
+  }
   return createSearchReader(
     {
       inventory,
       roots: listRoots,
       metadata,
+      async pendingDeletions(scope, tripId) {
+        return withAccountApplyGate(async () => {
+          let deletions: string[] = [];
+          await database.withTransactionAsync(async () => {
+            deletions = await pendingDeletionsWithinTransaction(scope, tripId);
+          });
+          return deletions;
+        });
+      },
       async validateAccountFence(proofs, corpus) {
         return withAccountApplyGate(async () => {
           let valid = true;
@@ -172,12 +211,12 @@ export function createTripSearchRepository(
               await assertAccountRequestContext(proof.scope, account);
               const key = JSON.stringify(proof.scope);
               if (!inventories.has(key)) inventories.set(key, await inventory(proof.scope));
-              if (
-                (await metadata(proof.scope, proof.tripId)).fingerprint !==
-                  proof.metadataFingerprint ||
-                inventories.get(key) !== proof.inventory
-              )
-                valid = false;
+              const { fingerprint } = await metadata(proof.scope, proof.tripId);
+              const deletions = proof.includesItems
+                ? await pendingDeletionsWithinTransaction(proof.scope, proof.tripId)
+                : [];
+              if (searchFingerprint(fingerprint, null, deletions) !== proof.fingerprint ||
+                inventories.get(key) !== proof.inventory) valid = false;
             }
           });
           return valid;
@@ -284,6 +323,9 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
       includesItems && before.mayHaveLocal
         ? ((await source.local?.(tripId)) ?? null)
         : null;
+    const pendingDeletions = includesItems
+      ? (await source.pendingDeletions?.(scope, tripId)) ?? []
+      : [];
     await assertAccountRequestContext(scope, account);
     const after = await source.metadata(scope, tripId);
     if (
@@ -311,15 +353,17 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
       trip: before.trip,
       snapshot,
       local,
+      pendingDeletions: new Set(pendingDeletions),
       proof: {
         scope,
         tripId,
         includesItems,
         metadataFingerprint: before.fingerprint,
-        fingerprint: JSON.stringify([
+        fingerprint: searchFingerprint(
           before.fingerprint,
           local?.source.fingerprint ?? null,
-        ]),
+          pendingDeletions,
+        ),
         inventory,
       },
     };
@@ -328,6 +372,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
     proofs: readonly SearchProof[],
     corpus?: Pick<SearchPage, "scope" | "inventory">,
   ) {
+    if (source.validateAccountFence) return source.validateAccountFence(proofs, corpus);
     if (corpus) {
       await assertAccountRequestContext(corpus.scope, account);
       if ((await source.inventory(corpus.scope)) !== corpus.inventory) return false;
@@ -343,7 +388,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
         return false;
     }
     if (corpus) await assertAccountRequestContext(corpus.scope, account);
-    return (await source.validateAccountFence?.(proofs, corpus)) ?? true;
+    return true;
   }
   return {
     validate,
@@ -394,7 +439,8 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
           snapshot?.graph.itinerary_events.map((row) => [String(row.id), row]),
         );
         const ids = [...new Set([...events.keys(), ...localItems.keys()])]
-          .filter((id) => id > (cursor?.within?.afterItem ?? ""))
+          .filter((id) => !value.pendingDeletions.has(id) &&
+            id > (cursor?.within?.afterItem ?? ""))
           .sort((a, b) => a.localeCompare(b));
         for (let index = 0; index < ids.length; index++) {
           const id = ids[index];
@@ -460,6 +506,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
         return null;
       if (result.category === "TRIPS")
         return { kind: "TRIP" as const, tripId: value.trip.id };
+      if (value.pendingDeletions.has(result.id)) return null;
       const snapshot = value.snapshot;
       const item =
         value.local?.items.find(({ itemId }) => itemId === result.id) ??

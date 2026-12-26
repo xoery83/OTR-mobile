@@ -1,3 +1,4 @@
+import { ItineraryItemDeleteFooter } from "./ItineraryItemDelete";
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
 import { ItineraryEntryRow } from "./ItineraryEntryRow";
@@ -75,6 +76,7 @@ export function ManualFlightForm({
   onSavingChange,
   onSaved,
   onSegmentSaved,
+  onDeleted,
   saveActionRef,
   onSaveEnabledChange,
   isIntentCurrent,
@@ -93,6 +95,7 @@ export function ManualFlightForm({
   onSavingChange(saving: boolean): void;
   onSaved(itemId: string): Promise<void>;
   onSegmentSaved?(itemId: string): void;
+  onDeleted?(itemId: string): void;
   saveActionRef?: RefObject<(() => void) | null>;
   onSaveEnabledChange?(enabled: boolean): void;
   isIntentCurrent?(): boolean;
@@ -506,17 +509,14 @@ export function ManualFlightForm({
   };
   const remove = (key: string) => {
     if (!mutable() || pickers.current.size || fields.current.length < 2) return;
+    const detach = journey.current?.memberIds.includes(key);
     Alert.alert(
-      t(journey.current?.memberIds.includes(key) ? "manualFlight.detachTitle" : "manualFlight.removeTitle"),
-      t(
-        journey.current?.memberIds.includes(key)
-          ? "manualFlight.detachHint"
-          : "manualFlight.removeHint",
-      ),
+      t(detach ? "manualFlight.detachTitle" : "manualFlight.removeTitle"),
+      t(detach ? "manualFlight.detachHint" : "manualFlight.removeHint"),
       [
         { text: t("common.cancel"), style: "cancel" },
         {
-          text: t("manualFlight.removeFlight"),
+          text: t(detach ? "manualFlight.detachFlight" : "manualFlight.removeFlight"),
           style: "destructive",
           onPress: () => {
             if (mutable() && !pickers.current.size && fields.current.length > 1) {
@@ -652,6 +652,7 @@ export function ManualFlightForm({
               }}
               onMove={(hasCreation || supportsJourney) && index > 0 ? () => moveEarlier(segment.key) : undefined}
               onRemove={segments.length > 1 ? () => remove(segment.key) : undefined}
+              detachesFromJourney={journeyMembers?.includes(segment.key)}
             />
           ))}
           {creation ? (
@@ -938,6 +939,35 @@ export function ManualFlightForm({
           onPress={() => void save()}
         />
       ) : null}
+      {itemId && onDeleted && ready ? (
+        journeyMode === "EDIT" ? segments.map((segment, index) => (
+          journeyMembers?.includes(segment.key) ? (
+            <ItineraryItemDeleteFooter
+              key={segment.key}
+              family="P2"
+              tripId={tripId}
+              itemId={segment.key}
+              generation={getAccountGeneration()}
+              label={t("dayFeed.itemDeleteFlight", {
+                flight: segment.flightNumberLiteral.trim() || t("manualFlight.segment", { number: index + 1 }),
+              })}
+              disabled={frozen || picking}
+              isCurrent={current}
+              onDeleted={onDeleted}
+            />
+          ) : null
+        )) : (
+          <ItineraryItemDeleteFooter
+            family="P2"
+            tripId={tripId}
+            itemId={itemId}
+            generation={getAccountGeneration()}
+            disabled={frozen || picking}
+            isCurrent={current}
+            onDeleted={onDeleted}
+          />
+        )
+      ) : null}
     </View>
   );
 }
@@ -954,6 +984,7 @@ export function ManualFlightEditor({
   initialSuggestion,
   onClose,
   onSaved,
+  onDeleted,
   registerDismissHandler,
 }: {
   tripId: string;
@@ -968,6 +999,7 @@ export function ManualFlightEditor({
   initialSuggestion?: FormSuggestion;
   onClose(): void;
   onSaved(itemId: string): void;
+  onDeleted?(itemId: string): void;
   registerDismissHandler?: (handler: () => void) => () => void;
 }) {
   useUiLocale();
@@ -1115,6 +1147,7 @@ export function ManualFlightEditor({
             expectedJourney={expectedJourney}
             journeyMode={journeyMode}
             initialSuggestion={initialSuggestion}
+            onDeleted={onDeleted}
             onSegmentSaved={(id) => {
               partiallySaved.current ??= id;
             }}

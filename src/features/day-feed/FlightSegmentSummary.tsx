@@ -9,7 +9,7 @@ import { visual } from "@/ui/visual";
 import type { FlightSegmentDraft } from "./manualFlightFormFields";
 
 export function FlightSegmentSummary({
-  segment, index, status, disabled, expanded, onPress, onMove, onRemove,
+  segment, index, status, disabled, expanded, onPress, onMove, onRemove, detachesFromJourney,
 }: {
   segment: FlightSegmentDraft;
   index: number;
@@ -19,6 +19,7 @@ export function FlightSegmentSummary({
   onPress(): void;
   onMove?(): void;
   onRemove?(): void;
+  detachesFromJourney?: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
@@ -81,7 +82,7 @@ export function FlightSegmentSummary({
               <Pressable
                 style={styles.action}
                 accessibilityRole="button"
-                accessibilityLabel={t("manualFlight.removeSegment", { flight: number || position })}
+                accessibilityLabel={t(detachesFromJourney ? "manualFlight.detachSegment" : "manualFlight.removeSegment", { flight: number || position })}
                 disabled={disabled}
                 onPress={onRemove}
               >

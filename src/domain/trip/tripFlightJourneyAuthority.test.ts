@@ -193,3 +193,25 @@ it("adds, reorders and detaches member Flights without rewriting their records",
     expect(f.graph.itinerary_events).toEqual(originalFlights);
   }
 });
+
+it("rejects a previously confirmed deletion if another device grouped the leg without editing it", () => {
+  const f = fixture();
+  const group = f.command();
+  const id = f.ids[0];
+  const graphHash = "0".repeat(64);
+  const remove = {
+    ...group, command: "DELETE_ITEM", operationId: randomUUID(),
+    target: { kind: "ITEM", id },
+    baseVector: [{ kind: "ITEM", id, revision: 1 }],
+    payload: { reason: "Synthetic offline deletion", graphHash },
+  };
+  const grouped = applyCoreCommand(f.graph, group, f.actor, now).graph;
+  for (const local of [false, true])
+    expect(() => applyCoreCommand(grouped, remove, f.actor, now, false, graphHash, local))
+      .toThrow("GRAPH_CHANGED");
+  expect(grouped.itinerary_events.every(r => !r.hidden_at)).toBe(true);
+  f.graph = grouped;
+  const detached = applyCoreCommand(grouped, f.command(group.target.id, []), f.actor, now).graph;
+  const deleted = applyCoreCommand(detached, remove, f.actor, now, false, graphHash).graph;
+  expect(deleted.itinerary_events.filter(r => !!r.hidden_at).map(r => r.id)).toEqual([id]);
+});

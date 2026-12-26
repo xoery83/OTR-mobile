@@ -1,3 +1,4 @@
+import { ItineraryItemDeleteFooter } from "./ItineraryItemDelete";
 import type { ReactNode } from "react";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorContext, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
@@ -182,6 +183,7 @@ export function P3StayEditor({
   opened,
   onClose,
   onSaved,
+  onDeleted,
   onChoosePlan,
   onChooseRental,
   onChooseTransport,
@@ -203,6 +205,7 @@ export function P3StayEditor({
   syntheticScan?: import("./formScanResponse").FormScanConsumer<SyntheticStayResult>;
   onClose(afterClose?: () => void): void;
   onSaved(itemId: string): void;
+  onDeleted?(itemId: string): void;
   onChoosePlan?(): void;
   onChooseRental?(): void;
   onChooseTransport?(): void;
@@ -910,6 +913,17 @@ export function P3StayEditor({
               </>
             ) : null}
             {draftFooter}
+            {itemId && onDeleted ? (
+              <ItineraryItemDeleteFooter
+                family="P3"
+                tripId={tripId}
+                itemId={itemId}
+                generation={generation}
+                disabled={saving || frozen}
+                isCurrent={current}
+                onDeleted={onDeleted}
+              />
+            ) : null}
           </FormScroll>
         </KeyboardAvoidingView>
       </SafeAreaProvider>

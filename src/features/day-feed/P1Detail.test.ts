@@ -22,6 +22,10 @@ const state = vi.hoisted(() => ({
   openHosted: vi.fn(),
   participantPress: undefined as (() => void) | undefined,
 }));
+vi.mock("./ItineraryItemDelete", () => ({
+  ItineraryDetailActions: () => null,
+  useFinishItineraryItemDelete: () => vi.fn(),
+}));
 vi.mock("./DirectParticipantsEditor", () => ({ DirectParticipantsEditor: () => null }));
 vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHosted }));
 vi.mock("react", async (original) => ({

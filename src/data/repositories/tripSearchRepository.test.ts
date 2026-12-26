@@ -9,6 +9,7 @@ import { serializeDatabaseTransactions } from "../db/databaseConnection";
 import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { createTripRepository } from "./tripRepository";
 import { createManualPlanRepository } from "./manualPlanRepository";
+import { createTripItemDeleteRepository } from "./tripItemDeleteRepository";
 import {
   createGuestTripSearchRepository,
   readTripSearchRepository,
@@ -76,7 +77,8 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
     }));
     vi.mocked(readInitializedDatabase).mockResolvedValue(database as never);
     const core = createTripCoreV2Repository(database, async () => active, hash),
-      trips = createTripRepository(database, async () => active, core);
+      trips = createTripRepository(database, async () => active, core),
+      deletes = createTripItemDeleteRepository(database, async () => active, core);
     await trips.createTrip({
       operationId: randomUUID(),
       tripId,
@@ -132,6 +134,12 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
       itemId: item.itemId,
     });
     expect((await guest.page({ ...localInput, tripId })).results).toEqual([]);
+    const guestDelete = await deletes.preview(localTripId, item.itemId, "P1");
+    if (!guestDelete) throw new Error("EXPECTED_GUEST_ITEM_DELETE");
+    await deletes.commit(guestDelete);
+    expect(await guest.validate(found.proofs, found)).toBe(false);
+    expect(await guest.resolve(found.results[0], found.proofs[0])).toBeNull();
+    expect((await guest.page(localInput)).results).toEqual([]);
     let graph = emptyCoreGraph();
     const ids: string[] = [];
     const add = (title: string, owner = actor, timed = false, description?: string) => {
@@ -248,6 +256,21 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
     await expect(reader.page(input, first.cursor)).rejects.toThrow("SEARCH_STALE");
     expect(await reader.resolve(result, proof)).toBeNull();
     expect((await all("Newly admitted")).results).toHaveLength(1);
+    const previous = await reader.page(input);
+    const previousDetail = await all("Activity exact opener");
+    const signedDelete = await deletes.preview(tripId, opener, "P1");
+    if (!signedDelete) throw new Error("EXPECTED_SIGNED_ITEM_DELETE");
+    await deletes.commit(signedDelete);
+    sql.close();
+    sql = new DatabaseSync(path);
+    sql.exec("PRAGMA foreign_keys=ON");
+    const accepted = await core.acceptedSnapshot(await core.captureContext(tripId));
+    expect(accepted?.graph.itinerary_events.find((row) => row.id === opener)?.hidden_at).toBeNull();
+    expect(await reader.validate(previous.proofs, previous)).toBe(false);
+    await expect(reader.page(input, previous.cursor)).rejects.toThrow("SEARCH_STALE");
+    expect(await reader.resolve(previousDetail.results[0], previousDetail.proofs[0])).toBeNull();
+    expect((await all("Activity exact opener")).results).toHaveLength(0);
+    expect((await all("Newly admitted")).results).toHaveLength(1);
     const hide = validateCoreCommand({
       contractVersion: 2,
       intentVersion: 2,
@@ -327,4 +350,4 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
     sql.close();
     rmSync(folder, { recursive: true, force: true });
   }
-});
+}, 20_000);

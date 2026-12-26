@@ -1,3 +1,4 @@
+import { ItineraryDetailActions, useFinishItineraryItemDelete } from "./ItineraryItemDelete";
 import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
@@ -73,6 +74,7 @@ export function P2Detail() {
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   const { reportManualOutcome } = useTripView();
+  const finishDelete = useFinishItineraryItemDelete(tripId, itemId, generation, reportManualOutcome);
   const openHostedEdit = useHostedDetailItineraryEdit("P2", tripId, itemId, generation);
   useDetailCloudRefresh(tripId, generation, setRevision);
   useFocusEffect(
@@ -182,6 +184,7 @@ export function P2Detail() {
       journeyMode={journey ? "EDIT" : undefined}
       expectedJourney={journey ? visible.journey ?? undefined : undefined}
       {...presentation}
+      onDeleted={(id) => presentation.onClose(() => finishDelete(id))}
     />
   ) : null;
   const participantEditor = visible?.participants;
@@ -233,18 +236,21 @@ export function P2Detail() {
           />
         </Stack.Toolbar>
       ) : null}
-      {visible && (visible.journey ? visible.journey.editable : visible.editable) ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button
-            icon="square.and.pencil"
-            accessibilityLabel={t(visible.journey ? "manualFlight.editJourney" : "manualFlight.editFlight")}
-            onPress={() => {
-              if (generation !== getAccountGeneration()) return;
-              const journey = Boolean(visible.journey);
-              openHostedEdit((presentation) => renderEditor(presentation, journey), refreshSavedItem, journey);
-            }}
-          />
-        </Stack.Toolbar>
+      {visible ? (
+        <ItineraryDetailActions
+          family="P2"
+          tripId={tripId}
+          itemId={itemId}
+          generation={generation}
+          enabled={!visible.journey}
+          onDeleted={finishDelete}
+          editLabel={t(visible.journey ? "manualFlight.editJourney" : "manualFlight.editFlight")}
+          onEdit={(visible.journey ? visible.journey.editable : visible.editable) ? () => {
+            if (generation !== getAccountGeneration()) return;
+            const journey = Boolean(visible.journey);
+            openHostedEdit((presentation) => renderEditor(presentation, journey), refreshSavedItem, journey);
+          } : undefined}
+        />
       ) : null}
       <NavigationContentFrame>
         <ScrollView

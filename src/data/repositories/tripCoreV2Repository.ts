@@ -1,3 +1,5 @@
+import { coreLifecycleGraphHash } from "@/domain/trip/tripCoreV2Lifecycle";
+import { readTripActorRole } from "./tripActorRoleRepository";
 import { notifyTripInvitationReadback } from "../sync/tripInvitationReadback";
 import { hasAcceptedCoreQueueDependency } from "./tripCoreQueueDependency";
 import { createUuid } from "../../domain/localId";
@@ -36,6 +38,7 @@ import {
   isNormalImportCoreCommand,
   isNormalManualCoreCommand,
   isManualItemDocumentUnlink,
+  isManualItemDelete,
   isReviewedSourceCreate,
 } from "../../domain/trip/tripCoreV2Commands";
 import {
@@ -358,6 +361,7 @@ export function createTripCoreV2Repository(
   }
   async function localBaselineWithinTransaction(
     ctx: AccountRequestContext,
+    hiddenPredictions?: Map<string, CoreRow>,
   ): Promise<LocalCoreBaseline | null> {
     await assertContext(ctx);
     await scope(ctx);
@@ -370,6 +374,11 @@ export function createTripCoreV2Repository(
       accepted,
     );
     if (!manual) return null;
+    if (hiddenPredictions) {
+      for (const item of manual.graph.itinerary_events)
+        if (item.hidden_at && manual.predictedIds.has(String(item.id)))
+          hiddenPredictions.set(String(item.id), item);
+    }
     return {
       graph: accepted?.graph ?? emptyCoreGraph(),
       actor: manual.actor,
@@ -412,9 +421,15 @@ export function createTripCoreV2Repository(
         ReturnType<typeof localCommits.readCommittedWithinTransaction>
       > | null = null;
       await database.withTransactionAsync(async () => {
-        const baseline = await localBaselineWithinTransaction(ctx);
+        const hidden = new Map<string, CoreRow>();
+        const baseline = await localBaselineWithinTransaction(ctx, hidden);
         if (!baseline) return;
         const snapshot = await localCommits.readCommittedWithinTransaction(ctx, baseline);
+        // Only mask display after verifying the original journal against its unchanged baseline.
+        if (hidden.size)
+          snapshot.graph.itinerary_events = snapshot.graph.itinerary_events.map(
+            row => hidden.get(String(row.id)) ?? row,
+          );
         if (snapshot.certificate || snapshot.localRevision) result = snapshot;
         await assertContext(ctx);
       });
@@ -496,13 +511,24 @@ export function createTripCoreV2Repository(
     await assertContext(ctx);
     return result;
   }
+  async function itemDeleteActor(actor: CoreActor, cert: CoreAcceptedCertificate | null) {
+    if (!cert) return actor;
+    const role = await readTripActorRole(database, actor, cert);
+    return { ...actor, canManageShared: role === "OWNER", delegatedOrganizer: role === "ORGANIZER" };
+  }
+  async function acceptedItemDeleteSnapshot(ctx: AccountRequestContext) {
+    return acceptedSnapshot(ctx, true);
+  }
   async function acceptedSnapshot(
     ctx: AccountRequestContext,
+    forItemDelete = false,
   ): Promise<CoreAcceptedSnapshot | null> {
     return withAccountApplyGate(async () => {
       let result: CoreAcceptedSnapshot | null = null;
       await database.withTransactionAsync(async () => {
         result = await acceptedWithinTransaction(ctx);
+        if (result && forItemDelete)
+          result.actor = await itemDeleteActor(result.actor, result.certificate);
       });
       await assertContext(ctx);
       return result;
@@ -876,6 +902,34 @@ export function createTripCoreV2Repository(
       return result as NewExpenseItemOrigin | null;
     });
   }
+  async function pendingExpenseIdsWithinTransaction(
+    ctx: AccountRequestContext, itemId: string, accepted: CoreAcceptedSnapshot | null,
+  ) {
+    const rows = await database.getAllAsync<{ id: string; epoch: string | null }>(
+      `SELECT e.id, json_extract(a.payload_json,'$.epoch') AS epoch
+       FROM sync_operations a
+       JOIN ledger_expenses e ON e.id=a.entity_id AND e.journey_id=a.trip_id
+       LEFT JOIN sync_operations p ON p.id=json_extract(a.payload_json,'$.expenseCreateOperationId')
+         AND p.owner_user_id=a.owner_user_id AND p.trip_id=a.trip_id AND p.entity_id=e.id
+         AND p.entity_type='ledger_expense' AND p.operation_type='LEDGER_CREATE_EXPENSE'
+       LEFT JOIN trip_core_pending_intents i ON i.operation_id=json_extract(a.payload_json,'$.linkOperationId')
+         AND i.account_id=a.owner_user_id AND i.trip_id=a.trip_id AND i.queue_operation_id=i.operation_id
+         AND json_extract(i.canonical_intent_text,'$.command')='LINK_EXPENSE'
+         AND json_extract(i.canonical_intent_text,'$.payload.targetId')=?
+         AND json_extract(i.canonical_intent_text,'$.payload.expenseId')=e.server_id
+         AND i.reconciled_revision IS NULL AND i.state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED')
+       WHERE a.owner_user_id=? AND a.trip_id=? AND a.entity_type='TRIP_LOCAL_ACTION'
+         AND a.operation_type=? AND a.attempt_count=0 AND a.idempotency_key=a.id
+         AND json_extract(a.payload_json,'$.itemId')=?
+         AND ((a.status='DEPENDENCY_BLOCKED' AND p.status NOT IN ('CONFLICT','FAILED'))
+           OR (a.status='COMPLETED' AND i.operation_id IS NOT NULL))`,
+      itemId, ctx.accountId, ctx.tripId, deferredExpenseItemKind, itemId,
+    );
+    const source = rows.length ? await readNewExpenseItemSourceWithinTransaction(ctx, itemId, accepted) : null;
+    return source
+      ? rows.filter(({ epoch }) => epoch === null || epoch === source.epoch).map(({ id }) => id)
+      : [];
+  }
   async function readItemExpensePresentation<T>(
     ctx: AccountRequestContext,
     itemId: string,
@@ -886,30 +940,7 @@ export function createTripCoreV2Repository(
       let result!: T;
       await database.withTransactionAsync(async () => {
         const accepted = await acceptedWithinTransaction(ctx);
-        const rows = await database.getAllAsync<{ id: string; epoch: string | null }>(
-          `SELECT e.id, json_extract(a.payload_json,'$.epoch') AS epoch
-           FROM sync_operations a
-           JOIN ledger_expenses e ON e.id=a.entity_id AND e.journey_id=a.trip_id
-           LEFT JOIN sync_operations p ON p.id=json_extract(a.payload_json,'$.expenseCreateOperationId')
-             AND p.owner_user_id=a.owner_user_id AND p.trip_id=a.trip_id AND p.entity_id=e.id
-             AND p.entity_type='ledger_expense' AND p.operation_type='LEDGER_CREATE_EXPENSE'
-           LEFT JOIN trip_core_pending_intents i ON i.operation_id=json_extract(a.payload_json,'$.linkOperationId')
-             AND i.account_id=a.owner_user_id AND i.trip_id=a.trip_id AND i.queue_operation_id=i.operation_id
-             AND json_extract(i.canonical_intent_text,'$.command')='LINK_EXPENSE'
-             AND json_extract(i.canonical_intent_text,'$.payload.targetId')=?
-             AND json_extract(i.canonical_intent_text,'$.payload.expenseId')=e.server_id
-             AND i.reconciled_revision IS NULL AND i.state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED')
-           WHERE a.owner_user_id=? AND a.trip_id=? AND a.entity_type='TRIP_LOCAL_ACTION'
-             AND a.operation_type=? AND a.attempt_count=0 AND a.idempotency_key=a.id
-             AND json_extract(a.payload_json,'$.itemId')=?
-             AND ((a.status='DEPENDENCY_BLOCKED' AND p.status NOT IN ('CONFLICT','FAILED'))
-               OR (a.status='COMPLETED' AND i.operation_id IS NOT NULL))`,
-          itemId, ctx.accountId, ctx.tripId, deferredExpenseItemKind, itemId,
-        );
-        const source = rows.length ? await readNewExpenseItemSourceWithinTransaction(ctx, itemId, accepted) : null;
-        const ids = source
-          ? rows.filter(({ epoch }) => epoch === null || epoch === source.epoch).map(({ id }) => id)
-          : [];
+        const ids = await pendingExpenseIdsWithinTransaction(ctx, itemId, accepted);
         result = await select(accepted, ids);
         await assertContext(ctx);
       });
@@ -2714,6 +2745,9 @@ export function createTripCoreV2Repository(
             c.command === "APPEND_INSTRUCTION" || c.command === "CORRECT_INSTRUCTION",
         );
         const journey = commands.some((c) => c.command === "SET_FLIGHT_JOURNEY");
+        const deletion = commands.some((c) => c.command === "DELETE_ITEM");
+        if (deletion && (commands.length !== 1 || !isManualItemDelete(commands[0]) || originals?.length))
+          throw new Error("MANUAL_BATCH_INVALID");
         if (journey && (commands.length !== 1 || commands[0].tripId !== ctx.tripId))
           throw new Error("MANUAL_BATCH_INVALID");
         if (!instructions && commands.length > 5) throw new Error("MANUAL_BATCH_INVALID");
@@ -2730,6 +2764,7 @@ export function createTripCoreV2Repository(
               c.admission.mode !== "MANUAL" ||
               ![
                 "CREATE_ITEM",
+                "DELETE_ITEM",
                 "CREATE_SPARSE_FLIGHT",
                 "SET_AUTHORED_FLIGHT_DETAILS",
                 "SET_ITEM_TEXT",
@@ -2749,7 +2784,7 @@ export function createTripCoreV2Repository(
             new Set(commands.map((c) => c.target.id)).size > 1)
         )
           throw new Error("MANUAL_BATCH_INVALID");
-        if (!instructions && !journey && commands.length) {
+        if (!instructions && !journey && !deletion && commands.length) {
           const isCreation = (c: (typeof commands)[number]) =>
             c.command === "CREATE_ITEM" || c.command === "CREATE_SPARSE_FLIGHT";
           const creation = commands.find(isCreation);
@@ -3044,7 +3079,11 @@ export function createTripCoreV2Repository(
           const material = [...receipt.result.created, ...receipt.result.changed];
           const expenseRelation =
             receipt.command === "LINK_EXPENSE" || receipt.command === "UNLINK_EXPENSE";
-          const covered = expenseRelation
+          // A complete scoped collection omits logically deleted Items, including their rows.
+          const removed = receipt.command === "DELETE_ITEM" && receipt.targetVector.length === 1 &&
+            receipt.targetVector[0].kind === "ITEM" && receipt.targetVector[0].committedRevision !== null &&
+            !validated.graph.itinerary_events.some(row => row.id === receipt.targetVector[0].id);
+          const covered = removed || (expenseRelation
             ? coversExpenseRelation(receipt, validated.graph)
             : receipt.targetVector
               .filter((v) => material.some((r) => r.kind === v.kind && r.id === v.id))
@@ -3055,7 +3094,7 @@ export function createTripCoreV2Repository(
                     record.id === v.id &&
                     record.revision >= v.committedRevision!,
                 ),
-              );
+              ));
           if (covered)
             await database.runAsync(
               "UPDATE trip_core_pending_intents SET reconciled_revision=? WHERE account_id=? AND trip_id=? AND operation_id=?",
@@ -3359,13 +3398,15 @@ export function createTripCoreV2Repository(
         ))
       ) continue;
       try {
+        const deleting = intent.command.command === "DELETE_ITEM";
+        const principal = deleting ? await itemDeleteActor(actor, cert) : actor;
         const predicted = applyCoreCommand(
           graph,
           intent.command,
-          actor,
+          principal,
           intent.created_at,
           intent.command.admission.mode === "IMPORT",
-          undefined,
+          deleting ? await coreLifecycleGraphHash(graph, principal, intent.command, hash) : undefined,
           true,
         );
         Object.assign(graph, predicted.graph);
@@ -3688,6 +3729,9 @@ export function createTripCoreV2Repository(
     prepareLocalManualSparse: localCommits.prepareManualSparse,
     // Caller must hold the Account apply gate and the database transaction.
     readAcceptedSnapshotWithinTransaction: acceptedWithinTransaction,
+    acceptedItemDeleteSnapshot,
+    itemDeleteActorWithinTransaction: itemDeleteActor,
+    pendingExpenseIdsWithinTransaction,
     readTtr,
     guardTtrPublication,
     ttrWithinTransaction,

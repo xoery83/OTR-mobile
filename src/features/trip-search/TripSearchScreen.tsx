@@ -27,6 +27,7 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import { assertAccountRequestGeneration } from "@/data/auth/accountRequestContext";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import {
   readTripSearchRepository,
   type SearchPage,
@@ -283,6 +284,14 @@ function SearchContent({
       subscription.remove();
     };
   }, [load, request, publishPage]);
+  useEffect(() => subscribeLedgerOperationalSyncCompletion((event) => {
+    const current = pageRef.current;
+    if (event.generation !== generation ||
+      (current && event.accountId !== current.scope.accountId) ||
+      (input.tripId && !event.discoveryChanged &&
+        !event.journeyIds.includes(input.tripId))) return;
+    void load();
+  }), [generation, input.tripId, load]);
   const open = async (result: SearchResult) => {
     if (generation !== getAccountGeneration()) return;
     const repository = reader.current;

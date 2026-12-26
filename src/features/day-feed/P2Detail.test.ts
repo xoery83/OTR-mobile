@@ -5,6 +5,20 @@ import { P2Detail } from "./P2Detail";
 import { lightPalette } from "@/ui/palette";
 import type { useHostedDetailItineraryEdit } from "./useHostedDetailItineraryEdit";
 vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({ readTripPreparationSetupRepository: vi.fn() }));
+vi.mock("./ItineraryItemDelete", () => ({
+  ItineraryDetailActions: (props: {
+    onEdit?: () => void;
+    editLabel: string;
+    enabled?: boolean;
+  }) => {
+    if (props.onEdit) state.nodes.push({
+      icon: "square.and.pencil", accessibilityLabel: props.editLabel, onPress: props.onEdit,
+    });
+    state.nodes.push({ scalarFlightDeleteEnabled: props.enabled });
+    return null;
+  },
+  useFinishItineraryItemDelete: () => vi.fn(),
+}));
 vi.mock("./DirectParticipantsEditor", () => ({ DirectParticipantsEditor: () => null }));
 vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHostedEdit }));
 vi.mock("./LinkedItemExpenses", () => ({
@@ -320,6 +334,7 @@ it("uses one group edit entry and opens every member in its own existing flight 
   expect(state.nodes.find((node) => node.label === "Add attachment")).toBeUndefined();
   const [edit] = state.nodes.filter((node) => node.icon === "square.and.pencil");
   expect(edit.accessibilityLabel).toBe("Edit flight journey");
+  expect(state.nodes).toContainEqual({ scalarFlightDeleteEnabled: false });
   const rows = state.nodes.filter((node) => node.label?.includes("NZ"));
   for (const node of rows) {
     node.onPress();
@@ -348,6 +363,7 @@ it("uses one group edit entry and opens every member in its own existing flight 
   expect(render()).not.toContain("NZ102");
   expect(state.attachmentPickerEnabled).toHaveBeenLastCalledWith(true);
   expect(state.nodes.find((node) => node.icon === "square.and.pencil").accessibilityLabel).toBe("Edit flight");
+  expect(state.nodes).toContainEqual({ scalarFlightDeleteEnabled: true });
   expect(state.journey).toHaveBeenCalledTimes(groupReads);
   state.nodes.find((node) => node.attachmentSection).section.onAdd();
   expect(state.openAttachment).toHaveBeenCalledOnce();

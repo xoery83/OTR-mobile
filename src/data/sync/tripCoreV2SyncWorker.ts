@@ -10,10 +10,13 @@ import {
 import {
   coreCapabilitiesSchema,
   coreCommandLockRolledBackCode,
+  isManualItemDelete,
   isNormalManualCoreCommand,
   isNormalManualCreate,
   validateCoreCommand,
 } from "../../domain/trip/tripCoreV2Commands";
+import { itinerary_eventsSchema } from "../../domain/trip/tripCoreV2";
+import { coreCanManage } from "../../domain/trip/tripCoreV2Mutation";
 import { parseCoreJson } from "../../domain/trip/tripCoreV2Json";
 import { coreHashValue } from "../../domain/trip/tripCoreV2Read";
 import { assertAccountRequestContext } from "../auth/accountRequestContext";
@@ -137,6 +140,23 @@ export async function assertCoreInstructionNewSubmit(
   if (!enabled()) throw new SyncDependencyError("CORE_INSTRUCTION_SYNC_CLOSED");
   return scope;
 }
+export function acceptedManualDeleteTarget(
+  snapshot: Awaited<ReturnType<Repository["acceptedSnapshot"]>>,
+  context: AccountRequestContext,
+  command: CoreCommand,
+) {
+  if (!snapshot || !isManualItemDelete(command) || command.tripId !== context.tripId ||
+      snapshot.actor.accountId !== context.accountId || snapshot.actor.tripId !== context.tripId)
+    return null;
+  const item = snapshot.graph.itinerary_events.find(row =>
+    row.id === command.target.id && row.trip_id === context.tripId,
+  );
+  if (!item || typeof item.semantic_revision !== "number" ||
+      !coreCanManage(snapshot.graph, snapshot.actor, "ITEM", item)) return null;
+  const family = itinerary_eventsSchema.shape.experience_family.safeParse(item.experience_family);
+  return family.success ? { family: family.data, revision: item.semantic_revision } : null;
+}
+
 export function createCoreV2SyncWorker(
   repository: Repository,
   transport: CoreSyncTransport,
@@ -181,6 +201,7 @@ export function createCoreV2SyncWorker(
           command.command === "CREATE_SPARSE_FLIGHT") &&
         command.admission.mode === "REVIEWED_SOURCE";
       const correction = command.command === "CORRECT_INSTRUCTION" && command.target.kind === "INSTRUCTION" && command.admission.mode === "MANUAL";
+      const deleteItem = command.command === "DELETE_ITEM";
       let outcomeUnknown = operation.failureCategory === "UNKNOWN" ||
         (!correction && intent.state === "IN_FLIGHT");
       const newManualDocumentMetadata =
@@ -229,6 +250,8 @@ export function createCoreV2SyncWorker(
         ? null
         : await corePhase("CORE_RECEIPT_READ", () => transport.receipt(context, operation.id));
       await assertAccountRequestContext(context, getAccountId);
+      if (!result && deleteItem && ["APPLIED", "CONFLICT", "REVIEW"].includes(intent.state))
+        throw new SyncDependencyError("CORE_ACCEPTED_RECEIPT_UNAVAILABLE");
       if (!result && operation.dependencyOperationId) {
         if (outcomeUnknown) throw Error("CORE_OUTCOME_UNKNOWN");
         if (!(await repository.hasAcceptedQueueDependency(context, command, operation.dependencyOperationId)))
@@ -277,6 +300,8 @@ export function createCoreV2SyncWorker(
       if (!result && outcomeUnknown)
         throw new Error("CORE_OUTCOME_UNKNOWN");
       if (!result) {
+        if (deleteItem && !isManualItemDelete(command))
+          throw new SyncDependencyError("CORE_CAPABILITY_CLOSED");
         const capabilities = coreCapabilitiesSchema.parse(
           await corePhase("CORE_CAPABILITIES_READ", () =>
             sourceItem
@@ -333,16 +358,35 @@ export function createCoreV2SyncWorker(
             throw new SyncDependencyError("CORE_INSTRUCTION_SCOPE_UNRESOLVED");
           instructionFamily = scope.family;
         }
-        let family = isInstruction
-          ? instructionFamily
-          : command.command === "CREATE_SPARSE_FLIGHT" ||
-              command.command === "SET_FLIGHT_JOURNEY"
-            ? "P2"
-            : command.command === "CREATE_ITEM"
-              ? (command.payload as { family: string }).family
-              : (await repository.readGraph(context)).itinerary_events.find(
-                  (r) => r.id === command.target.id,
-                )?.experience_family;
+        const deleteBase = deleteItem ? command.baseVector[0].revision : null;
+        const readDeleteTarget = async () => acceptedManualDeleteTarget(
+          await repository.acceptedItemDeleteSnapshot(context), context, command,
+        );
+        let deletion: ReturnType<typeof acceptedManualDeleteTarget> = null;
+        if (deleteBase !== null) {
+          deletion = await readDeleteTarget();
+          // A parent's verified receipt can precede its first certified collection.
+          if ((!deletion || deletion.revision < deleteBase) && operation.dependencyOperationId && transport.collection) {
+            await repository.refresh(context, { collection: transport.collection });
+            deletion = await readDeleteTarget();
+          }
+          await assertAccountRequestContext(context, getAccountId);
+          if (!deletion || deletion.revision < deleteBase)
+            throw new SyncDependencyError("CORE_ITEM_DELETE_SCOPE_UNRESOLVED");
+          // Leave older bases intact for the original server CAS/graph conflict receipt.
+        }
+        let family = deletion
+          ? deletion.family
+          : isInstruction
+            ? instructionFamily
+            : command.command === "CREATE_SPARSE_FLIGHT" ||
+                command.command === "SET_FLIGHT_JOURNEY"
+              ? "P2"
+              : command.command === "CREATE_ITEM"
+                ? (command.payload as { family: string }).family
+                : (await repository.readGraph(context)).itinerary_events.find(
+                    (r) => r.id === command.target.id,
+                  )?.experience_family;
         if (
           command.command === "SET_AUTHORED_FLIGHT_DETAILS" ||
           (family === "P2" && command.command === "SET_ITEM_PARTICIPATION")
@@ -457,6 +501,11 @@ export function createCoreV2SyncWorker(
             context,
             command,
             async (assertCurrent) => {
+              if (deleteBase !== null) {
+                const current = await readDeleteTarget();
+                if (!current || current.family !== deletion?.family || current.revision < deleteBase)
+                  throw new SyncDependencyError("CORE_ITEM_DELETE_SCOPE_UNRESOLVED");
+              }
               await repository.recordCoreDispatch(context, operation, intentSha256, assertCurrent);
               outcomeUnknown = true;
             },

@@ -83,15 +83,18 @@ export function createTripDayFeedReader(deps: Dependencies) {
     async trip(tripId: string) {
       collectionUuid.parse(tripId);
       const scope = await captureAccountScope(deps.account);
-      const observed =
+      let observed =
         (await deps.coreProjection?.(tripId)) ?? (await deps.projection(tripId));
       let localManual: LocalManualRead | null = null;
       let localManualStatus: "AVAILABLE" | "NONE" | "UNAVAILABLE" = "NONE";
       try {
         localManual = (await deps.localManual?.(tripId)) ?? null;
         if (localManual) localManualStatus = "AVAILABLE";
-      } catch {
+      } catch (error) {
         await assertAccountRequestContext(scope, deps.account);
+        if (error instanceof Error &&
+          ["CORE_ACCESS_REVOKED", "CORE_READ_ACCESS_MISMATCH"].includes(error.message))
+          throw error;
         localManualStatus = "UNAVAILABLE";
       }
       await assertAccountRequestContext(scope, deps.account);
@@ -109,6 +112,45 @@ export function createTripDayFeedReader(deps: Dependencies) {
         observed.projection.tripId !== tripId
       )
         throw new Error("DAY_FEED_SCOPE");
+      // The local read occurs after the projection and can observe a newly committed
+      // delete even when the shared projection was opened before that commit.
+      if (localManual) {
+        const currentLocal = localManual;
+        const visibleLocalIds = new Set(currentLocal.items.map((item) => item.itemId));
+        const suppressed = (id: string) =>
+          !visibleLocalIds.has(id) && currentLocal.hasPendingItem(id);
+        const projection = observed.projection;
+        const events = projection.events.filter((item) => !suppressed(item.id));
+        if (projection.version === 2) {
+          const items = projection.items.filter((item) => !suppressed(item.itemId));
+          observed = {
+            ...observed,
+            projection: {
+              ...projection,
+              events,
+              items,
+              ...(projection.items.some((item) => item.family === "P3" && suppressed(item.itemId))
+                ? { nightStayCount: currentLocal.nightStayCount }
+                : {}),
+              flightFacts: Object.fromEntries(
+                Object.entries(projection.flightFacts).filter(([id]) => !suppressed(id)),
+              ),
+              query(date, context) {
+                const result = projection.query(date, context);
+                return {
+                  ...result,
+                  timed: result.timed.filter((item) => !suppressed(item.event.id)),
+                  nonComparable: result.nonComparable.filter((item) => !suppressed(item.event.id)),
+                  unresolved: result.unresolved.filter((item) => !suppressed(item.id)),
+                  coreRows: result.coreRows.filter((row) => !suppressed(row.itemRef)),
+                };
+              },
+            },
+          };
+        } else {
+          observed = { ...observed, projection: { ...projection, events } };
+        }
+      }
       let services: Record<string, FlightService[]> = {};
       try {
         if (observed.projection.version === 2)

@@ -158,6 +158,7 @@ vi.mock("@/ui/locale", () => ({
     args?.flight ? `${key}:${args.flight}` : key,
   formatUiDate: (value: Date) => value.toISOString().slice(0, 10),
 }));
+vi.mock("./ItineraryItemDelete", () => ({ ItineraryItemDeleteFooter: () => null }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/data/repositories/localManualFlightRepository", () => ({
   readLocalManualFlightRepository: async () => ({
@@ -588,8 +589,9 @@ it("opens just one segment editor, preserves the draft on collapse, and saves or
   node("manualFlight.moveSegment:QA9623").onPress();
   const moved = render();
   expect(moved.indexOf("QA9623")).toBeLessThan(moved.indexOf("QA9622"));
-  node("manualFlight.removeSegment:QA9622").onPress();
+  node("manualFlight.detachSegment:QA9622").onPress();
   expect(state.alert).toHaveBeenLastCalledWith("manualFlight.detachTitle", "manualFlight.detachHint", expect.any(Array));
+  expect(state.alert.mock.lastCall![2][1].text).toBe("manualFlight.detachFlight");
   state.alert.mock.lastCall![2][1].onPress();
   expect(render()).not.toContain("QA9622");
   node("tripCreate.saveItem").onPress();

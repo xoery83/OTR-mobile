@@ -222,6 +222,7 @@ export function createLocalManualFlightRepository(
         const item = snapshot?.graph.itinerary_events.find((r) => r.id === itemId);
         if (
           !item ||
+          item.hidden_at != null ||
           snapshot?.perTargetAuthority[`ITEM:${itemId}`]?.authority !== "LOCAL_MANUAL" ||
           item.experience_family !== "P2" ||
           snapshot.graph.trip_flight_intents.find((r) => r.event_id === itemId)

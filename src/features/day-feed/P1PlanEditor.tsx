@@ -1,3 +1,4 @@
+import { ItineraryItemDeleteFooter } from "./ItineraryItemDelete";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import {
@@ -206,6 +207,7 @@ export function P1PlanEditor({
   opened,
   onClose,
   onSaved,
+  onDeleted,
   onChooseStay,
   onChooseRental,
   onChooseTransport,
@@ -225,6 +227,7 @@ export function P1PlanEditor({
   opened?: Opened;
   onClose(): void;
   onSaved(itemId: string): void;
+  onDeleted?(itemId: string): void;
   onChooseStay?(): void;
   onChooseRental?(): void;
   onChooseTransport?(): void;
@@ -951,6 +954,17 @@ export function P1PlanEditor({
                 )}
               </View>
             </>
+          ) : null}
+          {itemId && onDeleted ? (
+            <ItineraryItemDeleteFooter
+              family="P1"
+              tripId={tripId}
+              itemId={itemId}
+              generation={generation}
+              disabled={saving || frozen}
+              isCurrent={current}
+              onDeleted={onDeleted}
+            />
           ) : null}
         </FormScroll>
         {placeSearch &&

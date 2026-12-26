@@ -1797,6 +1797,11 @@ function executeCoreMutation(
     case "DELETE_ITEM": {
       const r = target();
       if (deletedItemIds.has(q.target.id)) break;
+      // Grouping changes the Journey revision only. Recheck after locking the
+      // Item, including when replaying an earlier offline confirmation.
+      if (r.experience_family === "P2" && g.trip_flight_journeys.some(
+        journey => (journey.member_item_ids as string[]).includes(q.target.id),
+      )) throw new Error("GRAPH_CHANGED");
       touch("ITEM", r);
       mark("ITEM", r, { hidden_at: now });
       break;

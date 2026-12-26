@@ -742,7 +742,7 @@ function createCorePgStorageOnLease(
           locked = await readCorePgGraph(
             lease,
             actor.tripId,
-            command.command === "SET_FLIGHT_JOURNEY",
+            command.command === "SET_FLIGHT_JOURNEY" || command.command === "DELETE_ITEM",
           );
           await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway", [], "gateway_role");
           if (gateMode?.betaLifecycle)

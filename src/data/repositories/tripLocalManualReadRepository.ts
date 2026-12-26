@@ -30,7 +30,7 @@ import type {
 
 type Core = Pick<
   ReturnType<typeof createTripCoreV2Repository>,
-  "captureContext" | "acceptedSnapshot" | "manualReadSnapshot"
+  "captureContext" | "readAcceptedSnapshotWithinTransaction" | "manualReadSnapshot"
 >;
 export type ManualParticipantOption = {
   personId: string;
@@ -238,10 +238,10 @@ export function createTripLocalManualReader(
   return async (tripId: string) => {
     coreUuid.parse(tripId);
     const scope = await core.captureContext(tripId);
-    const accepted = await core.acceptedSnapshot(scope);
     return withAccountApplyGate(async () => {
       let result: Awaited<ReturnType<typeof collect>> | null = null;
       async function collect() {
+        const accepted = await core.readAcceptedSnapshotWithinTransaction(scope);
         const snapshot = await readLocalManualSnapshotWithinTransaction(
           database,
           account,
@@ -259,7 +259,7 @@ export function createTripLocalManualReader(
         };
         const items = [...predictedIds].flatMap((id) => {
           const item = projectCoreItem(graph, actor!, id, {}, "PENDING");
-          return item ? [item] : [];
+          return item && !item.hidden ? [item] : [];
         });
         const rows = (date: string) => {
           assertAccountRequestGeneration(scope);
@@ -298,6 +298,11 @@ export function createTripLocalManualReader(
           hasPendingItem(itemId: string) {
             assertAccountRequestGeneration(scope);
             return predictedIds.has(itemId);
+          },
+          nightStayCount(date: string) {
+            assertAccountRequestGeneration(scope);
+            validateCalendarDate(date);
+            return coreNightStayCount(graph, actor!, date);
           },
           rows,
           today(clock: TodayClock) {

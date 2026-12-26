@@ -141,6 +141,46 @@ async function prepared(
   });
 }
 describe("normal local Core commit is durable authority, never accepted mirror", () => {
+  it("journals a P2 deletion once, retains the original receipt, and replays it after a cold start", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "otr-local-flight-delete-"));
+    folders.push(folder);
+    const path = join(folder, "local.sqlite");
+    const f = fixture(path);
+    const { tripId, context } = await create(f);
+    const creation = await prepared(f, context);
+    const { receipts: [original] } = await f.core.commitLocal(context, creation);
+    const itemId = original.target.id;
+    const makeInput = (expectedRevision: number) => ({
+      commitId: randomUUID(),
+      slotId: randomUUID(),
+      operationId: randomUUID(),
+      itemId,
+      command: "DELETE_ITEM" as const,
+      expectedRevision,
+      payload: { reason: "Local itinerary correction" },
+    });
+    const stale = await f.core.prepareLocalManualSparse(context, makeInput(2));
+    await expect(f.core.commitLocal(context, stale)).rejects.toThrow("REVISION_CONFLICT");
+    const deletion = await f.core.prepareLocalManualSparse(context, makeInput(1));
+    const { receipts: [deleted] } = await f.core.commitLocal(context, deletion);
+    expect(deleted).toMatchObject({ authority: "LOCAL_MANUAL", target: { id: itemId }, localRevision: 2 });
+    expect(f.sql.prepare("SELECT disposition, claim_identity FROM local_core_authority_slots WHERE operation_id=?")
+      .get(deleted.operationId)).toEqual({ disposition: "UPDATE", claim_identity: null });
+    expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations WHERE operation_type='CORE_V2_COMMAND'").get()?.n).toBe(0);
+    f.sql.close();
+
+    const reopened = fixture(path, false, f.accountId);
+    const cold = await reopened.core.captureContext(tripId);
+    const snapshot = await reopened.core.combinedSnapshot(cold);
+    expect(snapshot?.graph.itinerary_events.find(({ id }) => id === itemId)).toMatchObject({
+      semantic_revision: 2, hidden_at: localTestStamp,
+    });
+    expect(snapshot?.receipts).toEqual([original, deleted]);
+    expect((await reopened.core.commitLocal(cold, deletion)).receipts).toEqual([deleted]);
+    await expect(reopened.core.prepareLocalManualSparse(cold, makeInput(2))).rejects.toThrow("ITEM_DELETED");
+    expect(reopened.sql.prepare("SELECT count(*) AS n FROM local_core_authority_slots").get()?.n).toBe(2);
+  });
+
   it("normal Trip creator→prepare→atomic commit→composed read; empty local creator stays no snapshot", async () => {
     const f = fixture();
     const { context } = await create(f);

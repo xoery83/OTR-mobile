@@ -1,6 +1,6 @@
 import { readTripDayFeed, createTripDayFeedReader } from "./tripDayFeedRepository";
 import { beforeEach, expect, it, vi } from "vitest";
-import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { ObservedDayProjection } from "./tripDayReadRepository";
 import { requireActiveUserId } from "@/data/auth/authRepository";
 import { readInitializedDatabase } from "@/data/db/database";
@@ -25,7 +25,10 @@ vi.mock("./tripDayReadRepository", () => ({
 vi.mock("./ledgerReportingRepository", () => ({
   createLedgerReportingRepository: () => ({ listJourneys: factory.listJourneys }),
 }));
-vi.mock("@/data/auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
+vi.mock("@/data/auth/authRepository", () => ({
+  readCommittedLocalPrincipal: vi.fn(async () => ({ kind: "ACCOUNT", accountId })),
+  requireActiveUserId: vi.fn(),
+}));
 vi.mock("@/data/db/database", () => ({ readInitializedDatabase: vi.fn() }));
 const accountId = "10000000-0000-4000-8000-000000000001",
   tripId = "20000000-0000-4000-8000-000000000001";
@@ -314,6 +317,38 @@ it("production local reader includes accepted P1–P6 occurrences while keeping 
       .coreRows.filter((row) => row.family === "P4")
       .map((row) => row.rowKey.projectionRole),
   ).toEqual(["PICKUP", "RETURN"]);
+  const original = accepted.observed.projection;
+  const deleted = new Set(original.items
+    .filter(({ family }) => family !== "P6")
+    .map(({ itemId }) => itemId));
+  const staleRead = createTripDayFeedReader({
+    account: async () => accountId,
+    coreProjection: async () => ({ ...accepted.observed!, projection: original }),
+    projection: async () => null,
+    localManual: async () => ({
+      scope: { accountId, tripId, generation: getAccountGeneration() },
+      source: { kind: "LOCAL_MANUAL_COMMITTED", fingerprint: "queued deleting fixture" },
+      items: [],
+      rows: () => [],
+      today: () => null,
+      operations: [],
+      itemCreatedAt: {},
+      hasPendingItem: (id) => deleted.has(id),
+      nightStayCount: () => 0,
+    }),
+    candidates: async () => [],
+    services: async () => ({}),
+  });
+  const refreshed = await staleRead.trip(tripId);
+  const suppressed = refreshed.observed?.projection;
+  if (suppressed?.version !== 2) throw new Error("EXPECTED_FILTERED_PROJECTION");
+  expect(suppressed.items.map(({ family }) => family)).toEqual(["P6"]);
+  expect(suppressed.events.some(({ id }) => deleted.has(id))).toBe(false);
+  expect(refreshed.services).not.toHaveProperty(flightId);
+  expect(suppressed.nightStayCount?.("2026-10-14")).toBe(0);
+  const filtered = suppressed.query("2026-10-14", "UTC");
+  expect(filtered.coreRows.map(({ family }) => family)).toEqual(["P6"]);
+  expect(original.items.some(({ itemId }) => itemId === flightId)).toBe(true);
   expect(factory.legacyProjection).not.toHaveBeenCalled();
   factory.acceptedSnapshot.mockResolvedValue(null);
   expect((await reader.trip(tripId)).observed).toEqual(observed);
@@ -536,4 +571,15 @@ it("local pin failure stays unavailable without revoking coherent accepted facts
   expect(result.observed).toBe(observed);
   expect(result.localManual).toBeNull();
   expect(result.localManualStatus).toBe("UNAVAILABLE");
+});
+
+it("never returns an earlier projection after a later local access revocation", async () => {
+  const read = createTripDayFeedReader({
+    account: async () => accountId,
+    projection: async () => observed,
+    localManual: async () => { throw new Error("CORE_ACCESS_REVOKED"); },
+    candidates: async () => [],
+    services: async () => ({}),
+  });
+  await expect(read.trip(tripId)).rejects.toThrow("CORE_ACCESS_REVOKED");
 });

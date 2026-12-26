@@ -1,7 +1,7 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { useFocusEffect } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { readCommittedLocalSession } from "@/data/auth/authRepository";
+import { readCommittedLocalPrincipal, readCommittedLocalSession } from "@/data/auth/authRepository";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { observeForegroundTrip, refreshTripFromCloud } from "@/data/operations/tripReadActivity";
 
@@ -33,12 +33,15 @@ export function useDetailCloudRefresh(
           !event.journeyIds.includes(tripId)
         )
           return;
-        void readCommittedLocalSession()
-          .then((session) => {
+        void readCommittedLocalPrincipal()
+          .then((principal) => {
+            const accountId = principal?.kind === "GUEST"
+              ? principal.localId
+              : principal?.kind === "ACCOUNT" ? principal.accountId : null;
             if (
               !active ||
               generation !== getAccountGeneration() ||
-              session?.identity?.userId !== event.accountId
+              accountId !== event.accountId
             )
               return;
             setRevision((value) => value + 1);

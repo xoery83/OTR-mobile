@@ -1640,10 +1640,10 @@ it("selects accepted relation work on an older Trip without admitting other old 
   try {
     db.exec(`
       CREATE TABLE trip_core_scopes(account_id,trip_id,revoked);
-      CREATE TABLE local_trip_containers(account_id, id, create_operation_id);
+      CREATE TABLE local_trip_containers(account_id, id, create_operation_id, created_at);
       CREATE TABLE sync_operations(id, owner_user_id, trip_id, created_at, entity_type, operation_type, status);
       CREATE TABLE trip_core_pending_intents(queue_operation_id, account_id, trip_id, state, reconciled_revision, canonical_intent_text);
-      INSERT INTO local_trip_containers VALUES('actor','old','old-create');
+      INSERT INTO local_trip_containers VALUES('actor','old','old-create','2026-10-01');
     `);
     const row = db.prepare(
       "INSERT INTO sync_operations VALUES (?,?,'old','2026-10-01','TRIP_CORE_V2','CORE_V2_COMMAND','PENDING')",
@@ -1674,7 +1674,7 @@ it("selects only exact document Rename operations on an older Trip and recovers 
     sql.exec(`
       CREATE TABLE sync_operations(id,owner_user_id,trip_id,created_at,entity_id,entity_type,operation_type,idempotency_key,payload_json,status,attempt_count);
       CREATE TABLE trip_core_scopes(account_id,trip_id,revoked);
-      CREATE TABLE local_trip_containers(account_id,id,create_operation_id);
+      CREATE TABLE local_trip_containers(account_id,id,create_operation_id,created_at);
       CREATE TABLE trip_core_pending_intents(queue_operation_id,account_id,trip_id,state,reconciled_revision,canonical_intent_text);
     `);
     const document = randomUUID();
@@ -1701,8 +1701,8 @@ it("selects only exact document Rename operations on an older Trip and recovers 
         .run(operation, owner, f.tripId, payload);
     };
     sql
-      .prepare("INSERT INTO local_trip_containers VALUES(?,?,?)")
-      .run(f.accountId, f.tripId, randomUUID());
+      .prepare("INSERT INTO local_trip_containers VALUES(?,?,?,?)")
+      .run(f.accountId, f.tripId, randomUUID(), "2026-10-01");
     insert(f.accountId, f.operationId, rename);
     insert(randomUUID(), randomUUID(), rename);
     insert(f.accountId, randomUUID(), {
@@ -1800,4 +1800,68 @@ it("still reads back an earlier accepted Metadata operation after a later write 
     accountId: f.accountId, tripId: f.tripId, operationId: later.id,
   });
   expect(f.deps.recoverTripReadback).toHaveBeenCalledExactlyOnceWith(f.tripId, prior.id);
+});
+
+it("selects delete on old and cloud Trip scopes without a second local-root branch or revoked access", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE trip_core_scopes(account_id,trip_id,revoked);
+      CREATE TABLE local_trip_containers(account_id,id,create_operation_id,created_at);
+      CREATE TABLE sync_operations(id,owner_user_id,trip_id,created_at,entity_type,operation_type,status);
+      CREATE TABLE trip_core_pending_intents(queue_operation_id,account_id,trip_id,state,reconciled_revision,canonical_intent_text);
+      INSERT INTO local_trip_containers VALUES
+        ('actor','older','old-create','2026-10-01'),
+        ('actor','newer','new-create','2026-11-02');
+      INSERT INTO trip_core_scopes VALUES ('actor','revoked',1);
+    `);
+    const row = db.prepare("INSERT INTO sync_operations VALUES (?,'actor',?,'2026-11-03','TRIP_CORE_V2','CORE_V2_COMMAND','PENDING')");
+    const intent = db.prepare("INSERT INTO trip_core_pending_intents VALUES (?,'actor',?,'BLOCKED',NULL,?)");
+    for (const [id, trip, command] of [
+      ["old", "older", "DELETE_ITEM"], ["new", "newer", "DELETE_ITEM"],
+      ["cloud", "cloud", "DELETE_ITEM"], ["revoked", "revoked", "DELETE_ITEM"],
+      ["unrelated", "older", "SET_ITEM_TEXT"],
+    ]) {
+      row.run(id, trip);
+      intent.run(id, trip, JSON.stringify({ command }));
+    }
+    expect(db.prepare(cloudSourceP1QueueSql).all("actor", "2026-11-01").map(row => row.id))
+      .toEqual(["cloud", "old"]);
+  } finally {
+    db.close();
+  }
+});
+
+it.each([false, true])("uses the same ordinary delete queue with original receipt recovery %s", async (recovering) => {
+  const f = fixture();
+  const operationId = randomUUID();
+  const itemId = randomUUID();
+  const command = {
+    contractVersion: 2, intentVersion: 2, operationId, tripId: f.tripId,
+    command: "DELETE_ITEM", target: { kind: "ITEM", id: itemId },
+    baseVector: [{ kind: "ITEM", id: itemId, revision: 1 }],
+    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+    payload: { reason: "Synthetic test", graphHash: "a".repeat(64) },
+  };
+  const operation = {
+    id: operationId, trip_id: f.tripId, entity_id: itemId, idempotency_key: operationId,
+    entity_type: "TRIP_CORE_V2", operation_type: "CORE_V2_COMMAND",
+    payload_json: JSON.stringify(command), status: recovering ? "RETRYABLE" : "PENDING",
+    intent_state: recovering ? "IN_FLIGHT" : "BLOCKED", attempt_count: 0,
+  };
+  f.deps.database.getAllAsync.mockReset().mockImplementation(async (sql) =>
+    sql === cloudSourceP1QueueSql ? [operation] : [],
+  );
+  f.deps.isManualItem.mockImplementation(async (_trip, _item, family) => !recovering && family === "P2");
+  f.deps.participantsReady.mockResolvedValue(!recovering);
+  await f.run();
+  expect(f.deps.runP1).toHaveBeenCalledExactlyOnceWith({
+    accountId: f.accountId, tripId: f.tripId, operationId,
+  });
+  if (recovering) {
+    expect(f.deps.isManualItem).not.toHaveBeenCalled();
+    expect(f.deps.participantsReady).not.toHaveBeenCalled();
+  } else {
+    expect(f.deps.isManualItem).toHaveBeenCalledWith(f.tripId, itemId, "P2", command);
+  }
 });
