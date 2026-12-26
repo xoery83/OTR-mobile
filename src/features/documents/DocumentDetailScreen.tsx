@@ -34,7 +34,7 @@ import { CoreDocumentDetail } from "./CoreDocumentDetail";
 import { ImportDocumentsPanel } from "./ImportDocumentsPanel";
 import {
   captureDocumentRow,
-  documentFormat,
+  isNativeDocumentPreviewMedia,
   mergeDocumentRows,
   type DocumentListEntry,
 } from "./documentListPresentation";
@@ -164,7 +164,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
             }
           }
         }
-        if (!document || (isHosted && documentFormat(document) !== "PDF"))
+        if (!document || (isHosted && !isNativeDocumentPreviewMedia(document.mediaType)))
           throw Error("DOCUMENT_ACCESS_CHANGED");
         if (current()) {
           setLoaded({ scope, accountId: context.accountId, entry: document });

@@ -26,6 +26,7 @@ import { DocumentFileSummary } from "./DocumentFileSummary";
 import { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import {
   coreDocumentDisplayTitle,
+  isNativeDocumentPreviewMedia,
   type DocumentListEntry,
 } from "./documentListPresentation";
 
@@ -219,7 +220,7 @@ export function CoreDocumentDetail({
         ? `${t("capture.ai.submittedText")}.txt`
         : originalFilename;
       const preview = intent === "PREVIEW" ||
-        (intent === "OPEN" && mediaType === "application/pdf" && isImportOriginalPreviewAvailable());
+        (intent === "OPEN" && isNativeDocumentPreviewMedia(mediaType) && isImportOriginalPreviewAvailable());
       const open = preview ? previewImportOriginal : shareImportOriginal;
       await open(original, () => current.current(), fileName ?? undefined);
     } catch {

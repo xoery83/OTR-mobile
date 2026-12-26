@@ -62,6 +62,7 @@ import {
   captureDocumentRow,
   coreDocumentDisplayTitle,
   documentFormat,
+  isNativeDocumentPreviewMedia,
   documentFormatLabel,
   formatDocumentSize,
   filterDocumentRows,
@@ -894,7 +895,7 @@ function DocumentDirectory({
       ...(entry.captureId ? { captureId: entry.captureId } : {}),
     };
     if (information && openHostedDocumentInformation(params)) return;
-    if (!information && hostedDetail && documentFormat(entry) === "PDF") {
+    if (!information && hostedDetail && isNativeDocumentPreviewMedia(entry.mediaType)) {
       router.push({ pathname: "/documents/detail", params: { ...params, originGeneration: String(generation) } });
       return;
     }

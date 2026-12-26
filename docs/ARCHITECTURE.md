@@ -229,13 +229,13 @@ save callback. Directed Invite opens after the owning roster dismisses and
 rechecks the exact local member. See the Sheet acceptance matrix for device
 and role coverage.
 
-PDF details opened from the Documents directory stay in the owning Sheet Stack.
+PDF and supported image details opened from Documents stay in the owning Sheet Stack.
 The route repeats the scoped read for the exact document, Trip (when present)
 and invoking Account generation. Back returns to the directory.
 Documents File Info opens a hosted QA Sheet from the document list and from
 Document Detail. The route repeats the existing scoped metadata read using
 only the document identity and invoking account generation. Open original
-uses the scoped native viewer for PDFs when the installed bridge supports it.
+uses the scoped native viewer for PDFs and supported images when the installed bridge supports it.
 Share a file copy uses the system share sheet after the existing confirmation
 and repository authorization.
 
