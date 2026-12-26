@@ -89,6 +89,15 @@ the last known sharing state and stops sharing a link known to have expired
 or been revoked. The server verifies each membership request and the existing
 reviewer still decides who joins.
 
+## Overlapping stays in the Day Feed
+
+A person can have several stays on one night. Show each visible applicable
+stay once on its intermediate days, after the scheduled activities, even
+when another stay checks in. Keep each item's own check-in and checkout.
+The single Tonight shortcut still requires a unique applicable stay.
+Display the saved itinerary title, preserving the separate property name
+for place lookup. Title text never changes status, attendance or payment.
+
 ## Authorized DayHeader presentation (2026-10-27)
 
 Owner approved four tap-to-cycle DayHeader styles with one device-local preference
@@ -97,7 +106,8 @@ the existing format; B/C/D use exact date/day fallbacks when the authorized Read
 cannot prove a shared city/region destination. DayHeader, Today's Journey and
 Journey Recap prefer an accepted country and locality or region on each
 whole-group stay or activity. If incomplete, use the same item's structured
-authored country and locality or region together. Never mix sources, infer
+authored country and locality or region together. Exclude unconfirmed provider
+drafts even in authored fields. Never mix sources, infer
 places from free text or use private or subgroup places. No inferred travel or
 new Reader authority is introduced. See `ops/native-day-fidelity-20261025/DAY_HEADER_STYLES_20261027.md`.
 

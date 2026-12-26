@@ -17,6 +17,15 @@ const item = {
   documentSummaries: [],
   localState: "PENDING",
 } as any;
+it("shows the edited stay title but still searches maps by the original property name", () => {
+  const edited = {
+    ...item,
+    title: "Cancelled due to weather · Hut",
+    details: { propertyName: "Original Hut" },
+  };
+  expect(localStayPresentation(edited)?.title).toBe(edited.title);
+  expect(localStayMapTargets(edited)?.map).toBe("https://maps.apple.com/?q=Original%20Hut");
+});
 it("retains actual civil clocks and pending status without creating a zone or instant", () => {
   expect(localStayPresentation(item)).toMatchObject({
     checkinTime: "16:00",

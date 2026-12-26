@@ -1,3 +1,9 @@
+## Stay rows
+
+Day Feed retains each applicable middle-day stay during overlaps. Tonight
+still requires a unique stay. The saved item title is used in Day, Today
+and stay detail independently of the property name. No change to stored data.
+
 ## Trip search
 
 Itinerary result icons use the same P1–P6 symbols as Create and Today.

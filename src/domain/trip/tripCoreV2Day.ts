@@ -151,8 +151,34 @@ export function projectCoreDay(
   certificateGeneration: number,
   history = false,
 ): CoreDayRow[] {
+  return projectRows(
+    graph,
+    actor,
+    localDate,
+    certificateGeneration,
+    history ? "HISTORY" : "CORE",
+  );
+}
+
+// Listing stays is distinct from selecting a unique personal base for routing.
+export function projectDayFeedRows(
+  graph: CoreGraph,
+  actor: CoreActor,
+  localDate: string,
+  certificateGeneration: number,
+): CoreDayRow[] {
+  return projectRows(graph, actor, localDate, certificateGeneration, "DAY_FEED");
+}
+
+function projectRows(
+  graph: CoreGraph,
+  actor: CoreActor,
+  localDate: string,
+  certificateGeneration: number,
+  mode: "CORE" | "HISTORY" | "DAY_FEED",
+): CoreDayRow[] {
   const rows: CoreDayRow[] = [];
-  const active = coreDayItems(graph, actor, history);
+  const active = coreDayItems(graph, actor, mode === "HISTORY");
   function add(
     item: CoreRow,
     role: string,
@@ -222,21 +248,22 @@ export function projectCoreDay(
     }
   }
   const nights = coreNightStays(active, graph, actor, localDate);
-  if (nights.length === 1 && nights[0].start_local_date !== localDate) {
-    const item = nights[0],
-      time = {
-        ...coreStoredBoundary(item, "start"),
-        local_date: localDate,
-        local_time: null,
-        clock_precision: null,
-        instant: null,
-        source_instant: null,
-        source_instant_precision: null,
-        quality: "UNKNOWN" as const,
-        basis: "DERIVED_CIVIL" as const,
-        civil_resolution: "PENDING" as const,
-      };
-    const hasActivity = rows.some((r) => r.family !== "P3");
+  const bases = mode === "DAY_FEED" || nights.length === 1 ? nights : [];
+  const hasActivity = bases.length > 0 && rows.some((r) => r.family !== "P3");
+  for (const item of bases) {
+    if (item.start_local_date === localDate) continue;
+    const time = {
+      ...coreStoredBoundary(item, "start"),
+      local_date: localDate,
+      local_time: null,
+      clock_precision: null,
+      instant: null,
+      source_instant: null,
+      source_instant_precision: null,
+      quality: "UNKNOWN" as const,
+      basis: "DERIVED_CIVIL" as const,
+      civil_resolution: "PENDING" as const,
+    };
     for (const role of hasActivity ? ["BASE_FROM", "BASE_RETURN"] : ["TONIGHT"])
       add(item, role, time, item, true);
   }

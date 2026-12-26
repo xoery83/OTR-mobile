@@ -154,7 +154,11 @@ it("opens accepted-only unknown-zone plans directly through the normal reader", 
   expect(open).toHaveBeenCalledOnce();
   (state.hooks[1] as any).today.tonight = { itemRef: "hotel", family: "P3", title: "Sky City Hotel", rowKey: { projectionRole: "TONIGHT", localDate: "2026-10-16" } };
   state.cursor = 0;
+  (state.hooks[1] as any).today.items = [
+    { itemId: "hotel", schedule: {}, details: { propertyName: "Original property" } },
+  ];
   const withStay = JSON.stringify(rendered(renderWidget()));
+  expect(withStay).not.toContain("Original property");
   expect(withStay).toContain("Sky City Hotel");
   expect(withStay).toContain('"Free"');
 });

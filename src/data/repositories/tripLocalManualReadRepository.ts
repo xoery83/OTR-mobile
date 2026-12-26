@@ -13,7 +13,7 @@ import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { readLocalTripPersonRosterWithinTransaction } from "./localTripPersonRepository";
 import type { LocalPersonCreate } from "@/domain/trip/localTripPerson";
-import { coreNightStayCount, projectCoreDay } from "@/domain/trip/tripCoreV2Day";
+import { coreNightStayCount, projectCoreDay, projectDayFeedRows } from "@/domain/trip/tripCoreV2Day";
 import { projectCoreItem } from "@/domain/trip/tripCoreV2Views";
 import { nextCalendarDate, validateCalendarDate } from "@/domain/trip/dayReadModel";
 import {
@@ -264,7 +264,7 @@ export function createTripLocalManualReader(
         const rows = (date: string) => {
           assertAccountRequestGeneration(scope);
           validateCalendarDate(date);
-          return projectCoreDay(
+          return projectDayFeedRows(
             graph,
             actor!,
             date,

@@ -158,6 +158,32 @@ it("committed date-only hotel reads Day and Tonight with explicit clock; no cert
     before,
   );
 });
+it("keeps the middle night alongside a second check-in without picking a single Tonight", async () => {
+  const f = await fixture();
+  const hut = randomUUID();
+  await f.trips.addItem(f.tripId, {
+    operationId: randomUUID(),
+    itemId: hut,
+    family: "P3",
+    title: "Cancelled due to weather · Hut",
+    startDate: "2026-10-17",
+    endDate: "2026-10-18",
+  });
+  const local = (await f.read(f.tripId))!;
+  const rows = local.rows("2026-10-17");
+  expect(rows.map((r) => [r.itemRef, r.rowKey.projectionRole])).toEqual([
+    [hut, "CHECKIN"],
+    [f.itemId, "TONIGHT"],
+  ]);
+  expect(rows[0].title).toBe("Cancelled due to weather · Hut");
+  expect(rows[1].displayTime).toBeUndefined();
+  expect(local.rows("2026-10-18").map((r) => r.rowKey.projectionRole)).toEqual([
+    "CHECKOUT",
+    "CHECKOUT",
+  ]);
+  expect(local.today({ now: "2026-10-17T01:00:00Z", zone: "Pacific/Auckland" }))
+    .toMatchObject({ multipleStays: true, tonight: null });
+});
 it("reread refresh changes fingerprint after normal manual save", async () => {
   const f = await fixture();
   const first = (await f.read(f.tripId))!;

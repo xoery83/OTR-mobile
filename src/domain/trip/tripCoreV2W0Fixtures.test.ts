@@ -153,7 +153,7 @@ it.each(fixtures)(
       const service = {
         ...Object.fromEntries(
           Object.keys(itinerary_transport_servicesSchema.shape)
-            .filter((k) => !["trip_id", "event_id"].includes(k))
+            .filter((k) => !["trip_id", "event_id", "identity_state"].includes(k))
             .map((k) => [k, null]),
         ),
         service_key: "main",

@@ -31,7 +31,7 @@ const item = {
   tripId: "trip",
   itemRevision: 1,
   family: "P3",
-  title: "SkyCity Hotel",
+  title: "Updated stay title",
   status: "planned",
   hidden: false,
   schedule: {
@@ -39,7 +39,7 @@ const item = {
     end: { localDate: "2026-10-30" },
   },
   participation: { mode: "WHOLE_GROUP", personIds: [] },
-  details: {},
+  details: { propertyName: "Original property" },
   documentSummaries: [],
   bookingSummaries: [],
 };
@@ -76,6 +76,10 @@ function render(
 beforeEach(() => {
   state.rows = [];
   state.selectedRole = null;
+});
+it.each(["CHECKIN", "BASE_RETURN", "CHECKOUT"])("uses the edited title for %s", (role) => {
+  render([role]);
+  expect(state.rows[0].stay.title).toBe("Updated stay title");
 });
 it("retains Focus when a previous no-activity Base alias becomes the activity-day tail", () => {
   state.selectedRole = "TONIGHT";
