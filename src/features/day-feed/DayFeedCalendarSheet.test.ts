@@ -142,12 +142,12 @@ it("selects an empty in-range date once without confirmation and blocks off-rang
 it("uses only supplied transition labels and deduplicated markers; unknown core bounds stay honest", () => {
   let html = render();
   expect(html.match(/Sapporo/g)).toHaveLength(1);
-  const selected = state.nodes.find(
-    (p) => p.kind === "Pressable" && p.accessibilityState.selected,
+  const inView = state.nodes.find(
+    (p) => p.kind === "Pressable" && p.accessibilityLabel.includes("In view on the itinerary"),
   );
-  expect(selected.accessibilityLabel).toContain("Sapporo, Plans, Stay, Transport");
+  expect(inView.accessibilityLabel).toContain("Sapporo, Plans, Stay, Transport");
   expect(
-    selected.children.find((child: any) => Array.isArray(child?.props?.children)).props
+    inView.children.find((child: any) => Array.isArray(child?.props?.children)).props
       .children,
   ).toHaveLength(3);
   state.nodes = [];
@@ -281,34 +281,72 @@ it("unscoped summary dates cannot expand the selectable coverage", () => {
   expect(coverage.dates.has("2027-05-09")).toBe(false);
 });
 
-it("marks Today by background only and preserves the selected day styling", () => {
-  const html = render({ today: "2027-02-03" });
-  const selected = state.nodes.find(
-    (n) => n.kind === "Pressable" && n.accessibilityState?.selected,
+const calendarCell = (date: string) => {
+  const fullDate = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "full", timeZone: "UTC",
+  }).format(new Date(`${date}T12:00:00Z`));
+  return state.nodes.find(
+    (node) => node.kind === "Pressable" && node.accessibilityLabel.startsWith(fullDate),
   );
-  const tint = selected.children.find(
-    (child: any) => child?.props?.pointerEvents === "none",
-  );
-  expect(tint.props.style).toMatchObject({ opacity: 0.08 });
-  expect(html).not.toContain("Today");
+};
+const outline = (node: any) => node.children[0]?.props?.style?.filter(Boolean);
+
+it("puts the Today label after the marker row without changing date or marker layout", () => {
+  render({ today: "2027-02-03" });
+  const today = calendarCell("2027-02-03");
+  const next = calendarCell("2027-02-04");
+  expect(today.accessibilityLabel).toContain("Today, In view on the itinerary");
+  expect(today.style).toEqual(next.style);
+  expect(today.children[1].props.style).toEqual(next.children[1].props.style);
+  expect(today.children[2].props.style).toEqual(next.children[2].props.style);
+  expect(today.children[3].props).toMatchObject({
+    children: "Today",
+    style: [next.children[3].props.style[0], false],
+  });
+  expect(next.children[3].props.style[1]).toEqual({ opacity: 0 });
 });
 
-it("keeps Today and selected backgrounds rectangular with the trip range", () => {
-  render({ today: "2027-02-03" });
-  const selected = state.nodes.find(
-    (node) => node.kind === "Pressable" && node.accessibilityState?.selected,
+it("draws a connected outline on each week row of the visible itinerary range", () => {
+  render({ visibleDates: { first: "2027-02-05", last: "2027-02-08" } });
+  expect(outline(calendarCell("2027-02-03"))).toBeUndefined();
+  expect(outline(calendarCell("2027-02-05"))).toMatchObject([
+    { position: "absolute", borderTopWidth: 1, borderBottomWidth: 1 }, { borderLeftWidth: 1 },
+  ]);
+  expect(outline(calendarCell("2027-02-06"))).toHaveLength(1);
+  expect(outline(calendarCell("2027-02-07"))?.[1]).toMatchObject({ borderRightWidth: 1 });
+  expect(outline(calendarCell("2027-02-08"))).toMatchObject([
+    { position: "absolute" }, { borderLeftWidth: 1 }, { borderRightWidth: 1 },
+  ]);
+});
+
+it("labels Today outside the trip while keeping it unavailable as a jump destination", () => {
+  render({
+    today: "2027-02-09",
+    visibleDates: { first: "2027-02-08", last: "2027-02-09" },
+  });
+  const today = calendarCell("2027-02-09");
+  expect(today.accessibilityLabel).toContain("Today");
+  expect(today.accessibilityLabel).not.toContain("In view on the itinerary");
+  expect(today.disabled).toBe(true);
+  expect(outline(today)).toBeUndefined();
+  today.onPress();
+  expect(state.select).not.toHaveBeenCalled();
+});
+
+it("opens at an eligible viewport month and keeps a stale viewport date unavailable", () => {
+  const visibleDates = { first: "2027-02-03", last: "2027-02-03" };
+  render({ selectedDate: "2027-01-29", visibleDates });
+  const months = state.nodes.filter(
+    (p) => p.kind === "View" && p.onLayout && p.style.gap === 12,
   );
-  expect(selected).toBeTruthy();
-  for (const style of selected.style.filter(Boolean))
-    expect(style.borderRadius ?? 0).toBe(0);
-  const tint = state.nodes.find(
-    (node) =>
-      node.kind === "View" &&
-      node.pointerEvents === "none" &&
-      node.style?.opacity === 0.08,
-  );
-  expect(tint).toBeTruthy();
-  expect(tint.style.borderRadius ?? 0).toBe(0);
+  months[1].onLayout({ nativeEvent: { layout: { y: 400 } } });
+  expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 400, animated: false });
+
+  state.nodes = [];
+  render({ tripEnd: "2027-02-02", selectedDate: "2027-01-29", visibleDates, dates: [] });
+  const stale = calendarCell("2027-02-03");
+  expect(stale.disabled).toBe(true);
+  expect(outline(stale)).toBeUndefined();
 });
 
 vi.mock("expo-router", () => ({
@@ -368,7 +406,7 @@ it("routes a tap on the current date through close-with-action", () => {
       ownerRender(["2027-02-03", "2027-02-05"]);
       action();
     });
-    const current = cells().find(p => p.accessibilityState?.selected);
+    const current = cells().find(p => p.accessibilityLabel.includes("In view on the itinerary"));
     expect(current.disabled).toBe(false);
     current.onPress();
     expect(state.closeWithAction).toHaveBeenCalledTimes(1);

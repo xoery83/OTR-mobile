@@ -44,15 +44,22 @@ it("notifies only for changes to the active calendar and cannot restore dates af
   const notify = vi.fn();
   const stop = subscribeDayCalendar(notify);
   try {
-    const latest = { dates: ["2027-02-03", "2027-02-05"], summaries: [] };
+    const latest = {
+      dates: ["2027-02-03", "2027-02-05"],
+      summaries: [],
+      visibleDates: { first: "2027-02-03", last: "2027-02-05" },
+      today: "2027-02-04",
+    };
     updateDayCalendarDates(previous, latest);
     updateDayCalendarDates(invocation, { dates: ["2027-02-03"], summaries: [] });
     expect(notify).not.toHaveBeenCalled();
 
     updateDayCalendarDates(invocation, latest);
-    expect(readDayCalendar(invocation)?.dates).toEqual(latest.dates);
+    expect(readDayCalendar(invocation)).toMatchObject(latest);
     expect(notify).toHaveBeenCalledTimes(1);
-    updateDayCalendarDates(invocation, { ...latest, dates: [...latest.dates] });
+    updateDayCalendarDates(invocation, {
+      ...latest, dates: [...latest.dates], visibleDates: { ...latest.visibleDates },
+    });
     expect(notify).toHaveBeenCalledTimes(1);
 
     advanceAccountGeneration();

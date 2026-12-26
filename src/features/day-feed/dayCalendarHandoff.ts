@@ -6,7 +6,7 @@ export const hostedDayCalendarEnabled: boolean = true;
 type Invocation = DayFeedCalendarProps & { isCurrent(): boolean; canSelect(date: string): boolean };
 
 type CalendarDates = Pick<DayFeedCalendarProps,
-  "tripStart" | "tripEnd" | "rangeLabel" | "selectedDate" | "dates" | "summaries">;
+  "tripStart" | "tripEnd" | "rangeLabel" | "selectedDate" | "visibleDates" | "today" | "dates" | "summaries">;
 
 let sequence = 0;
 let pending: { id: string; generation: number; calendar: Invocation } | undefined;
@@ -36,16 +36,18 @@ export function readDayCalendar(id: string | undefined) {
 
 export function updateDayCalendarDates(
   id: string | undefined,
-  { tripStart, tripEnd, rangeLabel, selectedDate, dates, summaries }: CalendarDates,
+  { tripStart, tripEnd, rangeLabel, selectedDate, visibleDates, today, dates, summaries }: CalendarDates,
 ) {
   if (!pending || pending.id !== id) return;
   const calendar = readDayCalendar(id);
   if (!calendar) return;
   if (calendar.tripStart === tripStart && calendar.tripEnd === tripEnd &&
       calendar.rangeLabel === rangeLabel && calendar.selectedDate === selectedDate &&
+      calendar.visibleDates?.first === visibleDates?.first &&
+      calendar.visibleDates?.last === visibleDates?.last && calendar.today === today &&
       (calendar.dates === dates || JSON.stringify(calendar.dates) === JSON.stringify(dates)) &&
       (calendar.summaries === summaries || JSON.stringify(calendar.summaries) === JSON.stringify(summaries))) return;
-  pending.calendar = { ...calendar, tripStart, tripEnd, rangeLabel, selectedDate, dates, summaries };
+  pending.calendar = { ...calendar, tripStart, tripEnd, rangeLabel, selectedDate, visibleDates, today, dates, summaries };
   notify();
 }
 
