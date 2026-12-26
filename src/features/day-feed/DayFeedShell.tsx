@@ -42,7 +42,7 @@ export function DayFeedShellTitle({
     >
       <UiText
         style={styles.title}
-        numberOfLines={label.includes("\n") ? 2 : 1}
+        numberOfLines={1}
         ellipsizeMode="tail"
         adjustsFontSizeToFit
         maxFontSizeMultiplier={1.35}
@@ -60,6 +60,7 @@ export function DayFeedIntroduction({
   fidelity = false,
   tripName,
   rangeLabel,
+  fullRangeLabel,
   locationSummary,
   todayAction,
   openCalendarLabel,
@@ -69,6 +70,7 @@ export function DayFeedIntroduction({
   fidelity?: boolean;
   tripName: string;
   rangeLabel?: string | null;
+  fullRangeLabel?: string | null;
   locationSummary?: string | null;
   todayAction?: React.ReactNode;
   openCalendarLabel?: string;
@@ -95,6 +97,20 @@ export function DayFeedIntroduction({
     </View>
   ) : null;
   const rangeIconColor = fidelity ? colors.accent : colors.textSecondary;
+  const rangeContent = rangeLabel ? (
+    <>
+      <AppIcon name="calendar" size={18} color={rangeIconColor} />
+      <UiText
+        style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}
+        numberOfLines={fidelity ? 1 : undefined}
+        adjustsFontSizeToFit={fidelity || undefined}
+        minimumFontScale={0.75}
+        maxFontSizeMultiplier={1.35}
+      >
+        {rangeLabel}
+      </UiText>
+    </>
+  ) : null;
   return (
     <View
       style={[
@@ -132,30 +148,24 @@ export function DayFeedIntroduction({
           </UiText>
         </>
       ) : locationRow}
-      {todayAction ? <View style={styles.introToday}>{todayAction}</View> : null}
       {rangeLabel ? (
-        onOpenCalendar ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={openCalendarLabel}
-            accessibilityValue={{ text: rangeLabel }}
-            onPress={onOpenCalendar}
-            style={fidelity ? [styles.rangeTarget, styles.expandedRange] : styles.rangeTarget}
-          >
-            <AppIcon name="calendar" size={18} color={rangeIconColor} />
-            <UiText style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}>
-              {rangeLabel}
-            </UiText>
-            <AppIcon name="chevron.down" size={12} color={rangeIconColor} />
-          </Pressable>
-        ) : (
-          <View style={styles.contextRow}>
-            <AppIcon name="calendar" size={18} color={rangeIconColor} />
-            <UiText style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}>
-              {rangeLabel}
-            </UiText>
-          </View>
-        )
+        <View style={styles.introControls}>
+          {onOpenCalendar ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={openCalendarLabel}
+              accessibilityValue={{ text: fullRangeLabel ?? rangeLabel }}
+              onPress={onOpenCalendar}
+              style={fidelity ? [styles.rangeTarget, styles.expandedRange] : styles.rangeTarget}
+            >
+              {rangeContent}
+              <AppIcon name="chevron.down" size={12} color={rangeIconColor} />
+            </Pressable>
+          ) : (
+            <View style={styles.contextRow}>{rangeContent}</View>
+          )}
+          {todayAction}
+        </View>
       ) : null}
       {!fidelity ? locationRow : null}
       {fidelity && backgroundEnd ? (
@@ -196,15 +206,20 @@ export function DayFeedIntroduction({
 
 export function formatDayFeedVisibleDates(
   range: DayFeedShellVisibleDates,
-  display: "full" | "active" | "short" | "stacked" = "full",
+  display: "full" | "active" | "short" | "numeric" = "full",
 ): string {
   const date = (value: string) => new Date(`${value}T12:00:00Z`);
-  if (display === "short") {
+  if (display === "short" || display === "numeric") {
     const short = new Intl.DateTimeFormat(getFormatLocale(), {
       month: "numeric", day: "numeric", timeZone: "UTC",
     });
-    const start = short.format(date(range.first));
-    return range.first === range.last ? start : start + "–" + short.format(date(range.last));
+    const numeric = display === "numeric" ? new Intl.DateTimeFormat(getFormatLocale(), {
+      year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC",
+    }) : short;
+    const start = numeric.format(date(range.first));
+    if (range.first === range.last) return start;
+    const end = range.first.slice(0, 4) === range.last.slice(0, 4) ? short : numeric;
+    return start + "–" + end.format(date(range.last));
   }
   const formatter = new Intl.DateTimeFormat(getFormatLocale(), {
     ...(display === "active" ? {} : { year: "numeric" }),
@@ -213,8 +228,6 @@ export function formatDayFeedVisibleDates(
     timeZone: "UTC",
   });
   if (range.first === range.last) return formatter.format(date(range.first));
-  if (display === "stacked")
-    return formatter.format(date(range.first)) + " –\n" + formatter.format(date(range.last));
   if (display === "active" && range.first.slice(0, 7) !== range.last.slice(0, 7))
     return formatter.format(date(range.first)) + "–" + formatter.format(date(range.last));
   if (range.first.slice(0, 4) !== range.last.slice(0, 4))
@@ -364,7 +377,13 @@ export function useDayFeedShellState(resetKey: string) {
 }
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
-    introToday: { position: "absolute", right: visual.space.page, bottom: visual.space.heading, zIndex: 1 },
+    introControls: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      maxWidth: "100%",
+      gap: visual.space.heading,
+    },
     titleTarget: {
       minHeight: 44,
       minWidth: 44,
@@ -413,6 +432,7 @@ const createStyles = (colors: UiColors) =>
       flexShrink: 1,
     },
     expandedRange: {
+      flexShrink: 1,
       justifyContent: "center",
       maxWidth: "100%",
       paddingHorizontal: visual.space.page,

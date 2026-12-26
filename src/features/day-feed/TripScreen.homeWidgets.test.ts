@@ -19,7 +19,7 @@ vi.mock("@/native/p3FormScan", () => ({
 }));
 vi.mock("./useMinuteClock", () => ({
   useMinuteClock: () => ({
-    instant: "2026-10-26T00:00:00Z",
+    instant: state.clockInstant,
     deviceZone: "Pacific/Auckland",
   }),
 }));
@@ -54,6 +54,7 @@ vi.mock("@/data/repositories/dayNavigationBookmarkRepository", () => ({
 const reference = "b61a0000-0061-4000-8000-000000000001";
 const actor = "3a44420f-ec2b-4d7e-9770-410a5ed5e77e";
 const state = vi.hoisted(() => ({
+  clockInstant: "2026-10-26T00:00:00Z",
   hostedDayCalendarEnabled: false,
   moveCapture: false,
   preventRemove: null as null | ((event: any) => void),
@@ -390,6 +391,7 @@ beforeEach(() => {
   state.routeMode = "home";
   state.pathname = "/trip-home";
   state.headerHeight = 103;
+  state.clockInstant = "2026-10-26T00:00:00Z";
   state.shellVisibleDates = null;
   state.shellNavigationVisible = true;
   state.routeTrip = null;
@@ -2865,4 +2867,38 @@ it.each([true, false])("Active Today is separate from the calendar with bars vis
   expect(jumpToDayHeader).toHaveBeenCalledWith("2026-10-26", false);
   expect(state.saveReading).toHaveBeenCalledWith(expect.objectContaining({ tripId: reference }),
     expect.objectContaining({ anchoredDate: "2026-10-26", focus: null }));
+});
+
+it.each(["intro", "bar", "reading"])("uses the calendar day for a floating 44-day Trip at %s", async mode => {
+  state.routeMode = "day";
+  state.clockInstant = "2026-12-25T22:00:00Z"; // Dec 26 on the Auckland device.
+  state.view = { ...state.view, date: "2026-11-20", zone: null, viewMode: "FLOATING" } as any;
+  state.discovery = [{ id: reference, name: "Fixture", destination: null,
+    startDate: "2026-11-20", endDate: "2027-01-02" }];
+  state.shellVisibleDates = mode === "intro" ? { first: "2026-11-20", last: "2026-11-23" }
+    : mode === "bar" ? { first: "2026-11-27", last: "2026-12-03" }
+    : { first: "2026-12-30", last: "2027-01-02" };
+  const feed = find(await loaded(false), DayFeed);
+  state.mount = true;
+  render(false);
+  state.view = state.select.mock.lastCall![0];
+  const jumpToDayHeader = vi.fn(() => true);
+  feed.presentation.listRef({ jumpToDayHeader });
+  feed.presentation.header.props.onLayout({ nativeEvent: { layout: { height: 195 } } });
+  feed.presentation.onOffsetChange(mode === "intro" ? 0 : 150);
+  state.shellNavigationVisible = mode !== "reading";
+  state.mount = true;
+  render(false);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  state.mount = true;
+  const tree = render(false);
+  const current = find(tree, DayFeed);
+  const controls = mode === "intro"
+    ? find(current.presentation.header, DayFeedIntroduction).todayAction
+    : mode === "bar" ? state.setOptions.mock.lastCall?.[0].headerTitle({}) : tree;
+  const button = find(controls, "Button");
+  expect(button?.label).toBe("dayShell.calendar.today");
+  button.onPress();
+  expect(jumpToDayHeader).toHaveBeenCalledWith("2026-12-26", false);
+  expect(current.zone).toBeNull();
 });

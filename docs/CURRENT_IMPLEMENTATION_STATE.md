@@ -1,3 +1,10 @@
+## Day Feed · Active dates
+
+Floating navigation uses the calendar’s device date without assigning a time
+zone to items. Expanded, toolbar and reading controls keep dates on one line
+with a separate Today action. Full dates remain available to accessibility.
+270 focused checks, typecheck, UI guard and scoped lint pass. Local UI only.
+
 ## Consecutive Trip date edits · local QA
 
 An editor opened on pending Trip details now retains the predecessor operation ID

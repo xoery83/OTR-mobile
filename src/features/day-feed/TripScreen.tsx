@@ -393,23 +393,23 @@ function TripContent({
       : null;
   const dayName = dayFacts?.name ?? t("navigation.trip");
   const dayBounds = dayFeedCalendarBounds(dayFacts?.startDate, dayFacts?.endDate);
-  const dayRangeLabel = dayBounds
-    ? (() => {
-        const days =
-          Math.round(
-            (Date.parse(dayBounds.end + "T00:00:00Z") -
-              Date.parse(dayBounds.start + "T00:00:00Z")) /
-              86400000,
-          ) + 1;
-        return t(days === 1 ? "dayShell.range.one" : "dayShell.range.many", {
-          range: formatDayFeedVisibleDates({
-            first: dayBounds.start,
-            last: dayBounds.end,
-          }),
-          days: formatUiNumber(days),
-        });
-      })()
-    : null;
+  const tripRangeLabel = (display: "full" | "active" | "short" | "numeric") => {
+    if (!dayBounds) return null;
+    const days =
+      Math.round(
+        (Date.parse(dayBounds.end + "T00:00:00Z") -
+          Date.parse(dayBounds.start + "T00:00:00Z")) /
+          86400000,
+      ) + 1;
+    return t(days === 1 ? "dayShell.range.one" : "dayShell.range.many", {
+      range: formatDayFeedVisibleDates({
+        first: dayBounds.start,
+        last: dayBounds.end,
+      }, display),
+      days: formatUiNumber(days),
+    });
+  };
+  const dayRangeLabel = tripRangeLabel("full");
   const dayActive = !!requested && (today || sectionDay || params.view === "day");
   const dayTitle =
     dayPastIntroduction && dayShell.visibleDates
@@ -1588,10 +1588,10 @@ function TripContent({
   const sourceDay = candidateDay?.zone === null && visibleTrip?.observed?.projection.version === 1
     ? null : candidateDay;
   const displayClock = useMinuteClock(sourceDay?.zone ?? null);
-  const navigationZone = homePerspective?.zone || sourceDay?.zone || inferredZone;
-  const localToday = homePerspective?.date ?? (navigationZone
-    ? dayFeedAppearanceDate(displayClock.instant, navigationZone, displayClock.deviceZone)
-    : null);
+  // Floating views use the same civil day as the calendar. Keep the query zone untouched.
+  const localToday = homePerspective?.date ?? dayFeedAppearanceDate(
+    displayClock.instant, sourceDay?.zone, displayClock.deviceZone,
+  );
   const currentVisit = sourceDay ? dayVisit(sourceDay, localToday, dayBounds) : null;
   const activeToday = currentVisit?.phase === "Active" && currentVisit.today ? String(currentVisit.today) : null;
   const start = String(dayBounds?.start ?? "");
@@ -1867,7 +1867,11 @@ function TripContent({
   const crossMonth = range && range.first.slice(0, 7) !== range.last.slice(0, 7);
   const titleFormat = activeToday
     ? (dayTitleMaxWidth / (fontScale || 1) < (crossMonth ? 255 : 210) ? "short" : "active")
-    : crossMonth ? "stacked" : "full";
+    : crossMonth ? "numeric" : "full";
+  const introLabel = activeToday
+    ? tripRangeLabel(width / (fontScale || 1) < 375 ? "short" : "active")
+    : dayBounds && dayBounds.start.slice(0, 7) !== dayBounds.end.slice(0, 7)
+      ? tripRangeLabel("numeric") : dayRangeLabel;
   const barLabel = range && dayPastIntroduction ? formatDayFeedVisibleDates(range, titleFormat) : dayTitle;
   const dateButton = useMemo(() => (
     <UiGlassSurface style={[styles.dateIsland, { maxWidth: Math.min(250, dayTitleMaxWidth) }]}>
@@ -2312,7 +2316,8 @@ function TripContent({
                     fidelity
                     backgroundEnd={introductionEnd}
                     tripName={dayName}
-                    rangeLabel={dayRangeLabel}
+                    rangeLabel={introLabel}
+                    fullRangeLabel={dayRangeLabel}
                     todayAction={!dayPastIntroduction ? todayAction : null}
                     locationSummary={dayFacts ? tripDestinationDisplay(dayFacts) : null}
                     openCalendarLabel={t("dayShell.calendar.open")}
