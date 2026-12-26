@@ -6603,12 +6603,10 @@ async function readFinalizedSettlements(
         .select("settlement_id, evidence")
         .in("settlement_id", ids),
     ]);
-  // Before the name-evidence migration, finalized rows only have snapshot labels.
-  // Never treat access failures, malformed evidence or unrelated errors as legacy data.
-  const legacyNames = names.status === 404 && names.error?.code === "PGRST205" &&
-    names.error.message.includes("'public.settlement_member_name_evidence'");
+  // A successful empty lookup is valid for legacy rows. A missing relation
+  // can also signal stale schema metadata, so never erase evidence on error.
   if (
-    (names.error && !legacyNames) ||
+    names.error ||
     inputs.error ||
     balances.error ||
     transfers.error ||

@@ -3,8 +3,8 @@
 The public candidate's expense list previously failed on trips with no settlements
 because the initial PostgREST query embedded a relationship absent in Sydney.
 The reader scopes historical name evidence to the finalized settlement IDs and
-keeps snapshot labels on pre-evidence installations. Targeted synthetic regression
-covers both schemas and access errors. Public endpoint retest remains pending.
+keeps snapshot labels when the evidence query returns no row. For trips with
+settlements the evidence relation must be available. Read errors fail closed. Public endpoint retest remains pending.
 No schema, admission or client update is part of this change.
 
 ## Trip Home local loading

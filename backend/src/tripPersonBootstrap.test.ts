@@ -360,14 +360,19 @@ describe("Settlement name evidence during Ledger bootstrap", () => {
     expect(reads[0].searchParams.get("algorithm_version")).toBe("eq.ledger-settlement-greedy-v1");
   });
 
-  it("preserves historic balances on a pre-evidence database", async () => {
+  it("preserves historic balances when no evidence row was recorded", async () => {
+    const { run } = withSettlements(() => Response.json([]));
+    const result = (await run()).settlements![0];
+    expect(result.balances[0]).toMatchObject({ displayNameSnapshot: "Saved name", paidMinor: 1200 });
+    expect(result.memberNames).toBeUndefined();
+  });
+
+  it("rejects an evidence schema cache miss to avoid losing saved name sources on replay", async () => {
     const { run } = withSettlements(() => Response.json({
       code: "PGRST205",
       message: "Could not find the table 'public.settlement_member_name_evidence' in the schema cache",
     }, { status: 404 }));
-    const result = (await run()).settlements![0];
-    expect(result.balances[0]).toMatchObject({ displayNameSnapshot: "Saved name", paidMinor: 1200 });
-    expect(result.memberNames).toBeUndefined();
+    await expect(run()).rejects.toThrow("Settlement aggregate read failed");
   });
 
   it("restores the immutable source and saved label only for the requested settlements", async () => {
