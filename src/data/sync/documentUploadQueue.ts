@@ -37,6 +37,14 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
   };
   async function current(id: string, expected?: DocumentUpload) {
     await check();
+    const pending = await db.getFirstAsync(
+      `SELECT 1 FROM trip_core_pending_intents WHERE account_id=? AND trip_id=? AND reconciled_revision IS NULL
+       AND instr(lower(canonical_intent_text), lower(?))>0 LIMIT 1`,
+      accountId,
+      tripId,
+      id,
+    );
+    if (pending) throw Error("UPLOAD_WAITING_FOR_CORE");
     const accepted = await ports.core.acceptedSnapshot(scope);
     await check();
     const doc = accepted?.graph.trip_operational_documents.find((d) => d.id === id);
@@ -93,8 +101,12 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
     const payloadJson = JSON.stringify(request);
     return withAccountApplyGate(async () => {
       await check();
-      const prior = await db.getFirstAsync<{ id: string; payload_json: string }>(
-        `SELECT id,payload_json FROM sync_operations
+      const prior = await db.getFirstAsync<{
+        id: string;
+        payload_json: string;
+        status: string;
+      }>(
+        `SELECT id,payload_json,status FROM sync_operations
        WHERE owner_user_id=? AND trip_id=? AND entity_id=? AND operation_type=? AND base_version=? LIMIT 1`,
         accountId,
         tripId,
@@ -103,7 +115,11 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
         request.expectedRevision!,
       );
       if (prior) {
-        if (prior.payload_json !== payloadJson) throw Error("UPLOAD_CONFLICT");
+        if (
+          !["PENDING", "RETRYABLE", "PROCESSING"].includes(prior.status) ||
+          prior.payload_json !== payloadJson
+        )
+          throw Error("UPLOAD_CONFLICT");
         return prior.id;
       }
       const operationId = createUuid();

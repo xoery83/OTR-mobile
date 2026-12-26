@@ -30,6 +30,7 @@ const configSchema = z.strictObject({
   reserveInodes: z.number().int().min(1000000).safe(),
   sessionSeconds: z.number().int().positive().max(3600),
   nativeWrites: z.boolean(),
+  importPromotion: z.boolean().default(false),
 });
 export function attachmentTransaction(connection: CorePgConnection): Transaction {
   return (run) =>
@@ -166,6 +167,7 @@ export function createPrivateAttachmentRuntime(
         await extractUniversalV3Pdf(bytes);
         return media;
       },
+      config.importPromotion,
     ),
   };
 }

@@ -151,6 +151,14 @@ it.skipIf(!host)(
       expect((await catalog.status(input))?.state).toBe("RESERVED");
       const open = vi.fn(async () => [bytes]);
       const receive = () => catalog.receive(input, open, async () => "application/pdf");
+      await catalog.receive(
+        input,
+        async () => {
+          await expect(catalog.reserve(input, true)).rejects.toThrow("BUSY_OR_EXPIRED");
+          return open();
+        },
+        async () => "application/pdf",
+      );
       expect(await receive()).toMatchObject({ state: "VERIFIED", sha256: digest });
       await receive();
       expect(open).toHaveBeenCalledTimes(1);

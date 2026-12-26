@@ -117,9 +117,19 @@ it("preserves one explicit upload over SQLite reopen, blocks another account and
       "AUTHENTICATED_ONLINE",
     );
     expect(push).not.toHaveBeenCalled();
+    upload.mockRejectedValueOnce(Error("UPLOAD_UNAVAILABLE"));
+    await queue().wake();
+    expect(sql.prepare("select status from sync_operations").all()).toEqual([
+      { status: "RETRYABLE" },
+    ]);
+    sql.close();
+    sql = new DatabaseSync(path);
+    sql.exec("update sync_operations set next_attempt_at=null where status='RETRYABLE'");
+    expect(await queue().enqueue(id)).toBe(one);
     await queue().wake();
     await queue().wake();
-    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload.mock.calls[1][0].operationId).toBe(one);
     expect(upload.mock.calls[0][0].operationId).toBe(one);
     expect(sql.prepare("select status from sync_operations").all()).toEqual([
       { status: "COMPLETED" },
@@ -131,6 +141,8 @@ it("preserves one explicit upload over SQLite reopen, blocks another account and
     expect(
       sql.prepare("select status from sync_operations order by rowid").all(),
     ).toEqual([{ status: "COMPLETED" }, { status: "CONFLICT" }]);
+    doc.hidden_at = null;
+    await expect(queue().enqueue(id)).rejects.toThrow("UPLOAD_CONFLICT");
   } finally {
     vi.unstubAllEnvs();
     sql.close();

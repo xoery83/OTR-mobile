@@ -32,6 +32,7 @@ const rowSchema = z.object({
   receipt_id: z.uuid().nullable(),
   reserved: z.number(),
   expires_at: z.date(),
+  lease_until: z.date().nullable(),
   sha256: z.string().nullable(),
   size_bytes: z.number().nullable(),
   media_type: z.string().nullable(),
@@ -155,6 +156,13 @@ export function createAttachmentCatalog(config: {
         if (!rows.length) throw Error("BUSY_OR_EXPIRED");
         return rowSchema.parse(rows[0]);
       }
+      if (
+        renew &&
+        existing?.state === "RECEIVING" &&
+        existing.lease_until &&
+        existing.lease_until.getTime() > Date.now()
+      )
+        throw Error("BUSY_OR_EXPIRED");
       if (existing) return existing;
       const scope = scopeDigest(file);
       await db.query(

@@ -14,6 +14,7 @@ export function createSustainedDevTripPorts(
     lifecycle?: TripLifecyclePort;
   },
   enabled = false,
+  attachmentVersions = false,
 ) {
   if (!enabled) return undefined;
   let closed = false;
@@ -164,6 +165,7 @@ export function createSustainedDevTripPorts(
     ...(ports.core.read
       ? {
           read: {
+            ...(attachmentVersions && { authorizedVersion: guardRead(ports.core.read.authorizedVersion) }),
             people: guardRead(ports.core.read.people),
             memberProfileDisplayNames: guardRead(ports.core.read.memberProfileDisplayNames),
             items: guardRead(ports.core.read.items),

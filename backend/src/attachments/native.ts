@@ -16,6 +16,7 @@ export function createNativeUploadPort(
   catalog: AttachmentCatalog,
   environment: string,
   inspect: (bytes: Buffer, declared: string) => Promise<string>,
+  allowPromotion = false,
 ) {
   return async (request: Request, account: string) => {
     const deny = (status = 404) =>
@@ -55,6 +56,7 @@ export function createNativeUploadPort(
         const data = uploadRequest.parse(JSON.parse(raw));
         if (data.mediaType !== "application/pdf" || data.byteSize > 10 * 1024 * 1024)
           return deny(413);
+        if (data.expectedRevision !== undefined && !allowPromotion) return deny();
         if (!trip && (data.links.length || data.expectedRevision)) return deny();
         const file = documentRef(
           environment,
@@ -152,12 +154,9 @@ export function createNativeUploadPort(
     } catch (error) {
       if (
         error instanceof Error &&
-        [
-          "OPERATION_CONFLICT",
-          "DOCUMENT_CONFLICT",
-          "ITEM_LINK_CONFLICT",
-          "BUSY_OR_EXPIRED",
-        ].includes(error.message)
+        ["OPERATION_CONFLICT", "DOCUMENT_CONFLICT", "ITEM_LINK_CONFLICT"].includes(
+          error.message,
+        )
       )
         return deny(409);
       return deny(503);

@@ -253,6 +253,7 @@ export async function loadDevTripCreateRuntime(
         ),
       },
       true,
+      !!attachments,
     );
     if (!sustained) throw new Error("TRIP_CREATE_RUNTIME_UNAVAILABLE");
     const managedTripLifecycleForGrant = enableMcpLifecycle
