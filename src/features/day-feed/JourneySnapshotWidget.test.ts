@@ -102,7 +102,7 @@ const saved = {
     footprint: { mode: "single", name: "Synthetic destination" },
   },
 };
-const props = { recap, readCurrentSource };
+const props: Parameters<typeof JourneySnapshotWidget>[0] = { scope: recap.scope, recap, readCurrentSource };
 const render = (
   overrides: Partial<typeof props> & {
     availableHeight?: number;
@@ -130,7 +130,7 @@ it("first open makes one cache read and generates only in response to a tap", as
   expect(render({ onReviewItinerary })).toContain("Review Full Itinerary");
   state.effects[0]();
   await flush();
-  expect(state.read).toHaveBeenCalledExactlyOnceWith(recap);
+  expect(state.read).toHaveBeenCalledExactlyOnceWith(recap.scope);
   expect(state.generate).not.toHaveBeenCalled();
   expect(readCurrentSource).not.toHaveBeenCalled();
   expect(render({ onReviewItinerary })).toContain("Create Journey Recap");
@@ -155,12 +155,10 @@ it("restores facts without invoking a generator and hides them immediately on sc
   await flush();
   expect(render()).toContain("Synthetic destination");
   expect(state.generate).not.toHaveBeenCalled();
-  expect(render({ recap: { ...recap, sourceStamp: "changed" } })).not.toContain(
-    "Synthetic destination",
-  );
-  expect(
-    render({ recap: { ...recap, scope: { ...recap.scope, accountId: "other" } } }),
-  ).not.toContain("Synthetic destination");
+  expect(render({ recap: { ...recap, sourceStamp: "changed" } })).toContain("Synthetic destination");
+  expect(render({ recap: null })).toContain("Synthetic destination");
+  expect(render({ scope: { ...recap.scope, accountId: "other" }, recap: null }))
+    .not.toContain("Synthetic destination");
 });
 it("shows the confirmed empty result without a generate prompt", async () => {
   state.read.mockResolvedValue({ ...saved, facts: { ...saved.facts, itemCount: 0 } });
@@ -228,4 +226,23 @@ it("does not manufacture a destination count or trail when the snapshot has none
   expect(html).not.toMatch(/mappin.circle|footprint|Destinations|Other/);
   expect(html).toContain("Flights");
   expect(html).toContain("Transport");
+});
+
+it("keeps the saved card while manual regeneration runs and if it fails", async () => {
+  state.read.mockResolvedValue(saved);
+  render();
+  state.effects[0]();
+  await flush();
+  render();
+  state.buttons.get("More")!();
+  render();
+  let fail!: (error: Error) => void;
+  state.generate.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  state.buttons.get("Regenerate")!();
+  expect(render({ recap: { ...recap, sourceStamp: "new-source" } })).toContain("Synthetic destination");
+  fail(Error("RECAP_SOURCE_CHANGED"));
+  await flush();
+  const html = render();
+  expect(html).toContain("Synthetic destination");
+  expect(html).toContain("Your last recap is still available.");
 });

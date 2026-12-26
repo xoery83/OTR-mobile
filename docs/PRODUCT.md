@@ -285,7 +285,9 @@ Trip Home uses the [V1.3 Widget contract](trip/OTR_TRIP_HOME_WIDGETS_V1_3_2026-1
 for local ordering and native role-scoped entry points. Past replaces Journey
 Snapshot with Journey Recap under the same widget identity. It displays
 authorized itinerary counts and available group destination evidence. A user
-chooses when to generate or replace the local recap. Destination evidence
+chooses when to generate or replace the local recap. Once generated, the saved
+version remains available on that device across subsequent itinerary and sync
+changes while the account retains access to the Trip. Destination evidence
 follows the shared DayHeader rules above. Review Full Itinerary
 uses current access and does not depend on creating a recap.
 

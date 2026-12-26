@@ -19,14 +19,12 @@ import {
   readJourneyRecapStore,
   type SavedJourneyRecap,
 } from "@/data/repositories/journeyRecapRepository";
-import {
-  journeyRecapContext,
-  type JourneyRecapContext,
-} from "@/data/repositories/journeyRecapSource";
+import type { JourneyRecapContext } from "@/data/repositories/journeyRecapSource";
+import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { recapFamilies, type RecapFacts } from "@/domain/trip/journeyRecap";
 
 type Mode =
-  "reading" | "available" | "generating" | "failed" | "refreshing" | "refreshFailed";
+  "reading" | "readFailed" | "available" | "generating" | "failed" | "refreshing" | "refreshFailed";
 type State = { key: string; mode: Mode; value: SavedJourneyRecap | null };
 const categories = [
   ["flight", "airplane", "tripHome.recap.flight"],
@@ -229,6 +227,7 @@ function RecapBody({
 }
 
 export function JourneySnapshotWidget({
+  scope,
   recap,
   qualifiedHomeSource,
   availableHeight,
@@ -236,6 +235,7 @@ export function JourneySnapshotWidget({
   readCurrentSource,
 }: {
   qualifiedHomeSource?: Parameters<typeof materializeJourneyRecap>[2];
+  scope: AccountRequestContext;
   recap: JourneyRecapContext | null;
   availableHeight?: number;
   onReviewItinerary?: () => Promise<void>;
@@ -249,14 +249,7 @@ export function JourneySnapshotWidget({
   const [state, setState] = useState<State | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [navError, setNavError] = useState(false);
-  const key = recap
-    ? JSON.stringify([
-        recap.scope.generation,
-        recap.scope.accountId,
-        recap.scope.tripId,
-        recap.sourceStamp,
-      ])
-    : "";
+  const key = JSON.stringify([scope.generation, scope.accountId, scope.tripId]);
   const live = useRef(key);
   useLayoutEffect(() => {
     live.current = key;
@@ -266,20 +259,15 @@ export function JourneySnapshotWidget({
   }, [key]);
   const activeTask = useRef<string | null>(null);
   useEffect(() => {
-    if (!recap) return;
     let active = true;
-    const showRead = (value: SavedJourneyRecap | null) => {
-      if (
-        active &&
-        live.current === key &&
-        getAccountGeneration() === recap.scope.generation
-      )
-        setState({ key, mode: "available", value });
+    const showRead = (mode: Mode, value: SavedJourneyRecap | null) => {
+      if (active && live.current === key && getAccountGeneration() === scope.generation)
+        setState({ key, mode, value });
     };
     void readJourneyRecapStore()
-      .then((store) => store.read(recap))
-      .then(showRead)
-      .catch(() => showRead(null));
+      .then((store) => store.read(scope))
+      .then((value) => showRead("available", value))
+      .catch(() => showRead("readFailed", null));
     return () => {
       active = false;
     };
@@ -308,21 +296,9 @@ export function JourneySnapshotWidget({
         if (live.current === key && getAccountGeneration() === recap.scope.generation)
           setState({ key, mode: "available", value: next });
       })
-      .catch(async () => {
-        // Re-read only on failure. A failed regeneration retains an authorized snapshot.
-        const fresh = await readCurrentSource().catch(() => null);
-        const authority = fresh && journeyRecapContext(fresh.read, fresh.root);
-        const stillValid =
-          authority &&
-          authority.sourceStamp === recap.sourceStamp &&
-          authority.scope.accountId === recap.scope.accountId &&
-          authority.scope.generation === recap.scope.generation;
-        if (live.current === key && getAccountGeneration() === recap.scope.generation)
-          setState({
-            key,
-            mode: value && stillValid ? "refreshFailed" : "failed",
-            value: stillValid ? (value ?? null) : null,
-          });
+      .catch(() => {
+        if (live.current === key && getAccountGeneration() === scope.generation)
+          setState({ key, mode: value ? "refreshFailed" : "failed", value: value ?? null });
       })
       .finally(() => {
         if (activeTask.current === key) activeTask.current = null;
@@ -334,7 +310,7 @@ export function JourneySnapshotWidget({
         <Text accessibilityRole="header" style={styles.heading}>
           {t("tripHome.snapshot.title")}
         </Text>
-        {ready ? (
+        {value ? (
           <View style={styles.inline}>
             <View style={styles.inline}>
               <AppIcon name="checkmark.circle" color={theme.accent} size={15} />
@@ -351,7 +327,7 @@ export function JourneySnapshotWidget({
           </View>
         ) : null}
       </View>
-      {menu === key && ready ? (
+      {menu === key && value ? (
         <View style={styles.menu}>
           <Text style={styles.meta}>
             {t("tripHome.recap.generatedAt", {
@@ -364,6 +340,7 @@ export function JourneySnapshotWidget({
           <UiButton
             label={t("tripHome.recap.regenerate")}
             variant="text"
+            disabled={!recap}
             onPress={generate}
           />
         </View>
@@ -373,13 +350,15 @@ export function JourneySnapshotWidget({
       ) : null}
       {!ready && !busy ? (
         <Text style={styles.detail}>
-          {mode === "failed"
-            ? t("tripHome.recap.failed")
-            : empty
-              ? t("tripHome.recap.empty")
-              : !recap
-                ? t("tripHome.snapshot.unavailable")
-                : t("tripHome.recap.intro")}
+          {mode === "readFailed"
+            ? t("tripHome.snapshot.unavailable")
+            : mode === "failed"
+              ? t("tripHome.recap.failed")
+              : empty
+                ? t("tripHome.recap.empty")
+                : !recap
+                  ? t("tripHome.snapshot.unavailable")
+                  : t("tripHome.recap.intro")}
         </Text>
       ) : null}
       {busy || mode === "refreshFailed" ? (
@@ -387,13 +366,13 @@ export function JourneySnapshotWidget({
           {t(
             mode === "refreshFailed"
               ? "tripHome.recap.refreshFailed"
-              : ready
+              : value
                 ? "tripHome.recap.refreshing"
                 : "tripHome.recap.generating",
           )}
         </Text>
       ) : null}
-      {!ready && !empty && !busy && recap && mode !== "reading" ? (
+      {!value && !busy && recap && (mode === "available" || mode === "failed") ? (
         <UiButton
           label={t(
             mode === "failed" ? "tripHome.recap.retry" : "tripHome.recap.generate",

@@ -1336,10 +1336,19 @@ function TripContent({
       ];
     }
     if (lifecycle !== "Past") return [];
-    if (!homeSnapshot || !visibleTrip || !dayFacts ||
-        !matchesSnapshotSource(homeSnapshot, visibleTrip, requested)) return [];
+    if (accessRevoked || !visibleTrip || !dayFacts) return [];
+    const local = visibleTrip.localManual;
+    const hasLocalAccess = local?.scope.tripId === requested &&
+      local.scope.accountId === visibleTrip.scope.accountId && local.scope.generation === generation;
+    const accepted = visibleTrip.observed?.projection;
+    const hasAcceptedAccess = accepted?.tripId === requested &&
+      accepted.accountId === visibleTrip.scope.accountId;
+    if (!hasLocalAccess && !hasAcceptedAccess) return [];
+    const scope = { ...visibleTrip.scope, tripId: requested };
     const recap = journeyRecapContext(visibleTrip, dayFacts);
-    if (!recap && !homeSnapshot.candidateDays.length) return [];
+    const currentNavigation = homeSnapshot && matchesSnapshotSource(homeSnapshot, visibleTrip, requested)
+      ? homeSnapshot
+      : null;
     return [
       {
         id: "journey-snapshot",
@@ -1347,11 +1356,12 @@ function TripContent({
         content: (
           <JourneySnapshotWidget
             key={JSON.stringify([generation, requested])}
+            scope={scope}
             recap={recap}
             qualifiedHomeSource={{ read: visibleTrip, root: dayFacts }}
             availableHeight={height - Math.max(headerBottom, heroHeight.current || height * 0.32) -
               Math.max(bottomBarHeight, insets.bottom) - 44 - 2 * visual.space.page}
-            onReviewItinerary={homeSnapshot.candidateDays.length ? () => reviewItinerary(homeSnapshot) : undefined}
+            onReviewItinerary={currentNavigation?.candidateDays.length ? () => reviewItinerary(currentNavigation) : undefined}
             readCurrentSource={async () => {
               const [current, root] = await Promise.all([
                 readTripDayFeed().then(reader => reader.trip(requested)),

@@ -102,7 +102,7 @@ function trustedSource(): RecapTripRead {
     },
   } as unknown as RecapTripRead;
 }
-it("reads the same durable recap on restart and rejects stale, corrupt or cross-account reads", async () => {
+it("reads the same durable recap on restart and across a changed source, with account isolation", async () => {
   bindings.generation = 1;
   bindings.owner = accountId;
   const dir = mkdtempSync(join(tmpdir(), "otr-recap-test-")),
@@ -120,23 +120,21 @@ it("reads the same durable recap on restart and rejects stale, corrupt or cross-
   try {
     const store = createJourneyRecapStore(revived.db, owner);
     bindings.generation++;
-    const next = { ...context, scope: { ...scope, generation: bindings.generation } };
+    const next = { ...scope, generation: bindings.generation };
     expect(await store.read(next)).toEqual(empty);
     bindings.owner = "other";
     await expect(store.read(next)).rejects.toThrow();
     expect(
-      await store.read({ ...next, scope: { ...next.scope, accountId: "other" } }),
+      await store.read({ ...next, accountId: "other" }),
     ).toBeNull();
     bindings.owner = accountId;
-    expect(await store.read({ ...next, sourceStamp: "revision-b" })).toBeNull();
-    expect(await store.read(next)).toBeNull();
+    const newerSource = journeyRecapContext(trustedSource(), { ...root, endDate: "2026-12-05" })!;
+    expect(newerSource.sourceStamp).not.toBe(context.sourceStamp);
+    expect(await store.read(next)).toEqual(empty);
     revived.sqlite.exec(
-      "INSERT INTO local_journey_recaps VALUES ('account','trip','revision-a','{broken')",
+      "UPDATE local_journey_recaps SET snapshot_json='{broken'",
     );
     expect(await store.read(next)).toBeNull();
-    expect(
-      revived.sqlite.prepare("SELECT COUNT(*) AS total FROM local_journey_recaps").get(),
-    ).toMatchObject({ total: 0 });
   } finally {
     revived.sqlite.close();
     rmSync(dir, { recursive: true, force: true });
@@ -158,14 +156,14 @@ it("rejects a write after a concurrent revision and clears rows when the trip is
     sqlite.exec(
       "INSERT INTO trip_core_scopes VALUES ('account','trip',1,0); UPDATE trip_core_scopes SET revoked=1;",
     );
-    expect(await store.read(context)).toBeNull();
+    expect(await store.read(scope)).toBeNull();
     await expect(
       store.save(context, empty, await store.databaseRevision()),
     ).rejects.toThrow("RECAP_SOURCE_CHANGED");
     sqlite.exec("UPDATE trip_core_scopes SET revoked=0;");
     await store.save(context, empty, await store.databaseRevision());
     sqlite.exec("INSERT INTO trip_deletion_tombstones VALUES ('account','trip');");
-    expect(await store.read(context)).toBeNull();
+    expect(await store.read(scope)).toBeNull();
   } finally {
     sqlite.close();
   }
@@ -206,8 +204,32 @@ it("shares simultaneous explicit generation and preserves a single result", asyn
     expect(await first).toMatchObject({ rules: 2, facts: { itemCount: 0 } });
     expect(readSource).toHaveBeenCalledTimes(2);
     expect(
-      await createJourneyRecapStore(db, async () => accountId).read(current),
+      await createJourneyRecapStore(db, async () => accountId).read(current.scope),
     ).toEqual(await first);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("retains the saved recap when the source changes mid-regeneration, then replaces it on success", async () => {
+  bindings.generation = 1;
+  bindings.owner = accountId;
+  const { sqlite, db } = openFixture(":memory:");
+  bindings.database = db;
+  try {
+    seed(sqlite);
+    const store = createJourneyRecapStore(db, async () => accountId);
+    await store.save(context, empty, await store.databaseRevision());
+    const read = trustedSource();
+    const changedRoot = { ...root, endDate: "2026-12-05" };
+    const next = journeyRecapContext(read, changedRoot)!;
+    const readSource = vi.fn().mockResolvedValueOnce({ read, root: changedRoot })
+      .mockResolvedValueOnce({ read, root });
+    await expect(materializeJourneyRecap(next, readSource)).rejects.toThrow("RECAP_SOURCE_CHANGED");
+    expect(await store.read(scope)).toEqual(empty);
+    const replacement = await materializeJourneyRecap(next, async () => ({ read, root: changedRoot }));
+    expect(replacement.facts.calendar?.days).toBe(5);
+    expect(await store.read(scope)).toEqual(replacement);
   } finally {
     sqlite.close();
   }

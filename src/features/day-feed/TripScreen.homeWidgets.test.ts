@@ -530,16 +530,23 @@ it("opens a verified past itinerary in Floating mode when no named zone is known
   });
   expect(state.saveReading).not.toHaveBeenCalled();
 });
-it.each(["null", "epoch", "foreign"])(
+it.each(["null", "foreign"])(
   "omits the Snapshot when owning data is %s",
   async (kind) => {
     usePastDiscovery();
     if (kind === "null") state.result.observed = null;
-    if (kind === "epoch") state.result.observed.sourceStatus = "HISTORICAL_ACCEPTED_PROJECTION";
     if (kind === "foreign") state.result.observed.projection.tripId = "other";
     expect(page(await loaded())).toBeUndefined();
   },
 );
+it("keeps the saved recap reader available while the itinerary source is historical", async () => {
+  usePastDiscovery();
+  state.result.observed.sourceStatus = "HISTORICAL_ACCEPTED_PROJECTION";
+  const recap = page(await loaded())?.content;
+  expect(recap?.type).toBe(JourneySnapshotWidget);
+  expect(recap?.props).toMatchObject({ scope: state.snapshot.scope, recap: null });
+  expect(recap?.props.onReviewItinerary).toBeUndefined();
+});
 it("Review rechecks whole candidate graph and enters its first qualified header without writing Day reading", async () => {
   usePastDiscovery();
   state.resume = { tripId: reference, zone: "Asia/Tokyo", generation: 5 };
