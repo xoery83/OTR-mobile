@@ -41,6 +41,10 @@ export function issuerFileGrant({
       on g.issuer=b.issuer and g.model=b.grant_model and g.lookup_key=b.grant_key
       where b.issuer=$1 and b.resource=$2 and b.client_id=$3 and b.account_id=$4::uuid
       and b.policy_hash=$5 and g.revoked_at is null and g.expires_at>clock_timestamp()
+      and g.model='Grant' and (g.issued_at is not null or exists(
+       select 1 from mcp_oauth_state.artifacts token
+       where token.issuer=g.issuer and token.grant_key=g.lookup_key
+       and token.model in ('AccessToken','RefreshToken')))
       and least(b.expires_at_ms,b.identity_expires_at_ms)>extract(epoch from clock_timestamp())*1000 limit 2`,
       [issuer, resource, clientId, subject.accountId, subject.policyHash],
     );

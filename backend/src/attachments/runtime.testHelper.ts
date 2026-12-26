@@ -173,7 +173,7 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
     const bindLogin = vi
       .fn()
       .mockImplementation(async (token: string) =>
-        token === "native-test" ? { accountId } : null,
+        token === "native-test" ? { accountId, loginExpiresAt: expiresAt } : null,
       );
     const host = createMcpIssuerResourceHost({
       issuer: authority.issuer,
@@ -227,6 +227,30 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
         )
       )?.status,
     ).toBe(401);
+    const inspect = () =>
+      host(
+        new Request(subject.resource + "/file-consent", {
+          headers: { authorization: "Bearer native-test" },
+        }),
+      );
+    // An authorization code is not an issued Grant.
+    expect((await inspect())?.status).toBe(403);
+    await pool.query(`insert into mcp_oauth_state.artifacts
+      select issuer,repeat('a',64),'RefreshToken',expires_at,null,null,lookup_key from mcp_oauth_state.artifacts where model='Grant'`);
+    expect((await inspect())?.status).toBe(200);
+    await pool.query(`update mcp_oauth_state.artifacts set issued_at=now() where model='Grant';
+      insert into mcp_oauth_state.artifacts select issuer,repeat('d',64),model,expires_at,null,null,null from mcp_oauth_state.artifacts where model='Grant';
+      insert into mcp_oauth_state.grant_bindings
+      select issuer,resource,client_id,account_id,gen_random_uuid(),gen_random_uuid(),repeat('d',64),grant_model,policy_hash,scope,auth_issuer,auth_session_id,
+      authenticated_at_ms,login_expires_at_ms,identity_expires_at_ms,expires_at_ms from mcp_oauth_state.grant_bindings`);
+    expect((await inspect())?.status).toBe(200);
+    await pool.query(
+      "update mcp_oauth_state.artifacts set issued_at=now() where lookup_key=repeat('d',64)",
+    );
+    expect((await inspect())?.status).toBe(403);
+    await pool.query(
+      "update mcp_oauth_state.artifacts set revoked_at=now() where lookup_key=repeat('d',64)",
+    );
     const approve = await host(
       new Request("https://api-dev.xoery.art/mcp/file-consent", {
         method: "POST",

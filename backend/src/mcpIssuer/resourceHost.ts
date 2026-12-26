@@ -114,7 +114,7 @@ export function createMcpIssuerResourceHost(options: {
         const account = await options.identity.bindLogin(getBearerToken(request),request.signal);
         if (!account || account.accountId !== files.audience.accountId)
           return new Response(null,{status:401,headers});
-        return await files.firstParty(request, {accountId:account.accountId,clientIds:[files.audience.clientId]});
+        return await files.firstParty(request, {accountId:account.accountId,clientIds:[files.audience.clientId],loginExpiresAt:account.loginExpiresAt});
       } catch {
         return new Response(null,{status:503,headers});
       }

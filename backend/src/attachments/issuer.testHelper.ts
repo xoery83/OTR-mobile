@@ -38,7 +38,7 @@ export async function seedFileIssuer(
  issuer text,resource text,client_id text,account_id uuid,session_id uuid,consent_evidence_id uuid,
  grant_key text,grant_model text,policy_hash text,scope text,auth_issuer text,auth_session_id uuid,
  authenticated_at_ms bigint,login_expires_at_ms bigint,identity_expires_at_ms bigint,expires_at_ms bigint);
- create table mcp_oauth_state.artifacts(issuer text,lookup_key text,model text,expires_at timestamptz,revoked_at timestamptz);
+ create table mcp_oauth_state.artifacts(issuer text,lookup_key text,model text,expires_at timestamptz,revoked_at timestamptz,issued_at timestamptz,grant_key text);
  alter table public.otr_mcp_managed_consents add column native_snapshot jsonb;
  `);
   const locks = await readFile("backend/src/mcpIssuer/writeAuthority.sql", "utf8");

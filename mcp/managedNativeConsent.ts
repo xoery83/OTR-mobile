@@ -313,7 +313,7 @@ export function managedNativeAuthorization(options: {
           const matching = grants.filter((g) => g.client.id === fileClient);
           if (!clientIds.includes(fileClient) || matching.length !== 1) return null;
           const grantedAt = z.iso.datetime({offset: true}).parse(matching[0].granted_at);
-          return { accountId: claims.sub, sessionId: claims.session_id, clientIds, grantedAt };
+          return { accountId: claims.sub, sessionId: claims.session_id, clientIds, grantedAt, loginExpiresAt: Math.min(claims.exp * 1000, options.closesAt) };
         }
         return { accountId: claims.sub, sessionId: claims.session_id, clientIds };
       } catch {

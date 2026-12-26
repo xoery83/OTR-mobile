@@ -403,6 +403,7 @@ it("isolates Shared DEV first-party attachment decisions from MCP and public ses
   expect(firstParty).toHaveBeenCalledWith(expect.any(Request), {
     accountId,
     clientIds: [clientId],
+    loginExpiresAt: startTime + 60000,
   });
   f.advance(61000);
   expect((await handler(request(token)))?.status).toBe(401);

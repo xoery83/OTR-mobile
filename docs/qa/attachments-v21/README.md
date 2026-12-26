@@ -446,3 +446,25 @@ profile and owns the registered test trip. No active V2 Grant was found
 for that test account. Do not use it as ordinary-member proof. No business
 data was queried through the connected plugin. The Owner queue remains
 limited to personal sign-in or private ChatGPT registration if required.
+
+### V2 review follow-up
+
+[PR 774](https://github.com/xoery83/OTR-mobile/pull/774) began at
+629b74ede. Sydney offline issuer smoke image
+`sha256:a70731a248ef5744aa03e9457eb68498eeab18ad0f1c6a680e4f3b74554f3d54`
+reused issuer dependencies from 03192d8fef03 after matching lockfiles
+and the b4d460f18922 decoder. Eight file hashes, module import, mounted
+read and both PDF decoder cases passed under 10001:999. The live issuer
+still runs as 1000:1000. Do not change the private 0700 directory to
+accommodate that identity. Verify the candidate can read only its approved
+configuration under the new UID. No live configuration was mounted.
+
+Independent review found two activation risks in that smoke build.
+The corrected resolver ignores pending OAuth exchanges and accepts the
+existing issued_at or prior token evidence rule. Pending-only, active plus
+pending, legacy issued, dual issued and withdrawal are exercised. The
+first-party route now bounds streaming requests at 2048 bytes and five
+seconds, and checks the signed login deadline before and after the
+decision under lock. Isolated PG17 with 678 tests in 43 suites and 128
+MCP tests in seven suites passed. The above smoke image predates these
+corrections. Keep it offline.

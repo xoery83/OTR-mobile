@@ -1,3 +1,7 @@
+import {
+  createRequestBoundary,
+  readBoundedBytes,
+} from "../../../src/data/api/requestBoundary";
 import { z } from "zod";
 import type { McpAuthorization } from "../../../mcp/server";
 import type { ManagedFiles } from "../../../mcp/managedAttachmentConsent";
@@ -184,17 +188,36 @@ export function managedFileAuthority(
         !["GET", "POST"].includes(request.method)
       )
         deny();
-      const post = request.method === "POST";
-      const body = post ? await request.text() : "";
-      if (
-        post &&
-        (Buffer.byteLength(body) > 2048 ||
-          request.headers.get("content-type")?.split(";")[0] !== "application/json")
-      )
-        deny();
-      const change = post ? decision.parse(JSON.parse(body)) : null;
+      const cutoff = z.number().int().positive().safe().parse(actor.loginExpiresAt);
+      const checkLogin = () => {
+        request.signal.throwIfAborted();
+        if (Date.now() >= cutoff) deny();
+      };
+      checkLogin();
+      let change: z.infer<typeof decision> | null = null;
+      if (request.method === "POST") {
+        if (
+          request.headers.get("content-type")?.split(";")[0] !== "application/json" ||
+          request.headers.has("content-encoding")
+        )
+          deny();
+        const boundary = createRequestBoundary(
+          Math.min(5000, cutoff - Date.now()),
+          request.signal,
+          checkLogin,
+        );
+        try {
+          const bytes = await readBoundedBytes(request, 2048, boundary);
+          change = decision.parse(
+            JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+          );
+        } finally {
+          boundary.close();
+        }
+      }
       const result = await transaction(async (db) => {
         const before = await current(db, request.signal);
+        checkLogin();
         if (change) {
           if (
             change.clientId !== clientId ||
@@ -228,6 +251,7 @@ export function managedFileAuthority(
             args,
           );
           if (!prior.rows.length) {
+            checkLogin();
             if (before.generation !== change.expectedGeneration) deny();
             await db.query(
               `insert into otr_attachment.file_decisions
@@ -238,6 +262,7 @@ export function managedFileAuthority(
           }
         }
         const state = change ? await current(db, request.signal) : before;
+        checkLogin();
         const {
           evidenceId,
           expiresAt,
@@ -257,6 +282,7 @@ export function managedFileAuthority(
           ...(change && { acknowledged: change.operationId }),
         };
       });
+      checkLogin();
       return Response.json(result, { headers });
     } catch {
       return new Response(null, { status: 403, headers });
