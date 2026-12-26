@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { filterSearchRows, searchRows } from "./searchPresentation";
+import { filterSearchRows, searchRows, searchResultType } from "./searchPresentation";
 import type { SearchResult } from "@/domain/trip/tripSearch";
 it("mixes supported objects by provider relevance, deduplicates identities and keeps distinct segments", () => {
   const base: SearchResult = {
@@ -12,6 +12,7 @@ it("mixes supported objects by provider relevance, deduplicates identities and k
     family: null,
     rank: 3,
   };
+  expect(searchResultType(base).icon).toBe("suitcase");
   const item = { ...base, category: "ITINERARY" as const, id: "segment", rank: 0 };
   const data = [base, item, item, { ...item, id: "segment2", rank: 1 }];
   expect(searchRows(data).map((row) => row.id)).toEqual(["segment", "segment2", "trip"]);

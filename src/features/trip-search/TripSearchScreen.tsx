@@ -20,7 +20,7 @@ import {
   searchRecentRepository,
   type RecentSearch,
 } from "@/data/repositories/searchRecentRepository";
-import { searchRows, filterSearchRows } from "./searchPresentation";
+import { searchRows, filterSearchRows, searchResultType } from "./searchPresentation";
 import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import {
   getAccountGeneration,
@@ -549,45 +549,45 @@ function SearchContent({
           }}
           onContentSizeChange={restoreOffset}
           contentContainerStyle={styles.results}
-          renderItem={({ item }) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={[
-                item.title,
-                t(categoryKey[item.category]),
-                !input.tripId ? item.tripName : null,
-                item.date ? displayDate(item.date) : null,
-              ]
-                .filter(Boolean)
-                .join(", ")}
-              style={styles.row}
-              onPress={() => {
-                void open(item);
-              }}
-            >
-              <View style={styles.typeIcon}>
-                <AppIcon
-                  name={item.category === "TRIPS" ? "suitcase" : "list.bullet"}
-                  color={colors.textSecondary}
-                />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowTitle} numberOfLines={2}>
-                  {item.title}
-                </Text>
-                <Text style={styles.meta} numberOfLines={2}>
-                  {[
-                    t(categoryKey[item.category]),
-                    item.date ? displayDate(item.date) : null,
-                    !input.tripId && item.title !== item.tripName ? item.tripName : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-              </View>
-              <AppIcon name="chevron.right" color={colors.textSecondary} size={16} />
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const type = searchResultType(item);
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={[
+                  item.title,
+                  t(type.labelKey),
+                  !input.tripId ? item.tripName : null,
+                  item.date ? displayDate(item.date) : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                style={styles.row}
+                onPress={() => {
+                  void open(item);
+                }}
+              >
+                <View style={styles.typeIcon}>
+                  <AppIcon name={type.icon} color={colors.textSecondary} />
+                </View>
+                <View style={styles.rowBody}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.meta} numberOfLines={2}>
+                    {[
+                      t(categoryKey[item.category]),
+                      item.date ? displayDate(item.date) : null,
+                      !input.tripId && item.title !== item.tripName ? item.tripName : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                </View>
+                <AppIcon name="chevron.right" color={colors.textSecondary} size={16} />
+              </Pressable>
+            );
+          }}
           ListEmptyComponent={
             <View style={styles.empty}>
               {!busy && !unavailable ? (

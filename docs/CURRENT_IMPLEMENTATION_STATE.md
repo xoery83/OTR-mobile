@@ -1,11 +1,8 @@
-## Ledger read compatibility for public MCP
+## Trip search
 
-The public candidate's expense list previously failed on trips with no settlements
-because the initial PostgREST query embedded a relationship absent in Sydney.
-The reader scopes historical name evidence to the finalized settlement IDs and
-keeps snapshot labels when the evidence query returns no row. For trips with
-settlements the evidence relation must be available. Read errors fail closed. Public endpoint retest remains pending.
-No schema, admission or client update is part of this change.
+Itinerary result icons use the same P1–P6 symbols as Create and Today.
+P5 uses its projected service subtype when available. This is presentation
+metadata only. Search scope, ranking, result identity and routing are unchanged.
 
 ## Trip Home local loading
 
@@ -24,6 +21,15 @@ Trip Home derives Past navigation candidates and Today from the existing
 authorized Day projection. Past Journey Recap opens without sorting or sampling
 legacy item titles. The existing Day Feed resolves access and dates for the
 full-itinerary action.
+
+## Ledger read compatibility for public MCP
+
+The public candidate's expense list previously failed on trips with no settlements
+because the initial PostgREST query embedded a relationship absent in Sydney.
+The reader scopes historical name evidence to the finalized settlement IDs and
+keeps snapshot labels when the evidence query returns no row. For trips with
+settlements the evidence relation must be available. Read errors fail closed. Public endpoint retest remains pending.
+No schema, admission or client update is part of this change.
 
 ## Journey Recap V1
 
