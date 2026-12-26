@@ -284,7 +284,7 @@ one approved evidence row. Native QA pins EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT,
 EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP and EXPO_PUBLIC_OTR_ATTACHMENT_QA_CLIENT.
 Configure the server's optional managed block only with matching synthetic
 IDs, approved policy hash, finite expiry and verified platform pins.
-No platform origin or credential is included. Legacy grants grant no file
+No platform origin or credential is included. Legacy grants confer no file
 permissions by themselves. The private increment accepts only a single
 L1 synthetic hotel PDF and additive owner links. It refuses other effects
 and does not extend the destructive plan or L3 approval path.
@@ -306,3 +306,47 @@ The script imports the standalone host and prints SHA-256 per file.
 The [smoke Dockerfile](../../../scripts/attachments/Dockerfile.candidate)
 requires only that isolated output and the Sydney local Node image.
 Never include the source checkout, env files or credentials in the context.
+
+### Sydney candidate qualification
+
+[PR 772](https://github.com/xoery83/OTR-mobile/pull/772) merged normally
+at 09:17 UTC on 26 December 2026. Head 0d031df31 passed independent
+engineering review and [CI](https://github.com/xoery83/OTR-mobile/actions/runs/51925714107).
+Main 9bf6d44e2a19713f4b19a8a330cf3386259a648f has the identical tree.
+Resume on codex/documents-storage-managed-v21.
+
+At 09:15 UTC Sydney reported 165,539,434,496 bytes free. Built
+1c2204a4f21050ed4e42fc801acc3d57ea4fb592 as a local disposable candidate
+`sha256:200a812118a750f3c0f81d8c3de1ae584e323d813fc2627170feabeebfd346ca`.
+The local Node 24 base was pinned and the build used no network. Stream
+only Dockerfile.candidate as Dockerfile and the nine output files with
+ustar, excluding macOS ACLs and extended attributes. No buildx installed.
+A read-only, no-network container under UID 10001 and GID 999 verified
+all nine SHA-256 values and loaded createManagedDevConfiguredHost with
+Node v24.24.0. A second disposable instance read the same 600-byte
+synthetic PDF via the read-only bind and probe script. This did not
+exercise a configured OAuth host or a database-backed Backend service.
+The running Backend remained b4d460f18922. No port, traffic, identity,
+grant, database or application configuration changed.
+
+### Managed review corrections
+
+Independent review accepted 1c2204a4f as closed code only. The image above
+predates the fixes. Keep it isolated. Current source also checks live
+first-party grant time with mcp_managed_connection_is_current. The isolated
+rehearsal uses that function from the existing migration with synthetic
+sessions. Ambiguous sessions and more recent OAuth grants reject issuance.
+A write downgrade preserves metadata recovery within uninterrupted read
+authority only. Revocation breaks that chain. Staging rechecks before
+link and in the transaction marking VERIFIED. Revocation during the stream
+leaves the operation reserved. A file linked before transaction failure
+remains inaccessible and reserved for reconciliation.
+
+Set the mandatory managed.windowUnits only for the synthetic cohort.
+The isolated budget of three exercised exact retry and one winner for
+the last unit. Unregistered and destructive actions are excluded.
+Legacy SDK initialization now constructs the file descriptors for the
+authorized identity. A loopback SDK session verified discovery, an excluded
+second account and revocation on a live session. 128 MCP tests in seven
+suites and 562 tests in 32 local suites passed, including a fresh PG17
+restore. Actual ChatGPT and Native have not exercised this path yet.

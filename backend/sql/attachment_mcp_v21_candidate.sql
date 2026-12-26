@@ -17,12 +17,14 @@ create index file_decisions_subject on otr_attachment.file_decisions(account_id,
 create table otr_attachment.file_admissions (
   actor uuid not null references public.profiles(id),
   operation_id uuid not null,
+  units integer not null check(units between 0 and 7),
   phase text not null check(phase in ('STAGE','PREVIEW','APPLY')),
   generation bigint not null references otr_attachment.file_decisions(generation),
   digest text not null check(digest ~ '^[a-f0-9]{64}$'),
   created_at timestamptz not null default clock_timestamp(),
   primary key(actor,operation_id,phase)
 );
+create index file_admissions_window on otr_attachment.file_admissions(actor,created_at);
 do $$ declare t text;
 begin
  foreach t in array array['file_decisions','file_admissions'] loop

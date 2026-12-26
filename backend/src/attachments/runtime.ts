@@ -161,24 +161,30 @@ export function createPrivateAttachmentRuntime(
     { sustainedDev: true, betaLifecycle: true },
   );
   const managed = qa && managedFileAuthority(attachmentTransaction(connection), qa);
-  const privateAttachmentCandidate = managed && qa
-    ? {
-        audience: { accountId: qa.accountId, clientId: qa.clientId },
-        readDecision: managed.readDecision,
-        firstParty: managed.firstParty,
-        tools: createFileTools(catalog, environment, {
-          authorize: managed.authorize,
-          admit: managed.admit,
-          download: managed.download,
-          async inspectPdf(bytes) {
-            if (bytes.length > 10 * 1024 * 1024) return false;
-            const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
-            await extractUniversalV3Pdf(bytes);
-            return true;
-          },
-        }),
-      }
-    : undefined;
+  const privateAttachmentCandidate =
+    managed && qa
+      ? {
+          audience: { accountId: qa.accountId, clientId: qa.clientId },
+          readDecision: managed.readDecision,
+          firstParty: managed.firstParty,
+          tools: createFileTools(catalog, environment, {
+            authorize: (auth, step, signal, tx) => {
+              if (step !== "STATUS" && !config.nativeWrites)
+                throw Error("ATTACHMENT_CLOSED");
+              return managed.authorize(auth, step, signal, tx);
+            },
+            statusGeneration: managed.statusGeneration,
+            admit: managed.admit,
+            download: managed.download,
+            async inspectPdf(bytes) {
+              if (bytes.length > 10 * 1024 * 1024) return false;
+              const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
+              await extractUniversalV3Pdf(bytes);
+              return true;
+            },
+          }),
+        }
+      : undefined;
   return {
     privateAttachmentCandidate,
     directory,

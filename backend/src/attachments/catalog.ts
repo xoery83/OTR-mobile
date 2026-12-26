@@ -211,6 +211,7 @@ export function createAttachmentCatalog(config: {
     ) => Promise<AsyncIterable<Uint8Array> | Iterable<Uint8Array>>,
     inspect: (bytes: Buffer) => Promise<string>,
     expected?: { size: number; sha256: string },
+    recheck?: (lease?: CorePgLease) => Promise<void>,
   ) {
     const token = randomUUID();
     const row = await transaction(async (db) => {
@@ -239,7 +240,8 @@ export function createAttachmentCatalog(config: {
     try {
       const bytes = await open(signal);
       loc = await volumes[row.store].publish(row, bytes, {
-        beforeLink: () => {
+        beforeLink: async () => {
+          await recheck?.();
           publishing = true;
         },
         max: row.reserved,
@@ -261,6 +263,7 @@ export function createAttachmentCatalog(config: {
     }
     return transaction(async (db) => {
       await authorize(db, input.actor, input.file, "WRITE");
+      await recheck?.(db);
       const { rows } = await db.query(
         `update otr_attachment.objects set state='VERIFIED',lease=null,lease_until=null,size_bytes=$3,sha256=$4,media_type=$5,verified_at=clock_timestamp()
  where id=$1 and lease=$2 and state='RECEIVING' and expires_at>clock_timestamp() returning *`,

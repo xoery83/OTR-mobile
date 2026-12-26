@@ -69,11 +69,13 @@ export function PrivateFileConsent({ scope }: { scope: AccountScope }) {
                   : "documents.fileAccessOff",
             )}
           </UiText>
-          <UiButton
-            label={t("documents.fileStatusOnly")}
-            disabled={busy || (!!read && !write)}
-            onPress={() => void run("STATUS")}
-          />
+          {write ? (
+            <UiButton
+              label={t("documents.fileStatusOnly")}
+              disabled={busy}
+              onPress={() => void run("STATUS")}
+            />
+          ) : null}
           <UiButton
             label={t("documents.fileUploadAllow")}
             disabled={busy || !!write}

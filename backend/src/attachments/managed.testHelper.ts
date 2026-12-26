@@ -33,10 +33,15 @@ export async function exerciseManagedFiles(
     clientId,
     policyHash,
     expiresAt,
+    windowUnits: 3,
     origins: [{ host: "synthetic.invalid", pins: ["8.8.8.8"] }],
   });
   const signal = new AbortController().signal;
-  const actor = { accountId, clientIds: [clientId] };
+  const actor = {
+    accountId,
+    clientIds: [clientId],
+    grantedAt: new Date(Date.now() - 60000).toISOString(),
+  };
   const request = (change?: object, user = actor) =>
     authority.firstParty(
       new Request(
@@ -71,7 +76,7 @@ export async function exerciseManagedFiles(
       accountId + ":" + sessionId,
       JSON.stringify({ accountId, sessionId }),
       evidenceId,
-      JSON.stringify({ accountId, sessionId, clientId, issuer }),
+      JSON.stringify({ accountId, sessionId, clientId, issuer, expiresAt }),
       JSON.stringify({ policyHash }),
     ],
   );
@@ -81,6 +86,28 @@ export async function exerciseManagedFiles(
   expect((await request(allow, { ...actor, accountId: randomUUID() })).status).toBe(403);
   expect((await request({ ...allow, evidenceId: randomUUID() })).status).toBe(403);
   expect(await (await request()).json()).toMatchObject({ generation: 0, scopes: [] });
+  expect((await request(allow)).status).toBe(403);
+  const otherSession = randomUUID();
+  await pool.query(
+    "insert into auth.sessions(id,user_id,oauth_client_id) values ($1,$2,$3),($4,$2,$3)",
+    [sessionId, accountId, clientId, otherSession],
+  );
+  expect((await request(allow)).status).toBe(403);
+  await pool.query("update auth.sessions set not_after=now() where id=$1", [
+    otherSession,
+  ]);
+  await pool.query(
+    "update public.otr_mcp_managed_consents set decided_at=clock_timestamp()-interval '10 seconds' where id=$1",
+    [evidenceId],
+  );
+  expect(
+    (
+      await request(allow, {
+        ...actor,
+        grantedAt: new Date(Date.now() - 1000).toISOString(),
+      })
+    ).status,
+  ).toBe(403);
   const [a, b] = await Promise.all([request(allow), request(allow)]);
   expect([a.status, b.status]).toEqual([200, 200]);
   const accepted = await a.json();
@@ -131,11 +158,37 @@ export async function exerciseManagedFiles(
       )
     ).rows,
   ).toHaveLength(3);
+  const another = () => {
+    const item = { ...stage, operation: randomUUID() };
+    return authority.admit(auth, "STAGE", item, intentDigest(item), signal);
+  };
+  const concurrent = await Promise.allSettled([another(), another()]);
+  expect(concurrent.filter((c) => c.status === "fulfilled")).toHaveLength(1);
+  await authority.admit(auth, "STAGE", stage, intentDigest(stage), signal);
+  const downgraded = await (
+    await request({
+      ...allow,
+      scopes: ["otr.files.read"],
+      operationId: randomUUID(),
+      expectedGeneration: generation,
+    })
+  ).json();
+  const reader = await authorizeFile(
+    subject,
+    "otr.files.read",
+    signal,
+    authority.readDecision,
+  );
+  expect(await authority.statusGeneration(reader, base.operation, signal)).toBe(
+    generation,
+  );
+  await expect(lookup()).rejects.toThrow();
+  await expect(apply(save)).rejects.toThrow();
   const revoke = {
     ...allow,
     operationId: randomUUID(),
     scopes: [],
-    expectedGeneration: generation,
+    expectedGeneration: downgraded.generation,
   };
   expect((await request(revoke)).status).toBe(200);
   expect(await (await request(allow)).json()).toMatchObject({
@@ -155,6 +208,15 @@ export async function exerciseManagedFiles(
     ).status,
   ).toBe(200);
   await expect(authority.authorize(auth, "APPLY", signal)).rejects.toThrow();
+  const renewed = await authorizeFile(
+    subject,
+    "otr.files.read",
+    signal,
+    authority.readDecision,
+  );
+  expect(await authority.statusGeneration(renewed, base.operation, signal)).not.toBe(
+    generation,
+  );
   await pool.query(
     "update public.otr_mcp_managed_consents set state='REVOKED' where session_key=$1",
     [accountId + ":" + sessionId],

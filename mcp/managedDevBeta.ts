@@ -218,9 +218,9 @@ export function createManagedDevConfiguredHost(
     if (url.pathname === "/mcp/file-consent") {
       const port = standing && approvalConnection && privateFiles?.firstParty;
       const bearer = /^Bearer ([^\s,]+)$/i.exec(request.headers.get("authorization") ?? "");
-      if (!port || !bearer || url.search || request.headers.has("origin"))
+      if (!port || !privateFiles || !bearer || url.search || request.headers.has("origin"))
         return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
-      const actor = await native.operationApprover(bearer[1], request.signal);
+      const actor = await native.operationApprover(bearer[1], request.signal, privateFiles.audience.clientId);
       return port(external, actor);
     }
     if (url.pathname === mcpConnectionsPath) return native.connections(external);

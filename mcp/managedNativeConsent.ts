@@ -283,7 +283,7 @@ export function managedNativeAuthorization(options: {
         boundary.close();
       }
     },
-    async operationApprover(token: string, signal: AbortSignal) {
+    async operationApprover(token: string, signal: AbortSignal, fileClient?: string) {
       const boundary = createRequestBoundary(10000, signal);
       try {
         const signed = await boundary.run(() =>
@@ -300,7 +300,7 @@ export function managedNativeAuthorization(options: {
             current.deleted_at || (current.banned_until && Date.parse(current.banned_until) > Date.now())) return null;
         const grants = z.array(z.object({
           client: z.object({ id: z.uuid() }),
-          scopes: z.array(z.string()),
+          scopes: z.array(z.string()), granted_at: z.unknown().optional(),
         })).parse(await readAuth(token, "/user/oauth/grants", boundary));
         boundary.signal.throwIfAborted();
         const clientIds = grants
@@ -308,6 +308,13 @@ export function managedNativeAuthorization(options: {
           .map((entry) => entry.client.id)
           .filter((id, _, all) => allowedClient(id) && all.indexOf(id) === all.lastIndexOf(id));
         if (clientIds.length === 0) return null;
+        if (Date.now() >= Math.min(claims.exp * 1000, options.closesAt)) return null;
+        if (fileClient) {
+          const matching = grants.filter((g) => g.client.id === fileClient);
+          if (!clientIds.includes(fileClient) || matching.length !== 1) return null;
+          const grantedAt = z.iso.datetime({offset: true}).parse(matching[0].granted_at);
+          return { accountId: claims.sub, sessionId: claims.session_id, clientIds, grantedAt };
+        }
         return { accountId: claims.sub, sessionId: claims.session_id, clientIds };
       } catch {
         return null;

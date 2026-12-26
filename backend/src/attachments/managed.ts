@@ -31,6 +31,7 @@ export const managedFileConfig = z.strictObject({
   clientId: uuid,
   policyHash: sha,
   expiresAt: z.number().int().positive().safe(),
+  windowUnits: z.number().int().positive().safe(),
   origins: z
     .array(
       z.strictObject({
@@ -181,6 +182,17 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
             change.evidenceId !== before.evidenceId
           )
             deny();
+          if (change.scopes.length) {
+            const grantedAt = z.iso.datetime({ offset: true }).parse(actor.grantedAt);
+            await db.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
+            const active = await db.query(
+              `select public.mcp_managed_connection_is_current(
+              $1::uuid,$2::uuid,$3::text,$4::text,$5::timestamptz) as ok`,
+              [accountId, clientId, issuer, policyHash, grantedAt],
+            );
+            await db.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+            if (active.rows[0]?.ok !== true) deny();
+          }
           const args = [
             ...keys,
             before.evidenceId,
@@ -274,6 +286,29 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
       deny();
     return result.generation;
   }
+  // Only metadata survives a write downgrade, and only within one uninterrupted grant.
+  async function statusGeneration(
+    auth: McpAuthorization,
+    operation: string,
+    signal: AbortSignal,
+  ) {
+    return transaction(async (db) => {
+      const generation = await authorize(auth, "STATUS", signal, db);
+      const { rows } = await db.query(
+        `select d.generation from otr_attachment.file_decisions d
+       join otr_attachment.file_admissions a on a.generation=d.generation and a.actor=d.account_id
+       where d.account_id=$1 and d.client_id=$2 and d.trip_id=$3 and a.operation_id=$4 and a.phase='STAGE'
+       and d.generation<=$5 and not exists(
+        select 1 from otr_attachment.file_decisions h where h.account_id=d.account_id and h.client_id=d.client_id and h.trip_id=d.trip_id
+        and h.generation between d.generation and $5 and
+        (h.evidence_id<>$6 or h.policy_hash<>$7 or not ('otr.files.read'=any(h.scopes))))`,
+        [...keys, operation, generation, auth.managedConsent?.evidenceId, policyHash],
+      );
+      return rows.length
+        ? z.coerce.number().int().positive().safe().parse(rows[0].generation)
+        : generation;
+    });
+  }
   // The private increment permits only additive single-document L1 actions.
   // No destructive target, batch, permission change or expense can enter here.
   const admit: Parameters<typeof createFileTools>[2]["admit"] = async (
@@ -310,11 +345,33 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
         )
           deny();
       }
+      const units =
+        phase === "STAGE"
+          ? 1
+          : phase === "PREVIEW" && "dest" in effect
+            ? 1 + effect.dest.links.length
+            : 0;
+      await db.query("select pg_advisory_xact_lock(hashtextextended($1,22))", [
+        accountId,
+      ]);
+      if (units) {
+        const used = await db.query(
+          `select coalesce(sum(units),0) as used from otr_attachment.file_admissions
+         where actor=$1 and created_at>clock_timestamp()-interval '900 seconds'
+         and not(operation_id=$2 and phase=$3)`,
+          [accountId, effect.operation, phase],
+        );
+        if (
+          z.coerce.number().nonnegative().int().safe().parse(used.rows[0]?.used) + units >
+          config.windowUnits
+        )
+          throw Error("FILE_WINDOW_EXHAUSTED");
+      }
       const args = [...keys, phase, digest];
       await db.query(
-        `insert into otr_attachment.file_admissions(actor,operation_id,generation,phase,digest)
-        values($1,$2,$3,$4,$5) on conflict do nothing`,
-        args,
+        `insert into otr_attachment.file_admissions(actor,operation_id,generation,phase,digest,units)
+        values($1,$2,$3,$4,$5,$6) on conflict do nothing`,
+        [...args, units],
       );
       if (
         !(
@@ -335,5 +392,5 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
   const download = createPlatformDownload(
     new Map(config.origins.map((o) => [o.host, o.pins])),
   );
-  return { firstParty, readDecision, authorize, admit, download };
+  return { firstParty, readDecision, authorize, admit, download, statusGeneration };
 }

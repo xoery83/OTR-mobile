@@ -1776,7 +1776,7 @@ export function createBetaMcpHandler(
             /* malformed negotiation evidence cannot change request handling */
           }
         }
-        const legacyResponse = await legacy.handle(wireRequest, transportIdentity, buildServer);
+        const legacyResponse = await legacy.handle(wireRequest, transportIdentity, () => buildServer(auth));
         if (legacyResponse) {
           retainedBoundary = true;
           const reader = legacyResponse.body?.getReader();
