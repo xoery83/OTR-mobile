@@ -143,7 +143,7 @@ type SpendingProjection = {
   estimatedCount: number;
   estimates: Map<string, DisplayEstimate>;
   estimateComponents: Map<string, number>;
-  settlement: SettlementSnapshot;
+  settlement: SettlementSnapshot | null;
 };
 
 const retainedSpending = createRetainedTripSection<SpendingProjection>();
@@ -153,6 +153,8 @@ subscribeLedgerOperationalSyncCompletion(retainedSpending.invalidate);
 type PreparedSpending = {
   projection: SpendingProjection;
   scope: AccountRequestContext;
+  cacheVersion: number;
+  isVersionCurrent(): boolean;
   completeSettlement?: () => Promise<SettlementSnapshot>;
 };
 
@@ -241,7 +243,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
   const [modeTransitionSeq, setModeTransitionSeq] = useState(0);
   const journeySearch = useRef<NativeTextInput>(null);
   const manualJourneyId = useRef<string | undefined>(undefined);
-  const journeySelection = useRef<object | null>(null);
+  const journeySelection = useRef<{ id: string; generation: number; tripId?: string } | null>(null);
   const explicitTrip = scopedJourneyId ?? workingTrip?.tripId;
   const [warm] = useState(() => explicitTrip && !retiredTripIds?.has(explicitTrip)
     ? retainedSpending.get(explicitTrip, getAccountGeneration()) : null);
@@ -356,7 +358,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
   const categorySummary = categorySelection?.summary ?? summary;
   const recentExpenses = projection?.expenses ?? [];
   const expenses = recentExpenses.slice(0, recentExpenseLimit);
-  const settlement = projection?.settlement ?? ({ kind: "PREVIEW" } as const);
+  const settlement = projection?.settlement;
   const journeySections = useMemo(
     () =>
       journeyPickerSections(
@@ -370,7 +372,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
   );
 
   const publishProjection = useCallback((prepared: PreparedSpending) => {
-    const { projection: next, scope, completeSettlement } = prepared;
+    const { projection: next, scope, cacheVersion, isVersionCurrent, completeSettlement } = prepared;
     memberRequest.cancel();
     cancelSettlement();
     scopeRef.current = next.scope;
@@ -378,18 +380,23 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
     selectedMemberIdRef.current = next.selectedMember?.id ?? null;
     setProjection(next);
     setVerifiedExpenseJourney(next.journey.journeyId);
-    retainedSpending.retain(scope, next);
+    retainedSpending.retain(scope, next, cacheVersion);
     if (completeSettlement) {
       // Let Spending paint before requesting the optional settlement comparison.
       settlementTask.current = setTimeout(() => {
         settlementTask.current = null;
-        if (!owningNavigation.isFocused() || scope.generation !== getAccountGeneration()) return;
+        if (!owningNavigation.isFocused() || !isVersionCurrent()) return;
         void completeSettlement().then((settlement) => {
-          if (scope.generation !== getAccountGeneration() || !owningNavigation.isFocused()) return;
+          if (!isVersionCurrent() || !owningNavigation.isFocused()) return;
           setProjection((current) =>
-            current?.journey.journeyId === scope.tripId && current.settlement === next.settlement
+            isVersionCurrent() && current?.journey.journeyId === scope.tripId &&
+              current.settlement === next.settlement && current.summary === next.summary
               ? { ...current, settlement } : current);
-        }).catch(() => undefined);
+        }).catch(() => {
+          setProjection((current) =>
+            isVersionCurrent() && owningNavigation.isFocused() && current?.summary === next.summary
+              ? { ...current, settlement: { kind: "PREVIEW" } } : current);
+        });
       }, 240);
     }
   }, [cancelSettlement, memberRequest, owningNavigation]);
@@ -398,7 +405,10 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
     async (nextJourney: LedgerJourneyContext, nextScope: ReportingScope, ownsSelection: () => boolean = () => true) => {
       const id = request.begin();
       const generation = getAccountGeneration();
-      const current = () => request.isCurrent(id) && generation === getAccountGeneration() && ownsSelection();
+      const cacheVersion = retainedSpending.version(nextJourney.journeyId);
+      const isVersionCurrent = () => generation === getAccountGeneration() &&
+        retainedSpending.version(nextJourney.journeyId) === cacheVersion;
+      const current = () => request.isCurrent(id) && isVersionCurrent() && ownsSelection();
       if (!current()) return undefined;
       setMessage(null);
       try {
@@ -422,12 +432,10 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
             selectedJourneyIdRef.current === nextJourney.journeyId
               ? selectedMemberIdRef.current
               : null;
-          const settlementRepository = await getDefaultLedgerSettlementRepository();
           const [
             nextSummary,
             nextCategories,
             nextExpenses,
-            settlements,
             options,
             memberSpending,
             reviewCounts,
@@ -436,7 +444,6 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
             repository.summarize(query),
             repository.analyze(query, "CATEGORY"),
             repository.listExpenses({ ...query, order: "UPDATED" }, recentExpenseLimit + 1),
-            settlementRepository.listFinalized(nextJourney.journeyId),
             repository.listFilterOptions(nextJourney.journeyId),
             nextScope === "GROUP"
               ? repository.analyze({ ...query, scope: "GROUP" }, "PARTICIPANT")
@@ -462,20 +469,23 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                 }))
               : Promise.resolve(null),
           ]);
-          const allRows = await repository.listExpenses(
-            query,
-            await repository.countExpenses(query),
-          );
-          const rawExpenses = await (
-            await getDefaultLedgerExpenseRepository()
-          ).listExpensesForJourney(nextJourney.journeyId);
+          if (!current()) return undefined;
+          // Only unresolved-rate rows participate in the display estimate.
+          const needsEstimates = nextSummary.unresolvedRateCount > 0 ||
+            nextExpenses.some((expense) => expense.businessStatus === "RATE_REQUIRED");
+          const [allRows, rawExpenses] = needsEstimates ? await Promise.all([
+            repository.countExpenses(query).then((count) => repository.listExpenses(query, count)),
+            getDefaultLedgerExpenseRepository().then((repo) =>
+              repo.listExpensesForJourney(nextJourney.journeyId)),
+          ]) : [[], []];
+          if (!current()) return undefined;
           const rawById = new Map(rawExpenses.map((expense) => [expense.id, expense]));
-          const estimates = await loadDisplayEstimates(
+          const estimates = needsEstimates ? await loadDisplayEstimates(
             nextJourney.journeyId,
             nextJourney.settlementCurrency,
             nextJourney.settlementScale,
             rawExpenses,
-          );
+          ) : new Map<string, DisplayEstimate>();
           const display = displayTotalProjection(
             allRows,
             rawById,
@@ -521,19 +531,25 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
             estimatedCount: display.estimatedCount,
             estimates,
             estimateComponents,
-            settlement: savedSettlementCardProjection(settlements, nextMemberId, null, false),
+            settlement: null,
           };
           return {
             projection,
             scope: { ...context, tripId: nextJourney.journeyId },
+            cacheVersion,
+            isVersionCurrent,
             isCurrent: current,
-            completeSettlement: settlements.length ? async () => {
+            completeSettlement: async () => {
+              const settlements = await getDefaultLedgerSettlementRepository();
+              const finalized = await settlements.listFinalized(nextJourney.journeyId);
+              if (!finalized.length || !isVersionCurrent())
+                return savedSettlementCardProjection(finalized, nextMemberId, null, false);
               const [preview, pending] = await Promise.all([
                 loadEstimatedSettlement(nextJourney.journeyId).catch(() => null),
-                settlementRepository.hasPendingFinancialOperations(nextJourney.journeyId),
+                settlements.hasPendingFinancialOperations(nextJourney.journeyId),
               ]);
-              return savedSettlementCardProjection(settlements, nextMemberId, preview, pending);
-            } : undefined,
+              return savedSettlementCardProjection(finalized, nextMemberId, preview, pending);
+            },
           };
         });
       } catch {
@@ -686,6 +702,8 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
     () =>
       subscribeLedgerOperationalSyncCompletion((event) => {
         if (event.generation !== getAccountGeneration()) return;
+        const candidate = journeySelection.current?.id;
+        if (candidate && event.journeyIds.includes(candidate)) request.cancel();
         const target = explicitTripRef.current ?? selectedJourneyIdRef.current;
         const relevant = target ? event.journeyIds.includes(target) : !!event.discoveryChanged;
         if (relevant && event.accessRevoked) {
@@ -792,9 +810,11 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
         active = false;
         if (startTimer !== null) clearTimeout(startTimer);
         if (maintenanceTimer !== undefined) clearTimeout(maintenanceTimer);
+        contextRequest.cancel();
+        if (!journeySelection.current) request.cancel();
         cancelSettlement();
       };
-    }, [cancelSettlement, loadContext, memberRequest, request, warm]),
+    }, [cancelSettlement, contextRequest, loadContext, memberRequest, request, warm]),
   );
 
   useEffect(
@@ -841,7 +861,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
       await repository.selectJourney(selected.journeyId, context);
       assertAccountRequestGeneration(context);
       // The preference committed. Finish on its original screen even if the picker lost focus.
-      if (!ownsSelection()) return true;
+      if (!ownsSelection() || !next.isVersionCurrent()) return true;
       manualJourneyId.current = selected.journeyId;
       publishProjection(next);
       setSettlementSection("Summary");
@@ -905,11 +925,14 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
       params: { journeyId },
     } as never);
 
-  const openNewExpense = () =>
+  const openNewExpense = () => {
+    if (!expenseJourneyId || accountGeneration !== getAccountGeneration() ||
+        !owningNavigation.isFocused()) return;
     router.push({
       pathname: "/expenses/new",
-      params: journey ? { journeyId: journey.journeyId } : {},
+      params: { journeyId: expenseJourneyId },
     });
+  };
 
   const changeMode = (nextMode: Mode) => {
     if (nextMode === "SETTLEMENT" && journey)
@@ -974,7 +997,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
         />
         <Stack.Toolbar.Button
           accessibilityLabel={t("ledger.addExpense")}
-          hidden={!journey || (!scopedJourneyId && Boolean(workingTrip))}
+          hidden={!expenseJourneyId || (!scopedJourneyId && Boolean(workingTrip))}
           icon="plus"
           onPress={openNewExpense}
         />
@@ -1304,7 +1327,11 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                           <Text maxFontSizeMultiplier={2} style={styles.eyebrow}>
                             {t("ledger.settlementHeading")}
                           </Text>
-                          {settlement.kind === "FINAL" ? (
+                          {!settlement ? (
+                            <Text accessibilityLiveRegion="polite" style={styles.snapshotTitle}>
+                              {t("common.loading")}
+                            </Text>
+                          ) : settlement.kind === "FINAL" ? (
                             <>
                               <Text
                                 maxFontSizeMultiplier={2}

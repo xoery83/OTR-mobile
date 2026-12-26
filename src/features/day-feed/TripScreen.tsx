@@ -483,6 +483,7 @@ function TripContent({
   const load = useCallback(async () => {
     const captured = getAccountGeneration(),
       ticket = ++request.current;
+    const dayCacheVersion = retainedDay.version(requested);
     await Promise.resolve();
     setStatus((previous) => (previous === "READY" ? previous : "LOADING"));
     let presentationScope: AccountRequestContext | null = null;
@@ -540,7 +541,7 @@ function TripContent({
             ((result.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE" &&
               result.observed.projection.tripId === requested) ||
               result.localManual?.scope.tripId === requested)) {
-          retainedDay.retain(presentationScope, { read: result, facts: displayFacts, guest: isGuest });
+          retainedDay.retain(presentationScope, { read: result, facts: displayFacts, guest: isGuest }, dayCacheVersion);
         } else {
           retainedDay.remove(requested, captured);
         }
@@ -1445,6 +1446,48 @@ function TripContent({
     homeSnapshot.epoch === visibleTrip.observed.projection.source.epoch
       ? homeSnapshot
       : null;
+  const currentCalendarSnapshot =
+    visibleTrip?.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE"
+      ? currentSnapshot
+      : null;
+  // Non-null readMerged localStatus identifies the existing local container,
+  // including after metadata ACK. Remote-only Discovery cannot replace a newer Snapshot.
+  const calendarFacts = currentCalendarSnapshot
+    ? dayFacts?.localStatus
+      ? dayFacts
+      : currentCalendarSnapshot.trip
+    : dayFacts;
+  // Home reads can be cancelled on hosted-sheet blur or lag behind Day in the same epoch.
+  // Use the complete, actor-scoped Core Items already available to Day.
+  const projectedCalendarDates = useMemo(() => {
+    const observed = visibleTrip?.observed;
+    const projection = observed?.projection;
+    if (
+      !visibleTrip ||
+      generation !== getAccountGeneration() ||
+      visibleTrip.localManualStatus === "UNAVAILABLE" ||
+      observed?.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
+      projection?.version !== 2 ||
+      projection.accountId !== visibleTrip.scope.accountId ||
+      projection.tripId !== requested ||
+      projection.generation !== generation ||
+      projection.source.epoch == null ||
+      projection.source.revision == null ||
+      projection.source.accessRevision == null ||
+      !projection.source.actorPersonBindingHash ||
+      !projection.source.manifestSha256
+    )
+      return null;
+    const manual = visibleTrip.localManual;
+    if (home && homeSnapshot && matchesSnapshotSource(homeSnapshot, visibleTrip, requested) &&
+        homeSnapshot.localSource?.source.fingerprint === manual?.source.fingerprint &&
+        homeSnapshot.trip?.startDate === calendarFacts?.startDate &&
+        homeSnapshot.trip?.endDate === calendarFacts?.endDate) return homeSnapshot.candidateDays;
+    return journeySnapshotDayCandidates(calendarFacts, [
+      ...projection.items.filter((item) => !manual?.hasPendingItem(item.itemId)),
+      ...(manual?.items ?? []),
+    ]);
+  }, [visibleTrip, requested, generation, calendarFacts, home, homeSnapshot]);
   const routeDay = (() => {
     if (today || home || !visibleTrip) return null;
     try {
@@ -1463,6 +1506,7 @@ function TripContent({
           bookmark?.date ||
           dayFacts?.startDate ||
           currentSnapshot?.trip?.startDate ||
+          projectedCalendarDates?.[0] ||
           currentSnapshot?.candidateDays[0] ||
           visibleTrip.localManual?.items
             .flatMap((item) => {
@@ -1661,48 +1705,6 @@ function TripContent({
         }}
       />
     ) : null;
-  const currentCalendarSnapshot =
-    visibleTrip?.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE"
-      ? currentSnapshot
-      : null;
-  // Non-null readMerged localStatus identifies the existing local container,
-  // including after metadata ACK. Remote-only Discovery cannot replace a newer Snapshot.
-  const calendarFacts = currentCalendarSnapshot
-    ? dayFacts?.localStatus
-      ? dayFacts
-      : currentCalendarSnapshot.trip
-    : dayFacts;
-  // Home reads can be cancelled on hosted-sheet blur or lag behind Day in the same epoch.
-  // Use the complete, actor-scoped Core Items already available to Day.
-  const projectedCalendarDates = useMemo(() => {
-    const observed = visibleTrip?.observed;
-    const projection = observed?.projection;
-    if (
-      !visibleTrip ||
-      generation !== getAccountGeneration() ||
-      visibleTrip.localManualStatus === "UNAVAILABLE" ||
-      observed?.sourceStatus !== "CURRENTLY_MATCHES_SOURCE" ||
-      projection?.version !== 2 ||
-      projection.accountId !== visibleTrip.scope.accountId ||
-      projection.tripId !== requested ||
-      projection.generation !== generation ||
-      projection.source.epoch == null ||
-      projection.source.revision == null ||
-      projection.source.accessRevision == null ||
-      !projection.source.actorPersonBindingHash ||
-      !projection.source.manifestSha256
-    )
-      return null;
-    const manual = visibleTrip.localManual;
-    if (home && homeSnapshot && matchesSnapshotSource(homeSnapshot, visibleTrip, requested) &&
-        homeSnapshot.localSource?.source.fingerprint === manual?.source.fingerprint &&
-        homeSnapshot.trip?.startDate === calendarFacts?.startDate &&
-        homeSnapshot.trip?.endDate === calendarFacts?.endDate) return homeSnapshot.candidateDays;
-    return journeySnapshotDayCandidates(calendarFacts, [
-      ...projection.items.filter((item) => !manual?.hasPendingItem(item.itemId)),
-      ...(manual?.items ?? []),
-    ]);
-  }, [visibleTrip, requested, generation, calendarFacts, home, homeSnapshot]);
   const snapshotDates = projectedCalendarDates ?? currentCalendarSnapshot?.candidateDays;
   const firstKnownDate =
     snapshotDates?.[0] ?? calendarFacts?.startDate ?? calendarFacts?.endDate;

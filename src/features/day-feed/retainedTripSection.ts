@@ -5,14 +5,21 @@ import type { LedgerOperationalSyncCompletion } from "@/data/sync/ledgerOperatio
 // A bounded in-memory first frame. Destinations still use their own repository authorization.
 export function createRetainedTripSection<T>() {
   const entries = new Map<string, { scope: AccountRequestContext; value: T }>();
+  const versions = new Map<string, number>();
+  const version = (tripId: string) => versions.get(tripId) ?? 0;
+  const invalidateTrip = (tripId: string) => {
+    entries.delete(tripId);
+    versions.set(tripId, version(tripId) + 1);
+  };
   return {
+    version,
     get(tripId: string | undefined, generation: number) {
       const entry = tripId ? entries.get(tripId) : undefined;
       return entry?.scope.generation === generation && generation === getAccountGeneration()
         ? entry.value : null;
     },
-    retain(scope: AccountRequestContext, value: T) {
-      if (scope.generation !== getAccountGeneration()) return;
+    retain(scope: AccountRequestContext, value: T, readVersion: number) {
+      if (scope.generation !== getAccountGeneration() || readVersion !== version(scope.tripId)) return;
       entries.delete(scope.tripId);
       entries.set(scope.tripId, { scope, value });
       if (entries.size > 3) {
@@ -21,15 +28,18 @@ export function createRetainedTripSection<T>() {
       }
     },
     remove(tripId: string, generation: number) {
-      if (entries.get(tripId)?.scope.generation === generation) entries.delete(tripId);
+      if (generation === getAccountGeneration()) invalidateTrip(tripId);
     },
     invalidate(event: LedgerOperationalSyncCompletion) {
+      if (event.generation !== getAccountGeneration()) return;
       for (const tripId of event.journeyIds) {
         const entry = entries.get(tripId);
-        if (entry?.scope.generation === event.generation && entry.scope.accountId === event.accountId)
-          entries.delete(tripId);
+        if (!entry || entry.scope.accountId === event.accountId) invalidateTrip(tripId);
       }
     },
-    clear() { entries.clear(); },
+    clear() {
+      entries.clear();
+      versions.clear();
+    },
   };
 }
