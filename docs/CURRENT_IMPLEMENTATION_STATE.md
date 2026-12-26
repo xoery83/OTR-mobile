@@ -1,3 +1,10 @@
+## Documents image originals
+
+JPEG, PNG, HEIC, HEIF, WebP and GIF use the same Documents Sheet detail
+route and authorized native original viewer as PDF. File Info and explicit
+sharing retain their existing actions. The viewer reads verified local
+originals. Missing originals retain their existing availability or recovery UI.
+
 ## Native Item deletion
 
 P1–P6 Edit and detail More share one confirmation and the existing MANUAL

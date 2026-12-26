@@ -581,16 +581,21 @@ it("shows a compact File Info and hands a verified GPX original to the system wi
   expect(h.preview).not.toHaveBeenCalled();
 });
 
-it("previews the scoped PDF and shares a copy only through the separate action", async () => {
-  const pdf = {
+it.each([
+  ["confirmation.pdf", "application/pdf"],
+  ["confirmation.jpeg", "image/jpeg"],
+  ["confirmation.PNG", "image/png"],
+  ["confirmation.HEIC", "image/heic"],
+])("previews the scoped %s and shares a copy only through the separate action", async (filename, mediaType) => {
+  const media = {
     ...doc,
     kind: "FILE",
-    originalFilename: "confirmation.pdf",
-    declaredContentType: "application/pdf",
+    originalFilename: filename,
+    declaredContentType: mediaType,
     localAvailable: true,
   };
-  const retained = { document: pdf, bytes: new TextEncoder().encode("%PDF-1.7") };
-  h.read.mockResolvedValue(pdf);
+  const retained = { document: media, bytes: new TextEncoder().encode("%PDF-1.7") };
+  h.read.mockResolvedValue(media);
   h.original.mockResolvedValue(retained);
   const render = () => Harness(doc.captureId, undefined, undefined, false, undefined, undefined, true);
   render();
@@ -600,10 +605,10 @@ it("previews the scoped PDF and shares a copy only through the separate action",
     onShareCopy(): void;
   }>[];
   actions.props.onOpenOriginal();
-  await vi.waitFor(() => expect(h.preview).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), "confirmation.pdf"));
+  await vi.waitFor(() => expect(h.preview).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), filename));
   expect(h.share).not.toHaveBeenCalled();
   actions.props.onShareCopy();
-  await vi.waitFor(() => expect(h.share).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), "confirmation.pdf"));
+  await vi.waitFor(() => expect(h.share).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), filename));
   expect(h.preview).toHaveBeenCalledTimes(1);
 });
 

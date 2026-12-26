@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DocumentActions } from "./CoreDocumentDetail";
 import { DocumentFileSummary } from "./DocumentFileSummary";
-import { captureDocumentRow } from "./documentListPresentation";
+import { captureDocumentRow, isNativeDocumentPreviewMedia } from "./documentListPresentation";
 import { ScrollView } from "react-native";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { useUiTheme } from "@/ui/theme";
@@ -178,7 +178,7 @@ function ScopedDocuments(props: Props) {
         const { isImportOriginalPreviewAvailable, previewImportOriginal, shareImportOriginal } =
           await import("@/native/importOriginalPreview");
         const preview = intent === "PREVIEW" || (intent === "OPEN" &&
-          retained.document.declaredContentType === "application/pdf" && isImportOriginalPreviewAvailable());
+          isNativeDocumentPreviewMedia(retained.document.declaredContentType) && isImportOriginalPreviewAvailable());
         const open = preview ? (props.previewOriginal ?? previewImportOriginal) : shareImportOriginal;
         const name = retained.document.kind === "TEXT" && !retained.document.originalFilename
           ? `${t("capture.ai.submittedText")}.txt` : retained.document.originalFilename ?? t("capture.unnamed");

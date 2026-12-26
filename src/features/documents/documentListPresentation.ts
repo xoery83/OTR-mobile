@@ -60,6 +60,16 @@ export function documentFormat(entry: Pick<DocumentListEntry, "mediaType">) {
         ? "TEXT"
         : "FILE";
 }
+// These are the retained formats accepted by the versioned native original viewer.
+const nativePreviewMediaTypes = new Set([
+  "application/pdf", "image/jpeg", "image/png", "image/heic",
+  "image/heif", "image/webp", "image/gif",
+]);
+
+export function isNativeDocumentPreviewMedia(mediaType: string | null | undefined) {
+  return !!mediaType && nativePreviewMediaTypes.has(mediaType);
+}
+
 export function filterDocumentRows(
   rows: readonly DocumentListEntry[],
   format: DocumentFormat,
