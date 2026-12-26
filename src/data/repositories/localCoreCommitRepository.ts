@@ -2,6 +2,7 @@ import { coreHashValue } from "../../domain/trip/tripCoreV2Read";
 import {
   corePayloadSchemas,
   validateCoreCommand,
+  isManualItemDelete,
 } from "../../domain/trip/tripCoreV2Commands";
 import type { CoreDatabase, CoreAcceptedCertificate } from "./tripCoreV2Repository";
 import {
@@ -211,6 +212,7 @@ export function createLocalCoreCommitRepository(
         (creation?.payload as { family?: string } | undefined)?.family;
       const allowed = [
         "CREATE_ITEM",
+        ...(isManualItemDelete(q) ? ["DELETE_ITEM"] : []),
         "SET_ITEM_TEXT",
         "SET_ITEM_PARTICIPATION",
         ...(family === "P3" ? ["SET_STAY_DETAILS"] : []),

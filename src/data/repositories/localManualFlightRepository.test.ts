@@ -1560,10 +1560,18 @@ it("routes a journal-only flight through the same deletion preview without an Ac
   const d = await draft(f);
   await f.repo.save(d, fields, () => true);
   const repo = createTripItemDeleteRepository(f.db, f.account, f.core);
+  const stay = randomUUID();
+  await f.trips.addItem(d.tripId, {
+    itemId: stay, operationId: randomUUID(), family: "P3", title: "Synthetic hotel",
+    startDate: "2027-02-06", endDate: "2027-02-08",
+  });
+  await repo.commit((await repo.preview(d.tripId, stay, "P3"))!);
+  const before = await f.core.pending(await f.core.captureContext(d.tripId));
+  expect(before.map(i => i.command.command)).toEqual(["CREATE_ITEM", "DELETE_ITEM"]);
   const preview = await repo.preview(d.tripId, d.itemId, "P2");
   expect(preview).toMatchObject({ blocked: null, shared: false });
   await repo.commit(preview!);
   expect(await repo.preview(d.tripId, d.itemId, "P2")).toBeNull();
   await expect(f.repo.createDraft(d.tripId, d.itemId)).rejects.toThrow();
-  expect(await f.core.pending(await f.core.captureContext(d.tripId))).toEqual([]);
+  expect(await f.core.pending(await f.core.captureContext(d.tripId))).toEqual(before);
 });
