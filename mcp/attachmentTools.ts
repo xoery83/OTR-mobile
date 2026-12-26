@@ -64,7 +64,7 @@ export type FileTools = {
   ) => Promise<Record<string, unknown>>;
 };
 export const attachmentGuide =
-  "Private synthetic testing only. Never send IDs, credentials, health, card or personal data. Only when explicitly asked to archive a synthetic hotel PDF, stage_trip_file transfers one file, then save_trip_document PREVIEW binds its exact destination and links. APPLY with the unchanged preview digest. Use get_file_operation after an uncertain outcome. Never stage for extraction. Saving is private and does not run Import.";
+  "Private synthetic testing only. Never send IDs, credentials, health, card or personal data. Only when explicitly asked to archive a synthetic hotel PDF, stage_trip_file transfers one file, then save_trip_document PREVIEW binds its exact destination and links. APPLY with the unchanged preview digest. Use get_file_operation after a failed or uncertain transfer before retrying. If RESERVED with an expired link, request a fresh handoff with the same file ID and intent. Stop on changed identity. Resume VERIFIED without fetching again. Use the BOUND receipt. Never stage for extraction. Saving is private and does not run Import.";
 export function registerAttachmentTools(
   server: McpServer,
   tools: FileTools,

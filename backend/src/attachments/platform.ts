@@ -1,3 +1,4 @@
+import { createRequestBoundary } from "../../../src/data/api/requestBoundary";
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
 import { isIPv4 } from "node:net";
@@ -5,11 +6,7 @@ import type { IncomingMessage } from "node:http";
 
 // Only service-configured exact platform hosts and pinned IPv4 destinations.
 // IPv6 and redirects stay closed until separately qualified.
-export function platformSource(
-  raw: string,
-  pins: ReadonlyMap<string, readonly string[]>,
-  addresses: readonly string[],
-) {
+function platformUrl(raw: string, pins: ReadonlyMap<string, readonly string[]>) {
   const u = new URL(raw);
   const approved = pins.get(u.hostname);
   if (
@@ -19,10 +16,19 @@ export function platformSource(
     u.password ||
     u.port ||
     u.hash ||
-    !addresses.length ||
     isIPv4(u.hostname)
   )
     throw Error("SOURCE_REJECTED");
+  return u;
+}
+export function platformSource(
+  raw: string,
+  pins: ReadonlyMap<string, readonly string[]>,
+  addresses: readonly string[],
+) {
+  const u = platformUrl(raw, pins);
+  const approved = pins.get(u.hostname);
+  if (!approved || !addresses.length) throw Error("SOURCE_REJECTED");
   for (const ip of addresses) {
     const [a, b, c] = ip.split(".").map(Number);
     if (
@@ -50,25 +56,27 @@ export function createPlatformDownload(pins: ReadonlyMap<string, readonly string
     expiresAt: number,
   ) {
     let response: IncomingMessage | undefined;
+    let boundary: ReturnType<typeof createRequestBoundary> | undefined;
     try {
       parent.throwIfAborted();
-      const host = new URL(raw).hostname;
-      if (!pins.has(host)) throw Error("SOURCE_REJECTED");
-      const resolved = await lookup(host, { all: true, family: 4 });
+      const host = platformUrl(raw, pins).hostname;
+      const remaining = expiresAt - Date.now();
+      if (!Number.isSafeInteger(remaining) || remaining <= 0)
+        throw Error("SOURCE_REJECTED");
+      // DNS and the grant check may outlive cancellation. Never let their
+      // late resolution open a connection or keep the receive lease waiting.
+      boundary = createRequestBoundary(Math.min(remaining, 90000), parent, () => {
+        if (Date.now() >= expiresAt) throw Error("SOURCE_REJECTED");
+      });
+      const { signal } = boundary;
+      const resolved = await boundary.run(() => lookup(host, { all: true, family: 4 }));
       const { url, address } = platformSource(
         raw,
         pins,
         resolved.map((a) => a.address),
       );
-      await recheck(parent);
-      parent.throwIfAborted();
-      const remaining = expiresAt - Date.now();
-      if (!Number.isSafeInteger(remaining) || remaining <= 0)
-        throw Error("SOURCE_REJECTED");
-      const signal = AbortSignal.any([
-        parent,
-        AbortSignal.timeout(Math.min(remaining, 90000)),
-      ]);
+      await boundary.run(() => recheck(signal));
+      boundary.assertCurrent();
       response = await new Promise<IncomingMessage>((resolve, reject) => {
         const req = get(
           url,
@@ -92,15 +100,16 @@ export function createPlatformDownload(pins: ReadonlyMap<string, readonly string
         throw Error("SOURCE_REJECTED");
       let length = 0;
       for await (const bytes of response) {
-        signal.throwIfAborted();
-        if (Date.now() >= expiresAt || (length += bytes.length) > max)
-          throw Error("SOURCE_REJECTED");
+        boundary.assertCurrent();
+        if ((length += bytes.length) > max) throw Error("SOURCE_REJECTED");
         yield bytes as Buffer;
       }
+      boundary.assertCurrent();
       if (!response.complete || !length) throw Error("SOURCE_REJECTED");
     } catch {
       throw Error("PLATFORM_FILE_UNAVAILABLE");
     } finally {
+      boundary?.close();
       response?.destroy();
     }
   };
