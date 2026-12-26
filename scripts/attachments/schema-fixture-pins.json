@@ -1,0 +1,177 @@
+{
+  "assert_trip_core_v2_aggregate(uuid)": [
+    "f9d1967e478727066ca8beb8a55b1519f8e4bf8d3256c0ac94fc6ca1c319c0b7",
+    1,
+    0
+  ],
+  "auth.email()": [
+    "6964175d0bad9d5ea355d2e8c4ad9a99147348b817213e85fcb0d4122a72b621",
+    0,
+    0
+  ],
+  "auth.jwt()": [
+    "7ce3ad8fb99f7ad5f5cd869fbd5479a6325e9444da472c26394cfa66c83b2d11",
+    0,
+    0
+  ],
+  "auth.role()": [
+    "c96a9358b02089b03f3962fd85c5f83c9d64f32240481915c0efe74398dc761b",
+    0,
+    0
+  ],
+  "auth.uid()": [
+    "7c1ff2ecbe653c9358b3115a2607db9573f88a2944ae4eca9e296a89cc5186a7",
+    0,
+    0
+  ],
+  "otr_auth_guest_composite.has_scope()": [
+    "389b08137ac6e15b9af2a998ea60883e762f6ea0a0017239e47cc7a6d458aa1a",
+    0,
+    0
+  ],
+  "otr_auth_guest_composite.mutation_allowed()": [
+    "844f7438e22d37ec9df7efb1b5d0adb39f6fb05f203b2f645bf0df4f2278dd01",
+    1,
+    0
+  ],
+  "trip_core_actor_has_trip(uuid,uuid)": [
+    "30b68c4c08c7c5c4a95083aef19d5fabbb3f1257601b8893db4f7cb8bf59a588",
+    1,
+    1
+  ],
+  "trip_core_authenticated_root_access(text,uuid)": [
+    "bb6fc0e5ac82ac88f6518cbd2e1e4047f28923703453649c6b220a3daeabf274",
+    0,
+    0
+  ],
+  "trip_core_boundary_valid(jsonb,text)": [
+    "7afd4e62afa567fb4a9620c4e19cb2af6879d603164abd2a96cf7a217e64aacf",
+    1,
+    0
+  ],
+  "trip_core_event_row_valid(jsonb)": [
+    "97f16a61efb0ef3cb8bacd9bd3ed8b55e5e76ded7235c42fa655200bee217390",
+    1,
+    0
+  ],
+  "trip_core_finite_read_state_guard()": [
+    "c819a86376019c7d51a68e51994bb4313dd22b1e2954fec505e86378a717a8e3",
+    1,
+    0
+  ],
+  "trip_core_finite_scope_allowed(uuid,uuid)": [
+    "0e07499e1e9505c3932a4c5ee14d51936df171a74ed3775f580109afa6e1675a",
+    1,
+    1
+  ],
+  "trip_core_guard_deleted_item()": [
+    "3a167d1a9e88a32cc868892aaca9daa316a4675af43699596c6ea1ce8c3d745d",
+    0,
+    0
+  ],
+  "trip_core_guard_write()": [
+    "0ab9185e7a4fa753d2816c90f2edf5219db049a1a18b16247e9ba06df923a5b9",
+    1,
+    0
+  ],
+  "trip_core_item_lifecycle_states(uuid,uuid)": [
+    "1d05b1b119765e02064d7a4f4b968211959e3246cd931b2285f61f3c45d91ab2",
+    0,
+    1
+  ],
+  "trip_core_item_manage_preimage(uuid,uuid,uuid)": [
+    "055d54767b65da4717e66525ba5e254fa301937cee36901b2abe5e4f04cbee17",
+    1,
+    1
+  ],
+  "trip_core_lock_actor_scope(uuid,uuid)": [
+    "b07a7a535333cde30ba642d463cf1030d634f81b913269e688023a99d23e4099",
+    0,
+    1
+  ],
+  "trip_core_lock_item_manage(uuid,uuid,uuid)": [
+    "ad08e1016f8baaf188edb31b13e88ed4cd957af1afb351cfd9e8fa787feae0e2",
+    0,
+    1
+  ],
+  "trip_core_member_write_allowed(text,text,jsonb,jsonb)": [
+    "39490787dc7ab60113b34ffb9b6e8cf2c4b24d05ccde6f32b11528f29baf9db2",
+    0,
+    0
+  ],
+  "trip_core_membership_management_role(uuid,uuid)": [
+    "463ab0953b3af08aa40a51b5dd40da59f95621206feb9c411bbd2a980b314b39",
+    0,
+    0
+  ],
+  "trip_core_p3_instruction_row_allowed(text,text,jsonb,jsonb)": [
+    "c8a3d3f9c3ab20d48c7168501ba752b3f72f457fec87cce40c74d5fcbb0efed7",
+    1,
+    0
+  ],
+  "trip_core_read_expense_relations(uuid,uuid)": [
+    "9aff528a9556837fb8e95820519bb365708f03bb63f6dcc944f2496c450af07c",
+    0,
+    1
+  ],
+  "trip_core_read_person_bindings(uuid,uuid)": [
+    "7828d6d7ec279f688aa658b5b925546c9d7f218aef0ff9efd01832f4f7f57948",
+    0,
+    1
+  ],
+  "trip_core_service_statement_guard()": [
+    "4d47da5692be0a4f0867b1fc8fc468d74ca4e7993063e2a013e42616dc61653d",
+    1,
+    0
+  ],
+  "trip_core_source_review_row_allowed(text,text,jsonb)": [
+    "659861c0895a41958934cdf95303de467150f904125c980347de4f7e4153bd61",
+    1,
+    0
+  ],
+  "trip_document_bind_private_custody()": [
+    "11c1450a94d0be7b2078cd114cb272c7dc17088ac58ac362c64d40e96d54a3d7",
+    1,
+    0
+  ],
+  "trip_document_private_custody_guard()": [
+    "3ea5c99f3abb2f04a6bf52e44985e0f56af754be91d3750c95cc21ddf07f908c",
+    1,
+    0
+  ],
+  "trip_import_scope_lock(uuid,uuid)": [
+    "69d0a39f3987bd195034d0a752e9a25ba5c82fa85ecfc5dea9233e2747063a26",
+    0,
+    1
+  ],
+  "trip_lifecycle_business_guard()": [
+    "4cd3d6d458d44dce5f98e6ab88c876112490233445825e8715d84c86947667d3",
+    0,
+    0
+  ],
+  "trip_sustained_core_capabilities(uuid,uuid)": [
+    "0b83ae022a07e86da86610dfe17db9e2f045b4501720ceaae43a5b78e5b6a82e",
+    0,
+    1
+  ],
+  "trip_sustained_core_read_scope_allowed(uuid,uuid)": [
+    "136874b8c9565bf34faac94a6676ee305c74b0bb6021ba9a37e53e4b70588f51",
+    0,
+    1
+  ],
+  "trip_sustained_dev_scope_allowed(uuid,uuid,uuid,text)": [
+    "083504539c61e4a299a4e3ed9e5e154a49329f70590857927c91ef1fad4a0cf6",
+    1,
+    0
+  ],
+  "trip_sustained_import_p1_capabilities(uuid,uuid)": [
+    "467012abb631b0147f5b444f847a76010f3431ea72404a88f12f2050da9691df",
+    1,
+    1
+  ],
+  "validate_trip_core_v2_aggregate()": [
+    "00ae5f19d6fac5ba8babbabed4e68cad9b86ec066229699a0503309c52c38a03",
+    1,
+    0
+  ]
+}

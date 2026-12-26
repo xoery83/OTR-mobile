@@ -111,4 +111,22 @@ begin
  $new$);
 end $patch$;
 drop function pg_temp.attachment_edit(regprocedure,text,text);
+-- Gateway projects these records only after checking current membership,
+-- original rights and object state. Direct authenticated table reads cannot
+-- make that decision. Leave older Source custody and LOCAL_ONLY rows alone.
+create policy attachment_backend_only on public.trip_operational_documents
+ as restrictive for select to authenticated using (
+  custody is distinct from 'AUTHORIZED_COPY' or source_representation_id is not null
+  or storage_object_key is null or left(storage_object_key,11)<>'attachment:'
+ );
+create policy attachment_visible_document on public.trip_item_document_links
+ as restrictive for select to authenticated using (
+  exists(select 1 from public.trip_operational_documents d
+   where d.id=trip_item_document_links.document_id and d.trip_id=trip_item_document_links.trip_id)
+ );
+create policy attachment_visible_document on public.trip_document_visibility_people
+ as restrictive for select to authenticated using (
+  exists(select 1 from public.trip_operational_documents d
+   where d.id=trip_document_visibility_people.document_id and d.trip_id=trip_document_visibility_people.trip_id)
+ );
 commit;

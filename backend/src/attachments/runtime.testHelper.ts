@@ -48,6 +48,7 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       [
         "trip_operational_documents",
         "trip_item_document_links",
+        "trip_document_visibility_people",
         "expense_links",
         "trip_flight_journeys",
       ].includes(name)
