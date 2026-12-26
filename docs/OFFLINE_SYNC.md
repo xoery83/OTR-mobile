@@ -806,8 +806,8 @@ account, trip, document version, digest and expected Core revision. A normal
 online wake can resume after process loss. Check status before replay.
 SERVER_VERIFIED requires authenticated independent original readback.
 Retain the original through all outcomes and reconcile through Core.
-The first private rollout keeps downloaded copies in memory and does not
-promise offline retention of remote-only originals.
+Shared downloads remain memory-only. Device storage pressure may evict
+owner copies. Reconcile the download index after an interruption.
 
 ### Local managed copies
 

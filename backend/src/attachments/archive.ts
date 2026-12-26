@@ -326,9 +326,11 @@ export function createFileTools(
       client: auth.clientId,
       consent: await ports.authorize(auth, step, signal),
     };
+    signal.throwIfAborted();
     if (
-      auth.fileConsentGeneration !== undefined &&
-      auth.fileConsentGeneration !== actor.consent
+      auth.expiresAt <= Date.now() ||
+      (auth.fileConsentGeneration !== undefined &&
+        auth.fileConsentGeneration !== actor.consent)
     )
       throw Error("STALE_CONSENT");
     const trip = input.target.kind === "TRIP" ? input.target.tripId : undefined;
@@ -387,21 +389,22 @@ export function createFileTools(
         intentDigest(effect),
         signal,
       );
-      signal.throwIfAborted();
-      if (
-        auth.expiresAt <= Date.now() ||
-        base.actor.consent !== (await ports.authorize(auth, "STAGE", signal))
-      )
-        throw Error("STALE_CONSENT");
+      const recheck = async (boundary: AbortSignal) => {
+        boundary.throwIfAborted();
+        const current = await ports.authorize(auth, "STAGE", boundary);
+        boundary.throwIfAborted();
+        if (auth.expiresAt <= Date.now() || base.actor.consent !== current)
+          throw Error("STALE_CONSENT");
+      };
+      await recheck(signal);
       await catalog.reserve(upload);
       const row = await catalog.receive(
         upload,
-        async (deadline) =>
-          ports.download(
-            input.file.download_url,
-            AbortSignal.any([signal, deadline]),
-            binaryLimit,
-          ),
+        async (deadline) => {
+          const boundary = AbortSignal.any([signal, deadline]);
+          await recheck(boundary);
+          return ports.download(input.file.download_url, boundary, binaryLimit);
+        },
         async (bytes) => {
           if (
             bytes.subarray(0, 5).toString() !== "%PDF-" ||
@@ -411,6 +414,7 @@ export function createFileTools(
           return "application/pdf";
         },
       );
+      await recheck(signal);
       return projection(row);
     },
     async status(auth, input, signal) {

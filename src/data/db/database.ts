@@ -13,6 +13,9 @@ export const openDatabase = createMigratedDatabaseOpener(
   async (database) => {
     await runMigrations(database as unknown as MigrationDatabase);
     serializeDatabaseTransactions(database);
+    void import("../repositories/documentCache")
+      .then(({ scheduleDocumentCacheCleanup }) => scheduleDocumentCacheCleanup(database))
+      .catch(() => undefined);
   },
 );
 

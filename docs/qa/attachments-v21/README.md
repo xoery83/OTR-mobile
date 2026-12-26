@@ -229,3 +229,29 @@ issuer and real risk admission. Then validate an isolated private runtime
 with the synthetic identities. No hosted DDL or live candidate yet.
 Owner queue remains limited to any interactive client or device login
 once the private candidate is ready. The goal remains open.
+
+### Review follow-up
+
+At 1af2eb13a independent engineering review accepted integration with
+the candidate disabled. Re-review is required for the follow-up. The
+cleanup now runs after Core install, Trip revocation and deletion, even
+with no visible documents. Cold startup retries unindexed cache files.
+A damaged retained source remains untouched while a valid download can
+open. STAGE rechecks expiry and grant generation at fetch. SQLite 97 now
+participates in Guest schema recognition and cold restore.
+
+Local test runs overlap. 475 tests in 28 suites included fresh PG17 with
+restore enabled, zero fetches on expiry while queued and recovery by the
+same reservation. 421 tests in seven suites included Guest cold restore,
+Core and Trip deletion, an interrupted cache removal, an orphan and an
+intact damaged source. TypeScript and scoped ESLint passed.
+
+Shared DEV read-only catalog evidence · all nine inspected parent tables
+have RLS enabled. Writer has SELECT, INSERT and UPDATE on Documents,
+custody, links, Core receipts, itinerary events and read state. Authenticated
+has no custody or Core receipt table privilege. Authenticated metadata
+policies for Documents and links use trip_core_authenticated_root_access.
+Its member checks must also enforce any selected grant generation.
+The hosted itinerary table has 14 non-internal triggers, including
+aggregate and lifecycle guards absent from the minimal fixture. No business
+rows were requested. The private candidate remains disabled.

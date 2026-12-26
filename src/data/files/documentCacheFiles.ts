@@ -4,6 +4,16 @@ import type { CacheFiles } from "../repositories/documentCache";
 const root = new Directory(Paths.cache, "otr-document-copies");
 const file = (id: string) => new File(root, z.uuid().parse(id));
 export const documentCacheFiles: CacheFiles = {
+  list() {
+    if (!root.exists) return [];
+    return root
+      .list()
+      .flatMap((entry) =>
+        entry instanceof File && z.uuid().safeParse(entry.name).success
+          ? [entry.name]
+          : [],
+      );
+  },
   async save(id, bytes) {
     root.create({ intermediates: true, idempotent: true });
     const output = file(id);

@@ -2330,6 +2330,7 @@ const guestSchemaNames = {
   94: "trip_discovery_structured_destinations",
   95: "ledger_settlement_member_name_sources",
   96: "local_journey_recap",
+  97: "document_managed_copies",
 } as const;
 
 async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames = 80) {
@@ -2359,7 +2360,7 @@ it("excludes the derived Past recap from Guest adoption inventory", async () => 
   expect(after.tripIds).toEqual(before.tripIds);
 });
 
-it.each([76, 80, 83, 85, 86, 87, 88, 91, 92, 93, 94, 95, 96] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
+it.each([76, 80, 83, 85, 86, 87, 88, 91, 92, 93, 94, 95, 96, 97] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
   if (version === 76) await useRegisteredSchema76();
   else await useRegisteredGuestSchema(version);
   const { createAuthRepository } = await import("./authSessionRepository");

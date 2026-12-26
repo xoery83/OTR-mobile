@@ -21,7 +21,9 @@ export type CacheDocument = {
     accessRevision: number;
   };
 };
+const writing = new Set<string>();
 export type CacheFiles = {
+  list: () => string[];
   save: (file: string, bytes: Uint8Array) => Promise<void>;
   read: (file: string, size: number) => Promise<Uint8Array | null>;
   remove: (file: string) => void;
@@ -61,6 +63,62 @@ function valid(bytes: Uint8Array | null, d: CacheDocument) {
     bytesToHex(sha256(bytes)) === d.sha256
   );
 }
+// Enumerate only the managed directory. Snapshot filenames before querying the
+// index so a new in-flight publication can never look like an abandoned file.
+export async function reconcileDocumentCache(
+  db: CoreDatabase,
+  files: CacheFiles,
+  scope?: Pick<AccountRequestContext, "accountId" | "tripId">,
+) {
+  const abandoned = new Set(scope ? [] : files.list().filter((id) => !writing.has(id)));
+  const obsolete = new Set<string>();
+  await db.withTransactionAsync(async () => {
+    const rows = await db.getAllAsync<{ file_id: string; usable: number }>(
+      `
+      SELECT m.file_id, m.invalid=0 AND EXISTS (
+        SELECT 1 FROM trip_core_scopes s
+        JOIN trip_core_trip_operational_documents d ON d.cache_account_id=s.account_id AND d.trip_id=s.trip_id
+        WHERE s.account_id=m.account_id AND s.trip_id=m.trip_id AND s.revoked=0 AND s.access_revision=m.access_revision
+        AND d.id=m.document_id AND d.owner_account_id=m.account_id AND d.hidden_at IS NULL
+        AND d.custody='AUTHORIZED_COPY' AND d.custody_receipt_id=m.receipt_id
+        AND d.storage_object_key='attachment:'||m.receipt_id AND d.source_representation_id IS NULL
+        AND d.revision=m.revision AND d.content_version=m.content_version AND d.sha256=m.sha256 AND d.byte_size=m.byte_size
+      ) AS usable FROM document_managed_copies m
+      ${scope ? "WHERE account_id=? AND trip_id=?" : ""}`,
+      ...(scope ? [scope.accountId, scope.tripId] : []),
+    );
+    for (const row of rows) {
+      abandoned.delete(row.file_id);
+      if (!row.usable) {
+        await db.runAsync(
+          "DELETE FROM document_managed_copies WHERE file_id=?",
+          row.file_id,
+        );
+        obsolete.add(row.file_id);
+      }
+    }
+  });
+  for (const id of [...obsolete, ...abandoned]) {
+    if (writing.has(id) || !z.uuid().safeParse(id).success) continue;
+    try {
+      files.remove(id);
+    } catch {
+      /* Next cold start retries by directory enumeration. */
+    }
+  }
+}
+
+export function scheduleDocumentCacheCleanup(
+  db: CoreDatabase,
+  scope?: Pick<AccountRequestContext, "accountId" | "tripId">,
+) {
+  void import("../files/documentCacheFiles")
+    .then(({ documentCacheFiles }) =>
+      reconcileDocumentCache(db, documentCacheFiles, scope),
+    )
+    .catch(() => undefined);
+}
+
 export function createDocumentCache(
   db: CoreDatabase,
   scope: AccountRequestContext,
@@ -149,6 +207,7 @@ export function createDocumentCache(
     async publish(d: CacheDocument, bytes: Uint8Array, pin = false) {
       if (!valid(bytes, d) || !(await authorized(d))) throw Error("CACHE_UNAVAILABLE");
       const file = createUuid();
+      writing.add(file);
       let staged = false;
       let committed = false;
       try {
@@ -188,6 +247,7 @@ export function createDocumentCache(
           if (old && old.file_id !== file) files.remove(z.uuid().parse(old.file_id));
         });
       } finally {
+        writing.delete(file);
         if (staged && !committed) files.remove(file);
       }
     },

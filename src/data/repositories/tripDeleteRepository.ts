@@ -1,3 +1,4 @@
+import { scheduleDocumentCacheCleanup } from "./documentCache";
 import { createAuthenticatedApiClient } from "@/data/api/authenticatedClient";
 import { ApiClientError } from "@/data/api/client";
 import {
@@ -110,6 +111,7 @@ export function createTripDeleteRepository(
       },
       () => {
         notifyTripInvitationReadback(context);
+        scheduleDocumentCacheCleanup(database, context);
         if (background) {
           void import("../sync/ledgerOperationalSync")
             .then(({ notifyLedgerReadCompletion }) => {

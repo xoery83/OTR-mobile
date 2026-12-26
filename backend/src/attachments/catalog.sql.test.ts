@@ -269,12 +269,16 @@ it.skipIf(!host)(
       };
       const sample = hotelPdf();
       const hash = createHash("sha256").update(sample).digest("hex");
-      let permission = 1;
+      let permission = 1,
+        expireOnCheck = 0;
       const approvals = new Set<string>();
       let refuseStage = true,
         downloads = 0;
       const tools = createFileTools(catalog, "test", {
-        authorize: async () => permission,
+        authorize: async (subject) => {
+          if (expireOnCheck && --expireOnCheck === 0) subject.expiresAt = Date.now() - 1;
+          return permission;
+        },
         async admit(_auth, mode, effect, digest, signal, tx) {
           signal.throwIfAborted();
           expect(intentDigest(effect)).toBe(digest);
@@ -317,6 +321,24 @@ it.skipIf(!host)(
         ).rows,
       ).toEqual([]);
       refuseStage = false;
+      // Expiry while queued for the reserved transfer must still prevent any fetch.
+      expireOnCheck = 3;
+      await expect(
+        tools.stage(
+          { ...auth },
+          {
+            operationId,
+            target,
+            purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF",
+            file: { file_id: "one", download_url: "https://synthetic.invalid/queued" },
+          },
+          signal,
+        ),
+      ).rejects.toThrow("STALE_CONSENT");
+      expect(downloads).toBe(0);
+      expect((await tools.status(auth, { operationId, target }, signal)).state).toBe(
+        "RESERVED",
+      );
       const staged = await tools.stage(
         auth,
         {

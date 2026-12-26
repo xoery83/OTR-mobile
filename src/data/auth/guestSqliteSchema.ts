@@ -5,7 +5,7 @@ export function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
-  return isKnownGuestSqliteLayout(database, version, [91, 92, 93, 94, 95, 96].includes(version));
+  return isKnownGuestSqliteLayout(database, version, [91, 92, 93, 94, 95, 96, 97].includes(version));
 }
 
 async function isKnownGuestSqliteLayout(
@@ -13,6 +13,19 @@ async function isKnownGuestSqliteLayout(
   version: number,
   hasPrivateProfileOperation: boolean,
 ): Promise<boolean> {
+  if (version === 97) {
+    if (!(await isKnownGuestSqliteLayout(database, 96, hasPrivateProfileOperation))) return false;
+    const marker = await database.getFirstAsync<{ n: number }>(`
+      SELECT COUNT(*) AS n FROM pragma_table_info('document_managed_copies')
+      WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE id=97 AND name='document_managed_copies')
+        AND "notnull"=1 AND (
+          (type='TEXT' AND ((name='account_id' AND pk=1) OR (name='trip_id' AND pk=2)
+            OR (name='document_id' AND pk=3) OR (name IN ('file_id','receipt_id','sha256') AND pk=0)))
+          OR (type='INTEGER' AND pk=0 AND name IN
+            ('content_version','revision','access_revision','byte_size','verified_at','pinned','invalid')))
+    `);
+    return marker?.n === 13;
+  }
   if (version === 96) {
     if (!(await isKnownGuestSqliteLayout(database, 95, hasPrivateProfileOperation))) return false;
     const marker = await database.getFirstAsync<{ n: number }>(`

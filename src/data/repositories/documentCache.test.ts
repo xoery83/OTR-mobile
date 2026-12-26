@@ -7,7 +7,11 @@ import { expect, it, vi } from "vitest";
 import { getAccountGeneration } from "../auth/accountGeneration";
 import { runMigrations } from "../db/migrationRunner";
 import type { CoreDatabase } from "./tripCoreV2Repository";
-import { createDocumentCache, type CacheFiles } from "./documentCache";
+import {
+  reconcileDocumentCache,
+  createDocumentCache,
+  type CacheFiles,
+} from "./documentCache";
 
 it("keeps verified downloads scoped over reopen, pressure, revocation and interrupted writes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "document-cache-"));
@@ -50,6 +54,7 @@ it("keeps verified downloads scoped over reopen, pressure, revocation and interr
   };
   const copies = new Map<string, Uint8Array>();
   const files: CacheFiles = {
+    list: () => [...copies.keys()],
     async save(k, b) {
       copies.set(k, b);
     },
@@ -142,7 +147,16 @@ it("keeps verified downloads scoped over reopen, pressure, revocation and interr
     await cache().publish(d, bytes, true);
     sql.prepare("insert into trip_deletion_tombstones values(?,?,'now')").run(...keys);
     expect(await cache().read(d)).toBeNull();
-    await cache().trim();
+    const remove = files.remove;
+    files.remove = () => {
+      throw Error("FILE_BUSY");
+    };
+    await reconcileDocumentCache(db, files, scope);
+    expect(copies.size).toBe(1);
+    expect(sql.prepare("select * from document_managed_copies").all()).toHaveLength(0);
+    files.remove = remove;
+    copies.set(randomUUID(), bytes);
+    await reconcileDocumentCache(db, files);
     expect(copies.size).toBe(0);
   } finally {
     sql.close();

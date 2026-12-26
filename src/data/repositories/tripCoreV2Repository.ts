@@ -1,3 +1,4 @@
+import { scheduleDocumentCacheCleanup } from "./documentCache";
 import { coreLifecycleGraphHash } from "@/domain/trip/tripCoreV2Lifecycle";
 import { readTripActorRole } from "./tripActorRoleRepository";
 import { notifyTripInvitationReadback } from "../sync/tripInvitationReadback";
@@ -3107,6 +3108,7 @@ export function createTripCoreV2Repository(
         await assertContext(ctx);
       });
     });
+    scheduleDocumentCacheCleanup(database, ctx);
     return validated;
   }
   async function setCoreDispatchState(
@@ -3333,7 +3335,10 @@ export function createTripCoreV2Repository(
       await database.withTransactionAsync(() =>
         revokeTripAccessWithinTransaction(database, ctx, accessRevision),
       );
-    }, () => notifyTripInvitationReadback(ctx));
+    }, () => {
+      notifyTripInvitationReadback(ctx);
+      scheduleDocumentCacheCleanup(database, ctx);
+    });
   }
   async function projection(
     ctx: AccountRequestContext,

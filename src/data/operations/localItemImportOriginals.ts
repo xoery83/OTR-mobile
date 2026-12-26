@@ -564,6 +564,11 @@ export async function localItemImportOriginals(
       // Shared bytes never enter the account/hash based Import source store.
       let bytes: Uint8Array | null = !cloud || cloud.retainedSource
         ? await readImportOriginal(scope.accountId, document.sha256, document.byteCount)
+            .catch((error) => {
+              if (cloud?.retainedSource && error instanceof Error &&
+                  error.message === "IMPORT_ORIGINAL_INTEGRITY") return null;
+              throw error;
+            })
         : null;
       const candidate = !bytes && cloud?.owner && cloud.accessRevision > 0
         ? { ...document, cloud } : null;
