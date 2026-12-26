@@ -42,6 +42,68 @@ it("updates only the tab bar option as navigation enters and leaves deep pages",
   expect(TabsLayout().props.screenOptions.tabBarStyle).toEqual(
     visible.props.screenOptions.tabBarStyle,
   );
-  expect(hidden.props.tabBar().props.visible).toBe(false);
-  expect(TabsLayout().props.tabBar().props.pathname).toBe("/expenses/journey/j1");
+  expect(
+    hidden.props.tabBar({ state: { index: 0, routes: [{ name: "capture" }] } }).props
+      .visible,
+  ).toBe(false);
+  expect(
+    TabsLayout().props.tabBar({ state: { index: 0, routes: [{ name: "capture" }] } })
+      .props.pathname,
+  ).toBe("/expenses/journey/j1");
+});
+
+it("renders My Trips with its own parameters while the outgoing Trip is still globally active", () => {
+  state.pathname = "/trip-home";
+  const tabBar = TabsLayout().props.tabBar;
+  const shell = tabBar({
+    state: {
+      index: 1,
+      routes: [
+        { name: "index" },
+        {
+          name: "trip",
+          params: { tripId: "outgoing", view: "home" },
+          state: {
+            index: 0,
+            routes: [{ name: "index" }],
+          },
+        },
+      ],
+    },
+  });
+  expect(shell.props).toEqual({ visible: true, pathname: "/trip", routeParams: {} });
+});
+
+it.each([{ view: "trips" }, { view: "create" }, { tripId: "workspace", view: "day" }])(
+  "keeps the Trip tab shell in step with its focused child (%j)",
+  (params) => {
+    state.pathname = "/trip";
+    const tabBar = TabsLayout().props.tabBar;
+    const shell = tabBar({
+      state: {
+        index: 0,
+        routes: [
+          {
+            name: "trip",
+            state: {
+              index: 1,
+              routes: [
+                { name: "index", params: { tripId: "other", view: "home" } },
+                { name: "index", params },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(shell.props.routeParams).toEqual(params);
+  },
+);
+
+it("keeps the shell hidden for a detail above My Trips", () => {
+  state.pathname = "/search";
+  const shell = TabsLayout().props.tabBar({
+    state: { index: 0, routes: [{ name: "trip" }] },
+  });
+  expect(shell.props).toEqual({ visible: false, pathname: "/trip", routeParams: {} });
 });
