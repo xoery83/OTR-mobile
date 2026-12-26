@@ -1,3 +1,4 @@
+import { destinationEvidence } from "./dayDestination";
 import { expect, it } from "vitest";
 import { generateJourneyRecap, recapFactsSchema } from "./journeyRecap";
 import type { JourneySnapshotItem } from "./journeySnapshot";
@@ -143,5 +144,95 @@ it("does not cap item counts at the legacy tag limit, even in a 90-day itinerary
     itemCount: 1000,
     calendar: { days: 90 },
     footprint: { mode: "single", name: "A" },
+  });
+});
+
+function authored(
+  id: string,
+  family: "P1" | "P3",
+  start: string,
+  end: string,
+  locality?: string,
+  region?: string,
+): JourneySnapshotItem {
+  return {
+    ...item(id, family, start, end),
+    place: {
+      qualification: "TEXT_ONLY",
+      authoredAddressCountry: "New Zealand",
+      authoredAddressLocality: locality,
+      authoredAddressRegion: region,
+    },
+  };
+}
+
+it.each(["P1", "P3"] as const)(
+  "keeps %s authored evidence local to recap and prefers an intact accepted area",
+  async (family) => {
+    const entry = authored(
+      "one",
+      family,
+      root.startDate,
+      root.endDate,
+      " Town ",
+      "Region",
+    );
+    expect(destinationEvidence(entry, root.id)?.area).toBeNull();
+    expect((await generateJourneyRecap(root, [entry], 7)).footprint).toEqual({
+      mode: "single",
+      name: "Town",
+    });
+    entry.place!.acceptedAddressCountry = "New Zealand";
+    entry.place!.acceptedAddressRegion = "Accepted region";
+    expect((await generateJourneyRecap(root, [entry], 7)).footprint).toEqual({
+      mode: "single",
+      name: "Accepted region",
+    });
+  },
+);
+it("never combines partial sources or parses a free-text address", async () => {
+  const entry = authored("one", "P3", root.startDate, root.endDate, "Town");
+  entry.place!.authoredAddressCountry = " ";
+  entry.place!.acceptedAddressCountry = "New Zealand";
+  entry.place!.authoredAddress = "Town, New Zealand";
+  expect((await generateJourneyRecap(root, [entry], 7)).footprint.mode).toBe("none");
+});
+it("preserves a gap occupied only by a subgroup and excludes private activities", async () => {
+  const a = authored("a", "P3", "2026-12-01", "2026-12-02", "A");
+  const b = authored("b", "P3", "2026-12-04", "2026-12-05", undefined, "B");
+  const c = authored("c", "P3", "2026-12-05", "2026-12-06", "C");
+  const excluded = authored("subgroup", "P3", "2026-12-02", "2026-12-04", "Subgroup");
+  const personal = authored("private", "P1", "2026-12-03", "2026-12-03", "Private");
+  const facts = await generateJourneyRecap(
+    root,
+    [
+      a,
+      b,
+      c,
+      { ...excluded, participation: { mode: "SELECTED_MEMBERS", personIds: ["member"] } },
+      { ...personal, visibility: "PRIVATE" },
+    ] as JourneySnapshotItem[],
+    7,
+  );
+  expect(facts.itemCount).toBe(5);
+  expect(facts.footprint).toEqual({ mode: "places", names: ["A", "B", "C"], total: 3 });
+});
+it("resolves a continuous stay change across accepted and authored sources", async () => {
+  const facts = await generateJourneyRecap(
+    root,
+    [
+      item("one", "P3", root.startDate, "2026-12-03", "A"),
+      authored("two", "P3", "2026-12-03", root.endDate, "B"),
+    ],
+    7,
+  );
+  expect(facts.footprint).toMatchObject({
+    mode: "stages",
+    partial: false,
+    destinationCount: 2,
+    stages: [
+      { name: "A", end: "2026-12-02" },
+      { name: "B", start: "2026-12-03" },
+    ],
   });
 });

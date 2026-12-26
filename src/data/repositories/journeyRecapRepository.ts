@@ -17,7 +17,7 @@ import { generateJourneyRecap, recapFactsSchema } from "@/domain/trip/journeyRec
 
 const snapshotSchema = z.object({
   schema: z.literal(1),
-  rules: z.literal(1),
+  rules: z.union([z.literal(1), z.literal(2)]),
   generatedAt: z.string().datetime(),
   facts: recapFactsSchema,
 });
@@ -171,7 +171,7 @@ export function materializeJourneyRecap(
     if (!sameSource(expected, await readSource())) throw Error("RECAP_SOURCE_CHANGED");
     const saved: SavedJourneyRecap = {
       schema: 1,
-      rules: 1,
+      rules: 2,
       generatedAt: new Date().toISOString(),
       facts,
     };

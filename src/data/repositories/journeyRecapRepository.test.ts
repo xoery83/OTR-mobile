@@ -203,7 +203,7 @@ it("shares simultaneous explicit generation and preserves a single result", asyn
     const readSource = vi.fn().mockResolvedValue({ read, root });
     const first = materializeJourneyRecap(current, readSource);
     expect(materializeJourneyRecap(current, readSource)).toBe(first);
-    expect((await first).facts.itemCount).toBe(0);
+    expect(await first).toMatchObject({ rules: 2, facts: { itemCount: 0 } });
     expect(readSource).toHaveBeenCalledTimes(2);
     expect(
       await createJourneyRecapStore(db, async () => accountId).read(current),
