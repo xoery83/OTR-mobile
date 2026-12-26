@@ -808,3 +808,14 @@ SERVER_VERIFIED requires authenticated independent original readback.
 Retain the original through all outcomes and reconcile through Core.
 The first private rollout keeps downloaded copies in memory and does not
 promise offline retention of remote-only originals.
+
+### Local managed copies
+
+Use a private cache index in SQLite 97. It references transient random file
+IDs under a dedicated Expo cache directory. Only successful, digest-verified
+downloads with a matching current Core certificate can publish a local
+reference. Access requires an exact source, content, receipt, revision and
+account match. Protect sole Import originals by keeping them out of this
+store. Clear a cache reference before removing its bytes. The first private
+rollout only caches owner downloads. Shared leases stay disabled until
+authenticated grant expiry, revocation and membership generation are available.

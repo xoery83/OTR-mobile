@@ -197,3 +197,35 @@ Latest local regression · 453 tests in 25 suites and 69 tests in three MCP
 suites. The added [managed decision cases](../../../mcp/managedAttachmentConsent.test.ts)
 cover the versioned delta and client, scope, policy and evidence isolation.
 Treat the scope names as unissued in the current Shared DEV client.
+
+## Native and access
+
+Main observed and integrated through 451fc82391d8a417b55d2c79cffce8c6b30fc50d
+at f164133b1. PR [772](https://github.com/xoery83/OTR-mobile/pull/772)
+on codex/documents-storage-beta-v21. The previous db1b966a9 head passed
+[Actions](https://github.com/xoery83/OTR-mobile/actions/runs/51922766390)
+and independent review for closed code. Recheck both on each pushed head.
+
+Owner approved both iPads and isolated QA containers. Signed separate
+art.xoery.otr.attachmentsqa with the existing development team, no shared
+URL handlers. The M4 simulator installed the db1b966a9 QA build. The
+wired iPad Air 5 installed and launched the f164133b1 QA build. These
+builds predate cache migration 97. No login, sync, document opening,
+performance or remote activation is inferred from startup.
+
+Local follow-up · 474 tests across 28 suites including a clean PG17
+encrypted restore, [five synthetic subjects](../../../backend/src/attachments/audience.test.ts)
+through Core projections and HTTP original boundary with in-memory grants,
+and [SQLite 97](../../../src/data/repositories/documentCache.test.ts)
+with an in-memory file adapter. Tested selected replacement, stale revision,
+departure and rejoin, withdrawal during delivery, pressure, corruption,
+same digest with changed receipt, cold reopen and account fencing.
+The STAGE admission test denies before reservation or download. The
+owner may remove a verified download without touching the Import store.
+Shared grants still require a persistent membership generation source.
+
+Next qualify the current DEV parent schema, gateway and writer, consent
+issuer and real risk admission. Then validate an isolated private runtime
+with the synthetic identities. No hosted DDL or live candidate yet.
+Owner queue remains limited to any interactive client or device login
+once the private candidate is ready. The goal remains open.

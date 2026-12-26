@@ -18,7 +18,7 @@ export type DocumentListEntry = {
   tripTitle?: string;
   sha256?: string;
   canOpenOriginal?: boolean;
-  cloud?: { contentVersion: number; receipt: string; revision: number; owner: boolean; retainedSource: boolean };
+  cloud?: { accessRevision?: number; contentVersion: number; receipt: string; revision: number; owner: boolean; retainedSource: boolean };
   source?: "files" | "photos" | "camera" | "magic_input" | "clipboard" | null;
   retainedText?: string | null;
   captureId?: string;

@@ -271,16 +271,23 @@ it.skipIf(!host)(
       const hash = createHash("sha256").update(sample).digest("hex");
       let permission = 1;
       const approvals = new Set<string>();
+      let refuseStage = true,
+        downloads = 0;
       const tools = createFileTools(catalog, "test", {
         authorize: async () => permission,
         async admit(_auth, mode, effect, digest, signal, tx) {
           signal.throwIfAborted();
           expect(intentDigest(effect)).toBe(digest);
           expect(JSON.stringify(effect)).not.toContain("https://");
+          if (mode === "STAGE") {
+            if (refuseStage) throw Error("STAGE_RISK_DENIED");
+            return;
+          }
           if (mode === "PREVIEW") approvals.add(digest);
           else if (!tx || !approvals.has(digest)) throw Error("NOT_PREVIEWED");
         },
         async *download() {
+          downloads++;
           yield sample.subarray(0, 64);
           yield sample.subarray(64);
         },
@@ -289,6 +296,27 @@ it.skipIf(!host)(
       const target = { kind: "TRIP" as const, tripId: trip };
       const operationId = randomUUID();
       const signal = new AbortController().signal;
+      await expect(
+        tools.stage(
+          auth,
+          {
+            operationId,
+            target,
+            purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF",
+            file: { file_id: "one", download_url: "https://synthetic.invalid/rejected" },
+          },
+          signal,
+        ),
+      ).rejects.toThrow("STAGE_RISK_DENIED");
+      expect(downloads).toBe(0);
+      expect(
+        (
+          await pool.query("select 1 from otr_attachment.objects where operation_id=$1", [
+            operationId,
+          ])
+        ).rows,
+      ).toEqual([]);
+      refuseStage = false;
       const staged = await tools.stage(
         auth,
         {
@@ -299,6 +327,7 @@ it.skipIf(!host)(
         },
         signal,
       );
+      expect(downloads).toBe(1);
       expect(staged).toMatchObject({
         state: "VERIFIED",
         sha256: hash,

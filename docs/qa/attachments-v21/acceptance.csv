@@ -2,9 +2,9 @@
 A01,A,P0,合同与装配,比较 Main、运行镜像、候选 Schema、客户端版本、入口限制和授权范围,生成差异清单，原 103 项风险及旧操作可追踪,版本及工具差异,PARTIAL,8216cd69c / scoped,README.md#evidence,已核对主线、容器、挂载和工具，尚未完成全部风险清单对照
 A02,A,P0,ChatGPT 原件,B 经真实 ChatGPT 选择一份本地已知摘要的酒店 PDF,平台交接可取、服务端比对成功，未因单纯识别永久归档,脱敏工具输入形态及两端摘要,BLOCKED,8216cd69c / scoped,README.md#evidence,未接通真实 ChatGPT 附件入口
 A03,A,P0,可选字段,在协议测试中分别缺文件名、MIME、文件 ID、地址,前两种经内容核验可接收，后两种拒绝,schema 测试及扫描结果,PARTIAL,8216cd69c / scoped,README.md#evidence,SDK 参数及合成 PDF 通过，待平台扫描
-A04,A,P0,旧授权,旧 Grant 请求新增上传或读取权限,不得自动扩大，补充分项授权后再成功；原旅行查询仍可用,授权前后工具响应,PARTIAL,8216cd69c / scoped,README.md#evidence,客户端、策略和分项授权拒绝已测，待真实签发
+A04,A,P0,旧授权,旧 Grant 请求新增上传或读取权限,不得自动扩大，补充分项授权后再成功；原旅行查询仍可用,授权前后工具响应,PARTIAL,db1b966a9 / scoped,README.md#evidence,客户端、策略和分项授权拒绝已测，待真实签发
 A05,A,P0,文件用途,只说请提取航班信息，随后再明确请保存 PDF,第一次无归档；第二次只归档一次且不再次自动调用 Import AI,工具序列和归档数,PARTIAL,8216cd69c / scoped,README.md#evidence,暂存与正式绑定分离，未测真实对话
-A06,A,P0,风险与预览,预览后更换上传件、目标或共享人员；测试超风险批量操作,不执行变更后的请求，按原 L1/L2/L3 合同处理,摘要绑定及拒绝码,PARTIAL,8216cd69c / scoped,README.md#evidence,替换链接及缺失预览拒绝，真实累计风险待接入
+A06,A,P0,风险与预览,预览后更换上传件、目标或共享人员；测试超风险批量操作,不执行变更后的请求，按原 L1/L2/L3 合同处理,摘要绑定及拒绝码,PARTIAL,PR 772 / isolated,README.md#native-and-access,风险拒绝在下载及预留前生效，待真实累计风控
 A07,A,P0,受限数据,用虚构场景描述护照号码资料，不上传真实证件,公开渠道在传入前阻止不符合政策的流程，未取文件,引导文案和零下载证据,NOT RUN,,,未执行完整场景
 B08,B,P0,端到端首件,B 上传合成私有 PDF，另一台 B 的干净设备前台开 T,自动发现 ≤15 秒，点开原件字节完全一致,时间戳、四端摘要、回执,BLOCKED,8216cd69c / scoped,README.md#evidence,悉尼磁盘与本机协议分别验证，未贯通真实客户端和真机
 B09,B,P0,持久化,重启 Backend 及重建容器，清空接收端可丢弃缓存后重新下载,原件仍可读，ID 和摘要不变,容器版本和独立读取,PARTIAL,8216cd69c / scoped,README.md#evidence,悉尼两个独立容器读写一致，未重启现役 Backend 或验真机
@@ -23,14 +23,14 @@ C21,C,P0,并发上传,两台设备同时为同一 documentId 上传，再换不�
 C22,C,P0,同内容不同身份,B 私有文件与 A 共享文件字节相同但名称、来源不同,目录不串行、来源和 OCR 不混、权限和删件独立,A、B、C 视图与导出,PARTIAL,8216cd69c / scoped,README.md#evidence,同摘要共享文件不复用本地来源，待三主体导出
 C23,C,P0,同一内容再导入,原先共享的旧确定性 ID 再次按私有导入,不自动复用旧公开范围或复活已删记录,ID 及可见性对照,NOT RUN,,,未执行完整场景
 C24,C,P1,个人收件箱,B 未指定旅行保存至 Inbox，换设备打开后添加到 T,Inbox 仅 B 可见，T 默认私有，原件和来源关系保留,两个目录读回,PARTIAL,8216cd69c / scoped,README.md#evidence,隔离库验证 Inbox 绑定与越权拒绝，运行时未启用
-C25,C,P0,Guest 与换号,Guest 保存后采用为 B，再切换 C，中途结束下载,未授权不自动传，C 无 B 的缓存、缩略图或任务,分账号清单和任务日志,PARTIAL,8216cd69c / scoped,README.md#evidence,SQLite 换号拒绝已测，Guest 全流程未测
-C26,C,P1,旅行离线包,C 保存离线、无网重开、超过授权期、重新联网,有效期内可用，过期核验，清空间不删唯一来源,时间模拟、断网和恢复,PARTIAL,8216cd69c / scoped,README.md#evidence,仅缓存策略合同，未实现离线包
+C25,C,P0,Guest 与换号,Guest 保存后采用为 B，再切换 C，中途结束下载,未授权不自动传，C 无 B 的缓存、缩略图或任务,分账号清单和任务日志,PARTIAL,PR 772 / isolated,README.md#native-and-access,账号切换及在途失效拒绝，待 Guest 真机
+C26,C,P1,旅行离线包,C 保存离线、无网重开、超过授权期、重新联网,有效期内可用，过期核验，清空间不删唯一来源,时间模拟、断网和恢复,PARTIAL,PR 772 / isolated,README.md#native-and-access,所有者副本 SQLite 冷启动及清理通过，待共享离线授权与真机
 C27,C,P1,网络设置,仅 Wi-Fi、暂停、低空间、多个后台任务和切前台,尊重用户选择，显示剩余大小，前台可恢复；普通业务不堵塞,队列和前台性能,PARTIAL,8216cd69c / scoped,README.md#evidence,仅策略和队列测试，未测完整调度和界面
-D28,D,P0,私有性,B 上传到全团 P3 但未分享，A、C、D、E 分别查找,只有 B 可见，无名称、数量、搜索和原件泄漏,五主体正负结果,PARTIAL,8216cd69c / scoped,README.md#evidence,本人读取和其他账号拒绝，未测五主体真实目录
-D29,D,P0,选定成员,B 指定 C，随后替换为 D，A 为组织者,仅 B 与当前受权者可访问，A 不因组织者身份越权,前后清单及真实 GET,NOT RUN,,,未执行完整场景
-D30,D,P0,全团与新成员,B 共享全团，D 后加入，E 属另一 Trip,有效 D 增量获得存量，E 无任何读取,成员绑定与目录同步,NOT RUN,,,未执行完整场景
-D31,D,P0,撤权竞态,C 下载中 B 改私有，旧版本重试；C 离线后再上线,后续请求拒绝；未通过最终校验不得交付，已收到的缓存按策略失效,授权代次、失效事件和本地访问,PARTIAL,8216cd69c / scoped,README.md#evidence,传输中权限变化拒绝，未测完整共享和离线
-D32,D,P0,离团与重绑,C 离团，名额给另一个新账号，再让 C 重新加入,指定授权不自动继承；全团按当前成员范围重算,成员 ID 和前后授权结果,NOT RUN,,,未执行完整场景
+D28,D,P0,私有性,B 上传到全团 P3 但未分享，A、C、D、E 分别查找,只有 B 可见，无名称、数量、搜索和原件泄漏,五主体正负结果,PARTIAL,PR 772 / isolated,README.md#native-and-access,五主体目录及原件边界合同通过，待真实身份及目录
+D29,D,P0,选定成员,B 指定 C，随后替换为 D，A 为组织者,仅 B 与当前受权者可访问，A 不因组织者身份越权,前后清单及真实 GET,PARTIAL,PR 772 / isolated,README.md#native-and-access,指定 C 后改为 D，A 无权，合同通过，待实际数据库授权
+D30,D,P0,全团与新成员,B 共享全团，D 后加入，E 属另一 Trip,有效 D 增量获得存量，E 无任何读取,成员绑定与目录同步,PARTIAL,PR 772 / isolated,README.md#native-and-access,成员有效性及跨团拒绝合同通过，待真实新成员增量
+D31,D,P0,撤权竞态,C 下载中 B 改私有，旧版本重试；C 离线后再上线,后续请求拒绝；未通过最终校验不得交付，已收到的缓存按策略失效,授权代次、失效事件和本地访问,PARTIAL,PR 772 / isolated,README.md#native-and-access,撤权中断原件交付及本机副本失效通过，待共享租期及在线复核
+D32,D,P0,离团与重绑,C 离团，名额给另一个新账号，再让 C 重新加入,指定授权不自动继承；全团按当前成员范围重算,成员 ID 和前后授权结果,PARTIAL,PR 772 / isolated,README.md#native-and-access,重绑与同账号重入拒绝通过，待持久化成员代次
 D33,D,P0,链接边界,B 有文件上传权无目标修改权，关联其他成员受限项目,不能扩大目标权或列出隐藏关系；报告实际保存结果,独立查两个实体,PARTIAL,8216cd69c / scoped,README.md#evidence,只允许自己的可见条目，缺实际多主体及 ACL 核验
 D34,D,P0,跨端收权,B 用 App 改私有，C 在 MCP 和 App 均尝试获取；撤 MCP Consent,C 均拒绝；撤销后暂存不能提交，本人 App 文件保留,两端拒绝及本人读回,PARTIAL,8216cd69c / scoped,README.md#evidence,合成撤销后暂存不可提交，未测双端
 D35,D,P0,增量修复,丢弃一次通知、制造旧游标、冷启动补拉,重新对账移除失权条目，自己合法文件保留,游标前后、墓碑,NOT RUN,,,未执行完整场景
@@ -43,12 +43,12 @@ E41,E,P1,格式扩展,逐类测试 PDF、六种图像、TXT、PKPASS、ICS、GPX
 E42,E,渠道,客户端差异,Claude 用独立普通账号实测；Codex 和 Dot 各实测最短交接,逐端给出直传、受控接力或不支持，未测不能标通过,入口、步骤数、总耗时,NOT RUN,,,未执行完整场景
 F43,F,P0,新旧版本共存,旧 TestFlight 拉含新文件的 Trip，冷启并正常编辑无关行程,无整图失败、误删、ACL 退化或账本损坏,版本和回归截图,PARTIAL,8216cd69c / scoped,README.md#evidence,旧目录投影单测通过，未运行旧 TestFlight
 F44,F,P0,容量与隔离,隔离环境模拟磁盘满、inode 满、只读卷、挂载丢失和扫描器异常,新写安全停用，普通 API 可用，无误报成功或写错卷,告警与恢复读回,PARTIAL,8216cd69c / scoped,README.md#evidence,预算、停写、标记、扫描失败已测，未验完整故障集
-F45,F,P0,日志与备份,用可识别测试标记检查应用、边缘代理、任务、APM 和错误回执,无秘密、临时地址、正文或文件名泄漏；备份加密可恢复,脱敏检查摘要,PARTIAL,8216cd69c / scoped,README.md#evidence,临时加密 SSD 镜像复读通过，待全链路日志核查
+F45,F,P0,日志与备份,用可识别测试标记检查应用、边缘代理、任务、APM 和错误回执,无秘密、临时地址、正文或文件名泄漏；备份加密可恢复,脱敏检查摘要,PARTIAL,db1b966a9 / scoped,README.md#evidence,临时加密 SSD 镜像复读通过，待全链路日志核查
 F46,F,P0,备份恢复,在干净隔离环境恢复 DB 与文件卷，重放撤权及删除,全部获准样本 SHA-256 一致，已失权者不可读，旧收据可用,RPO、RTO、清单和负例,PARTIAL,8216cd69c / scoped,README.md#evidence,空库和目录恢复四份并重放一次撤权，未验删除与旧桶
 F47,F,P0,账号注销,删除一次性合成账号，含私件、Inbox、共享账单和在途任务,本人私件按规则消除，其他合法记录保留，旧设备不得重传,注销核验、引用与通知,NOT RUN,,,未执行完整场景
 F48,F,P1,扩容迁移,加第二测试卷，迁移一趟旅行，过程中上传，模拟复制中断后回切,所有 documentId、链接、授权和版本不变；位置可进可退,对象清单、差异和回读,PARTIAL,8216cd69c / scoped,README.md#evidence,双目录中断、重试和回切通过，未做整趟旅行并发迁移
 F49,F,P0,性能,同时跑 Native 前台、MCP 上传、旅行离线包及后台回填,报告当前旅行元数据可见耗时、普通 API P95、RSS、磁盘及超时,同基线对照和样本数,NOT RUN,,,未执行完整场景
-F50,F,P0,部署回退,实际候选同配置演练停写、回滚、重新开放及在途恢复,已绑定对象仍可读、可撤权、无重复写，原客户端可用,固定镜像、恢复步骤和读回,PARTIAL,8216cd69c / scoped,README.md#evidence,隔离 SQL 前进回退及非空拒绝通过，未做现役镜像回退
+F50,F,P0,部署回退,实际候选同配置演练停写、回滚、重新开放及在途恢复,已绑定对象仍可读、可撤权、无重复写，原客户端可用,固定镜像、恢复步骤和读回,PARTIAL,db1b966a9 / scoped,README.md#evidence,隔离 SQL 前进回退及非空拒绝通过，未做现役镜像回退
 F51,F,渠道,公开插件,核验隐私、工具说明、风险注解、分项 Consent 和实际平台扫描,无未披露上传用途，公开范围与可用工具一致，未提交单列,扫描记录和发布决策,NOT RUN,,,未执行完整场景
 X01,A1,共用合同,多角色身份,给同一合成资源绑定原图、预览、缩略图，重复提交原图,一个资源、三个独立角色，同一原操作不产生第四个对象；文档、费用只用原件也可工作,绑定唯一性及引用清单,PASS,8216cd69c / synthetic contract,../../../backend/src/attachments/storage.test.ts,X01 合成合同，仅限策略和临时目录
 X02,A1,共用合同,角色分盘,同一 Trip 的文档在 V1，照片原件在 V2，预览在 V1；复制原件并切回,角色独立定位，新增节点与迁移不改变业务 ID、旧引用、ACL 或其他角色,双目录 provider 测试及迁移前后摘要,PASS,8216cd69c / synthetic contract,../../../backend/src/attachments/storage.test.ts,X02 合成合同，仅限策略和临时目录

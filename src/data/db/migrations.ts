@@ -1851,4 +1851,31 @@ export const migrations: Migration[] = [
       END;
     `,
   },
+  {
+    id: 97,
+    name: "document_managed_copies",
+    sql: `
+      CREATE TABLE document_managed_copies (
+        account_id TEXT NOT NULL, trip_id TEXT NOT NULL, document_id TEXT NOT NULL,
+        file_id TEXT NOT NULL UNIQUE, receipt_id TEXT NOT NULL,
+        content_version INTEGER NOT NULL, revision INTEGER NOT NULL,
+        access_revision INTEGER NOT NULL, byte_size INTEGER NOT NULL,
+        sha256 TEXT NOT NULL, verified_at INTEGER NOT NULL,
+        pinned INTEGER NOT NULL CHECK(pinned IN (0,1)),
+        invalid INTEGER NOT NULL DEFAULT 0 CHECK(invalid IN (0,1)),
+        PRIMARY KEY(account_id,trip_id,document_id)
+      );
+      CREATE TRIGGER document_cache_access_change
+      AFTER UPDATE OF revoked,access_revision ON trip_core_scopes
+      WHEN NEW.revoked=1 OR NEW.access_revision<>OLD.access_revision
+      BEGIN
+        UPDATE document_managed_copies SET invalid=1 WHERE account_id=NEW.account_id AND trip_id=NEW.trip_id;
+      END;
+      CREATE TRIGGER document_cache_trip_deleted
+      AFTER INSERT ON trip_deletion_tombstones
+      BEGIN
+        UPDATE document_managed_copies SET invalid=1 WHERE account_id=NEW.account_id AND trip_id=NEW.trip_id;
+      END;
+    `,
+  },
 ];

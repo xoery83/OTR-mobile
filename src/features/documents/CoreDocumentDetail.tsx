@@ -98,6 +98,7 @@ export function CoreDocumentDetail({
   const [upload, setUpload] = useState<(() => Promise<void>) | null>(null);
   const [uploadState, setUploadState] = useState<"idle" | "saving" | "queued" | "failed">("idle");
   const openingOriginal = useRef(false);
+  const [managedCopy, setManagedCopy] = useState(false);
   const [available, setAvailable] = useState(entry.localAvailable),
     [opening, setOpening] = useState(false);
   const [originalError, setOriginalError] = useState(false),
@@ -124,6 +125,7 @@ export function CoreDocumentDetail({
         const reader = await localItemImportOriginals(tripId, undefined, generation);
         const doc = (await reader.metadata()).find((row) => row.id === entry.id);
         if (!doc) throw Error("DOCUMENT_ACCESS_CHANGED");
+        if (valid()) setManagedCopy(doc.managedCopy);
         if (informationOnly) {
           if (valid()) setAvailable(doc.localAvailable);
           return;
@@ -231,6 +233,7 @@ export function CoreDocumentDetail({
         (intent === "OPEN" && isNativeDocumentPreviewMedia(mediaType) && isImportOriginalPreviewAvailable());
       const open = preview ? previewImportOriginal : shareImportOriginal;
       await open(original, () => current.current(), fileName ?? undefined);
+      if (current.current() && entry.cloud?.owner) setRefresh((n) => n + 1);
     } catch {
       if (current.current()) {
         setOriginalError(true);
@@ -240,7 +243,7 @@ export function CoreDocumentDetail({
       openingOriginal.current = false;
       setOpening(false);
     }
-  }, [claimInitialPreview, entry.id, generation, tripId]);
+  }, [claimInitialPreview, entry.cloud, entry.id, generation, tripId]);
   useEffect(() => {
     if ((!available && !entry.cloud) || !claimInitialPreview) return;
     let active = true;
@@ -527,6 +530,30 @@ export function CoreDocumentDetail({
               disabled={opening}
               onPress={() => void openOriginal(!available && !entry.cloud)}
             />
+            {managedCopy && entry.cloud?.owner ? (
+              <UiButton
+                label={t("documents.releaseCopy")}
+                disabled={opening}
+                onPress={() => {
+                  if (!current.current() || openingOriginal.current) return;
+                  openingOriginal.current = true;
+                  setOpening(true);
+                  void localItemImportOriginals(tripId, undefined, generation)
+                    .then((reader) => reader.releaseCopy(entry.id))
+                    .then(() => {
+                      if (!current.current()) return;
+                      setManagedCopy(false);
+                      setAvailable(false);
+                      setRefresh((n) => n + 1);
+                    })
+                    .catch(() => { if (current.current()) setActionError(true); })
+                    .finally(() => {
+                      openingOriginal.current = false;
+                      if (current.current()) setOpening(false);
+                    });
+                }}
+              />
+            ) : null}
             {upload && available && !entry.cloud ? (
               <UiButton
                 label={t(uploadState === "queued" ? "documents.uploadQueued" :

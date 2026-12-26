@@ -102,6 +102,7 @@ function localItemImportDocuments(
         canOpenOriginal: owner || cloud,
         ...(cloud && {
           cloud: {
+            accessRevision: snapshot.certificate?.access_revision ?? 0,
             contentVersion: row.content_version as number,
             receipt: row.custody_receipt_id as string,
             revision: row.revision as number,
@@ -182,6 +183,13 @@ export async function localItemImportOriginals(
     };
   };
   const documents = async (metadataOnly = false) => (await presentation(metadataOnly)).rows;
+  const cache = async () => {
+    const [{ createDocumentCache }, { documentCacheFiles }] = await Promise.all([
+      import("../repositories/documentCache"),
+      import("../files/documentCacheFiles"),
+    ]);
+    return createDocumentCache(database, scope, requireAdoptedUserId, documentCacheFiles);
+  };
   const retainedFilename = async (document: { id: string; sha256: string; byteCount: number }) => {
     const original = await database.getFirstAsync<{ title: string }>(
       `SELECT json_extract(canonical_intent_text,'$.payload.title') AS title
@@ -219,12 +227,21 @@ export async function localItemImportOriginals(
     },
     async metadata() {
       const rows = await documents(true);
+      const owned = rows.flatMap((row) =>
+        "cloud" in row && row.cloud?.owner && row.cloud.accessRevision > 0
+          ? [{ ...row, cloud: row.cloud }] : [],
+      );
+      const copies = owned.length ? await cache().then(async (store) => {
+        await store.trim();
+        return store.present(owned);
+      }).catch(() => new Set<string>()) : new Set<string>();
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       return rows.map((row) => ({
         ...row,
-        localAvailable:
+        managedCopy: copies.has(row.id),
+        localAvailable: copies.has(row.id) || (
           row.canOpenOriginal && (!("cloud" in row) || !row.cloud || row.cloud.retainedSource) &&
-          hasImportOriginal(scope.accountId, row.sha256, row.byteCount),
+          hasImportOriginal(scope.accountId, row.sha256, row.byteCount)),
       }));
     },
     async relationships(id: string) {
@@ -535,6 +552,10 @@ export async function localItemImportOriginals(
       await retainImportOriginal(scope.accountId, document.sha256, payload.bytes);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
     },
+    async releaseCopy(id: string) {
+      await (await cache()).release(id);
+      await assertAccountRequestContext(scope, requireAdoptedUserId);
+    },
     async original(id: string) {
       const document = (await documents()).find((entry) => entry.id === id);
       if (!document) return null;
@@ -544,6 +565,9 @@ export async function localItemImportOriginals(
       let bytes: Uint8Array | null = !cloud || cloud.retainedSource
         ? await readImportOriginal(scope.accountId, document.sha256, document.byteCount)
         : null;
+      const candidate = !bytes && cloud?.owner && cloud.accessRevision > 0
+        ? { ...document, cloud } : null;
+      if (candidate) bytes = await cache().then((store) => store.read(candidate)).catch(() => null);
       if (!bytes && cloud) {
         const { createTripDocumentOriginalTransport } = await import("../api/tripDocumentOriginalTransport");
         await assertAccountRequestContext(scope, requireAdoptedUserId);
@@ -552,13 +576,19 @@ export async function localItemImportOriginals(
           sha256: document.sha256, byteSize: document.byteCount,
         });
         await assertAccountRequestContext(scope, requireAdoptedUserId);
+        if (bytes && candidate) {
+          const downloaded = bytes;
+          // A full cache must not prevent online preview of verified bytes.
+          await cache().then((store) => store.publish(candidate, downloaded)).catch(() => undefined);
+        }
       }
       if (!bytes) return null;
       const filename = cloud ? document.title : await retainedFilename(document);
       const current = (await documents()).find((entry) => entry.id === id);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       const after = current && "cloud" in current ? current.cloud : undefined;
-      if (cloud?.receipt !== after?.receipt || cloud?.revision !== after?.revision ||
+      if (cloud?.accessRevision !== after?.accessRevision || cloud?.owner !== after?.owner ||
+          cloud?.receipt !== after?.receipt || cloud?.revision !== after?.revision ||
           cloud?.contentVersion !== after?.contentVersion) return null;
       if (!current || current.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
         return null;

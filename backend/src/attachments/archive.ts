@@ -293,7 +293,7 @@ export function createFileTools(
     ) => Promise<number>;
     admit: (
       auth: McpAuthorization,
-      mode: "PREVIEW" | "APPLY",
+      mode: "STAGE" | "PREVIEW" | "APPLY",
       effect: Json,
       digest: string,
       signal: AbortSignal,
@@ -373,6 +373,26 @@ export function createFileTools(
           target: input.target,
         }),
       };
+      // Use the immutable platform identity digest. URLs and names never enter risk evidence.
+      const effect = {
+        ...base,
+        stage: upload.intent,
+        purpose: input.purpose,
+        mediaType: "application/pdf",
+      };
+      await ports.admit(
+        auth,
+        "STAGE",
+        structuredClone(effect),
+        intentDigest(effect),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (
+        auth.expiresAt <= Date.now() ||
+        base.actor.consent !== (await ports.authorize(auth, "STAGE", signal))
+      )
+        throw Error("STALE_CONSENT");
       await catalog.reserve(upload);
       const row = await catalog.receive(
         upload,
