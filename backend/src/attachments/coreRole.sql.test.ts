@@ -20,6 +20,67 @@ import { tripDocumentOriginalBoundary } from "../tripDocumentOriginalHttp";
 import { PrivateVolume } from "./volume";
 import { hotelPdf } from "./hotelFixture.testHelper";
 
+// Independent RLS control using the installed predicates and a deliberately
+// permissive baseline in a rollback-only schema. No changes to Core grants.
+async function verifyDirectPolicies(pool: Pool) {
+  const db = await pool.connect();
+  const tables = [
+    "trip_operational_documents",
+    "trip_item_document_links",
+    "trip_booking_document_links",
+    "trip_entitlement_document_links",
+    "trip_document_visibility_people",
+  ];
+  try {
+    await db.query("begin");
+    await db.query("create schema attachment_scope_control");
+    await db.query("grant usage on schema attachment_scope_control to authenticated");
+    await db.query("set local search_path=attachment_scope_control,pg_catalog");
+    await db.query(`create table trip_operational_documents(
+       id uuid primary key,trip_id uuid,custody text,source_representation_id uuid,storage_object_key text
+     );
+     insert into trip_operational_documents values
+       (gen_random_uuid(),gen_random_uuid(),'AUTHORIZED_COPY',null,'attachment:'||gen_random_uuid()),
+       (gen_random_uuid(),gen_random_uuid(),'PRIVATE_SOURCE_REFERENCE',gen_random_uuid(),'legacy'),
+       (gen_random_uuid(),gen_random_uuid(),'LOCAL_ONLY',null,null)`);
+    for (const table of tables) {
+      if (table !== tables[0])
+        await db.query(`
+        create table ${table} as select id as document_id,trip_id,gen_random_uuid() as person_id
+        from trip_operational_documents`);
+      const policy = await db.query(
+        `select qual from pg_catalog.pg_policies where schemaname='public' and tablename=$1
+         and policyname in ('attachment_backend_only','attachment_visible_document') and cmd='SELECT'
+         and roles='{authenticated}' and permissive='RESTRICTIVE'`,
+        [table],
+      );
+      expect(policy.rows).toHaveLength(1);
+      const predicate = policy.rows[0].qual.replaceAll(
+        "public.trip_operational_documents",
+        "attachment_scope_control.trip_operational_documents",
+      );
+      await db.query(`alter table ${table} enable row level security;
+        grant select on ${table} to authenticated;
+        create policy baseline on ${table} for select to authenticated using(true);
+        create policy candidate on ${table} as restrictive for select to authenticated using(${predicate})`);
+    }
+    const expected = await db.query(
+      "select id from trip_operational_documents where custody <> 'AUTHORIZED_COPY' order by id",
+    );
+    expect(expected.rows).toHaveLength(2);
+    await db.query("set local role authenticated");
+    for (const table of tables) {
+      const visible = await db.query(
+        `select ${table === tables[0] ? "id" : "document_id"} as id from ${table} order by id`,
+      );
+      expect(visible.rows, table).toEqual(expected.rows);
+    }
+  } finally {
+    await db.query("rollback");
+    db.release(true);
+  }
+}
+
 const host = process.env.OTR_ATTACHMENT_SCHEMA_SOCKET;
 const database = process.env.OTR_ATTACHMENT_SCHEMA_DATABASE;
 it.skipIf(!host)(
@@ -48,6 +109,7 @@ it.skipIf(!host)(
       expect(evidence.rows).toEqual([
         { db: database, addr: null, dir: join(host, "data") },
       ]);
+      await verifyDirectPolicies(pool);
       await writeFile(join(root, ".volume"), store);
       for (const sub of ["objects", "staging", "quarantine"])
         await mkdir(join(root, sub), { mode: 0o700 });

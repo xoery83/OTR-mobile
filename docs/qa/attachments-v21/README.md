@@ -581,3 +581,18 @@ socket-specific test skipped and run separately. The empty-only inverse
 and reinstall passed. Existing consent history correctly prevented removal.
 Next work includes ingress, paired operational restore, grant freshness,
 multi-member ACL, mobile delivery and remaining matrix rows.
+
+The 111d97243 review extended the same restriction to retained Booking and
+Entitlement links during promotion. The five installed predicates were
+also exercised in a rollback-only control schema. Each relation has
+nonempty synthetic rows for the new copy, an older Source and LOCAL_ONLY.
+Direct SELECT excluded the new copy and retained both controls, including
+audience rows. This is a predicate test. Only the real Document and six
+item links were exercised end to end using the Core gateway fixture.
+The expanded role test, guarded package reinstall and separate 797 tests
+passed after this change, as did TypeScript, SQL guard and scoped ESLint.
+
+The 36619c75a Native source was verified against the isolated external
+build tree. Shared build storage produced the signed Release bundle with
+the SQLite 98 marker. The approved wired iPad Air 5 installed and launched
+the separate QA application. This proves build and launch only.

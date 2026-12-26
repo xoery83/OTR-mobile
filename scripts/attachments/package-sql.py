@@ -65,7 +65,9 @@ do $empty$ begin
 end $empty$;
 drop table otr_attachment.file_admissions,otr_attachment.file_decisions;""")
     print("\n".join(bodies))
-    print("""drop policy attachment_visible_document on public.trip_document_visibility_people;
+    print("""drop policy attachment_visible_document on public.trip_booking_document_links;
+drop policy attachment_visible_document on public.trip_entitlement_document_links;
+drop policy attachment_visible_document on public.trip_document_visibility_people;
 drop policy attachment_visible_document on public.trip_item_document_links;
 drop policy attachment_backend_only on public.trip_operational_documents;
 alter table public.trip_operational_document_custody

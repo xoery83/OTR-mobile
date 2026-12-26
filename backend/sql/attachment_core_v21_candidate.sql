@@ -129,4 +129,14 @@ create policy attachment_visible_document on public.trip_document_visibility_peo
   exists(select 1 from public.trip_operational_documents d
    where d.id=trip_document_visibility_people.document_id and d.trip_id=trip_document_visibility_people.trip_id)
  );
+create policy attachment_visible_document on public.trip_booking_document_links
+ as restrictive for select to authenticated using (
+  exists(select 1 from public.trip_operational_documents d
+   where d.id=trip_booking_document_links.document_id and d.trip_id=trip_booking_document_links.trip_id)
+ );
+create policy attachment_visible_document on public.trip_entitlement_document_links
+ as restrictive for select to authenticated using (
+  exists(select 1 from public.trip_operational_documents d
+   where d.id=trip_entitlement_document_links.document_id and d.trip_id=trip_entitlement_document_links.trip_id)
+ );
 commit;
