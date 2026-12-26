@@ -6,14 +6,14 @@ A04,A,P0,旧授权,旧 Grant 请求新增上传或读取权限,不得自动扩�
 A05,A,P0,文件用途,只说请提取航班信息，随后再明确请保存 PDF,第一次无归档；第二次只归档一次且不再次自动调用 Import AI,工具序列和归档数,PARTIAL,8216cd69c / scoped,README.md#evidence,暂存与正式绑定分离，未测真实对话
 A06,A,P0,风险与预览,预览后更换上传件、目标或共享人员；测试超风险批量操作,不执行变更后的请求，按原 L1/L2/L3 合同处理,摘要绑定及拒绝码,PARTIAL,1c2204a4f / isolated,README.md#managed-private-candidate,隔离 PG 验证 STAGE 前拒绝、预览摘要和变更拒绝，待真实风险路径
 A07,A,P0,受限数据,用虚构场景描述护照号码资料，不上传真实证件,公开渠道在传入前阻止不符合政策的流程，未取文件,引导文案和零下载证据,NOT RUN,,,未执行完整场景
-B08,B,P0,端到端首件,B 上传合成私有 PDF，另一台 B 的干净设备前台开 T,自动发现 ≤15 秒，点开原件字节完全一致,时间戳、四端摘要、回执,BLOCKED,8216cd69c / scoped,README.md#evidence,悉尼磁盘与本机协议分别验证，未贯通真实客户端和真机
-B09,B,P0,持久化,重启 Backend 及重建容器，清空接收端可丢弃缓存后重新下载,原件仍可读，ID 和摘要不变,容器版本和独立读取,PARTIAL,8216cd69c / scoped,README.md#evidence,悉尼两个独立容器读写一致，未重启现役 Backend 或验真机
+B08,B,P0,端到端首件,B 上传合成私有 PDF，另一台 B 的干净设备前台开 T,自动发现 ≤15 秒，点开原件字节完全一致,时间戳、四端摘要、回执,BLOCKED,36619c75a / iPad Guest + 0422cfa20 / Sydney,README.md#private-source-recovery,真机与模拟器冷启动均保持 SQLite 98。未打通真实 ChatGPT 与登录设备的链路
+B09,B,P0,持久化,重启 Backend 及重建容器，清空接收端可丢弃缓存后重新下载,原件仍可读，ID 和摘要不变,容器版本和独立读取,PARTIAL,0422cfa20 / Sydney,README.md#private-source-recovery,两张无网络候选镜像分别只读挂载并核验同一 PDF。未重启现役服务或验证设备清缓存
 B10,B,P0,幂等与重复提交,同一操作双击、跨进程重试，随后用相同 ID 更改意图,一条绑定一个结果；不同意图冲突,行数及操作回执,PARTIAL,8216cd69c / scoped,README.md#evidence,并发及重放通过，未做双进程真实客户端
 B11,B,P0,提交结果未知,分别模拟提交前断线与提交后响应丢失,查原回执，再决定是否按原操作恢复；无重复创建,原 operationId 与最终状态,PARTIAL,8216cd69c / scoped,README.md#evidence,提交回滚与丢应答恢复通过，未做全链路网络断连
 B12,B,P0,未提交文件,模拟落盘后提交失败、进程退出、恢复和孤儿扫描,没有业务可见性；待决不清除；最终安全复用或回收,状态变迁与引用计数,PARTIAL,8216cd69c / scoped,README.md#evidence,回滚后不可读及重试已测，待进程崩溃和孤儿核对
 B13,B,P0,内容校验,摘要错误、空文件、伪 MIME、危险文件名、损坏文件,拒绝或隔离，不能覆盖原件，无可用文档,拒绝原因及对象数,PARTIAL,8216cd69c / scoped,README.md#evidence,空内容、扫描失败、覆盖拒绝已测，待完整格式矩阵
-B14,B,P0,取件边界,使用受控模拟源覆盖任意 URL、重定向、不允许地址与超时,受限取件器拒绝，无凭据透传或 URL 日志,策略测试和脱敏日志,PARTIAL,8216cd69c / scoped,README.md#evidence,地址准入测试通过，重定向和超时待网络级核验
-B15,B,P0,临时 URL 失效,取件前过期、已成功取件后 URL 过期,前者请重新选取，后者从验真暂存继续，已提交查原回执,无重复对象,PARTIAL,8216cd69c / scoped,README.md#evidence,已验真重试未再取件，未模拟真实临时源过期
+B14,B,P0,取件边界,使用受控模拟源覆盖任意 URL、重定向、不允许地址与超时,受限取件器拒绝，无凭据透传或 URL 日志,策略测试和脱敏日志,PASS,isolated / simulated DNS and HTTPS,README.md#private-source-recovery,受控模拟源通过。禁用重定向，拒绝混合地址与超时，仅传协商头，错误与日志无链接。未测真实平台网络
+B15,B,P0,临时 URL 失效,取件前过期、已成功取件后 URL 过期,前者请重新选取，后者从验真暂存继续，已提交查原回执,无重复对象,PARTIAL,isolated / MCP SDK + PG17,README.md#private-source-recovery,过期源先查 RESERVED，换链接保持同一对象，变更身份冲突。VERIFIED 不重取，BOUND 查原回执。真实客户端重选待验
 B16,B,P0,文档大小,合成 10、11、12 MiB 与超限二进制，1 MiB 及超限 TXT,声明上限内可双端下载，超限保留本机并明确提示,读写边界矩阵,PARTIAL,8216cd69c / scoped,README.md#evidence,私有候选 PDF 上限 10 MiB，12 MiB 未开放
 C17,C,P0,离线导入,iPhone 飞行模式保存支持的本地资料，杀进程再联网,本地先可用；恢复单次上传，iPad 自动出现,重启前后 UI、队列和摘要,PARTIAL,8216cd69c / scoped,README.md#evidence,SQLite 冷重开与单次派发通过，未验飞行模式和真机
 C18,C,P0,多条目同原件,同一 PDF 关联 P2 和 P3；解除一项，再删除另一项,原文件只有一个，解绑不删原件和费用,文档 ID、两条链接、删除后读回,PARTIAL,PG17 expanded / synthetic,README.md#core-role-and-revocation-rehearsal,正式 Core 创建 P1–P6 后单原件六关联并独立读取通过。待真实双端和解除关联

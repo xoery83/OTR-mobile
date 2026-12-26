@@ -294,8 +294,9 @@ it.skipIf(!host)(
           if (mode === "PREVIEW") approvals.add(digest);
           else if (!tx || !approvals.has(digest)) throw Error("NOT_PREVIEWED");
         },
-        async *download() {
+        async *download(raw) {
           downloads++;
+          if (raw.endsWith("/expired")) throw Error("PLATFORM_FILE_UNAVAILABLE");
           yield sample.subarray(0, 64);
           if (withdraw) permission++;
           yield sample.subarray(64);
@@ -370,22 +371,39 @@ it.skipIf(!host)(
       ).toEqual([{ state: "RESERVED" }]);
       permission--;
       withdraw = false;
-      const staged = await tools.stage(
-        auth,
-        {
-          operationId,
-          target,
-          purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF",
-          file: { file_id: "one", download_url: "https://synthetic.invalid/expired" },
-        },
-        signal,
+      const handoff = {
+        operationId,
+        target,
+        purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF" as const,
+        file: { file_id: "one", download_url: "https://synthetic.invalid/expired" },
+      };
+      await expect(tools.stage(auth, handoff, signal)).rejects.toThrow(
+        "PLATFORM_FILE_UNAVAILABLE",
       );
+      const original = await tools.status(auth, { operationId, target }, signal);
+      expect(original.state).toBe("RESERVED");
+      const refreshed = {
+        ...handoff,
+        file: { ...handoff.file, download_url: "https://synthetic.invalid/refreshed" },
+      };
+      await expect(
+        tools.stage(
+          auth,
+          { ...refreshed, file: { ...refreshed.file, file_id: "changed" } },
+          signal,
+        ),
+      ).rejects.toThrow("OPERATION_CONFLICT");
       expect(downloads).toBe(2);
+      const staged = await tools.stage(auth, refreshed, signal);
       expect(staged).toMatchObject({
         state: "VERIFIED",
+        stagedRef: original.stagedRef,
         sha256: hash,
         byteSize: sample.length,
       });
+      expect(await tools.status(auth, { operationId, target }, signal)).toEqual(staged);
+      expect(await tools.stage(auth, handoff, signal)).toEqual(staged);
+      expect(downloads).toBe(3);
       const save = {
         operationId,
         target,
@@ -421,6 +439,15 @@ it.skipIf(!host)(
       expect(saved).toMatchObject({ state: "BOUND", sha256: hash });
       expect(await tools.status(auth, { operationId, target }, signal)).toEqual(saved);
       expect(await tools.save(auth, apply, signal)).toEqual(saved);
+      expect(downloads).toBe(3);
+      expect(
+        (
+          await pool.query(
+            "select id from otr_attachment.objects where operation_id=$1",
+            [operationId],
+          )
+        ).rows,
+      ).toEqual([{ id: original.stagedRef }]);
       const documentId = String(saved.documentId);
       expect(
         (

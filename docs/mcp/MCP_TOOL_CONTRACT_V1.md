@@ -177,6 +177,17 @@ no approval. Refuse if the admission service is unavailable. Never treat a
 request to extract information as an archive request. No invitation,
 delegation, distribution, OCR or sharing grant follows from upload.
 
+The transfer deadline includes DNS resolution, authorization recheck and
+the entire HTTPS response. Allow only the configured platform origin and
+pinned public answers. Never follow redirects or forward session headers.
+Keep the signed URL out of operation data, error messages and logs.
+On an unavailable source, check get_file_operation before any retry.
+If RESERVED and the link has expired, ask for a fresh attachment handoff.
+Only refresh the URL under the same file ID and unchanged operation intent.
+If identity changed, stop and resolve the original with the user. For
+VERIFIED, continue with its staged reference. For BOUND, use its receipt.
+For missing read consent or any uncertain state, pause and resolve it.
+
 [Private registry delta](ATTACHMENT_DELTA_V21.json) lists three unique
 additional capability IDs, minimum risk and business scope. The managed
 adapter requires a standing policy, approval connection and a separately

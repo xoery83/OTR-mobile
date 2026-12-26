@@ -2,10 +2,11 @@
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
-Main 36619c75a5adc466510ac9087e01a5b66dd7f568 includes PRs 772–775.
-Resume on codex/documents-storage-core-v21. SQLite 98 adds private PDF Inbox
-recovery. Expanded PG17 proved P1–P6 association, verified owner bytes and
-denial after removal. Candidate SQL adds restrictive policies for new copies.
+Main ad59f724c33b080c09329f5d5a477da67f7d9fa5 includes PRs 772–776.
+Resume on codex/documents-storage-mcp-qa-v21. SQLite 98 survived Guest cold
+launch on the iPad and simulator. Expanded PG17 proved P1–P6 association,
+verified owner bytes and denial after removal. MCP transfer deadlines now
+include resolution and grant recheck. Recover an expired handoff by status.
 No hosted DDL or service activation. Verify private ingress, actual backup,
 synthetic ordinary member and Grant before ChatGPT to iPad.
 

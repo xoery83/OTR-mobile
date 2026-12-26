@@ -596,3 +596,51 @@ The 36619c75a Native source was verified against the isolated external
 build tree. Shared build storage produced the signed Release bundle with
 the SQLite 98 marker. The approved wired iPad Air 5 installed and launched
 the separate QA application. This proves build and launch only.
+
+## Private source recovery
+
+PR [776](https://github.com/xoery83/OTR-mobile/pull/776) merged as
+ad59f724c33b080c09329f5d5a477da67f7d9fa5 after independent approval for
+the disabled candidate. Actions runs [51934933912](https://github.com/xoery83/OTR-mobile/actions/runs/51934933912)
+and [51935404726](https://github.com/xoery83/OTR-mobile/actions/runs/51935404726)
+passed on 111d97243 and 0422cfa20 respectively. The final five policies
+passed on a fresh expanded PG17 fixture and the 797 other scoped tests
+passed on the small fixture. The encrypted SSD rehearsal reattached the
+six files read-only. Four originals restored, three remained readable
+after revocation. The synthetic snapshot took 74 ms and the round trip
+with restore took 3028 ms. This is not a retained operational backup.
+
+Both signed iPad Air 5 and iPad simulator QA builds used Native source
+36619c75a. The independent Guest workspace on each retained the same DB
+file across cold launch, max migration 98, personal_document_directory and
+document_managed_copies present, SQLite quick_check(1) ok. Simulator began
+without a SQLite directory. Only schema was checked. No authenticated
+Native discovery, download or viewer result yet.
+
+Sydney images built from 0422cfa20, both UID/GID 10001/999, network disabled
+and root read-only during smoke. Backend
+`sha256:fa8d2469fc1716198881b5de1a76dc2ee31b7315dd060e2897b1bc9644210045`
+matched 9 package files. Issuer
+`sha256:a9a1c843f0e80d022aba9d6b4b82d006bd75e6c18917583d9faa1f3f42de34cd`
+matched 8. Both loaded the intended modules, independently read the
+same retained 600-byte probe with the hash above and decoded one page.
+Both rejected malformed input. No hosted SQL, live change or rollout.
+
+B14 uses the specified **simulated source**. Five of the 16
+[transport tests](../../../backend/src/attachments/platform.test.ts)
+failed before the fix. DNS, grant recheck and response now share the
+earlier of grant expiry, cancellation and the 90 second budget. The
+controlled DNS and HTTPS doubles exercise redirects, expired URLs,
+mixed pins, abort, late results and malformed bodies. Only negotiation
+headers are sent. No retry to Location, console output or URL in errors.
+This PASS covers only the controlled-source case.
+
+B15 uses the [PG17 fixture](../../../backend/src/attachments/catalog.sql.test.ts)
+and [SDK](../../../mcp/beta.test.ts). One failed handoff, status RESERVED,
+changed identity rejected and refreshed URL accepted on the original
+object. The expired source was never fetched again after VERIFIED. BOUND
+returned one receipt. Unavailable operations give a sanitized check-original
+response. The private guide requires a fresh handoff for an expired RESERVED
+source. No real client re-selection. 811 scoped tests passed with the
+separate expanded PG test excluded, plus 70 MCP SDK and host tests with
+loopback enabled. Root and MCP TypeScript and scoped lint passed.
