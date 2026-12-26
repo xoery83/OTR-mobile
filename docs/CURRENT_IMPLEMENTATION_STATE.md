@@ -37,6 +37,12 @@ current Account and Trip. Spending appears before the optional settlement
 comparison and FX maintenance. Journey Recap leaves only the destination
 qualification before navigation and gives immediate feedback on its button.
 
+## Day Feed calendar
+
+The visible itinerary date or range has a thin outline across each affected
+week row. Today has its own localized line below the markers. The reserved
+line keeps date numbers and markers aligned, including on days without markers.
+
 ## Trip Home local loading
 
 Trip Home reserves the cover, tabs and main-card positions while local

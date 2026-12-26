@@ -171,6 +171,10 @@ bottom Sheet and a nested native stack. Day retains ownership of the scoped date
 coverage and list jump. A date applies only after its own completed dismissal.
 Closing without selecting restores the originating Day viewport unless the user
 starts scrolling. The original entry and presenter remain available behind the QA gate.
+The calendar outlines the Day reader's visible dates in each week row, using
+the active day before a viewport is measured. A separate localized Today label
+uses a reserved line below the schedule markers. Neither indicator changes
+which dates are available to jump to.
 
 Day move confirmation reuses the existing proposal and Day-owned save in
 the common Sheet. The move must still belong to the originating Day and

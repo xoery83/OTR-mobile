@@ -14,13 +14,14 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SheetHeader } from "@/components/SheetHeader";
 import { UiText } from "@/ui/controls";
-import { getFormatLocale } from "@/ui/locale";
+import { getFormatLocale, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
 import { wholeTripCalendarDates } from "./tripListPresentation";
+import type { DayFeedShellVisibleDates } from "./dayFeedShellState";
 
 export type DayFeedCalendarMarker = "Plans" | "Stay" | "Transport";
 export type DayFeedCalendarSummary = Readonly<{
@@ -113,6 +114,7 @@ export type DayFeedCalendarProps = {
   tripStart?: string | null;
   tripEnd?: string | null;
   selectedDate?: string | null;
+  visibleDates?: DayFeedShellVisibleDates | null;
   today?: string | null;
   dates?: readonly string[];
   summaries: readonly DayFeedCalendarSummary[];
@@ -175,10 +177,11 @@ function HostedDayCalendarLink(props: DayFeedCalendarProps) {
 // Summaries are already authorized and assigned by the owning Day reader, never inferred here.
 export function DayFeedCalendarContent({
   visible, onClose, onSelect, tripName, rangeLabel, tripStart, tripEnd,
-  selectedDate, today, dates = noCalendarDates, summaries, copy, hosted = false,
+  selectedDate, visibleDates, today, dates = noCalendarDates, summaries, copy, hosted = false,
 }: DayFeedCalendarProps & { hosted?: boolean }) {
   const locale = useUiLocale();
   const styles = useThemedStyles(createStyles);
+  const todayLabel = t("dayShell.calendar.today");
   const formatter = useMemo(() => {
     const region = getFormatLocale();
     const fullDate = new Intl.DateTimeFormat(region, { dateStyle: "full", timeZone: "UTC" });
@@ -200,7 +203,7 @@ export function DayFeedCalendarContent({
   const [sheetWidth, setSheetWidth] = useState(width);
   const gridWidth = Math.max(
     sheetWidth - visual.space.page * 2,
-    Math.max(44, Math.ceil(24 * fontScale)) * 7,
+    Math.max(44, Math.ceil(32 * fontScale)) * 7,
   );
   const scroll = useRef<ScrollView>(null);
   const positioned = useRef(false);
@@ -211,6 +214,11 @@ export function DayFeedCalendarContent({
   );
   const bounds = coverage.core;
   const months = coverage.months;
+  const visibleFirst = visibleDates?.first ?? selectedDate;
+  const visibleLast = visibleDates?.last ?? selectedDate;
+  const inViewport = (date: string | null | undefined) =>
+    !!date && !!visibleFirst && !!visibleLast &&
+    date >= visibleFirst && date <= visibleLast && coverage.dates.has(date);
   const selectedMonth = months.includes(selectedDate?.slice(0, 7) ?? "")
     ? selectedDate!.slice(0, 7)
     : months[0];
@@ -280,7 +288,7 @@ export function DayFeedCalendarContent({
                 {formatter.weekdays.map((weekday, day) => (
                   <UiText key={day} style={styles.weekday}>{weekday}</UiText>
                 ))}
-                {dayFeedCalendarCells(month).map((date, index) => {
+                {dayFeedCalendarCells(month).map((date, index, cells) => {
                   if (!date)
                     return <View key={`blank-${index}`} style={styles.blank} />;
                   const allowed = coverage.dates.has(date);
@@ -290,21 +298,23 @@ export function DayFeedCalendarContent({
                   const hints = markers.filter((marker) =>
                     summary?.markers.includes(marker),
                   );
-                  const selected = allowed && date === selectedDate;
+                  const inView = inViewport(date);
+                  const isToday = date === today;
+                  const column = index % 7;
                   return (
                     <Pressable
                       key={date}
                       style={[
                         styles.cell,
                         inCoreRange && styles.inRange,
-                        selected && styles.selected,
-                        date === today && styles.today,
                       ]}
                       accessibilityRole="button"
-                      accessibilityState={{ selected, disabled: !allowed }}
+                      accessibilityState={{ disabled: !allowed }}
                       disabled={!allowed}
                       accessibilityLabel={[
                         formatter.fullDate.format(dateValue(date)),
+                        isToday && todayLabel,
+                        inView && t("dayShell.calendar.inView"),
                         summary?.placeTransitionLabel,
                         ...hints.map((marker) => copy.markers[marker]),
                       ]
@@ -316,39 +326,38 @@ export function DayFeedCalendarContent({
                         onSelect(date);
                       }}
                     >
-                      {date === today ? (
-                        <View pointerEvents="none" style={styles.todayTint} />
+                      {inView ? (
+                        <View
+                          pointerEvents="none"
+                          accessible={false}
+                          style={[
+                            styles.viewportOutline,
+                            (column === 0 || !inViewport(cells[index - 1])) && styles.viewportStart,
+                            (column === 6 || !inViewport(cells[index + 1])) && styles.viewportEnd,
+                          ]}
+                        />
                       ) : null}
-                      <UiText
-                        style={[
-                          styles.day,
-                          !allowed && styles.muted,
-                          selected && styles.selectedText,
-                        ]}
-                      >
+                      <UiText style={[styles.day, !allowed && styles.muted]}>
                         {formatter.days[+date.slice(8) - 1]}
                       </UiText>
+                      <View style={styles.markers}>
+                        {hints.map((marker) => (
+                          <View key={marker} style={[styles.marker, styles[marker]]} />
+                        ))}
+                      </View>
+                      <UiText
+                        accessible={false}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                        numberOfLines={1}
+                        style={[styles.todayLabel, !isToday && styles.hiddenLabel]}
+                      >
+                        {todayLabel}
+                      </UiText>
                       {summary?.placeTransitionLabel ? (
-                        <UiText
-                          numberOfLines={1}
-                          style={[styles.place, selected && styles.selectedText]}
-                        >
+                        <UiText numberOfLines={1} style={styles.place}>
                           {summary.placeTransitionLabel}
                         </UiText>
-                      ) : null}
-                      {hints.length ? (
-                        <View style={styles.markers}>
-                          {hints.map((marker) => (
-                            <View
-                              key={marker}
-                              style={[
-                                styles.marker,
-                                styles[marker],
-                                selected && styles.selectedMarker,
-                              ]}
-                            />
-                          ))}
-                        </View>
                       ) : null}
                     </Pressable>
                   );
@@ -405,28 +414,36 @@ const createStyles = (colors: UiColors) =>
       gap: 3,
     },
     inRange: { backgroundColor: colors.accentSurface },
-    selected: { backgroundColor: colors.accent },
-    today: {
-      borderWidth: 1,
-      borderColor: colors.separator,
-    },
-    todayTint: {
+    viewportOutline: {
       position: "absolute",
-      top: 0,
-      bottom: 0,
+      top: 2,
+      bottom: 2,
       left: 0,
       right: 0,
-      backgroundColor: colors.textPrimary,
-      opacity: 0.08,
+      borderColor: colors.accent,
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+    },
+    viewportStart: {
+      left: 2,
+      borderLeftWidth: 1,
+      borderTopLeftRadius: visual.radius.control,
+      borderBottomLeftRadius: visual.radius.control,
+    },
+    viewportEnd: {
+      right: 2,
+      borderRightWidth: 1,
+      borderTopRightRadius: visual.radius.control,
+      borderBottomRightRadius: visual.radius.control,
     },
     day: { ...visual.type.tripRowTitle, color: colors.textPrimary, textAlign: "center" },
     muted: { color: colors.disabled },
     place: { ...visual.type.navigation, color: colors.textSecondary, maxWidth: "100%" },
-    markers: { flexDirection: "row", gap: 3 },
+    markers: { height: 5, flexDirection: "row", gap: 3 },
+    todayLabel: { ...visual.type.navigation, color: colors.accent, maxWidth: "100%" },
+    hiddenLabel: { opacity: 0 },
     marker: { width: 5, height: 5, borderRadius: visual.radius.pill },
     Plans: { backgroundColor: colors.chart1 },
     Stay: { backgroundColor: colors.chart2 },
     Transport: { backgroundColor: colors.textSecondary },
-    selectedMarker: { backgroundColor: colors.onAccent },
-    selectedText: { color: colors.onAccent },
   });

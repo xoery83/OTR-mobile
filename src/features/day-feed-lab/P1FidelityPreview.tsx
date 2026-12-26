@@ -433,6 +433,7 @@ export function P1FidelityPreview() {
         tripEnd={fixture.dateRange.end}
         dates={fixture.dates}
         selectedDate={label}
+        visibleDates={shell.visibleDates}
         summaries={summaries}
         copy={{
           unknownBounds: t("dayShell.calendar.unknownBounds"),
