@@ -1,3 +1,5 @@
+import { authorizeFile, type ManagedFiles } from "./managedAttachmentConsent";
+import delta from "../docs/mcp/ATTACHMENT_DELTA_V21.json";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpAuthorization } from "./server";
@@ -67,6 +69,7 @@ export function registerAttachmentTools(
   server: McpServer,
   tools: FileTools,
   context: () => { auth: McpAuthorization; signal: AbortSignal; active: boolean },
+  readDecision?: ManagedFiles["readDecision"],
 ) {
   async function call(
     scope: string,
@@ -80,17 +83,21 @@ export function registerAttachmentTools(
       isError: true,
       content: [{ type: "text" as const, text: JSON.stringify({ error: { code } }) }],
     });
-    if (!active || !auth.clientId || !auth.managedConsent || !auth.scopes.includes(scope))
+    if (!active || !auth.clientId || !auth.managedConsent || auth.expiresAt <= Date.now())
       return error("FILE_CONSENT_REQUIRED");
     try {
-      const result = await run(auth, signal);
+      const effective = readDecision
+        ? await authorizeFile(auth, scope, signal, readDecision)
+        : auth;
+      if (!effective.scopes.includes(scope)) return error("FILE_CONSENT_REQUIRED");
+      const result = await run(effective, signal);
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     } catch {
       return error("FILE_OPERATION_UNAVAILABLE_CHECK_ORIGINAL");
     }
   }
   server.registerTool(
-    "stage_trip_file",
+    delta.capabilities[0].toolName,
     {
       description: attachmentGuide,
       inputSchema: stage,
@@ -100,7 +107,7 @@ export function registerAttachmentTools(
     async (input) => call("otr.files.write", (a, s) => tools.stage(a, input, s)),
   );
   server.registerTool(
-    "save_trip_document",
+    delta.capabilities[1].toolName,
     {
       description:
         "Preview or apply one private archive with authorized links. No sharing or AI analysis.",
@@ -110,7 +117,7 @@ export function registerAttachmentTools(
     async (input) => call("otr.files.write", (a, s) => tools.save(a, input, s)),
   );
   server.registerTool(
-    "get_file_operation",
+    delta.capabilities[2].toolName,
     {
       description:
         "Recover the original file operation in the same consent and destination. No bytes or URLs.",

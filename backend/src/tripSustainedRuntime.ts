@@ -14,7 +14,7 @@ export function createSustainedDevTripPorts(
     lifecycle?: TripLifecyclePort;
   },
   enabled = false,
-  attachmentVersions = false,
+  attachmentVersions?: (actor: string, trip: string) => boolean,
 ) {
   if (!enabled) return undefined;
   let closed = false;
@@ -165,7 +165,12 @@ export function createSustainedDevTripPorts(
     ...(ports.core.read
       ? {
           read: {
-            ...(attachmentVersions && { authorizedVersion: guardRead(ports.core.read.authorizedVersion) }),
+            ...(attachmentVersions && ports.core.read.authorizedVersion && {
+              authorizedVersion: guardRead(async (actor, trip: string, ...args) => {
+                if (!attachmentVersions(actor, trip)) throw new TripCreateError(503, "TRIP_SUSTAINED_DEV_CLOSED");
+                return ports.core.read!.authorizedVersion!(actor, trip, ...args);
+              }),
+            }),
             people: guardRead(ports.core.read.people),
             memberProfileDisplayNames: guardRead(ports.core.read.memberProfileDisplayNames),
             items: guardRead(ports.core.read.items),

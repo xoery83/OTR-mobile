@@ -111,7 +111,7 @@ export function createNativeNormalTripSyncRunner(
       tripCoreSha256Hex,
     );
     const attachmentTrip = process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP;
-    if (attachmentTrip && process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === account.accountId)
+    if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_PROMOTION === "1" && attachmentTrip && process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === account.accountId)
       void import("./documentUploadQueue").then(async ({ nativeTransfers }) =>
         (await nativeTransfers({ ...account, tripId: attachmentTrip }, enabled)).wake(),
       ).catch(() => { /* Durable claims recover on the next authorized wake. */ });

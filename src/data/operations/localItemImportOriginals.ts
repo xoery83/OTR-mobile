@@ -506,7 +506,8 @@ export async function localItemImportOriginals(
       };
     },
     async privateUpload(id: string) {
-      if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT !== scope.accountId ||
+      if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_PROMOTION !== "1" ||
+          process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT !== scope.accountId ||
           process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP !== tripId) return null;
       const { nativeTransfers } = await import("../sync/documentUploadQueue");
       const queue = await nativeTransfers(scope, () => generation === getAccountGeneration());

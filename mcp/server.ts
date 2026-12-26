@@ -125,6 +125,7 @@ function expiredApplyRecovery(accountId: string, name: string, args: unknown) {
 
 // Auth owner verifies issuer/signature/resource/expiry/revocation/client consent before returning this context.
 export type McpAuthorization = {
+  fileConsentGeneration?: number;
   managedConsent?: import("./oauth").ManagedConsentEvidence;
   accountId: string;
   resource: string;

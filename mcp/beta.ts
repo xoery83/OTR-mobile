@@ -472,6 +472,7 @@ export function createBetaMcpHandler(
     discoveryIdentity?: (request: Request) => DiscoveryIdentity | undefined;
     unapproved?: (request: Request, signal: AbortSignal) => Promise<Response | null>;
     attachmentTools?: FileTools;
+    fileDecision?: import("./managedAttachmentConsent").ManagedFiles["readDecision"];
     riskBasedWrites?: boolean;
     requireFirstPartyL3?: boolean;
     riskAdmission?: RiskAdmission;
@@ -618,7 +619,7 @@ export function createBetaMcpHandler(
     );
     if (files) registerAttachmentTools(server, files, () => ({
       auth: requestContext().auth, signal: requestContext().boundary.signal, active: active(),
-    }));
+    }), options.fileDecision);
     options.inChatProbe?.register(server, () => ({
       auth: requestContext().auth,
       signal: requestContext().boundary.signal,

@@ -326,6 +326,11 @@ export function createFileTools(
       client: auth.clientId,
       consent: await ports.authorize(auth, step, signal),
     };
+    if (
+      auth.fileConsentGeneration !== undefined &&
+      auth.fileConsentGeneration !== actor.consent
+    )
+      throw Error("STALE_CONSENT");
     const trip = input.target.kind === "TRIP" ? input.target.tripId : undefined;
     const hex = intentDigest([environment, actor.account, input.operationId]);
     const resource = [

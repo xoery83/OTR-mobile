@@ -53,6 +53,7 @@ export const uploadDescriptor = z.strictObject({
     .max(12 * 1024 * 1024),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   mediaType: uploadRequest.shape.mediaType,
+  promotion: z.boolean(),
   metadataDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export function describeUpload(data: DocumentUpload) {
@@ -63,6 +64,7 @@ export function describeUpload(data: DocumentUpload) {
     byteSize,
     sha256: hash,
     mediaType,
+    promotion: data.expectedRevision !== undefined,
     metadataDigest: bytesToHex(sha256(canonicalCoreJson(data))),
   };
 }

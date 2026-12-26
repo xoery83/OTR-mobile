@@ -95,6 +95,7 @@ export function createNativeUploadPort(
         const raw = request.headers.get("X-OTR-Document-Upload");
         if (!raw || raw.length > 8192) return deny();
         const data = uploadDescriptor.parse(JSON.parse(raw));
+        if (request.method === "PUT" && data.promotion && !allowPromotion) return deny();
         const file = documentRef(
           environment,
           trip,

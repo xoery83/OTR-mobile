@@ -175,3 +175,19 @@ it("does not publish an in-flight Member result after the runtime closes or rese
   await expect(pending).rejects.toThrow("TRIP_SUSTAINED_DEV_CLOSED");
   expect(execute).toHaveBeenCalledOnce();
 });
+
+it("limits candidate version reads to the synthetic actor and trip and honors shutdown", async () => {
+  const { ports } = fixture();
+  const actor = randomUUID(), trip = randomUUID();
+  const authorizedVersion = vi.fn().mockResolvedValue({ token: "synthetic" });
+  Object.assign(ports.core.read, { authorizedVersion });
+  expect(createSustainedDevTripPorts(ports, true)!.coreConnection.read!.authorizedVersion).toBeUndefined();
+  const runtime = createSustainedDevTripPorts(ports, true, (a, t) => a === actor && t === trip)!;
+  const version = runtime.coreConnection.read!.authorizedVersion!;
+  await expect(version(randomUUID(), trip)).rejects.toThrow("CLOSED");
+  await expect(version(actor, randomUUID())).rejects.toThrow("CLOSED");
+  await version(actor, trip, undefined, true, 1, true);
+  runtime.close();
+  await expect(version(actor, trip)).rejects.toThrow("CLOSED");
+  expect(authorizedVersion).toHaveBeenCalledExactlyOnceWith(actor, trip, undefined, true, 1, true);
+});

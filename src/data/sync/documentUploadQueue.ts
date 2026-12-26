@@ -39,7 +39,7 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
     await check();
     const pending = await db.getFirstAsync(
       `SELECT 1 FROM trip_core_pending_intents WHERE account_id=? AND trip_id=? AND reconciled_revision IS NULL
-       AND instr(lower(canonical_intent_text), lower(?))>0 LIMIT 1`,
+       AND state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED') AND instr(lower(canonical_intent_text), lower(?))>0 LIMIT 1`,
       accountId,
       tripId,
       id,

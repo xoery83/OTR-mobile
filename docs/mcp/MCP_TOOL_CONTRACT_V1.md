@@ -176,3 +176,13 @@ Use the existing risk tiers and cumulative budget. A digest alone conveys
 no approval. Refuse if the admission service is unavailable. Never treat a
 request to extract information as an archive request. No invitation,
 delegation, distribution, OCR or sharing grant follows from upload.
+
+[Private registry delta](ATTACHMENT_DELTA_V21.json) lists three unique
+additional capability IDs, minimum risk and business scope. The managed
+adapter requires a standing policy, approval connection and a separately
+injected file decision reader. Each call checks explicit consent for its
+one scope and matches the exact resource, account, client, consent evidence,
+session, policy, expiry and generation. No capture of bearer credentials
+or reuse of the file scope by other tools. The active issuer has no file
+decision producer. The adapter must remain absent until that producer and
+transactional risk admission are qualified.

@@ -28,7 +28,7 @@ and [backup procedure](../../ops/DEV_BACKEND_RUNBOOK.md#standard-shared-dev-post
 
 ## Evidence
 
-Code under review · 8216cd69c on the branch above. The matrix records
+Initial evidence · 8216cd69c. Later checks are recorded below. The matrix records
 separate results for every supplied row. PARTIAL always means open. A
 contract PASS applies only to the named synthetic decision.
 
@@ -44,7 +44,7 @@ contract PASS applies only to the named synthetic decision.
   outside the business catalog for repeatable readback. It has no user,
   trip or operation receipt. No service restart, image replacement, live
   database change, customer file or public channel was involved.
-- **Local** · 452 tests in 25 targeted suites, plus 67 MCP tests in
+- **Local** · 438 tests in 23 targeted suites, plus 67 MCP tests in
   beta and managedDevBeta. Root and MCP typechecks, scoped lint and UI
   and SQL guards. [SQLite cold reopen](../../../src/data/sync/documentUploadQueue.test.ts)
   uses real migrations and a simulated worker. Duplicate intent enqueues
@@ -153,3 +153,47 @@ negotiates the same projection. The runtime exposes the version reader
 only with the candidate configured. The first activation must leave
 importPromotion false until all legacy association commands and pending
 unlink operations qualify. No Client SLA inferred from the version test.
+
+## 26 December · deployment qualification
+
+Independent review of 382458aafb2a1e402142d00a927515014ebd609b accepted
+a default-off candidate only. The subsequent version reader also gates the
+actor and Trip, with negative tests for mismatched principals and shutdown.
+The Import feature requires both an explicit Native promotion flag and
+Backend permission, including the binary phase. Keep them off.
+
+A read-only catalog query to the linked Shared DEV project confirmed
+PostgreSQL 17.6, no otr_attachment schema, the writer insert and scope gate,
+gateway Import lock and legacy receipt read grants. It also found four
+matches for the old read-state anchor. The updated anchor includes the
+gateway and writer branch. All four current function definitions were
+substituted in the isolated PG17 fixture. Other parent tables, membership
+and guest checks remain simplified. The full binding and encrypted clean
+restore rehearsal passed again. No hosted DDL was applied.
+
+[Offline SQL packaging](../../../scripts/attachments/package-sql.py)
+pins the four original function definitions and their postimages. Use
+`forward` for one reviewed transaction and `inverse PRIVATE_PREIMAGE_DIRECTORY`
+for its guarded inverse with separately retained pg_get_functiondef files.
+The inverse requires an uninterrupted writer barrier and zero stores,
+placements, transfers, bindings and copies. The rehearsal applied forward,
+inverse and forward in a fresh empty database. A second inverse in the
+populated fixture failed with ATTACHMENT_HISTORY_PRESENT, preserving eight
+test objects. Deployment still requires an exact current schema and
+constraint check and independent readback under the designated Writer.
+
+| Local packaging result | SHA-256 |
+| --- | --- |
+| forward | f657d5264f259163c2ee1264e6793cc122f89847164d70f07a149cc1ccc65e18 |
+| inverse | 40c1fe3a3e8dde4a530779e79b73752e8f01dbcedfc8a4831f0b9045055796e1 |
+
+The only Sydney file read for the SSD test was the synthetic probe above.
+A temporary AES-256 sparsebundle on the existing external SSD held its bytes
+and digest manifest. After detaching and reattaching read-only all 600 bytes
+matched the recorded digest. The temporary image was discarded. This proves
+the object transfer path, not a retained backup or a paired Sydney restore.
+
+Latest local regression · 453 tests in 25 suites and 69 tests in three MCP
+suites. The added [managed decision cases](../../../mcp/managedAttachmentConsent.test.ts)
+cover the versioned delta and client, scope, policy and evidence isolation.
+Treat the scope names as unissued in the current Shared DEV client.

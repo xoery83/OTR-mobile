@@ -55,7 +55,8 @@ begin
   return new;
  end if;
  $new$||anchor);
- anchor:=$old$  actor:=nullif(current_setting('otr.core.actor',true),'')::uuid;trip:=(coalesce(new_json,old_json)->>'trip_id')::uuid;$old$;
+ anchor:=$old$ if session_user='otr_trip_core_v2_gateway' or current_user='otr_trip_core_v2_writer' then
+  actor:=nullif(current_setting('otr.core.actor',true),'')::uuid;trip:=(coalesce(new_json,old_json)->>'trip_id')::uuid;$old$;
  perform pg_temp.attachment_edit('public.trip_core_guard_write()',anchor,anchor||$new$
  if current_setting('otr.core.command',true)='BIND_DOCUMENT_V21' then
   if session_user<>'otr_trip_core_v2_gateway' or current_user<>'otr_trip_core_v2_writer'
@@ -94,7 +95,8 @@ begin
   return new;
  end if;
  $new$);
- anchor:=$old$  actor:=nullif(current_setting('otr.core.actor',true),'')::uuid;$old$;
+ anchor:=$old$ if session_user='otr_trip_core_v2_gateway' or current_user='otr_trip_core_v2_writer' then
+  actor:=nullif(current_setting('otr.core.actor',true),'')::uuid;$old$;
  perform pg_temp.attachment_edit('public.trip_core_finite_read_state_guard()',anchor,anchor||$new$
  if current_setting('otr.core.command',true)='BIND_DOCUMENT_V21' then
   if current_user<>'otr_trip_core_v2_writer' or session_user<>'otr_trip_core_v2_gateway'

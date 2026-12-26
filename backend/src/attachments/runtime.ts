@@ -152,6 +152,7 @@ export function createPrivateAttachmentRuntime(
   );
   return {
     directory,
+    active,
     documentOriginalReader: originalReader(
       catalog,
       environment,
