@@ -158,7 +158,7 @@ export function StayRow({
           : base
             ? "p3.role.base"
             : "p3.role.stay";
-  const name = facts.propertyName ?? event.title;
+  const name = event.title;
   const knownClock = (role: "START" | "END") =>
     event.boundaries
       .find(

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { stayBasePresentationRows } from "./stayBasePresentationRows";
 import { localDayDisplayOrder } from "./localDayDisplayOrder";
 import type { CoreDayRow } from "@/domain/trip/tripCoreV2Day";
-import { projectCoreDay } from "@/domain/trip/tripCoreV2Day";
+import { projectCoreDay, projectDayFeedRows } from "@/domain/trip/tripCoreV2Day";
 import { coreDateBoundary } from "@/domain/trip/tripCoreV2Temporal";
 import { coreDefaults } from "@/domain/trip/tripCoreV2";
 import { applyCoreCommand, emptyCoreGraph } from "@/domain/trip/tripCoreV2Mutation";
@@ -108,5 +108,16 @@ it("reproduces the27–30Oct W0 activity-day pair and adapts only its presentati
     "BASE_RETURN",
   ]);
   expect(on29).toHaveLength(3);
-  expect(raw("2026-10-30").map((row) => row.rowKey.projectionRole)).toEqual(["CHECKOUT"]);
+  const hut = create("P3", "2026-10-29", "2026-10-30");
+  const display = projectDayFeedRows(graph, actor, "2026-10-29", 1);
+  const stays = localDayDisplayOrder(display).filter((r) => r.family === "P3");
+  expect(stays.map((r) => [r.itemRef, r.rowKey.projectionRole])).toEqual([
+    [hut, "CHECKIN"],
+    [stayId, "BASE_RETURN"],
+  ]);
+  expect(raw("2026-10-29").some((r) => r.position === "BASE")).toBe(false);
+  expect(raw("2026-10-30").map((row) => row.rowKey.projectionRole)).toEqual([
+    "CHECKOUT",
+    "CHECKOUT",
+  ]);
 });

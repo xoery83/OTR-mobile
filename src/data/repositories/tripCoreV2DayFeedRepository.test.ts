@@ -43,6 +43,7 @@ import intents from "./__fixtures__/tripImportIntents.json";
 vi.mock("../auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 vi.mock("../auth/authRepository", () => ({
   requireActiveUserId: vi.fn(),
+  readCommittedLocalPrincipal: async () => ({ kind: "ACCOUNT", accountId: account }),
   readAdoptedLocalSession: vi.fn(),
 }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
@@ -987,7 +988,12 @@ it("P3 zero-night and private overlapping stays use only owning Day/ACL semantic
     occupancy: false,
     anchor: null,
   });
-  expect(own.query("2026-12-19", "UTC").coreRows).toEqual([]);
+  const ownNight = own.query("2026-12-19", "UTC");
+  expect(ownNight.coreRows.map((row) => row.itemRef).sort()).toEqual(
+    [privateStay, groupStay].sort(),
+  );
+  expect(ownNight.coreRows.every((row) => row.position === "BASE")).toBe(true);
+  expect(own.nightStayCount?.("2026-12-19")).toBe(2);
   const foreign: CoreActor = {
     ...actor,
     accountId: randomUUID(),

@@ -49,8 +49,7 @@ export function localStayPresentation(
   return {
     pending: item.localState === "PENDING",
     id: item.itemId,
-    // ui-foundation-exception: string -- Core field key, not display copy.
-    title: text("propertyName") ?? String(item.title),
+    title: String(item.title),
     start: schedule.start.localDate,
     end: schedule.end.localDate,
     checkinTime: schedule.start.localTime,
@@ -123,7 +122,12 @@ export function localStayMoveItem(item: LocalManualRead["items"][number], role: 
 export function localStayMapTargets(item: LocalManualRead["items"][number]) {
   const stay = localStayPresentation(item);
   if (!stay) return null;
-  const query = stay.address?.trim() || stay.placeName?.trim() || stay.title.trim();
+  const property = item.details.propertyName;
+  const query =
+    stay.address?.trim() ||
+    stay.placeName?.trim() ||
+    (typeof property === "string" && property.trim()) ||
+    stay.title.trim();
   if (!query) return null;
   const place = item.place;
   const qualified =

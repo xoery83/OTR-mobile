@@ -180,11 +180,9 @@ function summarize(row: CoreDayRow, item?: TodayItem) {
   const title =
     (row.family === "P2"
       ? flightNumber?.toUpperCase()
-      : row.family === "P3"
-        ? text(details?.propertyName)
-        : row.family === "P5"
-          ? text(service?.serviceLiteral)
-          : null) ?? row.title;
+      : row.family === "P5"
+        ? text(service?.serviceLiteral)
+        : null) ?? row.title;
   const place = placeLabel(row.place);
   const subtitle = joined([
     event,

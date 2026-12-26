@@ -4,7 +4,7 @@ import {
   itinerary_transport_servicesSchema,
 } from "./tripCoreV2";
 import { coreBoundarySchema, coreStoredBoundary } from "./tripCoreV2Temporal";
-import { coreNightStayCount, projectCoreDay, type CoreDayRow } from "./tripCoreV2Day";
+import { coreNightStayCount, projectDayFeedRows, type CoreDayRow } from "./tripCoreV2Day";
 import { projectCoreItem } from "./tripCoreV2Views";
 import type { CoreActor, CoreGraph, CoreRow } from "./tripCoreV2Mutation";
 import {
@@ -62,7 +62,7 @@ export function projectCoreDisplayDay(
   date: string,
   context: CoreFlightDayProjection["source"] & { generation: number },
 ) {
-  return projectCoreDay(
+  return projectDayFeedRows(
     graph,
     actor,
     date,
