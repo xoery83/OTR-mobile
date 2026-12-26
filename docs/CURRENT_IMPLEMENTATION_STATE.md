@@ -1,3 +1,13 @@
+## Consecutive Trip date edits · local QA
+
+An editor opened on pending Trip details now retains the predecessor operation ID
+in memory. If that operation confirms mid-edit, the existing deferred queue can
+continue from its verified receipt and unchanged preimage. Other revisions still
+require reconciliation. A successful save refreshes Day Feed dates. No schema,
+permission or wire change. 347 focused tests, types and UI/SQL guards pass.
+Scoped lint reproduces two existing deletion ref errors and 13 import warnings.
+Synthetic SQLite coverage only for this race. Device reproduction remains open.
+
 ## Day Feed V1.3 · iPhone candidate
 
 All Day entries share the current reading. Immediate tab returns restore the row,
