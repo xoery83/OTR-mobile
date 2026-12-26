@@ -468,3 +468,67 @@ seconds, and checks the signed login deadline before and after the
 decision under lock. Isolated PG17 with 678 tests in 43 suites and 128
 MCP tests in seven suites passed. The above smoke image predates these
 corrections. Keep it offline.
+
+### Concurrent uploads and private Import
+
+Independent review accepted the corrected 06da8dd47 for closed merge.
+Its offline Sydney issuer image
+`sha256:6b3ad7642bfb4c62916902f7396b3fd73e8ef939df8d22789878e5a10f05c199`
+passed all eight hashes, import, synthetic PDF read, scanner and malformed
+input rejection as UID 10001 and GID 999. No active mounts or services changed.
+
+The next local PG17 rehearsal exercised concurrent Native HTTP reservations,
+two uploads and commits, one receipt and binding, a changed digest and
+a previous client with a different operation. Both conflicts returned 409.
+New explicit private Import promotions derive the same operation for the
+same document and canonical request. Existing queued IDs are untouched.
+The isolated login test used valid decisions padded to 2048 and 2049 bytes.
+The latter was rejected and the former accepted. The three focused Native
+and Import suites passed 102 tests. A shared, hidden, wrong-owner or wrong-Trip
+deterministic document now stops private Import planning, including when the
+link already exists. A new private replacement identity and source mapping
+still need end-to-end qualification. No dual-device transfer was run.
+
+### Personal Inbox and Native queue
+
+PR 774 merged as db23015dd224ec8fd27be725703191948273087e after independent
+review and Actions 51930297947. Continue on codex/documents-storage-inbox-v21.
+Retain all earlier deployment limits. Sydney images above predate this work.
+
+1. The adopted Native QA owner alone can read and upload private PDFs.
+   No MCP expansion or implicit access to personal files via a Trip grant.
+2. SQLite 98 caches the descriptor per account. Retained Capture bytes
+   stay local. Remote originals use the managed cache after verification.
+3. The Native file information action enqueues an explicit copy on the
+   existing sync queue. The nullable trip selects the account endpoint.
+   The app requires EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX=1 plus the
+   specific QA account. Backend requires personalInbox and the account
+   allowlist, plus nativeWrites for writes. All switches default closed.
+4. Complete snapshots only. A page conflict, account change or offline
+   error leaves the previous directory. Recover a lost commit by querying
+   the original operation. Require independent readback before completion.
+5. PG17 isolated run 796 tests in 48 suites including backup and restore,
+   AUTH V2 and actual HTTP handlers. A separate overlapping run of 308
+   tests includes Guest through schema 98. The 154-test focused run
+   includes 101-row pagination, owner and generation checks, late result,
+   SQLite reopen, corruption, reassignment, lost commit and failed readback.
+   Typecheck and UI/SQL guards passed. Scoped lint has three pre-existing
+   React dependency warnings. All these are local checks, no Native L3.
+6. C24 remains partial. Exercise independent private copy to Trip with
+   provenance, actual DEV write, device discovery and recovery. Verify
+   full Core and role grants first. Owner queue unchanged.
+
+### Inbox review follow-up
+
+The 4081884fd review found that same-length local corruption masked a
+verified Inbox original. Match the authenticated directory to the retained
+UUID, PDF media, size, receipt and digest, then recover into managed cache
+only. The original damaged bytes stay untouched. Lists now attach matching
+receipts in one query and invalidate page caches on refocus. File information
+observes the queue through the account generation and distinguishes
+waiting, verification and conflict. Explicit saves only signal the existing
+normal sync lifecycle. Account, network and session admission plus retry
+deadlines stay with that coordinator. The 22 focused suites passed 410 tests
+including the synthetic damaged Capture, wrong digest, terminal state,
+account scope, interrupted commit and the scheduled retry. Typecheck and
+UI guard passed. Cross-device and physical offline proof are still pending.

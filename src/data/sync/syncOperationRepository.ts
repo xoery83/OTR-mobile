@@ -86,7 +86,7 @@ export function createSyncOperationRepository(
   clockNow: () => string = () => new Date().toISOString(),
   target?: Readonly<{
     accountId: string;
-    tripId: string;
+    tripId: string | null;
     operationId: string;
     lastAttemptAt?: string | null;
   }>,
@@ -96,7 +96,7 @@ export function createSyncOperationRepository(
     accountId: selected.accountId,
     generation: getAccountGeneration(),
   };
-  const identitySql = selected ? " AND id=? AND trip_id=?" : "";
+  const identitySql = selected ? " AND id=? AND trip_id IS ?" : "";
   const identityParams = selected ? [selected.operationId, selected.tripId] : [];
   const capped = selected && "lastAttemptAt" in selected;
   const attemptSql = capped ? " AND last_attempt_at IS ?" : "";
@@ -144,7 +144,7 @@ export function createSyncOperationRepository(
                ON dependency.id=COALESCE(?,operation.dependency_operation_id)
               AND dependency.owner_user_id=operation.owner_user_id
              WHERE operation.id=? AND operation.owner_user_id=? AND dependency.operation_type=?
-               ${selected ? "AND operation.trip_id=?" : ""}
+               ${selected ? "AND operation.trip_id IS ?" : ""}
                ${claim ? "AND operation.status='PROCESSING' AND operation.claim_owner=? AND operation.trip_id IS ?" : ""}`,
             dependency.operationId, id, userId, intelligenceWakeKind,
             ...(selected ? [selected.tripId] : []), ...claimArgs,
@@ -208,6 +208,7 @@ export function createSyncOperationRepository(
       });
     },
     async enqueue(operation: EnqueueSyncOperation) {
+      if (selected && selected.tripId !== operation.tripId) throw Error("SYNC_TARGET_MISMATCH");
       if (selected) await assertTarget(operation.id);
       const now = clockNow();
       const userId = await getActiveUserId();

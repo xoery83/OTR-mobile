@@ -110,6 +110,10 @@ export function createNativeNormalTripSyncRunner(
       requireActiveUserId,
       tripCoreSha256Hex,
     );
+    if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX === "1" && process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === account.accountId)
+      void import("./documentUploadQueue").then(async ({ nativePersonalTransfers }) =>
+        (await nativePersonalTransfers({ ...account, tripId: "" }, enabled)).wake(),
+      ).catch(() => { /* Inbox recovery shares the authenticated queue wake. */ });
     const attachmentTrip = process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP;
     if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_PROMOTION === "1" && attachmentTrip && process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === account.accountId)
       void import("./documentUploadQueue").then(async ({ nativeTransfers }) =>

@@ -1,6 +1,12 @@
-import { createUuid } from "../../domain/localId";
-import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
-import { uploadRequest, type DocumentUpload } from "../api/documentUpload";
+import {
+  localImportDocumentId,
+  universalP1Identity,
+} from "../../domain/trip/universalImportIdentity";
+import {
+  describeUpload,
+  uploadRequest,
+  type DocumentUpload,
+} from "../api/documentUpload";
 import {
   assertAccountRequestContext,
   withAccountApplyGate,
@@ -10,10 +16,19 @@ import type {
   CoreDatabase,
   createTripCoreV2Repository,
 } from "../repositories/tripCoreV2Repository";
+import { announceLedgerQueueWorkAvailable } from "./ledgerQueueActivity";
 import { createSyncEngine, SyncConflictError } from "./syncEngine";
 import { createSyncOperationRepository } from "./syncOperationRepository";
 import type { createDocumentUploadWorker } from "./documentUploadWorker";
 const kind = "DOCUMENT_ORIGINAL_V21";
+export function documentPromotionOperation(request: DocumentUpload) {
+  if (!request.expectedRevision) throw Error("UPLOAD_REVISION_REQUIRED");
+  return universalP1Identity(
+    request.documentId,
+    describeUpload(request).metadataDigest,
+    "document-promotion/v1",
+  );
+}
 export function admitsTransfer(scope: AccountRequestContext) {
   return (
     process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === scope.accountId &&
@@ -94,12 +109,159 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
       return null;
     return parsed.data;
   }
+  return transferQueue(scope, {
+    ...ports,
+    check,
+    current,
+    bytes: (request) => ports.local(accountId, request.sha256, request.byteSize),
+  });
+}
+
+export function admitsPersonalTransfer(scope: AccountRequestContext) {
+  return (
+    scope.tripId === "" &&
+    process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX === "1" &&
+    process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === scope.accountId
+  );
+}
+function personalOperation(accountId: string, request: DocumentUpload) {
+  return universalP1Identity(
+    accountId,
+    describeUpload(request).metadataDigest,
+    "document-inbox/v1",
+  );
+}
+const observers = new Set<(scope: AccountRequestContext, id: string) => void>();
+function notify(scope: AccountRequestContext, id: string) {
+  for (const fn of observers) {
+    try {
+      fn(scope, id);
+    } catch {
+      /* A view cannot change a committed operation. */
+    }
+  }
+}
+export type PersonalUploadState = "idle" | "queued" | "verified" | "conflict";
+export function observePersonalUpload(
+  scope: AccountRequestContext,
+  id: string,
+  changed: () => void,
+) {
+  const listener = (target: AccountRequestContext, key: string) => {
+    if (
+      target.accountId === scope.accountId &&
+      target.generation === scope.generation &&
+      target.tripId === "" &&
+      key === id
+    )
+      changed();
+  };
+  observers.add(listener);
+  return () => {
+    observers.delete(listener);
+  };
+}
+export async function readPersonalUploadState(
+  db: CoreDatabase,
+  account: () => Promise<string>,
+  scope: AccountRequestContext,
+  id: string,
+): Promise<PersonalUploadState> {
+  if (!admitsPersonalTransfer(scope)) throw Error("UPLOAD_CLOSED");
+  await assertAccountRequestContext(scope, account);
+  const row = await db.getFirstAsync<{ status: string }>(
+    `SELECT status FROM sync_operations WHERE owner_user_id=? AND trip_id IS NULL
+     AND entity_id=? AND operation_type=? AND entity_type='DOCUMENT' ORDER BY created_at DESC LIMIT 1`,
+    scope.accountId,
+    id,
+    kind,
+  );
+  await assertAccountRequestContext(scope, account);
+  if (!row) return "idle";
+  if (row.status === "COMPLETED") return "verified";
+  if (["PROCESSING", "PENDING", "RETRYABLE"].includes(row.status)) return "queued";
+  return "conflict";
+}
+
+export function personalTransfers(
+  scope: AccountRequestContext,
+  ports: Omit<Ports, "core" | "local"> & {
+    read: (id: string) => Promise<{
+      capture: { accountId: string; id: string; tripId: string | null; state: string };
+      bytes: Uint8Array;
+    }>;
+  },
+) {
+  const { db, account } = ports;
+  const check = async () => {
+    await assertAccountRequestContext(scope, account);
+    if (!ports.enabled() || !admitsPersonalTransfer(scope)) throw Error("UPLOAD_CLOSED");
+  };
+  async function current(id: string, expected?: DocumentUpload) {
+    await check();
+    const row = await db.getFirstAsync<{
+      title: string;
+      byteSize: number;
+      sha256: string;
+    }>(
+      `SELECT c.original_filename AS title,p.byte_count AS byteSize,p.sha256
+       FROM local_capture_inbox c JOIN local_capture_payloads p ON p.account_id=c.account_id AND p.id=c.payload_id
+       WHERE c.account_id=? AND c.id=? AND c.trip_id IS NULL AND c.state='INBOX' AND c.kind='FILE'
+       AND c.declared_content_type='application/pdf' AND p.byte_count<=10485760
+       AND typeof(p.bytes)='blob' AND length(p.bytes)=p.byte_count`,
+      scope.accountId,
+      id,
+    );
+    await check();
+    if (!row) return null;
+    const parsed = uploadRequest.safeParse({
+      version: 1,
+      documentId: id,
+      contentVersion: 1,
+      mediaType: "application/pdf",
+      links: [],
+      ...row,
+    });
+    if (
+      !parsed.success ||
+      (expected && JSON.stringify(expected) !== JSON.stringify(parsed.data))
+    )
+      return null;
+    return parsed.data;
+  }
+  return transferQueue(scope, {
+    ...ports,
+    check,
+    current,
+    async bytes(request) {
+      await check();
+      const { capture, bytes } = await ports.read(request.documentId);
+      await check();
+      return capture.accountId === scope.accountId &&
+        !capture.tripId &&
+        capture.state === "INBOX" &&
+        capture.id === request.documentId
+        ? bytes
+        : null;
+    },
+  });
+}
+function transferQueue(
+  scope: AccountRequestContext,
+  ports: Pick<Ports, "db" | "account" | "upload"> & {
+    current: (id: string, expected?: DocumentUpload) => Promise<DocumentUpload | null>;
+    bytes: (request: DocumentUpload) => Promise<Uint8Array | null>;
+    check: () => Promise<void>;
+  },
+) {
+  const { db, account, current, check } = ports;
+  const { accountId } = scope;
+  const tripId = scope.tripId || null;
   async function enqueue(id: string) {
     const request = await current(id);
-    if (!request || !(await ports.local(accountId, request.sha256, request.byteSize)))
-      throw Error("UPLOAD_NO_ORIGINAL");
+    if (!request || !(await ports.bytes(request))) throw Error("UPLOAD_NO_ORIGINAL");
     const payloadJson = JSON.stringify(request);
-    return withAccountApplyGate(async () => {
+    const queued = await withAccountApplyGate(async () => {
       await check();
       const prior = await db.getFirstAsync<{
         id: string;
@@ -107,12 +269,12 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
         status: string;
       }>(
         `SELECT id,payload_json,status FROM sync_operations
-       WHERE owner_user_id=? AND trip_id=? AND entity_id=? AND operation_type=? AND base_version=? LIMIT 1`,
+       WHERE owner_user_id=? AND trip_id IS ? AND entity_id=? AND operation_type=? AND base_version IS ? LIMIT 1`,
         accountId,
         tripId,
         id,
         kind,
-        request.expectedRevision!,
+        request.expectedRevision ?? null,
       );
       if (prior) {
         if (
@@ -122,7 +284,9 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
           throw Error("UPLOAD_CONFLICT");
         return prior.id;
       }
-      const operationId = createUuid();
+      const operationId = tripId
+        ? documentPromotionOperation(request)
+        : personalOperation(accountId, request);
       await createSyncOperationRepository(db, account, undefined, {
         accountId,
         tripId,
@@ -134,25 +298,28 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
         operationType: kind,
         tripId,
         idempotencyKey: operationId,
-        baseVersion: request.expectedRevision!,
+        baseVersion: request.expectedRevision ?? null,
         status: "PENDING",
         nextAttemptAt: null,
         payloadJson,
       });
       return operationId;
     });
+    if (!tripId) notify(scope, id);
+    announceLedgerQueueWorkAvailable();
+    return queued;
   }
   async function wake() {
     await check();
-    const work = await db.getAllAsync<{ id: string }>(
-      `SELECT id FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND operation_type=?
+    const work = await db.getAllAsync<{ id: string; entity_id: string }>(
+      `SELECT id,entity_id FROM sync_operations WHERE owner_user_id=? AND trip_id IS ? AND operation_type=?
    AND status IN ('PROCESSING','PENDING','RETRYABLE') AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY created_at LIMIT 4`,
       accountId,
       tripId,
       kind,
       new Date().toISOString(),
     );
-    for (const { id: operationId } of work) {
+    for (const { id: operationId, entity_id } of work) {
       await check();
       const repo = createSyncOperationRepository(db, account, undefined, {
         accountId,
@@ -167,8 +334,11 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
             if (
               op.idempotencyKey !== operationId ||
               op.entityId !== request.documentId ||
-              !request.expectedRevision ||
-              op.baseVersion !== request.expectedRevision ||
+              (tripId
+                ? !request.expectedRevision
+                : request.expectedRevision !== undefined ||
+                  personalOperation(accountId, request) !== operationId) ||
+              op.baseVersion !== (request.expectedRevision ?? null) ||
               op.ownerUserId !== accountId ||
               op.tripId !== tripId ||
               request.links.length
@@ -177,7 +347,7 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
             const valid = async () => {
               if (!(await current(op.entityId, request))) return false;
               return !!(await db.getFirstAsync(
-                "SELECT 1 FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=? AND claim_owner=? AND status='PROCESSING' AND payload_json=?",
+                "SELECT 1 FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id IS ? AND claim_owner=? AND status='PROCESSING' AND payload_json=?",
                 operationId,
                 accountId,
                 tripId,
@@ -188,7 +358,7 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
             try {
               const result = await ports.upload(
                 { operationId, scope, request },
-                () => ports.local(accountId, request.sha256, request.byteSize),
+                () => ports.bytes(request),
                 valid,
               );
               if (result.state !== "SERVER_VERIFIED" || !(await valid()))
@@ -209,6 +379,7 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
           op.entityType === "DOCUMENT" &&
           op.operationType === kind,
       ).run("AUTHENTICATED_ONLINE");
+      if (!tripId) notify(scope, entity_id);
     }
   }
   return { current, enqueue, wake };
@@ -241,5 +412,30 @@ export async function nativeTransfers(
     core: createTripCoreV2Repository(db, account, tripCoreSha256Hex),
     upload: createDocumentUploadWorker(account),
     local: readImportOriginal,
+  });
+}
+
+export async function nativePersonalTransfers(
+  scope: AccountRequestContext,
+  enabled: () => boolean,
+) {
+  const [
+    { requireAdoptedUserId: account },
+    { readInitializedDatabase },
+    { createDocumentUploadWorker },
+    { getDefaultLocalCaptureInboxRepository },
+  ] = await Promise.all([
+    import("../auth/authRepository"),
+    import("../db/database"),
+    import("./documentUploadWorker"),
+    import("../repositories/defaultLocalCaptureInboxRepository"),
+  ]);
+  const captures = await getDefaultLocalCaptureInboxRepository();
+  return personalTransfers(scope, {
+    db: await readInitializedDatabase(),
+    account,
+    enabled,
+    upload: (...args) => createDocumentUploadWorker(account)(...args),
+    read: (id) => captures.getForSourceHandoff(id),
   });
 }

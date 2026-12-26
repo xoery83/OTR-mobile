@@ -369,5 +369,23 @@ export async function getNormalTripQueueActivity(
     if (due <= now) actionableNow++;
     else nextActionableAt = Math.min(nextActionableAt ?? Infinity, due);
   }
+  if (process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === scope.accountId) {
+    const inbox = process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX === "1";
+    const trip = process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_PROMOTION === "1"
+      ? process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP : undefined;
+    if (inbox || trip) {
+      const { classifyLedgerQueueActivity } = await import("./ledgerQueueActivity");
+      const rows = await database.getAllAsync<import("./ledgerQueueActivity").QueueRow>(
+        `SELECT status, failure_category AS failureCategory, next_attempt_at AS nextAttemptAt,
+          lease_expires_at AS leaseExpiresAt, NULL AS dependencyStatus
+         FROM sync_operations WHERE owner_user_id=? AND entity_type='DOCUMENT'
+           AND operation_type='DOCUMENT_ORIGINAL_V21' AND status IN ('PENDING','PROCESSING','RETRYABLE')
+           AND ((?=1 AND trip_id IS NULL) OR trip_id=?)`, scope.accountId, inbox ? 1 : 0, trip || null);
+      const work = classifyLedgerQueueActivity(rows, now);
+      actionableNow += work.actionableNow;
+      if (work.nextActionableAt !== null)
+        nextActionableAt = Math.min(nextActionableAt ?? Infinity, work.nextActionableAt);
+    }
+  }
   return { actionableNow, nextActionableAt };
 }

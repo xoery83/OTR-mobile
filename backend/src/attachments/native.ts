@@ -155,6 +155,19 @@ export function createNativeUploadPort(
     } catch (error) {
       if (
         error instanceof Error &&
+        "code" in error &&
+        error.code === "23505" &&
+        "constraint" in error &&
+        [
+          "unique_attachment_role",
+          "trip_operational_documents_pkey",
+          "inbox_pkey",
+          "objects_actor_operation_id_key",
+        ].includes(String(error.constraint))
+      )
+        return deny(409);
+      if (
+        error instanceof Error &&
         ["OPERATION_CONFLICT", "DOCUMENT_CONFLICT", "ITEM_LINK_CONFLICT"].includes(
           error.message,
         )

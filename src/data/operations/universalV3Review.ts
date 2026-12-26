@@ -563,25 +563,28 @@ export function planUniversalV3Review(input: {
     const file = originals.get(id);
     if (!file?.contentSha256 || !file.contentByteCount)
       throw Error("UNIVERSAL_V3_DOCUMENT_SCOPE");
-    if (
-      graph.trip_item_document_links.some(
-        (edge) =>
-          edge.item_id === targetId && edge.document_id === id && edge.active === true,
-      )
-    )
-      continue;
     const mediaType = file.kind === "TEXT" ? "text/plain" : file.declaredContentType;
     if (!mediaType) throw Error("UNIVERSAL_V3_DOCUMENT_SCOPE");
     const document = graph.trip_operational_documents.find((row) => row.id === id);
     if (document) {
       if (
         document.owner_account_id !== actor.accountId ||
+        document.trip_id !== actor.tripId ||
+        document.visibility !== "PRIVATE" ||
+        document.hidden_at !== null ||
         document.custody !== "LOCAL_ONLY" ||
         document.sha256 !== file.contentSha256 ||
         document.byte_size !== file.contentByteCount ||
         document.media_type !== mediaType
       )
         throw Error("UNIVERSAL_V3_DOCUMENT_SCOPE");
+      if (
+        graph.trip_item_document_links.some(
+          (edge) =>
+            edge.item_id === targetId && edge.document_id === id && edge.active === true,
+        )
+      )
+        continue;
     } else {
       commands.push(
         validateCoreCommand({

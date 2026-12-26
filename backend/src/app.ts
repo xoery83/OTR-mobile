@@ -1,3 +1,4 @@
+import { personalPath } from "./attachments/inbox";
 import { uploadPath, type NativeUploadPort } from "./attachments/native";
 import { projectPublicMcpPersonalSettlementReview } from "./mcpPublicSettlementProjection";
 import { projectPublicMcpPersonalPaymentRecord, projectPublicMcpPersonalPaymentFx } from "./mcpPublicPaymentProjection";
@@ -3282,8 +3283,8 @@ export function createDevBackendHandler({
           request.method === "GET" && /^\/v2\/trips\/[^/]+\/create-receipt$/.test(url.pathname)
             ? await runSourcePdfTimings(requestId, "parent-receipt-read", execute)
             : await execute();
-      } else if (uploadPath.test(url.pathname)) {
-        route = "/v2/:scope/document-uploads/:operation";
+      } else if (uploadPath.test(url.pathname) || personalPath.test(url.pathname)) {
+        route = personalPath.test(url.pathname) ? "/v2/me/documents" : "/v2/:scope/document-uploads/:operation";
         const actor = await authenticateNormalAccount(request, gateway);
         response = documentUploads && !managedWriteAdmission
           ? await documentUploads(request, actor.id)

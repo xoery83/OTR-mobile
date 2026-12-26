@@ -19,7 +19,11 @@ export type DocumentOriginalIdentity = {
   byteSize: number;
 };
 
-async function readBytes(response: Response, boundary: RequestBoundary, expected: number) {
+async function readBytes(
+  response: Response,
+  boundary: RequestBoundary,
+  expected: number,
+) {
   const reader = response.body?.getReader?.();
   if (!reader) throw new Error("DOCUMENT_ORIGINAL_STREAM_UNAVAILABLE");
   const chunks: Uint8Array[] = [];
@@ -75,80 +79,92 @@ export function createTripDocumentOriginalTransport(
   if (!baseUrl || !/^https?:\/\//.test(baseUrl))
     throw new Error("DOCUMENT_ORIGINAL_API_UNAVAILABLE");
   const timeoutMs = options.timeoutMs ?? 15_000;
-  return {
-    async read(input: DocumentOriginalIdentity): Promise<Uint8Array | null> {
-      coreUuid.parse(input.tripId);
-      coreUuid.parse(input.documentId);
-      coreHash.parse(input.sha256);
-      if (
-        !Number.isSafeInteger(input.contentVersion) ||
-        input.contentVersion < 1 ||
-        !Number.isSafeInteger(input.byteSize) ||
-        input.byteSize < 1 ||
-        input.byteSize > MAX_ORIGINAL_BYTES
-      )
-        throw new Error("DOCUMENT_ORIGINAL_IDENTITY_INVALID");
-      const scope = await captureAccountRequestContext(input.tripId, account);
-      const path = `/v2/trips/${input.tripId}/documents/${input.documentId}/original`;
-      let rejectedToken: string | undefined;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        await assertAccountRequestContext(scope, account);
-        const session = await tokenProvider({
-          expectedUserId: scope.accountId,
-          forceRefresh: attempt === 1,
-          rejectedToken,
-        });
-        if (session.userId !== scope.accountId)
-          throw new Error("DOCUMENT_ORIGINAL_ACCOUNT_CHANGED");
-        await assertAccountRequestContext(scope, account);
-        const boundary = createRequestBoundary(timeoutMs, undefined, () =>
-          assertAccountRequestGeneration(scope),
+  async function readOriginal(
+    input: DocumentOriginalIdentity,
+    personalAccount?: string,
+  ): Promise<Uint8Array | null> {
+    if (personalAccount === undefined) coreUuid.parse(input.tripId);
+    else coreUuid.parse(personalAccount);
+    coreUuid.parse(input.documentId);
+    coreHash.parse(input.sha256);
+    if (
+      !Number.isSafeInteger(input.contentVersion) ||
+      input.contentVersion < 1 ||
+      !Number.isSafeInteger(input.byteSize) ||
+      input.byteSize < 1 ||
+      input.byteSize > MAX_ORIGINAL_BYTES
+    )
+      throw new Error("DOCUMENT_ORIGINAL_IDENTITY_INVALID");
+    const scope = await captureAccountRequestContext(input.tripId, account);
+    if (personalAccount !== undefined && scope.accountId !== personalAccount)
+      throw Error("DOCUMENT_ORIGINAL_ACCOUNT_CHANGED");
+    const path =
+      personalAccount !== undefined
+        ? `/v2/me/documents/${input.documentId}/original`
+        : `/v2/trips/${input.tripId}/documents/${input.documentId}/original`;
+    let rejectedToken: string | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await assertAccountRequestContext(scope, account);
+      const session = await tokenProvider({
+        expectedUserId: scope.accountId,
+        forceRefresh: attempt === 1,
+        rejectedToken,
+      });
+      if (session.userId !== scope.accountId)
+        throw new Error("DOCUMENT_ORIGINAL_ACCOUNT_CHANGED");
+      await assertAccountRequestContext(scope, account);
+      const boundary = createRequestBoundary(timeoutMs, undefined, () =>
+        assertAccountRequestGeneration(scope),
+      );
+      try {
+        const response = await boundary.run(() =>
+          fetchImplementation(`${baseUrl}${path}`, {
+            method: "GET",
+            redirect: "error",
+            headers: {
+              Authorization: `Bearer ${session.token}`,
+              "X-OTR-Content-Version": String(input.contentVersion),
+              "If-Match": `"${input.sha256}"`,
+              Accept: "application/octet-stream",
+            },
+            signal: boundary.signal,
+          }),
         );
-        try {
-          const response = await boundary.run(() =>
-            fetchImplementation(`${baseUrl}${path}`, {
-              method: "GET",
-              redirect: "error",
-              headers: {
-                Authorization: `Bearer ${session.token}`,
-                "X-OTR-Content-Version": String(input.contentVersion),
-                "If-Match": `"${input.sha256}"`,
-                Accept: "application/octet-stream",
-              },
-              signal: boundary.signal,
-            }),
-          );
-          if (response.status === 401 && attempt === 0) {
-            rejectedToken = session.token;
-            continue;
-          }
-          if (response.status === 404) {
-            await assertAccountRequestContext(scope, account);
-            return null;
-          }
-          if (response.status !== 200) throw new Error("DOCUMENT_ORIGINAL_UNAVAILABLE");
-          const length = Number(response.headers.get("Content-Length"));
-          if (
-            response.headers.get("Content-Type") !== "application/octet-stream" ||
-            response.headers.get("ETag") !== `"${input.sha256}"` ||
-            response.headers.get("X-OTR-Content-Version") !==
-              String(input.contentVersion) ||
-            !response.headers.get("Cache-Control")?.includes("no-store") ||
-            response.headers.get("Vary") !== "Authorization" ||
-            !Number.isSafeInteger(length) ||
-            length !== input.byteSize
-          )
-            throw new Error("DOCUMENT_ORIGINAL_RESPONSE_INVALID");
-          const body = await readBytes(response, boundary, input.byteSize);
-          if (body.bytes.byteLength !== input.byteSize || body.sha256 !== input.sha256)
-            throw new Error("DOCUMENT_ORIGINAL_RESPONSE_INVALID");
-          await assertAccountRequestContext(scope, account);
-          return body.bytes;
-        } finally {
-          boundary.close();
+        if (response.status === 401 && attempt === 0) {
+          rejectedToken = session.token;
+          continue;
         }
+        if (response.status === 404) {
+          await assertAccountRequestContext(scope, account);
+          return null;
+        }
+        if (response.status !== 200) throw new Error("DOCUMENT_ORIGINAL_UNAVAILABLE");
+        const length = Number(response.headers.get("Content-Length"));
+        if (
+          response.headers.get("Content-Type") !== "application/octet-stream" ||
+          response.headers.get("ETag") !== `"${input.sha256}"` ||
+          response.headers.get("X-OTR-Content-Version") !==
+            String(input.contentVersion) ||
+          !response.headers.get("Cache-Control")?.includes("no-store") ||
+          response.headers.get("Vary") !== "Authorization" ||
+          !Number.isSafeInteger(length) ||
+          length !== input.byteSize
+        )
+          throw new Error("DOCUMENT_ORIGINAL_RESPONSE_INVALID");
+        const body = await readBytes(response, boundary, input.byteSize);
+        if (body.bytes.byteLength !== input.byteSize || body.sha256 !== input.sha256)
+          throw new Error("DOCUMENT_ORIGINAL_RESPONSE_INVALID");
+        await assertAccountRequestContext(scope, account);
+        return body.bytes;
+      } finally {
+        boundary.close();
       }
-      throw new Error("DOCUMENT_ORIGINAL_UNAVAILABLE");
-    },
+    }
+    throw new Error("DOCUMENT_ORIGINAL_UNAVAILABLE");
+  }
+  return {
+    read: (input: DocumentOriginalIdentity) => readOriginal(input),
+    readInbox: (accountId: string, input: Omit<DocumentOriginalIdentity, "tripId">) =>
+      readOriginal({ ...input, tripId: "" }, accountId),
   };
 }

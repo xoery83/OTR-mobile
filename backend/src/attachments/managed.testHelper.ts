@@ -110,26 +110,26 @@ export async function exerciseManagedFiles(
       })
     ).status,
   ).toBe(403);
-  const overLimit = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new Uint8Array(2048));
-      controller.enqueue(new Uint8Array(1));
-      controller.close();
-    },
-  });
-  expect(
-    (
-      await authority.firstParty(
-        new Request("https://api-dev.xoery.art/mcp/file-consent", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: overLimit,
-          duplex: "half",
-        } as RequestInit),
-        actor,
-      )
-    ).status,
-  ).toBe(403);
+  const padded = (length: number) => {
+    const bytes = Buffer.from(JSON.stringify(allow).padEnd(length, " "));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 1024));
+        controller.enqueue(bytes.subarray(1024));
+        controller.close();
+      },
+    });
+    return authority.firstParty(
+      new Request("https://api-dev.xoery.art/mcp/file-consent", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        duplex: "half",
+      } as RequestInit),
+      actor,
+    );
+  };
+  expect((await padded(2049)).status).toBe(403);
   const delayed = managedFileAuthority(
     async (run) =>
       transaction(async (db) => {
@@ -143,7 +143,7 @@ export async function exerciseManagedFiles(
     (await request(allow, { ...actor, loginExpiresAt: Date.now() + 25 }, delayed)).status,
   ).toBe(403);
   expect((await (await request()).json()).generation).toBe(0);
-  const [a, b] = await Promise.all([request(allow), request(allow)]);
+  const [a, b] = await Promise.all([padded(2048), request(allow)]);
   expect([a.status, b.status]).toEqual([200, 200]);
   const accepted = await a.json();
   expect(accepted).toEqual(await b.json());

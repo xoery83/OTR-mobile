@@ -66,6 +66,7 @@ function ScopedDocuments(props: Props) {
     text: string;
   } | null>(null);
   const openingOriginal = useRef(false);
+  const [uploadState, setUploadState] = useState<"idle" | "saving" | "queued" | "failed" | "verified" | "conflict">("idle");
   const [loading, setLoading] = useState(true),
     [opening, setOpening] = useState(false);
   const [error, setError] = useState(false),
@@ -163,6 +164,8 @@ function ScopedDocuments(props: Props) {
         throw Error("DOCUMENTS_SCOPE_MISMATCH");
       const scope = batchDocument?.tripId === null ? "PERSONAL_INBOX" : props.scope;
       const retained = await repository.original(context, scope, captureId);
+      if (current() && request === sequence.current && retained.document.cloudOriginal === "INBOX")
+        setDocument(retained.document);
       if (props.originalBatchId) {
         const after = await repository.readBatchMaterial(context, props.scope, captureId);
         if (
@@ -220,9 +223,28 @@ function ScopedDocuments(props: Props) {
       if (scopeCurrent()) setOpening(false);
     }
   }
+  const localInboxId = props.scope === "PERSONAL_INBOX" && !props.originalBatchId &&
+    process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX === "1" &&
+    process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === props.accountId &&
+    document?.localAvailable && document.custody === "LOCAL_RECORDED" && document.kind === "FILE" &&
+    document.declaredContentType === "application/pdf" && document.byteCount &&
+    document.byteCount <= 10 * 1024 ** 2 ? document.captureId : null;
+  useEffect(() => {
+    if (!localInboxId || !visible) return;
+    let canceled = false;
+    let stop: (() => void) | undefined;
+    const scope = { accountId: props.accountId, tripId: "", generation: generation.current };
+    void import("@/data/operations/defaultImportDocuments")
+      .then(({ watchPrivateInboxCopy }) => watchPrivateInboxCopy(scope, localInboxId, (state) => {
+        if (!canceled && scope.generation === getAccountGeneration()) setUploadState(state);
+      }))
+      .then((unsubscribe) => { if (canceled) unsubscribe(); else stop = unsubscribe; })
+      .catch(() => undefined);
+    return () => { canceled = true; stop?.(); };
+  }, [props.accountId, localInboxId, visible]);
   const { claimInitialPreview } = props;
   useEffect(() => {
-    if (!document?.localAvailable || loading || error || !visible || !claimInitialPreview) return;
+    if ((!document?.localAvailable && document?.cloudOriginal !== "INBOX") || loading || error || !visible || !claimInitialPreview) return;
     let active = true;
     void Promise.resolve().then(() => {
       if (active && claimInitialPreview()) return openOriginal(document.captureId, "PREVIEW");
@@ -351,7 +373,7 @@ function ScopedDocuments(props: Props) {
     return (
       <>
         <DocumentActions
-          available={document.localAvailable === true}
+          available={document.localAvailable === true || document.cloudOriginal === "INBOX"}
           informationInitially={props.informationInitially}
           informationOnly={props.informationOnly}
           openInformation={props.openInformation}
@@ -361,6 +383,26 @@ function ScopedDocuments(props: Props) {
           onShareCopy={() => void openOriginal(document.captureId, "SHARE")}
         >
           <DocumentFileSummary entry={captureDocumentRow(document, t("capture.ai.submittedText"))} />
+          {localInboxId && (document.cloud || uploadState === "verified" || uploadState === "conflict") ? (
+            <UiText style={{ color: colors.textSecondary }} accessibilityLiveRegion="polite">
+              {t(document.cloud || uploadState === "verified" ? "documents.uploadVerified" : "documents.uploadConflict")}
+            </UiText>
+          ) : localInboxId ? (
+            <UiButton
+              label={t(uploadState === "queued" ? "documents.uploadQueued" :
+                uploadState === "failed" ? "documents.uploadRetry" : "documents.uploadPrivate")}
+              disabled={uploadState === "saving" || uploadState === "queued"}
+              onPress={() => {
+                if (!current()) return;
+                setUploadState("saving");
+                const scope = { accountId: props.accountId, tripId: "", generation: generation.current };
+                void import("@/data/operations/defaultImportDocuments")
+                  .then(({ savePrivateInboxCopy }) => savePrivateInboxCopy(scope, document.captureId))
+                  .then(() => { if (current()) setUploadState((state) => state === "saving" ? "queued" : state); })
+                  .catch(() => { if (current()) setUploadState("failed"); });
+              }}
+            />
+          ) : null}
           {props.informationOnly && error ? (
             <UiText accessibilityRole="alert">{t("documents.originalOpenFailed")}</UiText>
           ) : null}
