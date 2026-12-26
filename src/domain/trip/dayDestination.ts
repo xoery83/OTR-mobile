@@ -8,12 +8,14 @@ export type DayDestination =
   | { kind: "single"; source: "activity" | "stay"; area: Area }
   | { kind: "route"; source: "stay"; from: Area; to: Area };
 const unresolvedDayHeaderDestination = { kind: "unresolved" } as const;
-function acceptedArea(item: Item): Area | null {
+function structuredArea(item: Item, source: "accepted" | "authored"): Area | null {
   const place = item.place;
   if (!place) return null;
-  const locality = place.acceptedAddressLocality?.trim(),
-    region = place.acceptedAddressRegion?.trim(),
-    country = place.acceptedAddressCountry?.trim();
+  // Keep the three fields from one source. A partial address must never
+  // acquire a country or locality from a different address.
+  const locality = place[`${source}AddressLocality`]?.trim(),
+    region = place[`${source}AddressRegion`]?.trim(),
+    country = place[`${source}AddressCountry`]?.trim();
   if (!country || (!locality && !region)) return null;
   return {
     identity: JSON.stringify([country, region ?? null, locality ?? null]),
@@ -30,6 +32,7 @@ export type DestinationEvidence = {
 export function destinationEvidence(
   item: Item,
   tripId: string,
+  usage: "dayHeader" | "recap" = "dayHeader",
 ): DestinationEvidence | null {
   if (
     item.tripId !== tripId ||
@@ -53,7 +56,10 @@ export function destinationEvidence(
   } catch {
     return null;
   }
-  return { family: item.family, start, end, area: acceptedArea(item) };
+  const area =
+    structuredArea(item, "accepted") ??
+    (usage === "recap" ? structuredArea(item, "authored") : null);
+  return { family: item.family, start, end, area };
 }
 
 type Areas = ReadonlyMap<string, Area>;
