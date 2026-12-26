@@ -2,15 +2,15 @@
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
-Main 59e1f90fd6b5b795ea1c0039a231b2c81c60e0b5 includes PRs 772–777.
-Resume on codex/documents-storage-consent-qa-v21. The reviewed 5c117eb6b
-consent fix still needs its PR and CI. See the [handoff](qa/attachments-v21/README.md#26-december-overnight-handoff).
-SQLite 98 survived Guest cold launch on iPad and simulator. Isolated PG17
-proved P1–P6 association, verified owner bytes and denial after removal.
-The real file consent route is closed. Its proposed change passed an
-in-memory Caddy comparison only. No hosted DDL or service activation.
-Next verify private routing, paired operational restore and a synthetic
-ordinary member Grant before ChatGPT to iPad. A02 and B08 remain blocked.
+Main 53d20ec291c54bd2a37c0cf12335eff6a882ac37 includes PRs 772–778.
+Continue in codex/documents-storage-assembly-v21. PR 778 passed CI and
+merged with the private attachment tools still disabled. Shared DEV
+read-only preflight matched all four SQL preimages. An offline Sydney
+test verified the candidate group needed for read-only Issuer configuration.
+See [candidate preparation](qa/attachments-v21/README.md#27-december-candidate-preparation).
+The genuine ChatGPT source and authenticated iPad flow remain blocked.
+Next verify the paired operational restore and private registration before
+mounting the synthetic-only candidate. The 60-case matrix is current.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 
