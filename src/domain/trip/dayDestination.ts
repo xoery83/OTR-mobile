@@ -32,7 +32,6 @@ export type DestinationEvidence = {
 export function destinationEvidence(
   item: Item,
   tripId: string,
-  usage: "dayHeader" | "recap" = "dayHeader",
 ): DestinationEvidence | null {
   if (
     item.tripId !== tripId ||
@@ -56,9 +55,7 @@ export function destinationEvidence(
   } catch {
     return null;
   }
-  const area =
-    structuredArea(item, "accepted") ??
-    (usage === "recap" ? structuredArea(item, "authored") : null);
+  const area = structuredArea(item, "accepted") ?? structuredArea(item, "authored");
   return { family: item.family, start, end, area };
 }
 

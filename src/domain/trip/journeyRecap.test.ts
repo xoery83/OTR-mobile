@@ -167,7 +167,7 @@ function authored(
 }
 
 it.each(["P1", "P3"] as const)(
-  "keeps %s authored evidence local to recap and prefers an intact accepted area",
+  "shares %s authored evidence with day headers and prefers an intact accepted area",
   async (family) => {
     const entry = authored(
       "one",
@@ -177,7 +177,7 @@ it.each(["P1", "P3"] as const)(
       " Town ",
       "Region",
     );
-    expect(destinationEvidence(entry, root.id)?.area).toBeNull();
+    expect(destinationEvidence(entry, root.id)?.area?.label).toBe("Town");
     expect((await generateJourneyRecap(root, [entry], 7)).footprint).toEqual({
       mode: "single",
       name: "Town",

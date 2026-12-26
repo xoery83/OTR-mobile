@@ -34,8 +34,9 @@ involved. The Past card now shows every nonzero family separately when there
 are multiple families, plus distinct resolved areas when known. Stage snapshots
 can store a distinct destination count. Older snapshots remain readable without
 guessing this count from compressed stages. Dates stay in the shared Home hero.
-Explicit regeneration now uses rules 2 with a recap-only structured address
-fallback for whole-group P1/P3. Existing rules 1 snapshots remain readable.
+DayHeader and Today's Journey share Recap rules 2 for whole-group P1/P3
+places. A complete authored country and city or region can fill a missing
+accepted area. Existing rules 1 snapshots remain readable.
 Gaps still yield a place summary without implied travel or continuous dates.
 
 ## My Trips and Trip Home cover presentation

@@ -320,7 +320,7 @@ export async function generateJourneyRecap(
   for (const item of items) {
     counts[group[item.family as keyof typeof group]]++;
     if (calendar) {
-      const entry = destinationEvidence(item, root.id, "recap");
+      const entry = destinationEvidence(item, root.id);
       if (entry) evidence.push(entry);
     }
     const pause = yieldSlice();

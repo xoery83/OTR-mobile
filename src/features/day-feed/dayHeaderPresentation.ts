@@ -10,7 +10,6 @@ export type DayHeaderDestination = Readonly<
   | { kind: "unresolved"; label: null; source: "none" }
 >;
 
-// Current Core place/item projections omit geographic identity and group visibility.
 // No Trip-level label, POI/address, participant mode or airport code proves a Day city.
 export const unresolvedDayHeaderDestination: DayHeaderDestination = Object.freeze({
   kind: "unresolved",
