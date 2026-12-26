@@ -644,3 +644,33 @@ response. The private guide requires a fresh handoff for an expired RESERVED
 source. No real client re-selection. 811 scoped tests passed with the
 separate expanded PG test excluded, plus 70 MCP SDK and host tests with
 loopback enabled. Root and MCP TypeScript and scoped lint passed.
+
+## Private consent ingress
+
+PR [777](https://github.com/xoery83/OTR-mobile/pull/777) was reviewed at
+b07990a18ce8899b48835ec1779c6d7a055b5310 for a default-off merge. Sydney
+built Backend `sha256:af7635c26f2ee740bda95ad15d3c8d6ed65d9f0b87c823a0a962fca58fe39763`
+and Issuer `sha256:029ee0a3a05e1fa843293e6981744233ca5561599fcd07289172771a787ca3da`
+from that exact source. Both matched the package hashes, loaded the
+modules, read the 600-byte marker with the recorded digest, decoded the
+valid original and rejected the malformed sample. No network, credentials
+or live service change. The new ingress handler below needs a new Issuer
+image before deployment.
+
+At 10:46 UTC, the volume root was 0700, UID/GID 10001/999 with
+165245124608 bytes free. The 10 GiB budget fits. The running Backend and
+Issuer remained b4d460f18922 and 03192d8fef03 respectively. At 10:49 UTC
+an unsigned GET of the actual Shared DEV /mcp/connections returned 401 and
+/mcp/file-consent returned 503. Both were empty and no-store. The second
+result cannot identify the serving process or prove correct routing.
+
+The [issuer test](../../../backend/src/mcpIssuer/identity.test.ts)
+reproduced a 503 for missing credentials on the candidate before the fix.
+Reject missing or malformed credentials before binding. Disabled and
+uncertain cases retain 503, including a late 401 after decision handling.
+116 tests passed across 11 Issuer suites, plus 16 configuration, TLS and
+[ingress tests](../../../deploy/mcp-issuer-candidate/check-ingress.test.mjs).
+TypeScript and scoped lint passed. The probe requires explicit opt-in and
+exact Shared DEV targets. This is handler and controlled ingress evidence.
+Use the [runbook](../../mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#optional-private-attachment-check)
+after private mounting. Do not use the unsigned baseline as a grant test.

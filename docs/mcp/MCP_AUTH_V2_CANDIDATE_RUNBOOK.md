@@ -155,6 +155,25 @@ node check-ingress.mjs enabled approved-endpoints.json
 
 Run the first command after the candidate is mounted in its approved disabled state. Enable it through the existing deployment procedure and then run the second. Supply the exact HTTPS origins even when the ordinary App API and Resource share an ingress host. Saved output names the checks without logging response bodies or OAuth material. The credential-free check verifies the deny behavior, issuer health, advertised Authorization Code and Refresh metadata, public JWKS, exact protected Resource metadata and challenge, and rejection at the Native Reader on each configured route. It verifies the HTTP contract from the operator host. Record actual provider reachability, valid-account business calls, authenticated Native Reader and PostgreSQL placement separately. Claude's remote MCP connector uses standard HTTPS 443 and Anthropic cloud reachability. [Anthropic network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 
+### Optional private attachment check
+
+Only for the Sydney Shared DEV attachment candidate, include
+`"privateFileConsent": true` in the approved endpoints JSON and use
+`--shared-dev`. This requires the exact existing DEV issuer and
+`https://api-dev.xoery.art/mcp`. Route the exact path
+`/mcp/file-consent` to the same Resource handler as `/mcp/connections`.
+Preserve other routes. No query, wildcard, public alias or browser origin
+is needed. Check the candidate before connecting clients. Do not disable
+the active service to exercise a candidate.
+
+When mounted and disabled, both unauthenticated GET and POST must return
+503. When enabled they must return 401. Both must have empty bodies and
+no-store. The probe sends an empty JSON object without credentials and
+cannot describe a decision. An absent route, a redirect or an ordinary
+Backend fallback is a failed check. Authorization service failures and
+uncertain decisions remain 503. Inspect the original operation before any
+further mutation. This test conveys no permission to change live routing.
+
 ## Gateway and database setup
 
 The mounted module can import the existing Trip, Core, Metadata and approval connection factories from the image API. Supply `supabaseGateway.config` with the isolated URL and secret references, and `supabaseGateway.pin` with the independently approved isolated Auth issuer and protected origins from the deployment record. The launcher builds the candidate Gateway and checks its Auth issuer against the identity configuration before creating database pools. The isolation origin must match Auth Discovery and the data client, and must be distinct from Shared DEV and the environment's listed protected Supabase origins. The Gateway rejects foreign requests and redirects before sending project credentials. Supply the isolated Backend business ports through `resourcePorts.dependencies`. The launcher provides the isolated Gateway. The existing Shared DEV gateway stays under its current environment pin. The policy pin must include the same 103 Capability IDs exported by `betaCapabilities` and must be approved for the exact candidate Resource. Point the Consent service at that same policy and issuer.

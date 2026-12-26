@@ -46,6 +46,8 @@ async function boundedJson(response) {
 }
 
 export async function checkCandidateIngress(config, mode, send = fetch) {
+  if (config.privateFileConsent !== undefined)
+    throw Error("Private attachment probes require Shared DEV.");
   return checkBoundIngress(preflightTargets(config), mode, send);
 }
 
@@ -62,7 +64,12 @@ export async function checkSharedDevIngress(config, mode, send = fetch) {
   const protectedHosts = new Set(config.protectedOrigins.map((origin) => exactHttps(origin).hostname.replace(/\.$/, "")));
   if ([issuer, resource].some((url) => protectedHosts.has(url.hostname)))
     throw Error("A Shared DEV ingress target is on the protected origin list.");
+  if (config.privateFileConsent !== undefined &&
+      (config.privateFileConsent !== true || issuer.origin !== "https://mcp-issuer-dev.xoery.art" ||
+       resource.href !== "https://api-dev.xoery.art/mcp"))
+    throw Error("Private attachment probes require the exact Sydney Shared DEV target.");
   return checkBoundIngress({
+    privateFileConsent: config.privateFileConsent,
     issuer: issuer.origin,
     resource: resource.href,
     appReader: appApi.origin + "/mcp/connections",
@@ -71,18 +78,18 @@ export async function checkSharedDevIngress(config, mode, send = fetch) {
   }, mode, send);
 }
 
-async function checkBoundIngress({ issuer, resource, appReader, resourceReader, protectedMetadata }, mode, send) {
+async function checkBoundIngress({ issuer, resource, appReader, resourceReader, protectedMetadata, privateFileConsent }, mode, send) {
   if (mode !== "disabled" && mode !== "enabled")
     throw Error("Choose either the disabled or enabled check.");
   const checks = [];
-  async function check(label, url, expected, inspect, method = "GET") {
+  async function check(label, url, expected, inspect, method = "GET", post = { provider: "claude" }) {
     let response;
     try {
       response = await send(url, {
         method,
         ...(method === "POST" ? {
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ provider: "claude" }),
+          body: JSON.stringify(post),
         } : {}),
         redirect: "error",
         credentials: "omit",
@@ -120,6 +127,11 @@ async function checkBoundIngress({ issuer, resource, appReader, resourceReader, 
   const discovery = issuer + "/.well-known/oauth-authorization-server";
   const jwks = issuer + "/jwks";
   async function checkReaders(status) {
+    if (privateFileConsent) {
+      const endpoint = resource + "/file-consent";
+      await check("private_file_read_authentication", endpoint, status, closedResponse);
+      await check("private_file_decision_authentication", endpoint, status, closedResponse, "POST", {});
+    }
     await check("resource_native_reader", resourceReader, status, closedResponse);
     await check("resource_native_revoke_authentication", resourceReader, status, closedResponse, "POST");
     if (appReader !== resourceReader) {

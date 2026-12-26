@@ -3,12 +3,15 @@
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
 Main ad59f724c33b080c09329f5d5a477da67f7d9fa5 includes PRs 772–776.
-Resume on codex/documents-storage-mcp-qa-v21. SQLite 98 survived Guest cold
+Resume on codex/documents-storage-consent-qa-v21. SQLite 98 survived Guest cold
 launch on the iPad and simulator. Expanded PG17 proved P1–P6 association,
 verified owner bytes and denial after removal. MCP transfer deadlines now
 include resolution and grant recheck. Recover an expired handoff by status.
-No hosted DDL or service activation. Verify private ingress, actual backup,
-synthetic ordinary member and Grant before ChatGPT to iPad.
+PR 777 covers expired handoffs. Unsigned Shared DEV consent GET returned
+503. The private candidate now separates authentication failures from late
+errors. Verify private ingress, paired operational backup and restore,
+synthetic ordinary member and Grant before ChatGPT to iPad. No hosted DDL
+or service activation.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 

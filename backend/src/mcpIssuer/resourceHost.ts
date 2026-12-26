@@ -110,8 +110,16 @@ export function createMcpIssuerResourceHost(options: {
     if (fileConsent && files?.firstParty) {
       if (request.headers.has("origin") || !["GET","POST"].includes(request.method))
         return new Response(null, {status:403,headers});
+      // Only a missing or malformed credential is known to precede any
+      // decision. A late error must never prompt a credential-based replay.
+      let bearer: string;
       try {
-        const account = await options.identity.bindLogin(getBearerToken(request),request.signal);
+        bearer = getBearerToken(request);
+      } catch {
+        return new Response(null, { status: 401, headers });
+      }
+      try {
+        const account = await options.identity.bindLogin(bearer, request.signal);
         if (!account || account.accountId !== files.audience.accountId)
           return new Response(null,{status:401,headers});
         return await files.firstParty(request, {accountId:account.accountId,clientIds:[files.audience.clientId],loginExpiresAt:account.loginExpiresAt});
