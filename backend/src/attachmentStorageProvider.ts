@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+export const PRIVATE_ATTACHMENT_PROVIDER = "private_fs_v1";
 export const SUPABASE_ATTACHMENT_PROVIDER = "supabase_storage";
 
 export type AttachmentObjectStat = {
@@ -18,8 +19,10 @@ export type AttachmentStorageProvider = {
 export function resolveAttachmentStorageProvider(
   provider: unknown,
   supabase: AttachmentStorageProvider,
+  volume?: () => AttachmentStorageProvider,
 ): AttachmentStorageProvider {
   if (provider === SUPABASE_ATTACHMENT_PROVIDER) return supabase;
+  if (provider === PRIVATE_ATTACHMENT_PROVIDER && volume) return volume();
   throw new Error("Unsupported attachment storage provider.");
 }
 

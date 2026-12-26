@@ -1,3 +1,4 @@
+import type { ReceiptStorage } from "./attachments/receipts";
 import { createSharedDevMcpTransport } from "./sharedDevMcpTransport";
 import { z } from "zod";
 import { approvedDevProjectRef, createIsolatedSupabaseTransport, type IsolatedSupabasePin } from "./isolatedSupabase";
@@ -56,6 +57,7 @@ import {
   createSupabaseAttachmentStorageProvider,
   resolveAttachmentStorageProvider,
   SUPABASE_ATTACHMENT_PROVIDER,
+  PRIVATE_ATTACHMENT_PROVIDER,
 } from "./attachmentStorageProvider";
 import {
   fetchTrustedRateQuote,
@@ -219,6 +221,7 @@ export type SupabaseDevConfig = {
   publishableKey: string;
   secretKey: string;
   receiptOcrProvider?: ReceiptOcrProvider;
+  receiptStorage?: ReceiptStorage;
   rateQuoteProvider?: RateQuoteProvider;
   rateSnapshotProvider?: RateSnapshotProvider;
   onRateDemand?: () => void;
@@ -2015,21 +2018,21 @@ function createSupabaseGateway(
     },
 
     createReceipt(userId, tripId, receiptId, input) {
-      return createReceipt(service, userId, tripId, receiptId, input);
+      return createReceipt(service, userId, tripId, receiptId, input, config.receiptStorage);
     },
 
     uploadReceiptContent(userId, tripId, receiptId, bytes, mimeType) {
-      return uploadReceiptContent(service, userId, tripId, receiptId, bytes, mimeType);
+      return uploadReceiptContent(service, userId, tripId, receiptId, bytes, mimeType, config.receiptStorage);
     },
     downloadReceiptContent(userId, tripId, receiptId) {
-      return downloadReceiptContent(service, userId, tripId, receiptId);
+      return downloadReceiptContent(service, userId, tripId, receiptId, config.receiptStorage);
     },
     statReceiptContent(userId, tripId, receiptId) {
-      return statReceiptContent(service, userId, tripId, receiptId);
+      return statReceiptContent(service, userId, tripId, receiptId, config.receiptStorage);
     },
 
     completeReceipt(userId, tripId, receiptId, key, input) {
-      return completeReceipt(service, userId, tripId, receiptId, key, input);
+      return completeReceipt(service, userId, tripId, receiptId, key, input, config.receiptStorage);
     },
 
     linkReceipt(userId, tripId, receiptId, key, expenseId) {
@@ -2067,7 +2070,7 @@ function createSupabaseGateway(
     },
 
     ocrReceipt(userId, tripId, receiptId, key) {
-      return ocrReceipt(service, receiptOcrProvider, userId, tripId, receiptId, key);
+      return ocrReceipt(service, receiptOcrProvider, userId, tripId, receiptId, key, config.receiptStorage);
     },
 
     findExpense(id) {
@@ -2279,6 +2282,7 @@ export async function downloadReceiptContent(
   userId: string,
   tripId: string,
   receiptId: string,
+  storageConfig?: ReceiptStorage,
 ) {
   const row = await readDownloadableReceipt(service, userId, tripId, receiptId);
   if (row.upload_status !== "UPLOADED" || !row.object_path)
@@ -2290,6 +2294,7 @@ export async function downloadReceiptContent(
   const storage = resolveAttachmentStorageProvider(
     row.storage_provider,
     createSupabaseAttachmentStorageProvider(service),
+    storageConfig && (() => storageConfig.provider(userId, tripId, receiptId, row)),
   );
   return {
     bytes: await storage.read(String(row.object_path)),
@@ -2302,6 +2307,7 @@ export async function statReceiptContent(
   userId: string,
   tripId: string,
   receiptId: string,
+  storageConfig?: ReceiptStorage,
 ) {
   const row = await readDownloadableReceipt(service, userId, tripId, receiptId);
   if (row.upload_status !== "UPLOADED" || !row.object_path)
@@ -2313,6 +2319,7 @@ export async function statReceiptContent(
   const storage = resolveAttachmentStorageProvider(
     row.storage_provider,
     createSupabaseAttachmentStorageProvider(service),
+    storageConfig && (() => storageConfig.provider(userId, tripId, receiptId, row)),
   );
   const stat = await storage.stat(String(row.object_path));
   if (
@@ -2340,6 +2347,7 @@ export async function createReceipt(
   tripId: string,
   receiptId: string,
   input: CreateReceiptRequest,
+  storageConfig?: ReceiptStorage,
 ) {
   let existing = await service
     .from("receipt_assets")
@@ -2377,6 +2385,7 @@ export async function createReceipt(
       );
     return { entity: receiptRowToDto(row), idempotentReplay: true };
   }
+  if (storageConfig?.write === "PAUSED") throw Error("RECEIPT_WRITE_CLOSED");
   const objectPath = `${tripId}/${receiptId}/original`;
   if (input.expenseId) {
     const expense = await service
@@ -2396,7 +2405,7 @@ export async function createReceipt(
       expense_id: input.expenseId ?? null,
       local_id: input.localId,
       created_by: userId,
-      storage_provider: SUPABASE_ATTACHMENT_PROVIDER,
+      storage_provider: storageConfig ? PRIVATE_ATTACHMENT_PROVIDER : SUPABASE_ATTACHMENT_PROVIDER,
       object_path: objectPath,
       mime_type: input.mimeType,
       size_bytes: input.sizeBytes,
@@ -2425,6 +2434,7 @@ export async function uploadReceiptContent(
   receiptId: string,
   bytes: Uint8Array,
   _mimeType: string,
+  storageConfig?: ReceiptStorage,
 ) {
   const row = await readReceipt(service, userId, tripId, receiptId);
   const actual = createHash("sha256").update(bytes).digest("hex");
@@ -2437,6 +2447,7 @@ export async function uploadReceiptContent(
   const storage = resolveAttachmentStorageProvider(
     row.storage_provider,
     createSupabaseAttachmentStorageProvider(service),
+    storageConfig && (() => storageConfig.provider(userId, tripId, receiptId, row)),
   );
   await storage.put(String(row.object_path), bytes, String(row.mime_type));
   const updated = await service
@@ -2460,6 +2471,7 @@ async function completeReceipt(
   receiptId: string,
   key: string,
   input: CompleteReceiptRequest,
+  storageConfig?: ReceiptStorage,
 ) {
   const row = await readReceipt(service, userId, tripId, receiptId);
   if (
@@ -2483,6 +2495,12 @@ async function completeReceipt(
     input,
   );
   if (replay) return replay;
+  if (row.storage_provider === PRIVATE_ATTACHMENT_PROVIDER) {
+    if (!storageConfig) throw Error("RECEIPT_PROVIDER_UNAVAILABLE");
+    const actual = await storageConfig.provider(userId, tripId, receiptId, row).stat(input.objectPath);
+    if (!actual || actual.sha256 !== input.sha256 || actual.byteCount !== input.sizeBytes || actual.contentType !== row.mime_type)
+      throw Error("RECEIPT_REMOTE_MISMATCH");
+  }
   const updated = await service
     .from("receipt_assets")
     .update({ upload_status: "UPLOADED" })
@@ -2729,6 +2747,7 @@ export async function ocrReceipt(
   tripId: string,
   receiptId: string,
   key: string,
+  storageConfig?: ReceiptStorage,
 ) {
   const row = await readReceipt(service, userId, tripId, receiptId);
   if (row.expense_id)
@@ -2753,6 +2772,7 @@ export async function ocrReceipt(
     const storage = resolveAttachmentStorageProvider(
       row.storage_provider,
       createSupabaseAttachmentStorageProvider(service),
+      storageConfig && (() => storageConfig.provider(userId, tripId, receiptId, row)),
     );
     const suggestion = await extractReceiptSuggestion(provider, {
       bytes: await storage.read(String(row.object_path)),
