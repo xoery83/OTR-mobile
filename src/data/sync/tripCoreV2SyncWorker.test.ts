@@ -6,9 +6,10 @@ import {
   createCoreV2SyncWorker,
   createReviewedSourceOperationSync,
 } from "./tripCoreV2SyncWorker";
-import { coreClosedCapabilities } from "../../domain/trip/tripCoreV2Commands";
+import { coreClosedCapabilities, validateCoreCommand } from "../../domain/trip/tripCoreV2Commands";
 import { coreDefaults } from "../../domain/trip/tripCoreV2";
-import type { createTripCoreV2Repository } from "../repositories/tripCoreV2Repository";
+import { emptyCoreGraph } from "../../domain/trip/tripCoreV2Mutation";
+import type { CoreAcceptedSnapshot, createTripCoreV2Repository } from "../repositories/tripCoreV2Repository";
 import type { CoreSyncTransport } from "./tripCoreV2SyncWorker";
 import type { SyncOperation } from "./syncOperationRepository";
 import { canonicalCoreJson, type Json } from "../../domain/trip/tripCoreV2Json";
@@ -942,5 +943,184 @@ it("an UNKNOWN command reads its original receipt without repeating a POST", asy
   f.operation.failureCategory = "UNKNOWN";
   await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
   expect(f.transport.receipt).toHaveBeenCalledOnce();
+  expect(f.transport.submit).not.toHaveBeenCalled();
+});
+
+async function itemDeleteFixture(family: "P1" | "P2" | "P3" | "P4" | "P5" | "P6" = "P6", baseRevision = 2) {
+  const f = await fixture();
+  const command = validateCoreCommand({
+    contractVersion: 2,
+    intentVersion: 2,
+    operationId: op,
+    tripId: trip,
+    command: "DELETE_ITEM",
+    target: { kind: "ITEM", id },
+    baseVector: [{ kind: "ITEM", id, revision: baseRevision }],
+    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+    payload: { reason: "Synthetic test", graphHash: "a".repeat(64) },
+  });
+  const operation = {
+    ...f.operation,
+    claimOwner: "test-claim",
+    status: "PENDING" as const,
+    baseVersion: baseRevision,
+    attemptCount: 0,
+    lastAttemptAt: null,
+    payloadJson: canonicalCoreJson(command as unknown as Json),
+  };
+  const graph = emptyCoreGraph();
+  graph.itinerary_events.push({
+    id, trip_id: trip, owner_account_id: actor, semantic_revision: baseRevision,
+    experience_family: family, visibility: "PRIVATE", participation_mode: "SELF",
+  });
+  const snapshot: CoreAcceptedSnapshot = {
+    actor: { accountId: actor, tripId: trip, active: true, canManageShared: false, personId: null, personIds: [] },
+    certificate: {
+      epoch: randomUUID(), revision: "1", access_revision: 1, applied_generation: 1,
+      actor_person_binding_hash: "a".repeat(64), roster_hash: "b".repeat(64),
+      manifest_sha256: "c".repeat(64), ordinary_order_version: 1,
+    },
+    graph,
+    participatingPersonIds: [],
+  };
+  const acceptedItemDeleteSnapshot = vi.fn(async () => snapshot as CoreAcceptedSnapshot | null);
+  const hasAcceptedQueueDependency = vi.fn(async () => false);
+  const refresh = vi.fn();
+  const pending = vi.fn(async () => [{ command, state: "PENDING", reconciled_revision: null }]);
+  Object.assign(f.repo, { pending, acceptedItemDeleteSnapshot, hasAcceptedQueueDependency, refresh });
+  const receipt = { projection: "FULL", domainReceiptId: randomUUID(), receipt: { operationId: op } } as const;
+  vi.mocked(f.transport.capabilities).mockResolvedValue({
+    ...coreClosedCapabilities, activationState: "ENABLED", enabledCommands: ["DELETE_ITEM"],
+    enabledFamilies: [family], enabledAdmissionModes: ["MANUAL"],
+  });
+  vi.mocked(f.transport.submit).mockImplementation(async (_context, _command, beforeFetch) => {
+    await beforeFetch?.(() => undefined);
+    return receipt as never;
+  });
+  return { ...f, command, operation, snapshot, pending, acceptedItemDeleteSnapshot, hasAcceptedQueueDependency, refresh, receipt };
+}
+
+it.each(["P1", "P2", "P3", "P4", "P5", "P6"] as const)(
+  "admits an ordinary own %s delete only after the original receipt lookup and advertised family",
+  async (family) => {
+    const f = await itemDeleteFixture(family);
+    await f.worker.push(f.operation);
+    expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tripId: trip }), op);
+    expect(f.transport.submit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ tripId: trip }), f.command, expect.any(Function), expect.any(Function),
+    );
+    expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
+    expect(f.applyReceipt).toHaveBeenCalledWith(expect.objectContaining({ tripId: trip }), f.receipt.receipt);
+    expect(vi.mocked(f.transport.receipt).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(f.transport.submit).mock.invocationCallOrder[0]);
+  },
+);
+
+it("does not use another advertised family or a changed admission mode to send a delete", async () => {
+  const f = await itemDeleteFixture("P2");
+  vi.mocked(f.transport.capabilities).mockResolvedValue({
+    ...coreClosedCapabilities, activationState: "ENABLED", enabledCommands: ["DELETE_ITEM"],
+    enabledFamilies: ["P1"], enabledAdmissionModes: ["MANUAL"],
+  });
+  await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_FAMILY_CLOSED");
+  expect(f.transport.submit).not.toHaveBeenCalled();
+
+  const command = { ...f.command, admission: { ...f.command.admission, mode: "IMPORT" as const } };
+  f.pending.mockResolvedValue([{ command, state: "PENDING", reconciled_revision: null }]);
+  await expect(f.worker.push({
+    ...f.operation, payloadJson: canonicalCoreJson(command as unknown as Json),
+  })).rejects.toThrow("SCOPE_NOT_AUTHORIZED");
+  expect(f.transport.submit).not.toHaveBeenCalled();
+});
+
+it("honors delegated group delete and rechecks permission before recording dispatch", async () => {
+  const f = await itemDeleteFixture();
+  Object.assign(f.snapshot.graph.itinerary_events[0], {
+    owner_account_id: randomUUID(), visibility: "GROUP", participation_mode: "WHOLE_GROUP",
+  });
+  f.snapshot.actor.delegatedOrganizer = true;
+  const downgraded = { ...f.snapshot, actor: { ...f.snapshot.actor, delegatedOrganizer: false } };
+  f.acceptedItemDeleteSnapshot.mockResolvedValueOnce(f.snapshot).mockResolvedValueOnce(downgraded);
+  await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_ITEM_DELETE_SCOPE_UNRESOLVED");
+  expect(f.repo.recordCoreDispatch).not.toHaveBeenCalled();
+  expect(f.applyReceipt).not.toHaveBeenCalled();
+
+  vi.mocked(f.transport.submit).mockClear();
+  f.acceptedItemDeleteSnapshot.mockResolvedValue(downgraded);
+  await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_ITEM_DELETE_SCOPE_UNRESOLVED");
+  expect(f.transport.submit).not.toHaveBeenCalled();
+
+  f.acceptedItemDeleteSnapshot.mockResolvedValue(f.snapshot);
+  f.snapshot.graph.itinerary_events[0].visibility = "PRIVATE";
+  await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_ITEM_DELETE_SCOPE_UNRESOLVED");
+  expect(f.transport.submit).not.toHaveBeenCalled();
+
+  f.snapshot.graph.itinerary_events[0].visibility = "GROUP";
+  await f.worker.push(f.operation);
+  expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
+});
+
+it("keeps an offline create/delete dependency until the parent receipt and certified scope arrive", async () => {
+  const f = await itemDeleteFixture("P3", 1);
+  f.operation.dependencyOperationId = randomUUID();
+  f.acceptedItemDeleteSnapshot.mockResolvedValueOnce(null);
+  f.transport.collection = vi.fn();
+  await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_PREDECESSOR_UNCONFIRMED");
+  expect(f.hasAcceptedQueueDependency).toHaveBeenCalledWith(
+    expect.objectContaining({ tripId: trip }), f.command, f.operation.dependencyOperationId,
+  );
+  expect(f.acceptedItemDeleteSnapshot).not.toHaveBeenCalled();
+  expect(f.transport.submit).not.toHaveBeenCalled();
+
+  f.hasAcceptedQueueDependency.mockResolvedValue(true);
+  await f.worker.push(f.operation);
+  expect(f.refresh).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ tripId: trip }), { collection: f.transport.collection },
+  );
+  expect(f.transport.submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ tripId: trip }), f.command, expect.any(Function), expect.any(Function),
+  );
+});
+
+it("retains an older delete base and the server's original graph conflict receipt", async () => {
+  const f = await itemDeleteFixture("P4");
+  f.snapshot.graph.itinerary_events[0].semantic_revision = 3;
+  const conflict = { ...f.receipt.receipt, outcome: "CONFLICT", errorCode: "GRAPH_CHANGED" };
+  vi.mocked(f.transport.submit).mockImplementation(async (_context, _command, beforeFetch) => {
+    await beforeFetch?.(() => undefined);
+    return { ...f.receipt, receipt: conflict } as never;
+  });
+  await f.worker.push(f.operation);
+  expect(f.command.baseVector[0].revision).toBe(2);
+  expect(f.transport.submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ tripId: trip }), f.command, expect.any(Function), expect.any(Function),
+  );
+  expect(f.applyReceipt).toHaveBeenCalledWith(expect.objectContaining({ tripId: trip }), conflict);
+});
+
+it("only looks for the original UNKNOWN delete receipt when its Item and role are no longer readable", async () => {
+  const f = await itemDeleteFixture();
+  const attempted = { ...f.operation, failureCategory: "UNKNOWN" as const, dependencyOperationId: randomUUID() };
+  f.pending.mockResolvedValue([{ command: f.command, state: "IN_FLIGHT", reconciled_revision: null }]);
+  f.acceptedItemDeleteSnapshot.mockResolvedValue(null);
+  await expect(f.worker.push(attempted)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
+  expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tripId: trip }), op);
+  expect(f.hasAcceptedQueueDependency).not.toHaveBeenCalled();
+  expect(f.transport.capabilities).not.toHaveBeenCalled();
+  expect(f.transport.submit).not.toHaveBeenCalled();
+
+  vi.mocked(f.transport.receipt).mockResolvedValue(f.receipt as never);
+  await f.worker.push(attempted);
+  expect(f.applyReceipt).toHaveBeenCalledWith(expect.objectContaining({ tripId: trip }), f.receipt.receipt);
+  expect(f.acceptedItemDeleteSnapshot).not.toHaveBeenCalled();
+  expect(f.transport.submit).not.toHaveBeenCalled();
+});
+
+it.each(["APPLIED", "CONFLICT", "REVIEW"])("does not repost a %s delete after an interrupted queue completion", async (state) => {
+  const f = await itemDeleteFixture();
+  f.pending.mockResolvedValue([{ command: f.command, state, reconciled_revision: null }]);
+  await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_ACCEPTED_RECEIPT_UNAVAILABLE");
+  expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tripId: trip }), op);
+  expect(f.transport.capabilities).not.toHaveBeenCalled();
   expect(f.transport.submit).not.toHaveBeenCalled();
 });

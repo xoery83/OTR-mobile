@@ -1,3 +1,4 @@
+import { ItineraryItemDeleteFooter } from "./ItineraryItemDelete";
 import type { ReactNode } from "react";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorContext, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
@@ -160,6 +161,7 @@ export function P4RentalEditor({
   opened,
   onClose,
   onSaved,
+  onDeleted,
   onChoosePlan,
   onChooseTransport,
 }: {
@@ -177,6 +179,7 @@ export function P4RentalEditor({
   opened?: Opened;
   onClose(): void;
   onSaved(itemId: string): void;
+  onDeleted?(itemId: string): void;
   onChoosePlan?(): void;
   onChooseTransport?(): void;
 }) {
@@ -779,6 +782,17 @@ export function P4RentalEditor({
               </>
             ) : null}
             {draftFooter}
+            {itemId && onDeleted ? (
+              <ItineraryItemDeleteFooter
+                family="P4"
+                tripId={tripId}
+                itemId={itemId}
+                generation={generation}
+                disabled={saving || frozen}
+                isCurrent={current}
+                onDeleted={onDeleted}
+              />
+            ) : null}
           </FormScroll>
         </KeyboardAvoidingView>
         {placeSearch ? (

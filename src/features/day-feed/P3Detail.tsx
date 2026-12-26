@@ -1,3 +1,4 @@
+import { ItineraryDetailActions, useFinishItineraryItemDelete } from "./ItineraryItemDelete";
 import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
@@ -51,6 +52,7 @@ export function P3Detail() {
     getAccountGeneration,
   );
   const { reportManualOutcome } = useTripView();
+  const finishDelete = useFinishItineraryItemDelete(tripId, itemId, generation, reportManualOutcome);
   const openHostedEdit = useHostedDetailItineraryEdit("P3", tripId, itemId, generation);
   const [state, setState] = useState<P3DetailState | null>(null);
   const [localOnly, setLocalOnly] = useState(false);
@@ -194,6 +196,7 @@ export function P3Detail() {
       itemId={itemId}
       opened={visible.editor}
       {...presentation}
+      onDeleted={(id) => presentation.onClose(() => finishDelete(id))}
     />
   ) : null;
   return (
@@ -220,16 +223,16 @@ export function P3Detail() {
           />
         </Stack.Toolbar>
       ) : null}
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="square.and.pencil"
-          accessibilityLabel={t("tripCreate.editStay")}
-          disabled={!visible?.editor}
-          onPress={() => {
-            if (visible?.editor) openHostedEdit(renderEditor, refreshSavedItem);
-          }}
-        />
-      </Stack.Toolbar>
+      <ItineraryDetailActions
+        family="P3"
+        tripId={tripId}
+        itemId={itemId}
+        generation={generation}
+        enabled={Boolean(visible)}
+        onDeleted={finishDelete}
+        editLabel={t("tripCreate.editStay")}
+        onEdit={visible?.editor ? () => openHostedEdit(renderEditor, refreshSavedItem) : undefined}
+      />
       <NavigationContentFrame>
         <ScrollView
           keyboardShouldPersistTaps="handled"

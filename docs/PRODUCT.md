@@ -647,3 +647,14 @@ intended Account. Issuing a shareable claim capability for an unspecified
 recipient requires a server-side origin for the exact Trip and Person,
 expiration, revocation and atomic single-use binding. The current general
 Trip link continues to use its existing approval flow.
+
+### Native P1–P6 Item deletion
+
+Existing Items expose one shared destructive confirmation from Edit and the
+detail More menu. Apply the existing DELETE_ITEM permission, revision and
+logical deletion contract to the Item across all days. A grouped flight must
+first leave its journey so the other flights remain accessible. Removing a
+flight from a journey keeps the flight. No supplier cancellation, status change,
+financial mutation, original-file deletion or deletion of independent records
+is implied. Guest writes remain local. Account writes follow the existing
+offline queue and receipt recovery contract.

@@ -188,13 +188,17 @@ export async function normalTripReadbackTrigger(
   );
   return JSON.stringify(rows.map((row) => [row.id, row.status, row.attempt_count]));
 }
-export const cloudSourceP1QueueSql = `SELECT op.*,intent.state AS intent_state FROM sync_operations op
+export const cloudSourceP1QueueSql = `WITH wake(account_id,cutover) AS (VALUES (?,?))
+       SELECT op.*,intent.state AS intent_state FROM sync_operations op
+       JOIN wake ON wake.account_id=op.owner_user_id
        LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
        JOIN trip_core_pending_intents intent ON intent.queue_operation_id=op.id AND intent.account_id=op.owner_user_id AND intent.trip_id=op.trip_id
-       WHERE op.owner_user_id=? AND (
-         (op.created_at>=? AND trip.create_operation_id IS NULL)
+       WHERE (
+         (op.created_at>=wake.cutover AND trip.create_operation_id IS NULL)
          OR CASE WHEN json_valid(intent.canonical_intent_text) THEN
            json_extract(intent.canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE','SET_FLIGHT_JOURNEY')
+           OR (json_extract(intent.canonical_intent_text,'$.command')='DELETE_ITEM'
+               AND (trip.created_at IS NULL OR trip.created_at<wake.cutover))
            OR (json_extract(intent.canonical_intent_text,'$.command')='SET_ITEM_TEXT'
                AND json_extract(intent.canonical_intent_text,'$.target.kind')='DOCUMENT')
            ELSE 0 END

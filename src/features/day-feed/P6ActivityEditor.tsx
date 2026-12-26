@@ -1,3 +1,4 @@
+import { ItineraryItemDeleteFooter } from "./ItineraryItemDelete";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
@@ -148,6 +149,7 @@ export function P6ActivityEditor({
   opened,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   tripId: string;
   embedded?: boolean;
@@ -159,6 +161,7 @@ export function P6ActivityEditor({
   opened?: Opened;
   onClose(): void;
   onSaved(itemId: string): void;
+  onDeleted?(itemId: string): void;
 }) {
   useUiLocale();
   const hostedIntent = useContext(HostedManualEditorIntent);
@@ -533,6 +536,17 @@ export function P6ActivityEditor({
                   </View>
                 </View>
               </>
+            ) : null}
+            {itemId && onDeleted ? (
+              <ItineraryItemDeleteFooter
+                family="P6"
+                tripId={tripId}
+                itemId={itemId}
+                generation={generation}
+                disabled={saving || frozen}
+                isCurrent={current}
+                onDeleted={onDeleted}
+              />
             ) : null}
           </FormScroll>
         </KeyboardAvoidingView>

@@ -1,3 +1,4 @@
+import { ItineraryItemDeleteFooter } from "./ItineraryItemDelete";
 import type { ReactNode } from "react";
 import { OpenTransportTypeContext, transportPickerTypes } from "./transportTypePickerHandoff";
 import { SheetScrollView } from "@/components/SheetScrollView";
@@ -158,6 +159,7 @@ export function P5TransportEditor({
   opened,
   onClose,
   onSaved,
+  onDeleted,
   onChooseStay,
   onChooseRental,
 }: {
@@ -173,6 +175,7 @@ export function P5TransportEditor({
   opened?: Opened;
   onClose(): void;
   onSaved(itemId: string): void;
+  onDeleted?(itemId: string): void;
   onChooseStay?(): void;
   onChooseRental?(): void;
 }) {
@@ -735,6 +738,17 @@ export function P5TransportEditor({
               </>
             ) : null}
             {draftFooter}
+            {itemId && onDeleted ? (
+              <ItineraryItemDeleteFooter
+                family="P5"
+                tripId={tripId}
+                itemId={itemId}
+                generation={generation}
+                disabled={saving || frozen}
+                isCurrent={current}
+                onDeleted={onDeleted}
+              />
+            ) : null}
           </FormScroll>
         </KeyboardAvoidingView>
         {placeSearch ? (

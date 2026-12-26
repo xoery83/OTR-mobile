@@ -4019,3 +4019,23 @@ it("keeps a Guest Trip deleted after cold reopen without adopting its retained g
   expect(sql.prepare("SELECT count(*) AS n FROM sync_operations WHERE trip_id=?").get(removed.tripId))
     .toEqual({ n: 2 });
 });
+
+it("Guest Item deletion survives a cold workspace reopen and never enables dispatch", async () => {
+  const f = fixture();
+  const workspace = await f.newOpener()();
+  const input = tripInput();
+  await workspace.trips.createTrip(input);
+  const draft = await workspace.plan.createDraft(input.tripId);
+  const saved = await workspace.plan.save(draft, {
+    ...draft.fields, title: "Synthetic Guest outing", startDate: input.startDate,
+  });
+  const preview = await workspace.itemDelete.preview(input.tripId, saved.itemId, "P1");
+  expect(preview).toMatchObject({ blocked: null, title: "Synthetic Guest outing" });
+  await workspace.itemDelete.commit(preview!);
+  f.close();
+  advanceAccountGeneration();
+  const cold = await f.newOpener()();
+  expect(cold.syncAllowed).toBe(false);
+  expect((await cold.days.trip(input.tripId)).localManual?.items).toEqual([]);
+  expect(await cold.itemDelete.preview(input.tripId, saved.itemId, "P1")).toBeNull();
+});

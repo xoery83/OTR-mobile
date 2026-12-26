@@ -1,3 +1,4 @@
+import { createTripItemDeleteRepository } from "../repositories/tripItemDeleteRepository";
 import { tripCoreDocumentDependencyMigration } from "../db/migrations/tripCoreDocumentDependency";
 import { tripPersonManagementMigration } from "../db/migrations/tripPersonManagement";
 import type { adoptCaptureDraftInventory, CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
@@ -908,6 +909,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
       },
       photos: createTripPhotoRepository(database, repositoryOwner),
       personalCover: createTripPersonalCoverRepository(database, repositoryOwner),
+      itemDelete: createTripItemDeleteRepository(database, repositoryOwner, core),
       plan: createManualPlanRepository(database, repositoryOwner, core),
       stay: createManualStayRepository(database, repositoryOwner, core),
       rental: createManualRentalRepository(database, repositoryOwner, core),

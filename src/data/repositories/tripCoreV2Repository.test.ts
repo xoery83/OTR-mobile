@@ -5431,3 +5431,389 @@ it("renames an accepted Trip Document through the durable Manual queue and cold 
   expect(readFileSync(originalPath)).toEqual(original);
   cold.sql.close();
 });
+
+describe("Native Item deletion", () => {
+  async function setup(family: string, shared = false, offline = false) {
+    const { createTripItemDeleteRepository } = await import("./tripItemDeleteRepository");
+    const { unknownP5Identity } = await import("../../domain/trip/p5Identity");
+    const f = fixture();
+    const ctx = await f.repo.captureContext(trip);
+    const from = coreDateBoundary("2026-10-20");
+    const to = coreDateBoundary("2026-10-22");
+    const create =
+      family === "P2"
+        ? sparse()
+        : {
+            ...sparse(),
+            command: "CREATE_ITEM",
+            payload: {
+              family,
+              core: { title: "Synthetic " + family },
+              ...coreDefaults(shared ? "organizer" : "member"),
+              ...(family === "P5"
+                ? {
+                    endpoints: {
+                      origin: { time: from, place: ordinaryPlace() },
+                      destination: { time: to, place: ordinaryPlace() },
+                    },
+                    service: {
+                      service_key: "segment.1",
+                      transport_subtype: "TRAIN",
+                      attribution: "UNSPECIFIED",
+                      ...unknownP5Identity(),
+                      codeshare_operating_key: null,
+                    },
+                  }
+                : {
+                    schedule: {
+                      start: from,
+                      ...(["P3", "P4"].includes(family) ? { end: to } : {}),
+                    },
+                  }),
+            },
+          };
+    const graph = applyCoreCommand(emptyCoreGraph(), create, actor, stamp).graph;
+    if (shared) graph.itinerary_events[0].owner_account_id = randomUUID();
+    const epoch = randomUUID();
+    const install = async (device: typeof f, value: typeof graph, revision: number) => {
+      const bundle = await collection(true, value, false, {
+        epoch,
+        revision,
+        accessRevision: 1,
+        generatedAt: stamp,
+      });
+      await device.repo.install(
+        await device.repo.beginRefresh(ctx, 1),
+        bundle.manifest,
+        bundle.pages,
+      );
+    };
+    await install(f, offline ? emptyCoreGraph() : graph, 1);
+    if (offline)
+      await f.repo.commitManualBatch(ctx, async () => ({
+        commands: [create],
+        result: async () => true,
+      }));
+    const deletion = createTripItemDeleteRepository(
+      f.database,
+      async () => account,
+      f.repo,
+    );
+    return { ...f, deletion, ctx, graph, install, create, epoch };
+  }
+  const families = ["P1", "P2", "P3", "P4", "P5", "P6"];
+  it.each(families)(
+    "cancel, confirm once, cold projection, receipt and second device %s",
+    async (family) => {
+      const f = await setup(family);
+      const second = fixture();
+      await f.install(second, f.graph, 1);
+      expect(await f.deletion.preview(trip, item, family)).toMatchObject({
+        blocked: null,
+        family,
+      });
+      expect(await f.repo.pending(f.ctx)).toHaveLength(0);
+      const preview = (await f.deletion.preview(trip, item, family))!;
+      if (family === "P3" || family === "P4")
+        expect(preview).toMatchObject({ startDate: "2026-10-20", endDate: "2026-10-22" });
+      const attempts = await Promise.allSettled([
+        f.deletion.commit(preview),
+        f.deletion.commit(preview),
+      ]);
+      expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const cold = createTripCoreV2Repository(f.database, async () => account, hash);
+      const intents = await cold.pending(f.ctx);
+      expect(intents).toHaveLength(1);
+      const command = intents[0].command;
+      expect(command).toMatchObject({
+        command: "DELETE_ITEM",
+        target: { kind: "ITEM", id: item },
+        baseVector: [{ revision: 1 }],
+      });
+      expect(
+        (await cold.combinedSnapshot(f.ctx))?.graph.itinerary_events[0].hidden_at,
+      ).toBeTruthy();
+      expect(await f.deletion.preview(trip, item, family)).toBeNull();
+      for (const date of ["2026-10-20", "2026-10-21", "2026-10-22", "2026-12-14"])
+        expect(await cold.day(f.ctx, actor, date)).toEqual([]);
+      const { coreLifecycleGraphHash } =
+        await import("../../domain/trip/tripCoreV2Lifecycle");
+      const result = await executeCoreCommandV2(
+        {
+          withLockedCommand: async (_scope, work) =>
+            work({
+              actor,
+              readReceipt: async () => null,
+              hasLegacyOperation: async () => false,
+              canReadReceipt: async () => true,
+              enabledCommands: async () => ["DELETE_ITEM"],
+              readLockedGraph: async () => f.graph,
+              verifyAdmission: async () => undefined,
+              lifecycleGraphHash: (q, g) => coreLifecycleGraphHash(g, actor, q, hash),
+              commit: async () => randomUUID(),
+            }),
+        },
+        account,
+        trip,
+        command,
+        hash,
+        () => stamp,
+      );
+      if (result.projection !== "FULL") throw Error("Missing original receipt");
+      expect(result.receipt.outcome).toBe("APPLIED");
+      await cold.applyReceipt(f.ctx, result.receipt);
+      expect(
+        (await second.repo.acceptedSnapshot(f.ctx))?.graph.itinerary_events,
+      ).toHaveLength(1);
+      await f.install(f, emptyCoreGraph(), 2);
+      await f.install(second, emptyCoreGraph(), 2);
+      expect(await cold.pending(f.ctx)).toHaveLength(0);
+      expect(
+        (await second.repo.combinedSnapshot(f.ctx))?.graph.itinerary_events,
+      ).toHaveLength(0);
+    },
+  );
+  it.each(families)(
+    "offline create then delete keeps the original dependency %s",
+    async (family) => {
+      const f = await setup(family, false, true);
+      await f.deletion.commit((await f.deletion.preview(trip, item, family))!);
+      expect((await f.repo.pending(f.ctx))[1]).toMatchObject({
+        dependency_operation_id: f.create.operationId,
+        command: { command: "DELETE_ITEM" },
+      });
+      expect(
+        (await f.repo.manualReadSnapshot(f.ctx, actor, true)).graph.itinerary_events[0]
+          .hidden_at,
+      ).toBeTruthy();
+    },
+  );
+  it.each(families)(
+    "denies a non-owner without current delegation %s",
+    async (family) => {
+      const f = await setup(family);
+      const other = {
+        ...f.graph.itinerary_events[0],
+        owner_account_id: randomUUID(),
+        visibility: "GROUP",
+      };
+      await f.install(f, { ...f.graph, itinerary_events: [other] }, 2);
+      expect(await f.deletion.preview(trip, item, family)).toBeNull();
+      expect(await f.repo.pending(f.ctx)).toEqual([]);
+    },
+  );
+  it.each(["OWNER", "ORGANIZER"])(
+    "rechecks the bound %s role after confirmation",
+    async (role) => {
+      const f = await setup("P3", true);
+      f.sql
+        .prepare("INSERT INTO trip_core_actor_role_observations VALUES (?,?,?,1,?,?)")
+        .run(account, trip, f.epoch, person, role);
+      const first = await f.deletion.preview(trip, item, "P3");
+      expect(first).toMatchObject({ shared: true, blocked: null });
+      f.sql.exec("UPDATE trip_core_actor_role_observations SET role='MEMBER'");
+      await expect(f.deletion.commit(first!)).rejects.toThrow("ITEM_DELETE_STALE");
+      expect(await f.repo.pending(f.ctx)).toHaveLength(0);
+      f.sql.prepare("UPDATE trip_core_actor_role_observations SET role=?").run(role);
+      await f.deletion.commit((await f.deletion.preview(trip, item, "P3"))!);
+      expect(
+        (await f.repo.combinedSnapshot(f.ctx))?.graph.itinerary_events[0].hidden_at,
+      ).toBeTruthy();
+    },
+  );
+
+  it("keeps a concurrent edit and orders deletion after the verified edit", async () => {
+    const f = await setup("P3");
+    const old = await f.deletion.preview(trip, item, "P3");
+    const edit = {
+      ...sparse(),
+      command: "SET_ITEM_TEXT",
+      baseVector: [{ kind: "ITEM", id: item, revision: 1 }],
+      payload: { title: "Edited title" },
+    };
+    await f.repo.commitManualBatch(f.ctx, async () => ({
+      commands: [edit],
+      result: async () => true,
+    }));
+    await expect(f.deletion.commit(old!)).rejects.toThrow("ITEM_DELETE_STALE");
+    const updated = await f.deletion.preview(trip, item, "P3");
+    expect(updated?.title).toBe("Edited title");
+    await f.deletion.commit(updated!);
+    expect((await f.repo.pending(f.ctx))[1]).toMatchObject({
+      dependency_operation_id: edit.operationId,
+      command: { baseVector: [{ revision: 2 }] },
+    });
+  });
+
+  it("keeps both legs when a flight must first leave its journey", async () => {
+    const f = await setup("P2");
+    const leg = randomUUID();
+    const graph = applyCoreCommand(
+      f.graph,
+      {
+        ...sparse(),
+        target: { kind: "ITEM", id: leg },
+        baseVector: [{ kind: "ITEM", id: leg, revision: null }],
+      },
+      actor,
+      stamp,
+    ).graph;
+    const journey = randomUUID();
+    const grouped = applyCoreCommand(
+      graph,
+      {
+        ...sparse(),
+        command: "SET_FLIGHT_JOURNEY",
+        target: { kind: "FLIGHT_JOURNEY", id: journey },
+        baseVector: [
+          { kind: "FLIGHT_JOURNEY", id: journey, revision: null },
+          ...[item, leg].sort().map((id) => ({ kind: "ITEM", id, revision: 1 })),
+        ],
+        payload: { itemIds: [item, leg] },
+      },
+      actor,
+      stamp,
+    ).graph;
+    const bundle = await buildCoreActorCollection(
+      grouped,
+      actor,
+      { epoch: f.epoch, revision: 2, accessRevision: 1, generatedAt: stamp },
+      [
+        {
+          person_id: person,
+          account_id: account,
+          active: true,
+          participating: true,
+          revision: 1,
+        },
+      ],
+      hash,
+      [],
+      [],
+      [],
+      undefined,
+      false,
+      new Set(),
+      1,
+    );
+    await f.repo.install(
+      await f.repo.beginRefresh(f.ctx, 1),
+      bundle.manifest,
+      bundle.pages,
+    );
+    const blocked = await f.deletion.preview(trip, item, "P2");
+    expect(blocked?.blocked).toBe("JOURNEY");
+    await expect(f.deletion.commit(blocked!)).rejects.toThrow();
+    expect(await f.repo.pending(f.ctx)).toHaveLength(0);
+    expect((await f.repo.acceptedSnapshot(f.ctx))?.graph.itinerary_events).toHaveLength(
+      2,
+    );
+  });
+
+  it.each(families)("preserves the original and linked expense on %s", async (family) => {
+    const f = await setup(family);
+    const expenseId = randomUUID(),
+      linkId = randomUUID(),
+      sha256 = "d".repeat(64);
+    const document = localImportDocumentId(account, trip, sha256);
+    const withFile = applyCoreCommand(
+      f.graph,
+      {
+        ...sparse(),
+        command: "CREATE_DOCUMENT_METADATA",
+        target: { kind: "DOCUMENT", id: document },
+        baseVector: [{ kind: "DOCUMENT", id: document, revision: null }],
+        payload: {
+          title: "Synthetic.pdf",
+          media_type: "application/pdf",
+          sha256,
+          byte_size: 16,
+        },
+      },
+      actor,
+      stamp,
+    ).graph;
+    const documents = applyCoreCommand(
+      withFile,
+      {
+        ...sparse(),
+        command: "RECONCILE_ITEM_DOCUMENTS",
+        baseVector: [
+          { kind: "DOCUMENT", id: document, revision: 1 },
+          { kind: "ITEM", id: item, revision: 1 },
+        ],
+        payload: { add: [document], remove: [] },
+      },
+      actor,
+      stamp,
+    ).graph;
+    const graph = applyCoreCommand(
+      documents,
+      {
+        ...sparse(),
+        command: "LINK_EXPENSE",
+        target: { kind: "EXPENSE_LINK", id: linkId },
+        baseVector: [
+          { kind: "EXPENSE_LINK", id: linkId, revision: null },
+          { kind: "ITEM", id: item, revision: 2 },
+        ],
+        payload: {
+          expenseId,
+          targetId: item,
+          expectedExpenseRevision: 1,
+          targetKind: "ITEM",
+        },
+      },
+      actor,
+      stamp,
+      false,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      {
+        actorAccountId: account,
+        tripId: trip,
+        linkId,
+        expenseId,
+        itemId: item,
+        expenseRevision: 1,
+      },
+    ).graph;
+    const bundle = await buildCoreActorCollection(
+      graph,
+      actor,
+      { epoch: f.epoch, revision: 2, accessRevision: 1, generatedAt: stamp },
+      [
+        {
+          person_id: person,
+          account_id: account,
+          active: true,
+          participating: true,
+          revision: 1,
+        },
+      ],
+      hash,
+      [],
+      [expenseId],
+      [],
+      undefined,
+      true,
+    );
+    await f.repo.install(
+      await f.repo.beginRefresh(f.ctx, 1),
+      bundle.manifest,
+      bundle.pages,
+    );
+    const preview = await f.deletion.preview(trip, item, family);
+    expect(preview).toMatchObject({ documentCount: 1, expenseCount: 1 });
+    await f.deletion.commit(preview!);
+    const projected = (await f.repo.combinedSnapshot(f.ctx))!.graph;
+    expect(projected.itinerary_events[0].hidden_at).toBeTruthy();
+    expect(projected.trip_operational_documents[0].sha256).toBe(sha256);
+    expect(projected.expense_links[0].expense_id).toBe(expenseId);
+    expect((await f.repo.pending(f.ctx)).map((i) => i.command.command)).toEqual([
+      "DELETE_ITEM",
+    ]);
+  });
+});

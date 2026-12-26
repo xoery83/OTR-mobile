@@ -21,6 +21,10 @@ const state = vi.hoisted(() => ({
   generation: 1,
   push: vi.fn(),
   reader: { page: vi.fn(), validate: vi.fn(), resolve: vi.fn() },
+  subscribeCompletion: vi.fn(),
+}));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: state.subscribeCompletion,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -222,6 +226,23 @@ it("deleted/unavailable resolution cannot route; Account generation remount key 
   const again = TripSearchScreen().key;
   expect(a).not.toBe(b);
   expect(a).not.toBe(again);
+});
+it("retires visible results and the in-flight detail open when the owning Trip changes", async () => {
+  await query();
+  state.effects[3]();
+  const [notify] = state.subscribeCompletion.mock.calls[0];
+  let finishOpen!: (route: unknown) => void;
+  state.reader.resolve.mockReturnValueOnce(new Promise((resolve) => { finishOpen = resolve; }));
+  const open = state.actions.find((p) => p.label === "Museum").onPress();
+  notify({ ...scope, accountId: "other", journeyIds: ["trip"] });
+  expect(state.reader.page).toHaveBeenCalledOnce();
+  state.reader.page.mockResolvedValueOnce({ ...page, results: [] });
+  notify({ ...scope, journeyIds: ["trip"] });
+  render();
+  expect(state.actions.some((p) => p.label === "Museum")).toBe(false);
+  finishOpen({ kind: "ITEM_DETAIL_ROUTE", family: "P1", tripId: "trip", itemId: "item" });
+  await open;
+  expect(state.push).not.toHaveBeenCalled();
 });
 it("Trip resolution uses the existing route with target scope without active-Trip or bookmark writes", async () => {
   state.reader.page.mockImplementation(async (input: any) => ({

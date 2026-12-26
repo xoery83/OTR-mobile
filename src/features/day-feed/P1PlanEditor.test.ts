@@ -99,6 +99,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/repositories/manualPlanRepository", () => ({
   createDefaultManualPlanRepository: () => state.repository(),
 }));
+vi.mock("./ItineraryItemDelete", () => ({ ItineraryItemDeleteFooter: () => null }));
 vi.mock("react-native", () => ({
   Keyboard: { dismiss: vi.fn() },
   Alert: { alert: (...args: unknown[]) => state.alert(...args) },

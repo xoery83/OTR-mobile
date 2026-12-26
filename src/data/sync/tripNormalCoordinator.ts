@@ -11,6 +11,7 @@ import { hasAcceptedManualFlightCreate } from "../repositories/acceptedManualCre
 import {
   isReviewedSourceCreate,
   isManualDocumentTitleEdit,
+  isManualItemDelete,
   isManualP2DetailsPatch,
   isNormalManualCreate,
   isNormalImportCoreCommand,
@@ -49,6 +50,7 @@ import {
   createCoreV2SyncCoordinator,
   createCoreV2SyncWorker,
   assertCoreInstructionNewSubmit,
+  acceptedManualDeleteTarget,
 } from "./tripCoreV2SyncWorker";
 import { createSyncOperationRepository } from "./syncOperationRepository";
 import { createCoreV2Transport } from "../api/tripCoreV2Transport";
@@ -416,6 +418,7 @@ export function createNativeNormalTripSyncRunner(
                   throw Error("CORE_FRESH_ACCEPTED_CREATE_UNAVAILABLE");
               } else if (
                 !local?.create_operation_id &&
+                !isManualItemDelete(command) &&
                 !isReviewedSourceCreate(command) &&
                 !isManualLocalDocumentCommand(command)
               ) {
@@ -499,7 +502,12 @@ export function createNativeNormalTripSyncRunner(
           const intent = (await core.pending(context)).find(
             (item) => item.command.operationId === target.operationId,
           );
-          if (intent?.state === "APPLIED") {
+          if (intent && isManualItemDelete(intent.command) &&
+              ["APPLIED", "CONFLICT", "REVIEW"].includes(intent.state)) {
+            // The retained delete outcome owns the optimistic rollback and its readback.
+            await core.refresh(context, transport);
+            await assertAccountRequestContext(account, requireActiveUserId);
+          } else if (intent?.state === "APPLIED") {
             const row = isManualDocumentTitleEdit(intent.command) ||
               intent.command.command === "SET_FLIGHT_JOURNEY"
               ? null
@@ -559,6 +567,16 @@ export function createNativeNormalTripSyncRunner(
             if (ordinarySparseFlight(snapshot, context, itemId)) return true;
             if (isManualP2DetailsPatch(command)) return false;
           }
+          const itemDelete = command && isManualItemDelete(command);
+          if (itemDelete) {
+            const snapshot = await core.acceptedItemDeleteSnapshot(context);
+            await assertAccountRequestContext(account, requireActiveUserId);
+            const accepted = acceptedManualDeleteTarget(snapshot, context, command);
+            if (accepted) return accepted.family === family;
+            // An offline create can still be waiting for its first accepted collection.
+            if (snapshot?.graph.itinerary_events.some(item => item.id === itemId))
+              return false;
+          }
           const pending = await core.pending(context);
           if (
             pending.some(
@@ -572,6 +590,7 @@ export function createNativeNormalTripSyncRunner(
             )
           )
             return true;
+          if (itemDelete) return false;
           if (family !== "P2")
             return !!(await acceptedEditableItem(context, itemId, family));
           const graph = await core.readGraph(context);

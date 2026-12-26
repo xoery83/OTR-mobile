@@ -777,6 +777,20 @@ export function isManualItemDocumentUnlink(command: CoreCommand) {
   );
 }
 
+export function isManualItemDelete(command: CoreCommand) {
+  if (
+    command.command !== "DELETE_ITEM" ||
+    command.admission.mode !== "MANUAL" ||
+    command.admission.sourceIntentId !== null ||
+    command.admission.policyVersion !== null ||
+    command.target.kind !== "ITEM" ||
+    command.baseVector.length !== 1
+  ) return false;
+  const [base] = command.baseVector;
+  return base.kind === "ITEM" && base.id === command.target.id &&
+    base.revision !== null && base.revision > 0;
+}
+
 export function isNormalManualCoreCommand(command: CoreCommand, family?: string) {
   if (command.admission.mode !== "MANUAL") return false;
   if (isManualDocumentTitleEdit(command)) return family === undefined;
@@ -804,9 +818,11 @@ export function isNormalManualCoreCommand(command: CoreCommand, family?: string)
     );
   }
   if (command.target.kind !== "ITEM") return false;
+  if (command.command === "DELETE_ITEM") return isManualItemDelete(command) &&
+    (family === undefined || f.itinerary_eventsSchema.shape.experience_family.safeParse(family).success);
   if (command.command === "SET_ITEM_PARTICIPATION") return true;
   if (
-    ["HIDE_OBJECT", "RESTORE_OBJECT", "DELETE_ITEM", "SET_OBJECT_VISIBILITY"].includes(
+    ["HIDE_OBJECT", "RESTORE_OBJECT", "SET_OBJECT_VISIBILITY"].includes(
       command.command,
     )
   )

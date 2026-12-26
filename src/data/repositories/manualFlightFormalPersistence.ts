@@ -863,6 +863,8 @@ export function createFormalManualFlightPersistence(
         let item: ReturnType<typeof projectCoreItem> | null = null;
         await database.withTransactionAsync(async () => {
           const snapshot = await current(ctx);
+          if (snapshot.graph.itinerary_events.some((row) => row.id === itemId && row.hidden_at !== null))
+            throw Error("MANUAL_FLIGHT_READ_UNAVAILABLE");
           await editable(snapshot, ctx, itemId);
           item = projectCoreItem(
             snapshot.graph,

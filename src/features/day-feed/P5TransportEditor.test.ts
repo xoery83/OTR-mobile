@@ -66,6 +66,7 @@ vi.mock("@/data/auth/accountRequestContext", () => ({
   })),
 }));
 vi.mock("@/data/auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
+vi.mock("./ItineraryItemDelete", () => ({ ItineraryItemDeleteFooter: () => null }));
 vi.mock("react-native", () => ({
   ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet },
   Keyboard: { dismiss: vi.fn(), addListener: vi.fn(() => ({ remove: vi.fn() })) },
