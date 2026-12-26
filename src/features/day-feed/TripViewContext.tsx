@@ -234,6 +234,7 @@ export type DayShellChrome = {
   owner: symbol;
   navigationVisible: boolean;
   resetDay?: () => void;
+  getQuickAddDate?: () => string | undefined;
 };
 const Context = createContext<{
   dayShellChrome: DayShellChrome | null;

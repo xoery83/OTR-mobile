@@ -32,6 +32,9 @@ export type DayListHandle = {
   jumpToDayHeader(date: string, includeTripHeader?: boolean): boolean;
   restoreAnchor(anchor: DayScrollAnchor): boolean;
   saveAnchor(): DayScrollAnchor | null;
+  firstVisibleDayHeader(
+    headingLayout: (date: string) => { y: number; height: number } | undefined,
+  ): string | undefined;
 };
 type DayCellProps<T> = ComponentProps<
   NonNullable<FlatListProps<DayWindowRow<T>>["CellRendererComponent"]>
@@ -579,6 +582,23 @@ export function WindowedDayList<T>({
     },
     restoreAnchor: restore,
     saveAnchor: () => saved.current,
+    firstVisibleDayHeader(headingLayout) {
+      const top = offset.current + live.current.topInset;
+      const bottom = offset.current + viewportHeight.current - live.current.coveredBottom;
+      if (pending.current || bottom <= top) return undefined;
+      for (const row of visibleRows.current) {
+        if (!row.isDayHeader) continue;
+        const cell = cells.current.get(row.key);
+        const heading = headingLayout(row.date);
+        if (cell?.listEpoch !== listEpoch.current || !cell.layout || !heading) continue;
+        // The same cell can also contain an empty-day card below the heading.
+        const headingTop = cell.layout.y + heading.y;
+        const overlap = Math.min(bottom, headingTop + heading.height) - Math.max(top, headingTop);
+        // A clipped edge can contain only the heading's padding or border.
+        if (heading.height > 0 && overlap >= Math.min(16, heading.height / 2)) return row.date;
+      }
+      return undefined;
+    },
   }));
   useLayoutEffect(() => {
     trace("WINDOW_COMMITTED", {

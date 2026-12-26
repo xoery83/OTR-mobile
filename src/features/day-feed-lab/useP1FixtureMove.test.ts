@@ -98,6 +98,7 @@ vi.mock("@/data/repositories/manualStayRepository", () => ({
 const list = {
   current: {
     saveAnchor: vi.fn(() => null),
+    firstVisibleDayHeader: vi.fn(() => undefined),
     scrollBy: vi.fn(),
     restoreAnchor: vi.fn(),
     jumpToDayHeader: vi.fn(),

@@ -556,6 +556,26 @@ it("excludes the days behind navigation chrome and updates on scroll without new
   }));
 });
 
+it("selects the first visible Day Header even when the previous day card is still visible", () => {
+  const { rows, ref } = setup(100, 3, undefined, undefined, 4);
+  state.props.onLayout({ nativeEvent: { layout: { height: 410 } } });
+  rows.forEach((_, index) => state.cellLayouts[index]({
+    nativeEvent: { layout: { y: index * 190, height: 190 } },
+  }));
+  state.props.onViewableItemsChanged({
+    viewableItems: rows.map((row, index) => ({
+      item: { ...row, isDayHeader: true }, index, isViewable: true,
+    })),
+  });
+  const headingLayout = () => ({ y: 20, height: 60 });
+  scroll(0);
+  expect(ref.current!.firstVisibleDayHeader(headingLayout)).toBe(rows[1].date);
+  scroll(160);
+  expect(ref.current!.firstVisibleDayHeader(headingLayout)).toBe(rows[2].date);
+  scroll(381);
+  expect(ref.current!.firstVisibleDayHeader(headingLayout)).toBeUndefined();
+});
+
 it("keeps one bounded FlatList and does not mount all 90 days for a date request", () => {
   const { rows, ref, render, rerender } = setup();
   expect(render).toHaveBeenCalledTimes(8);

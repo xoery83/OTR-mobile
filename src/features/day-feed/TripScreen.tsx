@@ -385,6 +385,15 @@ function TripContent({
     : params.view === "trips" || params.view === "create"
       ? ""
       : value(params.tripId);
+  const dayHeadingMeasurements = useMemo(() => ({
+    tripId: requested,
+    generation,
+    layouts: new Map<string, { y: number; height: number }>(),
+  }), [requested, generation]);
+  const getQuickAddDate = useCallback(() => {
+    if (getAccountGeneration() !== dayHeadingMeasurements.generation) return undefined;
+    return dayList.current?.firstVisibleDayHeader(date => dayHeadingMeasurements.layouts.get(date));
+  }, [dayHeadingMeasurements]);
   const accessRevoked = accessLoss?.tripId === requested && accessLoss.generation === generation;
   const dayShell = useDayFeedShellState(JSON.stringify([requested, generation]));
   const dayFacts =
@@ -1879,6 +1888,7 @@ function TripContent({
         generation,
         owner: dayChromeOwner,
         resetDay,
+        getQuickAddDate,
         navigationVisible: !dayPastIntroduction || dayShell.navigationVisible,
       },
       dayChromeOwner,
@@ -1891,6 +1901,7 @@ function TripContent({
     generation,
     dayChromeOwner,
     resetDay,
+    getQuickAddDate,
     dayShell.navigationVisible,
     dayPastIntroduction,
     publishDayShellChrome,
@@ -2250,6 +2261,9 @@ function TripContent({
                         : dayFeedPreviousColor(date, calendarDates ?? [], appearanceToday, colors)
                     }
                     onAdd={() => openInsertion({ date, startTime: null })}
+                    onHeadingLayout={({ nativeEvent: { layout } }) => {
+                      dayHeadingMeasurements.layouts.set(date, layout);
+                    }}
                   />
                 </P1MeasuredMoveRegion>
               ),
