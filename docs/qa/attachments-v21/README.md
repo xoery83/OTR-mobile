@@ -786,3 +786,12 @@ recipient and account ID for normal device sign-in. Never copy a Host
 session to iOS. An uncertain send or verify remains recorded for
 reconciliation. No automatic retries or account deletion. Use fresh
 synthetic Trip and membership operations through existing owning routes.
+
+In the first uploader run, the dedicated QA mailbox delivered one normal
+DEV OTP. Auth /user independently verified the fresh synthetic identity,
+then the provider rejected refresh after local-scope logout. The private
+0600 run journal reached COMPLETE. TypeScript, scoped ESLint, sixteen Auth
+tests, missing DEV guard, incorrect team guard and the correct receiving
+preflight passed. Independent re-review approved code 29ec3082d. The
+synthetic account is ready for Trip admission. Membership, attachment
+grant, Native sign-in and real file transfer remain pending.
