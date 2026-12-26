@@ -6,7 +6,9 @@ continue from its verified receipt and unchanged preimage. Other revisions still
 require reconciliation. A successful save refreshes Day Feed dates. No schema,
 permission or wire change. 347 focused tests, types and UI/SQL guards pass.
 Scoped lint reproduces two existing deletion ref errors and 13 import warnings.
-Synthetic SQLite coverage only for this race. Device reproduction remains open.
+iPhone 1216 (8a3ed5aed) installed in place and launched. Another 79 date and
+navigation checks pass. The race was reproduced on synthetic SQLite only.
+No live Trip edit or cloud write was performed for verification.
 
 ## Day Feed V1.3 · iPhone candidate
 
