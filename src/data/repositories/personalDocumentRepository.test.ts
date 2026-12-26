@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { fixture, sha256, now } from "./__fixtures__/captureBatchAssessment";
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
-import { createImportDocumentsRepository } from "./importDocumentsRepository";
+import {
+  createImportDocumentsRepository,
+  createImportDocumentsLocalWriter,
+} from "./importDocumentsRepository";
 import { createPersonalDocumentRepository } from "./personalDocumentRepository";
 import { createPersonalDocumentTransport } from "../api/personalDocumentTransport";
 import { createTripDocumentOriginalTransport } from "../api/tripDocumentOriginalTransport";
@@ -201,4 +204,35 @@ it("rejects a late directory after switching identities", async () => {
   expect(
     await repo.list(await captureAccountRequestContext("", f.getAccount), inbox),
   ).toEqual([row]);
+});
+
+it("recovers a same-length corrupt Capture from its exact private copy without overwriting retained bytes", async () => {
+  const { f, doc, scope, repo, inbox, payload, replies, store } = await setup();
+  const ids = [doc.documentId, randomUUID()];
+  await createImportDocumentsLocalWriter(f.db, f.getAccount, {
+    now,
+    // Simulate a damaged disk read with matching metadata, without disabling immutability.
+    sha256: async () => doc.sha256,
+    newId: () => ids.shift()!,
+  })(scope, doc.title, doc.mediaType, { bytes: new Uint8Array(bytes.length) });
+  const rows = await repo.list(scope, inbox);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    captureId: doc.documentId,
+    cloudOriginal: "INBOX",
+    cloud: { receipt: doc.receiptId },
+  });
+  replies.push(payload());
+  const recovered = await repo.original(scope, inbox, doc.documentId);
+  expect(recovered.bytes).toEqual(bytes);
+  expect(store.size).toBe(1);
+  expect(f.sql.prepare("select bytes from local_capture_payloads").get()?.bytes).toEqual(
+    new Uint8Array(bytes.length),
+  );
+  f.reopen();
+  expect((await repo.original(scope, inbox, doc.documentId)).bytes).toEqual(bytes);
+  f.sql.exec(
+    "update personal_document_directory set descriptor=json_set(descriptor,'$.sha256',lower(hex(randomblob(32))))",
+  );
+  await expect(repo.original(scope, inbox, doc.documentId)).rejects.toThrow("INTEGRITY");
 });

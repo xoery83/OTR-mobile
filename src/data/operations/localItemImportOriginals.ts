@@ -531,7 +531,6 @@ export async function localItemImportOriginals(
       if (!await queue.current(id)) return null;
       return async () => {
         await queue.enqueue(id);
-        void queue.wake().catch(() => { /* Retry from the existing trip synchronization lifecycle. */ });
       };
     },
     async restoreOriginalFromUri(id: string, uri: string | null) {

@@ -133,6 +133,34 @@ export function createPersonalDocumentRepository(db: CoreDatabase, ports: Ports)
       cloud: cached(doc).cloud,
     }));
   }
+  async function attachReceipts(scope: AccountRequestContext, locals: ImportDocument[]) {
+    await check(scope);
+    const ids = locals
+      .filter(
+        (local) =>
+          local.localAvailable &&
+          local.accountId === scope.accountId &&
+          local.tripId === null &&
+          local.kind === "FILE" &&
+          local.declaredContentType === "application/pdf" &&
+          z.uuid().safeParse(local.captureId).success,
+      )
+      .map((local) => local.captureId);
+    if (!ids.length) return locals;
+    const rows = await db.getAllAsync<Row>(
+      `SELECT * FROM personal_document_directory WHERE account_id=? AND document_id IN (${ids.map(() => "?").join(",")})`,
+      scope.accountId,
+      ...ids,
+    );
+    await check(scope);
+    const docs = new Map(rows.map((row) => [row.document_id, decode(row)]));
+    return locals.map((local) => {
+      const doc = docs.get(local.captureId);
+      if (!doc || doc.sha256 !== local.sha256 || doc.byteSize !== local.byteCount)
+        return local;
+      return { ...local, cloud: cached(doc).cloud, cloudOriginal: "INBOX" as const };
+    });
+  }
   return {
     enabled: ports.enabled,
     async refresh(scope: AccountRequestContext) {
@@ -158,6 +186,7 @@ export function createPersonalDocumentRepository(db: CoreDatabase, ports: Ports)
          AND NOT EXISTS (
            SELECT 1 FROM local_capture_inbox c JOIN local_capture_payloads p ON p.account_id=c.account_id AND p.id=c.payload_id
            WHERE c.account_id=d.account_id AND c.trip_id IS NULL AND c.id=d.document_id
+             AND c.kind='FILE' AND c.declared_content_type='application/pdf'
              AND p.sha256=json_extract(d.descriptor,'$.sha256') AND p.byte_count=json_extract(d.descriptor,'$.byteSize')
              AND typeof(p.bytes)='blob' AND length(p.bytes)=p.byte_count)
          ORDER BY created_at DESC,document_id DESC LIMIT ?`,
@@ -167,26 +196,7 @@ export function createPersonalDocumentRepository(db: CoreDatabase, ports: Ports)
       );
       return project(scope, rows.map(decode));
     },
-    async withReceipt(scope: AccountRequestContext, local: ImportDocument) {
-      await check(scope);
-      if (
-        !z.uuid().safeParse(local.captureId).success ||
-        !local.localAvailable ||
-        local.accountId !== scope.accountId ||
-        local.tripId !== null
-      )
-        return local;
-      const row = await db.getFirstAsync<Row>(
-        "SELECT * FROM personal_document_directory WHERE account_id=? AND document_id=?",
-        scope.accountId,
-        local.captureId,
-      );
-      await check(scope);
-      if (!row) return local;
-      const doc = decode(row);
-      if (doc.sha256 !== local.sha256 || doc.byteSize !== local.byteCount) return local;
-      return { ...local, cloud: cached(doc).cloud, cloudOriginal: "INBOX" as const };
-    },
+    attachReceipts,
     async read(scope: AccountRequestContext, id: string) {
       return (await project(scope, [await find(scope, id)]))[0];
     },

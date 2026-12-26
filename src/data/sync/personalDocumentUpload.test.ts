@@ -7,8 +7,13 @@ import {
 } from "../repositories/__fixtures__/captureBatchAssessment";
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { createImportDocumentsLocalWriter } from "../repositories/importDocumentsRepository";
-import { personalTransfers } from "./documentUploadQueue";
+import {
+  personalTransfers,
+  observePersonalUpload,
+  readPersonalUploadState,
+} from "./documentUploadQueue";
 import { createDocumentUploadWorker } from "./documentUploadWorker";
+import { getNormalTripQueueActivity } from "./tripNormalQueueActivity";
 import { createSyncEngine } from "./syncEngine";
 import { createSyncOperationRepository } from "./syncOperationRepository";
 
@@ -57,9 +62,26 @@ async function setup() {
 }
 it("preserves an explicitly queued local PDF through lost commit, failed readback and restart", async () => {
   const { f, scope, bytes, id, hash, calls, replies, queue, status } = await setup();
+  const readState = () => readPersonalUploadState(f.db, f.getAccount, scope, id);
+  const changed = vi.fn(),
+    otherScope = vi.fn();
+  const stop = observePersonalUpload(scope, id, changed);
+  const stopOther = observePersonalUpload(
+    { ...scope, accountId: randomUUID() },
+    id,
+    otherScope,
+  );
+  expect(await readState()).toBe("idle");
   expect(status()).toEqual([]);
   const [operationId, other] = await Promise.all([queue.enqueue(id), queue.enqueue(id)]);
   expect(operationId).toEqual(other);
+  expect(await readState()).toBe("queued");
+  const activity = () =>
+    getNormalTripQueueActivity(f.db, { accountId: scope.accountId, newTripsFrom: now() });
+  expect((await activity()).actionableNow).toBe(1);
+  vi.stubEnv("EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX", "0");
+  expect((await activity()).actionableNow).toBe(0);
+  vi.stubEnv("EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX", "1");
   const generic = vi.fn();
   await createSyncEngine(createSyncOperationRepository(f.db, f.getAccount), {
     push: generic,
@@ -92,6 +114,7 @@ it("preserves an explicitly queued local PDF through lost commit, failed readbac
   replies.push(new Response(null, { status: 404 }), state("RESERVED"), state("VERIFIED"));
   await queue.wake();
   expect(status()).toEqual([{ status: "RETRYABLE" }]);
+  expect((await activity()).nextActionableAt).toBeGreaterThan(Date.now());
   f.reopen();
   expect((await f.captures.getForSourceHandoff(id)).bytes).toEqual(bytes);
   const retry = () =>
@@ -107,6 +130,11 @@ it("preserves an explicitly queued local PDF through lost commit, failed readbac
   await queue.wake();
   await queue.wake();
   expect(status()).toEqual([{ status: "COMPLETED" }]);
+  expect(await readState()).toBe("verified");
+  expect(changed).toHaveBeenCalledTimes(5);
+  expect(otherScope).not.toHaveBeenCalled();
+  stop();
+  stopOther();
   const base = "/v2/me/document-uploads/" + operationId;
   const original = "GET /v2/me/documents/" + id + "/original";
   expect(calls).toEqual([
@@ -123,7 +151,7 @@ it("preserves an explicitly queued local PDF through lost commit, failed readbac
   expect((await f.captures.getForSourceHandoff(id)).bytes).toEqual(bytes);
 });
 it("refuses to upload a personal capture once assigned and blocks a different account", async () => {
-  const { f, id, queue, calls, status } = await setup();
+  const { f, scope, id, queue, calls, status } = await setup();
   await queue.enqueue(id);
   const trip = randomUUID();
   f.sql
@@ -134,6 +162,7 @@ it("refuses to upload a personal capture once assigned and blocks a different ac
   await f.captures.assign(id, trip, 1);
   await queue.wake();
   expect(status()).toEqual([{ status: "CONFLICT" }]);
+  expect(await readPersonalUploadState(f.db, f.getAccount, scope, id)).toBe("conflict");
   await f.switchTo(randomUUID());
   await expect(queue.wake()).rejects.toThrow();
   expect(calls).toEqual([]);

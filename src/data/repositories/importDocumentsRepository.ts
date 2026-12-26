@@ -6,6 +6,7 @@ import {
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
 import {
+  LocalCaptureError,
   captureIdSchema,
   captureKindSchema,
   captureMetadataSchema,
@@ -203,7 +204,7 @@ export function createImportDocumentsRepository(
       const remote = inbox(context, scope);
       if (remote && id.startsWith("inbox:")) return remote.read(context, id);
       const local = await read(context, scope, id);
-      return remote ? remote.withReceipt(context, local) : local;
+      return remote ? (await remote.attachReceipts(context, [local]))[0] : local;
     },
     async list(
       context: AccountRequestContext,
@@ -235,9 +236,10 @@ export function createImportDocumentsRepository(
         ...(before ? [before.recordedAt, before.recordedAt, before.captureId] : []),
         limit,
       );
-      const documents = rows.map((row) => project(row, context, scope));
+      let documents = rows.map((row) => project(row, context, scope));
       const remote = inbox(context, scope);
       if (remote) {
+        documents = await remote.attachReceipts(context, documents);
         documents.push(...(await remote.list(context, limit, before)));
         documents.sort((a, b) =>
           a.recordedAt !== b.recordedAt
@@ -306,7 +308,29 @@ export function createImportDocumentsRepository(
       if (remote && captureId.startsWith("inbox:"))
         return remote.original(context, captureId);
       const before = await read(context, scope, captureId);
-      const original = await captures.getForSourceHandoff(captureId);
+      let original;
+      try {
+        original = await captures.getForSourceHandoff(captureId);
+      } catch (error) {
+        if (
+          !remote ||
+          !(error instanceof LocalCaptureError) ||
+          error.code !== "INTEGRITY"
+        )
+          throw error;
+        const [linked] = await remote.attachReceipts(context, [before]);
+        if (!linked.cloud) throw error;
+        const recovered = await remote.original(context, "inbox:" + captureId);
+        const current = await read(context, scope, captureId);
+        if (
+          JSON.stringify(current) !== JSON.stringify(before) ||
+          recovered.document.payloadId !== linked.cloud.receipt ||
+          recovered.document.sha256 !== before.sha256 ||
+          recovered.document.byteCount !== before.byteCount
+        )
+          throw Error("DOCUMENTS_ORIGINAL_CHANGED");
+        return { document: linked, bytes: recovered.bytes };
+      }
       const after = await read(context, scope, captureId);
       if (
         JSON.stringify(before) !== JSON.stringify(after) ||

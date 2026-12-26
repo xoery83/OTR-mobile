@@ -737,9 +737,12 @@ function DocumentDirectory({
     [accountId, generation, directory, tripId],
   );
   useEffect(() => {
-    if (!visible || offline || scope !== "PERSONAL_INBOX" ||
+    if (!visible || scope !== "PERSONAL_INBOX" ||
         process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_INBOX !== "1" ||
         process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT !== accountId) return;
+    // A blurred detail can publish a cache copy or apply a newer snapshot.
+    pages.current.clear();
+    if (offline) return;
     let canceled = false;
     let stop: (() => void) | undefined;
     void import("@/data/operations/defaultImportDocuments")

@@ -62,6 +62,30 @@ export function observePersonalDocuments(
     clearInterval(timer);
   };
 }
+export async function watchPrivateInboxCopy(
+  scope: AccountRequestContext,
+  id: string,
+  changed: (state: import("../sync/documentUploadQueue").PersonalUploadState) => void,
+) {
+  const { observePersonalUpload, readPersonalUploadState } =
+    await import("../sync/documentUploadQueue");
+  const db = await openDatabase();
+  let sequence = 0;
+  const update = () => {
+    const next = ++sequence;
+    void readPersonalUploadState(db, requireAdoptedUserId, scope, id)
+      .then((state) => {
+        if (next === sequence) changed(state);
+      })
+      .catch(() => undefined);
+  };
+  const stop = observePersonalUpload(scope, id, update);
+  update();
+  return () => {
+    sequence++;
+    stop();
+  };
+}
 export async function savePrivateInboxCopy(scope: AccountRequestContext, id: string) {
   if (!admitsPersonalTransfer(scope)) throw Error("UPLOAD_CLOSED");
   const queue = await nativePersonalTransfers(
@@ -69,10 +93,6 @@ export async function savePrivateInboxCopy(scope: AccountRequestContext, id: str
     () => scope.generation === getAccountGeneration(),
   );
   await queue.enqueue(id);
-  void queue
-    .wake()
-    .then(() => refreshPersonalDocuments(scope))
-    .catch(() => undefined);
 }
 export async function getDefaultImportDocumentsRepository() {
   return createImportDocumentsRepository(

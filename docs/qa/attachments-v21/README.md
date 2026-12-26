@@ -517,3 +517,18 @@ Retain all earlier deployment limits. Sydney images above predate this work.
 6. C24 remains partial. Exercise independent private copy to Trip with
    provenance, actual DEV write, device discovery and recovery. Verify
    full Core and role grants first. Owner queue unchanged.
+
+### Inbox review follow-up
+
+The 4081884fd review found that same-length local corruption masked a
+verified Inbox original. Match the authenticated directory to the retained
+UUID, PDF media, size, receipt and digest, then recover into managed cache
+only. The original damaged bytes stay untouched. Lists now attach matching
+receipts in one query and invalidate page caches on refocus. File information
+observes the queue through the account generation and distinguishes
+waiting, verification and conflict. Explicit saves only signal the existing
+normal sync lifecycle. Account, network and session admission plus retry
+deadlines stay with that coordinator. The 22 focused suites passed 410 tests
+including the synthetic damaged Capture, wrong digest, terminal state,
+account scope, interrupted commit and the scheduled retry. Typecheck and
+UI guard passed. Cross-device and physical offline proof are still pending.

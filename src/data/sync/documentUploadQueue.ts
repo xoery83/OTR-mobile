@@ -16,6 +16,7 @@ import type {
   CoreDatabase,
   createTripCoreV2Repository,
 } from "../repositories/tripCoreV2Repository";
+import { announceLedgerQueueWorkAvailable } from "./ledgerQueueActivity";
 import { createSyncEngine, SyncConflictError } from "./syncEngine";
 import { createSyncOperationRepository } from "./syncOperationRepository";
 import type { createDocumentUploadWorker } from "./documentUploadWorker";
@@ -130,12 +131,62 @@ function personalOperation(accountId: string, request: DocumentUpload) {
     "document-inbox/v1",
   );
 }
+const observers = new Set<(scope: AccountRequestContext, id: string) => void>();
+function notify(scope: AccountRequestContext, id: string) {
+  for (const fn of observers) {
+    try {
+      fn(scope, id);
+    } catch {
+      /* A view cannot change a committed operation. */
+    }
+  }
+}
+export type PersonalUploadState = "idle" | "queued" | "verified" | "conflict";
+export function observePersonalUpload(
+  scope: AccountRequestContext,
+  id: string,
+  changed: () => void,
+) {
+  const listener = (target: AccountRequestContext, key: string) => {
+    if (
+      target.accountId === scope.accountId &&
+      target.generation === scope.generation &&
+      target.tripId === "" &&
+      key === id
+    )
+      changed();
+  };
+  observers.add(listener);
+  return () => {
+    observers.delete(listener);
+  };
+}
+export async function readPersonalUploadState(
+  db: CoreDatabase,
+  account: () => Promise<string>,
+  scope: AccountRequestContext,
+  id: string,
+): Promise<PersonalUploadState> {
+  if (!admitsPersonalTransfer(scope)) throw Error("UPLOAD_CLOSED");
+  await assertAccountRequestContext(scope, account);
+  const row = await db.getFirstAsync<{ status: string }>(
+    `SELECT status FROM sync_operations WHERE owner_user_id=? AND trip_id IS NULL
+     AND entity_id=? AND operation_type=? AND entity_type='DOCUMENT' ORDER BY created_at DESC LIMIT 1`,
+    scope.accountId,
+    id,
+    kind,
+  );
+  await assertAccountRequestContext(scope, account);
+  if (!row) return "idle";
+  if (row.status === "COMPLETED") return "verified";
+  if (["PROCESSING", "PENDING", "RETRYABLE"].includes(row.status)) return "queued";
+  return "conflict";
+}
+
 export function personalTransfers(
   scope: AccountRequestContext,
   ports: Omit<Ports, "core" | "local"> & {
-    read: (
-      id: string,
-    ) => Promise<{
+    read: (id: string) => Promise<{
       capture: { accountId: string; id: string; tripId: string | null; state: string };
       bytes: Uint8Array;
     }>;
@@ -210,7 +261,7 @@ function transferQueue(
     const request = await current(id);
     if (!request || !(await ports.bytes(request))) throw Error("UPLOAD_NO_ORIGINAL");
     const payloadJson = JSON.stringify(request);
-    return withAccountApplyGate(async () => {
+    const queued = await withAccountApplyGate(async () => {
       await check();
       const prior = await db.getFirstAsync<{
         id: string;
@@ -254,18 +305,21 @@ function transferQueue(
       });
       return operationId;
     });
+    if (!tripId) notify(scope, id);
+    announceLedgerQueueWorkAvailable();
+    return queued;
   }
   async function wake() {
     await check();
-    const work = await db.getAllAsync<{ id: string }>(
-      `SELECT id FROM sync_operations WHERE owner_user_id=? AND trip_id IS ? AND operation_type=?
+    const work = await db.getAllAsync<{ id: string; entity_id: string }>(
+      `SELECT id,entity_id FROM sync_operations WHERE owner_user_id=? AND trip_id IS ? AND operation_type=?
    AND status IN ('PROCESSING','PENDING','RETRYABLE') AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY created_at LIMIT 4`,
       accountId,
       tripId,
       kind,
       new Date().toISOString(),
     );
-    for (const { id: operationId } of work) {
+    for (const { id: operationId, entity_id } of work) {
       await check();
       const repo = createSyncOperationRepository(db, account, undefined, {
         accountId,
@@ -325,6 +379,7 @@ function transferQueue(
           op.entityType === "DOCUMENT" &&
           op.operationType === kind,
       ).run("AUTHENTICATED_ONLINE");
+      if (!tripId) notify(scope, entity_id);
     }
   }
   return { current, enqueue, wake };
