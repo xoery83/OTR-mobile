@@ -1844,21 +1844,7 @@ function TripContent({
     if (target) jump.current(target, !activeToday);
   }, [firstDay, activeToday]);
   const range = dayShell.visibleDates;
-  const [shortcutDay, setShortcutDay] = useState<string | null>(null);
-  const lastMovement = useRef(0);
-  const offscreen = showTodayShortcut(currentVisit, range);
-  useEffect(() => {
-    if (!activeToday && !shortcutDay) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const settle = () => {
-      const remaining = 200 - (Date.now() - lastMovement.current);
-      if (remaining > 0) timer = setTimeout(settle, remaining);
-      else setShortcutDay(offscreen ? activeToday : null);
-    };
-    timer = setTimeout(settle, 200);
-    return () => clearTimeout(timer);
-  }, [activeToday, range?.first, range?.last, requested, offscreen, shortcutDay]);
-  const showToday = !!activeToday && shortcutDay === activeToday && !moveActive && !calendarVisible;
+  const showToday = showTodayShortcut(currentVisit, range) && !moveActive && !calendarVisible;
   const todayAction = useMemo(() => showToday ? (
     <UiGlassSurface style={styles.todayIsland}>
       <UiButton variant="text" size="compact" label={t("dayShell.calendar.today")} onPress={resetDay} />
@@ -2294,6 +2280,7 @@ function TripContent({
                 dayList.current = value;
               },
               topInset: dayTopInset,
+              coveredBottom: readingOnly ? insets.bottom : bottomBarHeight,
               header: (
                 <View
                   style={{
@@ -2342,7 +2329,6 @@ function TripContent({
               onReadingMotion: dayShell.observeReadingMotion,
               onInteraction: () => { calendarRestore.current = null; },
               onOffsetChange: (value) => {
-                lastMovement.current = Date.now();
                 if (
                   dayIntroductionBottom.current !== null &&
                   (!move.active ||
@@ -2368,7 +2354,7 @@ function TripContent({
                 dayShell.observeVisibleDates({
                   first: viewport.firstVisibleDate,
                   last: viewport.lastVisibleDate,
-                });
+                }, !!activeToday);
               },
             }}
             instant={homePerspective?.now}

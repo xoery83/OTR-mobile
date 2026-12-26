@@ -112,6 +112,7 @@ export type DayFeedPresentation = {
   footer?: (date: string, bottomSpace: number) => ReactNode;
   formatDayHeading?: (date: string) => string;
   topInset?: number;
+  coveredBottom?: number;
   onViewportChange?: (viewport: {
     firstVisibleDate: string;
     lastVisibleDate: string;
@@ -784,6 +785,7 @@ function AcceptedDayFeed({
             ])}
             initialAnchor={initialAnchor}
             topInset={presentation?.topInset ?? 0}
+            coveredBottom={presentation?.coveredBottom ?? bottomInset}
             bottomInset={visual.space.section + bottomInset}
             header={presentation?.header}
             footer={presentation?.footer}

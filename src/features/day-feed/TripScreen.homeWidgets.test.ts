@@ -104,6 +104,7 @@ const state = vi.hoisted(() => ({
   routeMode: "home" as "home" | "day" | "create" | "trips",
   pathname: "/trip-home",
   headerHeight: 103,
+  observeDates: vi.fn(),
   shellNavigationVisible: true,
   shellVisibleDates: null as null | { first: string; last: string },
   syncCompletion: null as
@@ -156,7 +157,7 @@ vi.mock("./DayFeedShell", () => ({
     visibleDates: state.shellVisibleDates,
     observeScroll: state.observeShellScroll,
     observeReadingMotion: state.observeReadingMotion,
-    observeVisibleDates: vi.fn(),
+    observeVisibleDates: state.observeDates,
   }),
 }));
 vi.mock("react", async (original) => ({
@@ -2857,8 +2858,6 @@ it.each([true, false])("Active Today is separate from the calendar with bars vis
   state.shellNavigationVisible = visible;
   state.mount = true;
   render(false);
-  await new Promise(resolve => setTimeout(resolve, 250));
-  state.mount = true;
   const tree = render(false);
   const controls = visible ? state.setOptions.mock.lastCall?.[0].headerTitle({}) : tree;
   const button = find(controls, "Button");
@@ -2886,11 +2885,14 @@ it.each(["intro", "bar", "reading"])("uses the calendar day for a floating 44-da
   feed.presentation.listRef({ jumpToDayHeader });
   feed.presentation.header.props.onLayout({ nativeEvent: { layout: { height: 195 } } });
   feed.presentation.onOffsetChange(mode === "intro" ? 0 : 150);
+  feed.presentation.onViewportChange({
+    scrollOffset: 150, originIndex: 0,
+    firstVisibleDate: state.shellVisibleDates.first, lastVisibleDate: state.shellVisibleDates.last,
+  });
+  expect(state.observeDates).toHaveBeenLastCalledWith(state.shellVisibleDates, true);
   state.shellNavigationVisible = mode !== "reading";
   state.mount = true;
   render(false);
-  await new Promise(resolve => setTimeout(resolve, 250));
-  state.mount = true;
   const tree = render(false);
   const current = find(tree, DayFeed);
   const controls = mode === "intro"

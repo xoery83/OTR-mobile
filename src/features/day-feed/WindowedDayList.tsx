@@ -47,6 +47,7 @@ export function WindowedDayList<T>({
   layoutRevision,
   topInset = 0,
   bottomInset = 0,
+  coveredBottom = bottomInset,
   rowSpacing = 0,
   scrollEnabled = true,
   style,
@@ -71,6 +72,7 @@ export function WindowedDayList<T>({
   layoutRevision?: string | number;
   topInset?: number;
   bottomInset?: number;
+  coveredBottom?: number;
   rowSpacing?: number;
   scrollEnabled?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -112,6 +114,7 @@ export function WindowedDayList<T>({
     epoch: renderedEpoch,
     scopeKey,
     topInset,
+    coveredBottom,
     hasTripHeader: header != null,
     scrollEnabled,
     onAnchorChange,
@@ -132,6 +135,7 @@ export function WindowedDayList<T>({
       epoch: renderedEpoch,
       scopeKey,
       topInset,
+      coveredBottom,
       hasTripHeader: header != null,
       scrollEnabled,
       onAnchorChange,
@@ -145,9 +149,9 @@ export function WindowedDayList<T>({
     };
   });
   const mounted = useRef(0);
-  const visibleDates = useRef<string[]>([]);
+  const visibleRows = useRef<DayWindowRow<T>[]>([]);
   const cells = useRef(
-    new Map<string, { node: View; epoch: number; listEpoch: number }>(),
+    new Map<string, { node: View; epoch: number; listEpoch: number; layout?: { y: number; height: number } }>(),
   );
   const cellEpoch = useRef(0);
   const [jumping, setJumping] = useState(false);
@@ -221,6 +225,33 @@ export function WindowedDayList<T>({
       currentEpoch: listEpoch.current,
     });
   };
+  // FlatList also counts cells behind translucent navigation and the bottom shell.
+  // Reuse the mounted cells’ layout in content coordinates, without native reads on scroll.
+  const publishViewport = useCallback(() => {
+    if (pending.current || !live.current.onViewportChange) return;
+    const top = offset.current + live.current.topInset;
+    const bottom = offset.current + viewportHeight.current - live.current.coveredBottom;
+    let first: string | undefined;
+    let last: string | undefined;
+    for (const row of visibleRows.current) {
+      const cell = cells.current.get(row.key);
+      const layout = cell?.layout;
+      if (layout && bottom > top) {
+        const overlap = Math.min(bottom, layout.y + layout.height) - Math.max(top, layout.y);
+        // Ignore a sliver of padding. A short row only needs half its height.
+        if (overlap < Math.min(32, layout.height / 2)) continue;
+      }
+      first ??= row.date;
+      last = row.date;
+    }
+    if (first && last) live.current.onViewportChange({
+      firstVisibleDate: first,
+      lastVisibleDate: last,
+      scrollOffset: offset.current,
+      originIndex: live.current.origin,
+    });
+  }, []);
+  useLayoutEffect(() => { publishViewport(); }, [topInset, coveredBottom, publishViewport]);
   const scheduled = useRef<number | null>(null);
   const finish = useCallback(
     (result?: "REACHED" | "UNMEASURED") => {
@@ -246,20 +277,15 @@ export function WindowedDayList<T>({
           // Native can clamp a jump while two Day headers fit in the viewport.
           preserveReachedAnchor.current = true;
           live.current.onAnchorChange?.(anchor);
-          if (visibleDates.current.length) {
-            live.current.onVisibleDates?.(visibleDates.current);
-            live.current.onViewportChange?.({
-              firstVisibleDate: visibleDates.current[0],
-              lastVisibleDate: visibleDates.current[visibleDates.current.length - 1],
-              scrollOffset: offset.current,
-              originIndex: live.current.origin,
-            });
+          if (visibleRows.current.length) {
+            live.current.onVisibleDates?.([...new Set(visibleRows.current.map(row => row.date))]);
+            publishViewport();
           }
         }
         live.current.onJumpResult?.(result, request.anchor.date);
       }
     },
-    [trace],
+    [trace, publishViewport],
   );
   const resolveRequest = useCallback(() => {
     const request = pending.current;
@@ -410,7 +436,7 @@ export function WindowedDayList<T>({
       if (!keepWindow) {
         cells.current.clear();
         visibleKeys.current.clear();
-        visibleDates.current = [];
+        visibleRows.current = [];
         offset.current = 0;
         lastNativeOffset.current = 0;
         contentHeight.current = 0;
@@ -511,7 +537,10 @@ export function WindowedDayList<T>({
           ref={attach}
           collapsable={false}
           onLayout={(event) => {
+            const cell = cells.current.get(item.key);
+            if (cell && cell === ownCell.current) cell.layout = event.nativeEvent.layout;
             onLayout?.(event);
+            if (visibleKeys.current.has(item.key)) publishViewport();
             retry();
           }}
         >
@@ -519,7 +548,7 @@ export function WindowedDayList<T>({
         </View>
       );
     },
-    [retry, trace, rowSpacing],
+    [retry, trace, rowSpacing, publishViewport],
   );
   useImperativeHandle(listRef, () => ({
     jumpToDayHeader(date, includeTripHeader = false) {
@@ -565,7 +594,7 @@ export function WindowedDayList<T>({
       const epoch = ++listEpoch.current;
       cells.current.clear();
       visibleKeys.current.clear();
-      visibleDates.current = [];
+      visibleRows.current = [];
       offset.current = 0;
       contentHeight.current = 0;
       lastNativeOffset.current = 0;
@@ -682,20 +711,16 @@ export function WindowedDayList<T>({
         offset: offset.current,
       });
       visibleKeys.current = new Set(visible.map(({ item }) => item.key));
-      visibleDates.current = [...new Set(visible.map(({ item }) => item.date))];
-      if (!pending.current) live.current.onVisibleDates?.(visibleDates.current);
-      if (!pending.current && visibleDates.current.length)
-        live.current.onViewportChange?.({
-          firstVisibleDate: visibleDates.current[0],
-          lastVisibleDate: visibleDates.current[visibleDates.current.length - 1],
-          scrollOffset: offset.current,
-          originIndex: live.current.origin,
-        });
+      visibleRows.current = visible.map(({ item }) => item);
+      if (!pending.current) {
+        live.current.onVisibleDates?.([...new Set(visibleRows.current.map(row => row.date))]);
+        publishViewport();
+      }
       resolveRequest();
       retry();
       recordAnchor();
     },
-    [retry, resolveRequest, trace, recordAnchor, renderedEpoch],
+    [retry, resolveRequest, trace, recordAnchor, renderedEpoch, publishViewport],
   );
   const lastDate = rows.at(-1)?.date;
   const bottomSpace = Math.max(0, bottomInset - rowSpacing);
@@ -813,6 +838,7 @@ export function WindowedDayList<T>({
       }}
       onLayout={({ nativeEvent }) => {
         viewportHeight.current = nativeEvent.layout.height;
+        publishViewport();
         if (renderedEpoch !== listEpoch.current) return;
         trace("VIEWPORT_LAYOUT", {
           height: nativeEvent.layout.height,
@@ -915,13 +941,7 @@ export function WindowedDayList<T>({
           restore(saved.current, true);
           return;
         }
-        if (!pending.current && visibleDates.current.length)
-          live.current.onViewportChange?.({
-            firstVisibleDate: visibleDates.current[0],
-            lastVisibleDate: visibleDates.current[visibleDates.current.length - 1],
-            scrollOffset: offset.current,
-            originIndex: live.current.origin,
-          });
+        publishViewport();
         if (pending.current) {
           retry();
           return;

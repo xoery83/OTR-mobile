@@ -70,6 +70,7 @@ export function updateDayFeedShellDates(
   immediate = false,
 ): DayFeedShellDateState {
   if (!Number.isFinite(now) || visible.last < visible.first) return previous;
+  if (previous.visible && !previous.pending && sameRange(previous.visible, visible)) return previous;
   if (immediate || !previous.visible)
     return { visible, pending: null, pendingSince: now };
   if (sameRange(previous.visible, visible))

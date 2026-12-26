@@ -175,6 +175,7 @@ function setup(
     result = vi.fn(),
     readingMotion = vi.fn(),
     readingStopped = vi.fn(),
+    viewportChanged = vi.fn(),
     anchorChanged = vi.fn();
   const rerender = (
     nextRows = rows,
@@ -206,6 +207,7 @@ function setup(
         onMountedRowsChange: count,
         onJumpResult: result,
         onAnchorChange: anchorChanged,
+        onViewportChange: viewportChanged,
         onReadingMotion: readingMotion,
         onReadingStopped: readingStopped,
       }),
@@ -221,6 +223,7 @@ function setup(
     count,
     result,
     rerender,
+    viewportChanged,
     anchorChanged,
     readingMotion,
     readingStopped,
@@ -535,6 +538,24 @@ function reach(row: any, index: number, within = 0, inset = 0) {
   flushFrames();
   return node;
 }
+it("excludes the days behind navigation chrome and updates on scroll without new view tokens", () => {
+  const { rows, viewportChanged } = setup(100, 6, undefined, undefined, 4);
+  state.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
+  rows.forEach((_, i) => state.cellLayouts[i]({
+    nativeEvent: { layout: { y: i * 100, height: 100 } },
+  }));
+  state.props.onViewableItemsChanged({
+    viewableItems: rows.map((item, index) => ({ item, index, isViewable: true })),
+  });
+  expect(viewportChanged).toHaveBeenLastCalledWith(expect.objectContaining({
+    firstVisibleDate: rows[1].date, lastVisibleDate: rows[3].date,
+  }));
+  scroll(95);
+  expect(viewportChanged).toHaveBeenLastCalledWith(expect.objectContaining({
+    firstVisibleDate: rows[2].date, lastVisibleDate: rows[4].date,
+  }));
+});
+
 it("keeps one bounded FlatList and does not mount all 90 days for a date request", () => {
   const { rows, ref, render, rerender } = setup();
   expect(render).toHaveBeenCalledTimes(8);
