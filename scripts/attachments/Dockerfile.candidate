@@ -1,7 +1,11 @@
 # Closed Sydney smoke image. Use only the dedicated build-candidate.sh output.
+# Only copy the already provisioned Import sandbox. Never inherit service
+# configuration, login state, mounted files or old server code.
+FROM sha256:b4d460f1892262aa227a0277852714bc02c715329d52618b1ffd4b711cf746f0 AS decoder
 FROM node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ENV NODE_ENV=production
 WORKDIR /app
+COPY --from=decoder /opt/otr/import-v3/ /opt/otr/import-v3/
 COPY --chown=10001:999 server.mjs server-capture.mjs ./
 COPY --chown=10001:999 mcp/ ./mcp/
 USER 10001:999

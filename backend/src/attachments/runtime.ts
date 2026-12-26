@@ -58,6 +58,7 @@ export function attachmentTransaction(connection: CorePgConnection): Transaction
 export function createPrivateAttachmentRuntime(
   connection: CorePgConnection,
   raw: string,
+  issuerGrant?: import("./managed").IssuerFileGrant,
 ) {
   const config = configSchema.parse(JSON.parse(raw));
   const { store, environment } = config;
@@ -160,7 +161,8 @@ export function createPrivateAttachmentRuntime(
     undefined,
     { sustainedDev: true, betaLifecycle: true },
   );
-  const managed = qa && managedFileAuthority(attachmentTransaction(connection), qa);
+  const managed =
+    qa && managedFileAuthority(attachmentTransaction(connection), qa, issuerGrant);
   const privateAttachmentCandidate =
     managed && qa
       ? {

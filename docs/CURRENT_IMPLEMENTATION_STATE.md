@@ -2,12 +2,12 @@
 
 [Status, 60 cases and next work](qa/attachments-v21/README.md) ·
 [shared storage decision](adr/2026-12-26-attachment-storage.md).
-PR [772](https://github.com/xoery83/OTR-mobile/pull/772) merged into
-9bf6d44e2. SQLite 97 covers owner downloads. iPad QA startup evidence
-predates that migration. Follow-up on codex/documents-storage-managed-v21
-adds first-party consent and isolated Sydney image checks. PR 773 covers
-immutable grant deadlines and a paired synthetic PG17 and SSD restore. No hosted DDL
-or service activation. Qualify the host, IAM, full Core guards and the actual backup procedure before the synthetic ChatGPT to clean iPad run.
+Main 14395af6573dab8596393c4d31a087ded4a37c4f includes PRs 772 and
+773. Resume on codex/documents-storage-issuer-v21. SQLite 97 covers
+owner downloads. iPad startup evidence predates it. The private AUTH V2
+Resource now has an opt-in integration under test. No hosted DDL or
+service activation. Verify the isolated issuer image, ingress, synthetic
+member, full Core guards and actual backup before the ChatGPT to iPad run.
 
 ## Day Feed and consecutive Trip date edits · PR 771
 

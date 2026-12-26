@@ -600,6 +600,8 @@ it.skipIf(!host)(
         await rehearse(pool, host, dir, volumes, one.id);
         await expect(catalog.read(actor, file)).rejects.toThrow("UNAVAILABLE");
       }
+      const { exerciseAttachmentRuntime } = await import("./runtime.testHelper");
+      await exerciseAttachmentRuntime(pool, dir);
     } finally {
       await pool.end();
       await rm(dir, { recursive: true, force: true });

@@ -28,16 +28,19 @@ def guard(index):
     print("end $verify$;")
 
 
-def forward():
+def forward(managed):
     root = Path(__file__).resolve().parents[2] / "backend/sql"
-    for part in ("storage", "core"):
+    parts = ["storage", "core"]
+    if managed:
+        parts.append("mcp")
+    for part in parts:
         script = (root / f"attachment_{part}_v21_candidate.sql").read_text()
         if script.count("\nbegin;") != 1 or script.count("\ncommit;") != 1:
             raise ValueError("TRANSACTION_DRIFT")
         print(script.split("\nbegin;", 1)[1].split("\ncommit;", 1)[0])
 
 
-def inverse(folder):
+def inverse(folder, managed):
     # Keep the original DDL outside git. Refuse drift and any durable history.
     bodies = []
     for routine, hashes in fingerprints.items():
@@ -54,6 +57,13 @@ do $empty$ begin
  or exists(select from public.trip_operational_document_custody where custody='AUTHORIZED_COPY')
  then raise exception 'ATTACHMENT_HISTORY_PRESENT';end if;
 end $empty$;""")
+    if managed:
+        print("""lock table otr_attachment.file_admissions,otr_attachment.file_decisions in access exclusive mode;
+do $empty$ begin
+ if exists(select from otr_attachment.file_admissions) or exists(select from otr_attachment.file_decisions)
+ then raise exception 'ATTACHMENT_CONSENT_HISTORY_PRESENT';end if;
+end $empty$;
+drop table otr_attachment.file_admissions,otr_attachment.file_decisions;""")
     print("\n".join(bodies))
     print("""alter table public.trip_operational_document_custody
  alter column source_representation_id set not null,
@@ -65,14 +75,15 @@ drop schema otr_attachment;""")
 
 
 if __name__ == "__main__":
-    rollback = len(sys.argv) == 3 and sys.argv[1] == "inverse"
-    if not rollback and sys.argv[1:] != ["forward"]:
-        sys.exit("usage: package-sql.py forward | inverse PRIVATE_PREIMAGE_DIRECTORY")
+    managed = sys.argv[1:2] in (["forward-managed"], ["inverse-managed"])
+    rollback = len(sys.argv) == 3 and sys.argv[1] in ("inverse", "inverse-managed")
+    if not rollback and sys.argv[1:] not in (["forward"], ["forward-managed"]):
+        sys.exit("usage: package-sql.py forward[-managed] | inverse[-managed] PRIVATE_PREIMAGE_DIRECTORY")
     print("begin; set local lock_timeout='5s'; set local statement_timeout='15s';")
     guard(int(rollback))
     if rollback:
-        inverse(Path(sys.argv[2]))
+        inverse(Path(sys.argv[2]), managed)
     else:
-        forward()
+        forward(managed)
     guard(int(not rollback))
     print("commit;")

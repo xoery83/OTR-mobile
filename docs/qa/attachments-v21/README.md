@@ -375,3 +375,96 @@ Document receipts, item links, file decisions and admission digests matched.
 The disposable test image and key were not retained. This measures one
 synthetic sample only. Live backup retention, post-snapshot deletion,
 legacy receipt access and production RPO/RTO remain unverified.
+
+### Runtime and V2 qualification
+
+Independent engineering review accepted cbf3828c6 for closed integration.
+Sydney static image b30b34af96e5 lacked the Import decoder. Do not use
+it for file writes. The updated multistage recipe copies only the sandbox
+from b4d460f18922 onto the same pinned Node base. The resulting image
+`sha256:b563cb61b20c3dcdb40d84af1bf7e7c1df92990b8d892227122b0b8e53511025`
+uses the nine cbf3828c6 artifacts. Read-only, offline processes checked
+all nine hashes, loaded the module, read the synthetic mounted file and
+ran [the decoder probe](../../../scripts/attachments/pdf-probe.ts).
+One page, 600 bytes, same SHA-256. The malformed PDF was rejected.
+No change to the served image, route, credentials or mount configuration.
+
+The isolated runtime used an ordinary synthetic member, real Core gateway
+session role, writer and catalog, staged one PDF, previewed and bound it,
+then restarted with writes disabled. The owner saw the file in the new
+collection and recovered the operation and original. A stranger and the
+revoked object returned 404. The legacy projection omitted the new receipt.
+The platform, scanner, mount and non-document parent fixtures were local
+substitutes. The seven function grants were checked against Shared DEV
+metadata only.
+
+The new forward-managed and inverse-managed modes of package-sql.py
+include the two file authority tables. Isolated PG17 applied forward,
+empty inverse and forward again. A single historical decision then blocked
+inverse and remained present. The plain package hashes are unchanged.
+Managed forward SHA-256 dcf9d909872dde1383723d50c7e7e83c30bd4cebde5592d055f9c3590ecd6155.
+Managed inverse SHA-256 04f3069210be61d941cde2306baed1761e2a0371720ac2285453bb26496f0211.
+
+The live /mcp route terminates at the AUTH V2 Resource, separate from
+the Backend's older Hosted adapter. Never activate the older adapter as
+a substitute. Qualify both existing service images and the V2 locks before
+any real write.
+
+### AUTH V2 Resource
+
+[PR 773](https://github.com/xoery83/OTR-mobile/pull/773) merged normally
+at 09:37 UTC on 26 December. Both Actions runs succeeded, including
+[the reviewed head cbf3828c6](https://github.com/xoery83/OTR-mobile/actions/runs/51928264875).
+Main 14395af6573dab8596393c4d31a087ded4a37c4f is the base of
+codex/documents-storage-issuer-v21. a0addfe86 adds the previous rehearsal.
+
+The new optional resourcePorts.attachmentConfig is private to the Shared
+DEV AUTH V2 host. Use the same JSON string as the Native catalog with
+the one registered QA ChatGPT client and exact consent policy hash.
+Never provide it to the public issuer. The State pool locates one active
+candidate Grant. The existing transaction locks, Consent and identity
+continuity decide access. First-party decisions use bindLogin. No new
+OAuth scope is inferred and no V2 token is passed to the old adapter.
+
+At 09:40 UTC the [runtime exercise](../../../backend/src/attachments/runtime.testHelper.ts)
+passed with the actual SDK tools/list and tools/call on the V2 Resource.
+An excluded actor saw no stage tool. Real Grant and Consent lock functions
+from writeAuthority.sql ran on PG17 fixture tables with the Core gateway.
+An independent operation lookup matched the committed response. Revoking
+Consent blocked status. The Native owner could still retrieve the private
+copy until object revocation. OAuth bearer verification, Supabase identity
+continuity, platform transfer and scanner were fixture inputs. 677 tests
+in 43 suites and ten separate configuration and TLS tests passed.
+The [Native identity regression](../../../backend/src/mcpIssuer/identity.test.ts)
+also passed with a signed test session, opaque OAuth denial, origin rejection,
+public Resource exclusion and expiration.
+
+Only tool metadata and the account context were read from the connected
+Shared DEV client. It has the frozen 103-capability guide, no stage tool
+and did not match the registered Host QA account. The latter still has a
+profile and owns the registered test trip. No active V2 Grant was found
+for that test account. Do not use it as ordinary-member proof. No business
+data was queried through the connected plugin. The Owner queue remains
+limited to personal sign-in or private ChatGPT registration if required.
+
+### V2 review follow-up
+
+[PR 774](https://github.com/xoery83/OTR-mobile/pull/774) began at
+629b74ede. Sydney offline issuer smoke image
+`sha256:a70731a248ef5744aa03e9457eb68498eeab18ad0f1c6a680e4f3b74554f3d54`
+reused issuer dependencies from 03192d8fef03 after matching lockfiles
+and the b4d460f18922 decoder. Eight file hashes, module import, mounted
+read and both PDF decoder cases passed under 10001:999. The live issuer
+still runs as 1000:1000. Do not change the private 0700 directory to
+accommodate that identity. Verify the candidate can read only its approved
+configuration under the new UID. No live configuration was mounted.
+
+Independent review found two activation risks in that smoke build.
+The corrected resolver ignores pending OAuth exchanges and accepts the
+existing issued_at or prior token evidence rule. Pending-only, active plus
+pending, legacy issued, dual issued and withdrawal are exercised. The
+first-party route now bounds streaming requests at 2048 bytes and five
+seconds, and checks the signed login deadline before and after the
+decision under lock. Isolated PG17 with 678 tests in 43 suites and 128
+MCP tests in seven suites passed. The above smoke image predates these
+corrections. Keep it offline.

@@ -25,7 +25,7 @@ const decision = z.strictObject({
 export type ManagedFiles = {
   audience: { accountId: string; clientId: string };
   tools: FileTools;
-  firstParty?: (request: Request, actor: { accountId: string; clientIds: readonly string[]; grantedAt?: string } | null) => Promise<Response>;
+  firstParty?: (request: Request, actor: { accountId: string; clientIds: readonly string[]; grantedAt?: string; loginExpiresAt?: number } | null) => Promise<Response>;
   readDecision: (
     subject: Pick<
       McpAuthorization,

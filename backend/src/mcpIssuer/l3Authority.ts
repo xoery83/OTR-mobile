@@ -32,7 +32,7 @@ const consentEvidence = z.object({
   expiresAt: z.number().int().positive(),
 });
 
-export function createMcpIssuerL3Authority(options: {
+type AuthorityOptions = {
   issuer: string;
   authIssuer: string;
   pin: McpConsentPolicyPin;
@@ -41,7 +41,14 @@ export function createMcpIssuerL3Authority(options: {
   readConsent: ReturnType<typeof createManagedOAuthConsent>["readBinding"];
   checkIdentity: ReturnType<typeof createSupabaseMcpIdentity>["check"];
   now?: () => number;
-}) {
+};
+
+export function createMcpIssuerL3Authority(options: AuthorityOptions) {
+  const deadline = createLockedGrantDeadline(options);
+  return async (...args: Parameters<typeof deadline>) => (await deadline(...args)) !== false;
+}
+
+export function createLockedGrantDeadline(options: AuthorityOptions) {
   const issuer = z.url().parse(options.issuer);
   const authIssuer = z.url().parse(options.authIssuer);
   if (issuer === authIssuer)
@@ -146,9 +153,7 @@ export function createMcpIssuerL3Authority(options: {
     );
     signal.throwIfAborted();
     if (status === "UNKNOWN") throw new McpIssuerIdentityUnavailable();
-    return (
-      status === "ACTIVE" &&
-      Math.min(grant.expiresAt, grant.identityExpiresAt, consent.expiresAt) > now()
-    );
+    const deadline = Math.min(grant.expiresAt, grant.identityExpiresAt, consent.expiresAt);
+    return status === "ACTIVE" && deadline > now() ? deadline : false;
   };
 }

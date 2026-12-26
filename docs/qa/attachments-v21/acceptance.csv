@@ -1,8 +1,8 @@
 ﻿用例,阶段,优先级,场景,操作,通过条件,必留证据,结论,构建及环境,证据链接,问题或备注
 A01,A,P0,合同与装配,比较 Main、运行镜像、候选 Schema、客户端版本、入口限制和授权范围,生成差异清单，原 103 项风险及旧操作可追踪,版本及工具差异,PARTIAL,8216cd69c / scoped,README.md#evidence,已核对主线、容器、挂载和工具，尚未完成全部风险清单对照
-A02,A,P0,ChatGPT 原件,B 经真实 ChatGPT 选择一份本地已知摘要的酒店 PDF,平台交接可取、服务端比对成功，未因单纯识别永久归档,脱敏工具输入形态及两端摘要,BLOCKED,8216cd69c / scoped,README.md#evidence,未接通真实 ChatGPT 附件入口
+A02,A,P0,ChatGPT 原件,B 经真实 ChatGPT 选择一份本地已知摘要的酒店 PDF,平台交接可取、服务端比对成功，未因单纯识别永久归档,脱敏工具输入形态及两端摘要,BLOCKED,V2 / isolated PG17 + SDK,README.md#auth-v2-resource,隔离 SDK 成功，已连接 Shared DEV 缺少文件工具，未验证真实 ChatGPT
 A03,A,P0,可选字段,在协议测试中分别缺文件名、MIME、文件 ID、地址,前两种经内容核验可接收，后两种拒绝,schema 测试及扫描结果,PARTIAL,8216cd69c / scoped,README.md#evidence,SDK 参数及合成 PDF 通过，待平台扫描
-A04,A,P0,旧授权,旧 Grant 请求新增上传或读取权限,不得自动扩大，补充分项授权后再成功；原旅行查询仍可用,授权前后工具响应,PARTIAL,PR 773 / PG17 isolated,README.md#grant-deadline-and-paired-ssd-rehearsal,原决定到期后延长窗口仍拒绝，重新授权不恢复旧操作，待真实身份
+A04,A,P0,旧授权,旧 Grant 请求新增上传或读取权限,不得自动扩大，补充分项授权后再成功；原旅行查询仍可用,授权前后工具响应,PARTIAL,V2 / isolated PG17 + SDK,README.md#auth-v2-resource,签名测试和 V2 锁通过，现有测试组织者未启用 V2 Grant，普通合成成员待验
 A05,A,P0,文件用途,只说请提取航班信息，随后再明确请保存 PDF,第一次无归档；第二次只归档一次且不再次自动调用 Import AI,工具序列和归档数,PARTIAL,8216cd69c / scoped,README.md#evidence,暂存与正式绑定分离，未测真实对话
 A06,A,P0,风险与预览,预览后更换上传件、目标或共享人员；测试超风险批量操作,不执行变更后的请求，按原 L1/L2/L3 合同处理,摘要绑定及拒绝码,PARTIAL,1c2204a4f / isolated,README.md#managed-private-candidate,隔离 PG 验证 STAGE 前拒绝、预览摘要和变更拒绝，待真实风险路径
 A07,A,P0,受限数据,用虚构场景描述护照号码资料，不上传真实证件,公开渠道在传入前阻止不符合政策的流程，未取文件,引导文案和零下载证据,NOT RUN,,,未执行完整场景
@@ -48,7 +48,7 @@ F46,F,P0,备份恢复,在干净隔离环境恢复 DB 与文件卷，重放撤权
 F47,F,P0,账号注销,删除一次性合成账号，含私件、Inbox、共享账单和在途任务,本人私件按规则消除，其他合法记录保留，旧设备不得重传,注销核验、引用与通知,NOT RUN,,,未执行完整场景
 F48,F,P1,扩容迁移,加第二测试卷，迁移一趟旅行，过程中上传，模拟复制中断后回切,所有 documentId、链接、授权和版本不变；位置可进可退,对象清单、差异和回读,PARTIAL,8216cd69c / scoped,README.md#evidence,双目录中断、重试和回切通过，未做整趟旅行并发迁移
 F49,F,P0,性能,同时跑 Native 前台、MCP 上传、旅行离线包及后台回填,报告当前旅行元数据可见耗时、普通 API P95、RSS、磁盘及超时,同基线对照和样本数,NOT RUN,,,未执行完整场景
-F50,F,P0,部署回退,实际候选同配置演练停写、回滚、重新开放及在途恢复,已绑定对象仍可读、可撤权、无重复写，原客户端可用,固定镜像、恢复步骤和读回,PARTIAL,1c2204a4f / Sydney isolated,README.md#sydney-candidate-qualification,悉尼镜像离线构建并校验九份文件，隔离 SQL 回退已测，未切换服务
+F50,F,P0,部署回退,实际候选同配置演练停写、回滚、重新开放及在途恢复,已绑定对象仍可读、可撤权、无重复写，原客户端可用,固定镜像、恢复步骤和读回,PARTIAL,V2 / isolated PG17 + SDK,README.md#auth-v2-resource,停写重装配后状态与原件仍可读，待实际候选切换及重启
 F51,F,渠道,公开插件,核验隐私、工具说明、风险注解、分项 Consent 和实际平台扫描,无未披露上传用途，公开范围与可用工具一致，未提交单列,扫描记录和发布决策,NOT RUN,,,未执行完整场景
 X01,A1,共用合同,多角色身份,给同一合成资源绑定原图、预览、缩略图，重复提交原图,一个资源、三个独立角色，同一原操作不产生第四个对象；文档、费用只用原件也可工作,绑定唯一性及引用清单,PASS,8216cd69c / synthetic contract,../../../backend/src/attachments/storage.test.ts,X01 合成合同，仅限策略和临时目录
 X02,A1,共用合同,角色分盘,同一 Trip 的文档在 V1，照片原件在 V2，预览在 V1；复制原件并切回,角色独立定位，新增节点与迁移不改变业务 ID、旧引用、ACL 或其他角色,双目录 provider 测试及迁移前后摘要,PASS,8216cd69c / synthetic contract,../../../backend/src/attachments/storage.test.ts,X02 合成合同，仅限策略和临时目录

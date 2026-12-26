@@ -353,3 +353,59 @@ describe("MCP issuer Supabase identity continuity", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 });
+
+it("isolates Shared DEV first-party attachment decisions from MCP and public sessions", async () => {
+  const f = await fixture();
+  const clientId = "595cdee9-4693-4f97-9528-02439793ff01";
+  const resource = "https://api-dev.xoery.art/mcp";
+  const firstParty = vi.fn(async () => new Response(null, { status: 204 }));
+  const options = {
+    resource,
+    issuer: "https://mcp-issuer-dev.xoery.art",
+    identity: f.identity,
+    authorizer: Object.assign(vi.fn(), { observeSuccessfulRead: vi.fn() }),
+    operationApproval: { prepare: vi.fn(), check: vi.fn() },
+    riskAdmission: vi.fn(),
+    enabled: () => true,
+    readConnections: vi.fn(),
+    connectionRevocation: { clients: { chatgpt: clientId }, revoke: vi.fn() },
+    privateFiles: {
+      audience: { accountId, clientId },
+      firstParty,
+      readDecision: vi.fn(),
+      tools: { stage: vi.fn(), save: vi.fn(), status: vi.fn() },
+    },
+  };
+  expect(() =>
+    createMcpIssuerResourceHost({ ...options, resource: "https://mcp.xoery.art/mcp" }),
+  ).toThrow("PRIVATE_FILES_CLOSED");
+  expect(() =>
+    createMcpIssuerResourceHost({ ...options, connectionRevocation: undefined }),
+  ).toThrow("PRIVATE_FILES_CLOSED");
+  const handler = createMcpIssuerResourceHost(options);
+  const request = (token: string, origin?: string) =>
+    new Request(resource + "/file-consent", {
+      headers: { Authorization: "Bearer " + token, ...(origin && { Origin: origin }) },
+    });
+  const token = await f.token();
+  expect(
+    await createMcpIssuerResourceHost({ ...options, privateFiles: undefined })(
+      request(token),
+    ),
+  ).toBeNull();
+  expect((await handler(request("opaque-session")))?.status).toBe(401);
+  expect((await handler(request(await f.token({ client_id: clientId }))))?.status).toBe(
+    401,
+  );
+  expect((await handler(request(token, "https://example.invalid")))?.status).toBe(403);
+  expect(firstParty).not.toHaveBeenCalled();
+  expect((await handler(request(token)))?.status).toBe(204);
+  expect(firstParty).toHaveBeenCalledWith(expect.any(Request), {
+    accountId,
+    clientIds: [clientId],
+    loginExpiresAt: startTime + 60000,
+  });
+  f.advance(61000);
+  expect((await handler(request(token)))?.status).toBe(401);
+  expect(firstParty).toHaveBeenCalledTimes(1);
+});
