@@ -66,6 +66,13 @@ const environmentSchema = z
         message: "Attachment standby requires Shared DEV host mode on port 8788.",
       });
     }
+    if (!standby && !hostMode && environment.OTR_DEV_BACKEND_PORT === 8788) {
+      context.addIssue({
+        code: "custom",
+        path: ["OTR_DEV_BACKEND_PORT"],
+        message: "Port 8788 is reserved for the loopback attachment standby.",
+      });
+    }
     if (!standby && hostMode && environment.OTR_DEV_BACKEND_PORT !== 8787) {
       context.addIssue({
         code: "custom",
@@ -83,7 +90,12 @@ function isAttachmentStandbyRequest(
   if (method === "GET" && path === "/health") return true;
   const route = /^\/v2\/trips\/([^/]+)(\/.*)$/.exec(path);
   if (!route || !trips.includes(route[1])) return false;
-  if (uploadPath.test(path)) return method === "GET" || method === "POST" || method === "PUT";
+  const upload = uploadPath.exec(path);
+  if (upload) {
+    if (upload[4] === "content") return method === "PUT";
+    if (upload[4] === "commit") return method === "POST";
+    return method === "GET" || method === "POST";
+  }
   return method === "GET" &&
     (route[2] === "/core/authorized-version" ||
       route[2] === "/core/collection" ||
@@ -264,7 +276,23 @@ export function startDevBackend(
     };
     outgoing.on("close", onClose);
     try {
-      const incomingUrl = new URL(incoming.url ?? "/", "http://127.0.0.1");
+      const target = incoming.url ?? "/";
+      const loopback = "http://127.0.0.1";
+      const incomingUrl = standby ? URL.parse(target, loopback) : new URL(target, loopback);
+      if (
+        !incomingUrl ||
+        (standby &&
+          (!target.startsWith("/") ||
+            target.startsWith("//") ||
+            incomingUrl.origin !== loopback ||
+            incomingUrl.hash ||
+            (incoming.method === "GET" &&
+              (incoming.headers["transfer-encoding"] !== undefined ||
+                Number(incoming.headers["content-length"] ?? 0) > 0))))
+      ) {
+        outgoing.writeHead(400, { "Cache-Control": "private, no-store", Connection: "close" }).end();
+        return;
+      }
       if (standby && !isAttachmentStandbyRequest(standbyTrips, incoming.method, incomingUrl.pathname)) {
         outgoing.writeHead(404, { "Cache-Control": "private, no-store", Connection: "close" }).end();
         return;
@@ -457,7 +485,7 @@ export function startDevBackend(
         ? Readable.from(incoming.iterator({ destroyOnReturn: false }), { objectMode: false })
         : incoming;
       const request = new Request(
-        `http://${incoming.headers.host ?? "127.0.0.1"}${incoming.url ?? "/"}`,
+        standby ? incomingUrl.href : `http://${incoming.headers.host ?? "127.0.0.1"}${target}`,
         {
           method: incoming.method,
           headers: incoming.headers as HeadersInit,

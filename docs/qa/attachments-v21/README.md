@@ -69,6 +69,25 @@ records or new file grants. The schema is installed in Shared DEV.
 The two live service images and the private file routing arrangement
 are still in their pre-candidate state.
 
+### P3 target and standby qualification
+
+The ordinary synthetic uploader created a private, SELF P3 hotel Item
+through the existing Core V2 transport. The normal Backend returned an
+APPLIED original-operation receipt. A separate read-only check matched
+the canonical intent and its SHA-256 domain digest, the created Item,
+its owner, PRIVATE visibility and revision 1. The short-lived login
+passed local-scope logout and provider refresh refusal. This Item is the
+intended attachment target.
+
+The incumbent Backend uses the required 8787 host port. Port 8788 was
+free in Sydney and is reserved by the new explicit Shared DEV standby
+profile. The listener canonicalizes its allowed routes once, declines
+GET bodies and serves only health and the selected pilot Trip's necessary
+attachment and Core read paths. Standby starts only the owning Trip
+runtime. It leaves ordinary background work and the legacy MCP host to
+the incumbent. Five local suites passed 108 tests. TypeScript and scoped
+ESLint passed. The standby is not mounted or routed yet.
+
 ## 27 December candidate preparation
 
 [PR 778](https://github.com/xoery83/OTR-mobile/pull/778) merged at 18:10 UTC from reviewed head 0640ad44c.
