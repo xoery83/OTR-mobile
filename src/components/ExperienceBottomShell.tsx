@@ -574,6 +574,12 @@ export function ExperienceBottomShell({
                     : view?.date
                   : undefined
               }
+              getSuggestedDate={
+                isDay && dayShellChrome?.tripId === quickAddTripId &&
+                dayShellChrome.generation === generation
+                  ? dayShellChrome.getQuickAddDate
+                  : undefined
+              }
               showDate={isDay}
               triggerStyle={styles.action}
               onManualSaved={(id) => {

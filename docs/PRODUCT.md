@@ -97,6 +97,8 @@ Within a visit keep the current row and Focus. On a new visit, Active starts at
 today, while planning and past trips resume at a date header or the introduction.
 The Active date control can omit the year and has a separate Today button only
 when today is offscreen. Other phases keep years and have no Today action.
+Day Feed Quick Add suggests the date of the first visible Day Header at the
+moment it opens. When no Day Header is visible, use the existing reading date.
 
 ## Overlapping stays in the Day Feed
 

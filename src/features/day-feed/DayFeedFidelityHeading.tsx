@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -21,6 +21,7 @@ export function DayFeedFidelityHeading({
   styleMode = "A",
   destination,
   onCycleStyle,
+  onHeadingLayout,
 }: {
   date: string;
   start: string | null;
@@ -32,6 +33,7 @@ export function DayFeedFidelityHeading({
   styleMode?: DayHeaderStyle;
   destination?: DayHeaderDestination;
   onCycleStyle?(): void;
+  onHeadingLayout?(event: LayoutChangeEvent): void;
 }) {
   useUiLocale();
   const { fontScale } = useWindowDimensions();
@@ -67,6 +69,7 @@ export function DayFeedFidelityHeading({
       ) : null}
       <Heading
         onPress={onCycleStyle}
+        onLayout={onHeadingLayout}
         accessibilityRole={onCycleStyle ? "button" : undefined}
         accessibilityLabel={
           onCycleStyle

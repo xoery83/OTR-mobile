@@ -128,25 +128,28 @@ let showDate = true;
 let addTraveler: { available(): boolean; open(): void } | undefined;
 let closeHosted: ((open: () => void) => void) | undefined;
 const manualSaved = vi.fn();
-function render(mode: "fallback" | "hosted" | "entry" = "fallback") {
+function render(
+  mode: "fallback" | "hosted" | "entry" = "fallback",
+  getSuggestedDate?: () => string | undefined,
+) {
   state.cursor = 0;
   state.refCursor = 0;
   state.nodes = [];
-  return renderToStaticMarkup(
-    createElement(mode === "entry" ? TripQuickAddMenu : TripQuickAddPanel, {
-      hosted: mode === "hosted",
-      tripId: "a",
-      date: initialDate,
-      showDate,
-      itinerary,
-      addTraveler,
-      closeHosted,
-      onManualSaved: useManual ? manualSaved : undefined,
-      expense,
-      photos,
-      capture: useCapture ? capture : undefined,
-      triggerStyle: {},
-    }),
+  const props = {
+    tripId: "a",
+    date: initialDate,
+    showDate,
+    itinerary,
+    addTraveler,
+    onManualSaved: useManual ? manualSaved : undefined,
+    expense,
+    photos,
+    capture: useCapture ? capture : undefined,
+    triggerStyle: {},
+  };
+  return renderToStaticMarkup(mode === "entry"
+    ? createElement(TripQuickAddMenu, { ...props, getSuggestedDate })
+    : createElement(TripQuickAddPanel, { ...props, hosted: mode === "hosted", closeHosted }),
   );
 }
 const button = (label: string) =>
@@ -379,8 +382,10 @@ vi.mock("@/components/SheetRoutePanel", () => ({
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: vi.fn() }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn(), navigate: vi.fn() }, useFocusEffect: vi.fn() }));
 
-it("opens the shared sheet route from the default Quick Add entry", () => {
-  render("entry");
+it.each([undefined, "2027-01-02"])("opens Quick Add with the date at the time of tapping (%s)", currentDate => {
+  let visibleDate = "2027-01-01" as string | undefined;
+  render("entry", () => visibleDate);
+  visibleDate = currentDate;
   button("actionIsland.addToTrip").onPress();
 
   const open = vi.mocked(router.navigate).mock.lastCall?.[0];
@@ -391,7 +396,7 @@ it("opens the shared sheet route from the default Quick Add entry", () => {
   if (typeof open === "object" && typeof open.params?.invocation === "string") {
     const { invocation } = open.params;
     try {
-      expect(readHostedQuickAdd(invocation)).toMatchObject({ tripId: "a", date: initialDate });
+      expect(readHostedQuickAdd(invocation)).toMatchObject({ tripId: "a", date: currentDate ?? initialDate });
     } finally {
       releaseHostedQuickAdd(invocation);
     }

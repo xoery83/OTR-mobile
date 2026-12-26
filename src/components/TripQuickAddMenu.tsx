@@ -67,7 +67,10 @@ export type TripQuickAddProps = {
   triggerStyle: StyleProp<ViewStyle>;
 };
 
-export function TripQuickAddMenu(props: TripQuickAddProps) {
+export function TripQuickAddMenu({
+  getSuggestedDate,
+  ...props
+}: TripQuickAddProps & { getSuggestedDate?: () => string | undefined }) {
   useUiLocale();
   const colors = useUiTheme();
   return (
@@ -77,7 +80,12 @@ export function TripQuickAddMenu(props: TripQuickAddProps) {
       style={props.triggerStyle}
       onPress={() => router.navigate({
         pathname: "/import-plans/quick-add",
-        params: { invocation: stageHostedQuickAdd(props) },
+        params: {
+          invocation: stageHostedQuickAdd({
+            ...props,
+            date: getSuggestedDate?.() ?? props.date,
+          }),
+        },
       })}
     >
       <AppIcon size={visual.bottomShell.icon} name="plus" color={colors.accent} />
