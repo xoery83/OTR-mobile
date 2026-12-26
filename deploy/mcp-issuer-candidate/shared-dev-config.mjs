@@ -202,6 +202,7 @@ export async function assembleSharedDevCandidate(api, input) {
       approval: { ...input.options.approval, connection: approvalConnection },
       resourcePorts: {
         ...input.options.resourcePorts,
+        ...(input.options.resourcePorts?.attachmentConfig !== undefined && { attachmentCore: core }),
         tripCreateConnection,
         metadataConnection,
         expenseConnection,

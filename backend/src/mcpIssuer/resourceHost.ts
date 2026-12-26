@@ -46,6 +46,7 @@ export function createMcpIssuerResourceHost(options: {
     revoke(accountId: string, clientId: string, signal: AbortSignal): Promise<void>;
   };
   publicChatGptConnection?: PublicChatGptConnection;
+  privateFiles?: import("../../../mcp/managedAttachmentConsent").ManagedFiles;
   publicCoreAccountReference?: BetaOptions["publicCoreAccountReference"];
   operationApproval: NonNullable<BetaOptions["operationApproval"]>;
   currencyOperationApproval?: BetaOptions["currencyOperationApproval"];
@@ -57,6 +58,11 @@ export function createMcpIssuerResourceHost(options: {
   const { issuer, resource } = options;
   const revocation = options.connectionRevocation;
   const peer = options.publicChatGptConnection;
+  const files = options.privateFiles;
+  if (files && (issuer !== "https://mcp-issuer-dev.xoery.art" ||
+      resource !== "https://api-dev.xoery.art/mcp" ||
+      files.audience.clientId !== revocation?.clients.chatgpt || !files.firstParty))
+    throw Error("PRIVATE_FILES_CLOSED");
   if (peer && !revocation?.clients.chatgpt)
     throw new Error("Legacy ChatGPT connection is required for public coexistence");
   const revocableProviders = revocation && mcpConnectionProvider.options.filter(
@@ -71,6 +77,11 @@ export function createMcpIssuerResourceHost(options: {
   const mcp = createBetaMcpHandler({
     resource,
     oauth,
+    ...(files && {
+      attachmentTools: files.tools,
+      fileAudience: files.audience,
+      fileDecision: files.readDecision,
+    }),
     authorize: options.authorizer,
     observeSuccessfulRead: options.authorizer.observeSuccessfulRead,
     riskBasedWrites: true,
@@ -88,13 +99,26 @@ export function createMcpIssuerResourceHost(options: {
     const { url } = request;
     const target = new URL(url);
     if (target.origin !== origin) return null;
+    const fileConsent = files && url === resource + "/file-consent";
     const approvalApi = target.pathname.startsWith("/mcp/operation-approvals/");
     const approvalUi = target.pathname === "/mcp/approve" || target.pathname === "/oauth/browser/app.js";
-    if (!approvalApi && !approvalUi && url !== oauth.metadataUrl &&
+    if (!fileConsent && !approvalApi && !approvalUi && url !== oauth.metadataUrl &&
         url !== connectionsURL && url !== resource)
       return null;
     if (!options.enabled()) return new Response(null, { status: 503, headers });
 
+    if (fileConsent && files?.firstParty) {
+      if (request.headers.has("origin") || !["GET","POST"].includes(request.method))
+        return new Response(null, {status:403,headers});
+      try {
+        const account = await options.identity.bindLogin(getBearerToken(request),request.signal);
+        if (!account || account.accountId !== files.audience.accountId)
+          return new Response(null,{status:401,headers});
+        return await files.firstParty(request, {accountId:account.accountId,clientIds:[files.audience.clientId]});
+      } catch {
+        return new Response(null,{status:503,headers});
+      }
+    }
     if (approvalApi) return options.approvalHttp?.(request) ?? null;
     if (approvalUi) return options.approvalPage?.(request) ?? null;
 

@@ -94,7 +94,16 @@ const saved = effectBase.extend({
 function deny(): never {
   throw Error("FILE_ADMISSION_CLOSED");
 }
-export function managedFileAuthority(transaction: Transaction, config: Config) {
+export type IssuerFileGrant = (
+  db: CorePgLease,
+  signal: AbortSignal,
+  subject: Pick<Config, "accountId" | "clientId" | "policyHash">,
+) => Promise<z.infer<typeof binding>>;
+export function managedFileAuthority(
+  transaction: Transaction,
+  config: Config,
+  issuerGrant?: IssuerFileGrant,
+) {
   const { accountId, tripId, clientId, policyHash } = managedFileConfig.parse(config);
   const keys = [accountId, clientId, tripId];
   // Serialize decisions and commits for one QA subject. Hold the same session and
@@ -106,8 +115,10 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
       keys.join(":"),
     ]);
     await db.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
-    const { rows } = await db.query(
-      `select a.id evidence,a.oauth_session->>'sessionId' as session,
+    const { rows } = issuerGrant
+      ? { rows: [await issuerGrant(db, signal, { accountId, clientId, policyHash })] }
+      : await db.query(
+          `select a.id evidence,a.oauth_session->>'sessionId' as session,
       floor(extract(epoch from a.consent_expires_at)*1000)::bigint as expires
       from public.otr_mcp_managed_consents a
       join public.otr_mcp_managed_consents s on s.session_key=$1||':'||(a.oauth_session->>'sessionId')
@@ -115,8 +126,8 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
       where a.state='APPROVED' and a.consent_expires_at>clock_timestamp()
       and a.oauth_session->>'accountId'=$1 and a.oauth_session->>'clientId'=$2
       and a.policy->>'policyHash'=$3 and a.oauth_session->>'issuer'=$4 limit 2 for share of a,s`,
-      [accountId, clientId, policyHash, issuer],
-    );
+          [accountId, clientId, policyHash, issuer],
+        );
     await db.query("SET LOCAL ROLE otr_trip_core_v2_writer");
     if (rows.length !== 1) deny();
     const auth = binding.parse(rows[0]);
@@ -191,7 +202,7 @@ export function managedFileAuthority(transaction: Transaction, config: Config) {
             change.evidenceId !== before.evidenceId
           )
             deny();
-          if (change.scopes.length) {
+          if (change.scopes.length && !issuerGrant) {
             const grantedAt = z.iso.datetime({ offset: true }).parse(actor.grantedAt);
             await db.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
             const active = await db.query(

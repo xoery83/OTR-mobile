@@ -1,0 +1,11 @@
+# Isolated Sydney AUTH V2 qualification. No mounted configuration is part of this build.
+FROM sha256:03192d8fef0341292fac555c561056c02609675bcc8b38a31d2d1dba78a340b6 AS authdeps
+FROM sha256:b4d460f1892262aa227a0277852714bc02c715329d52618b1ffd4b711cf746f0 AS decoder
+FROM node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+ENV NODE_ENV=production
+WORKDIR /artifact
+COPY --from=authdeps /artifact/node_modules/ /artifact/node_modules/
+COPY --from=decoder /opt/otr/import-v3/ /opt/otr/import-v3/
+COPY --chown=10001:999 index.mjs start.mjs browser.mjs config.mjs shared-dev-config.mjs check-ingress.mjs package.json package-lock.json ./
+USER 10001:999
+CMD ["node","start.mjs"]

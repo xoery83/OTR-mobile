@@ -2195,3 +2195,15 @@ the exact staging and preview effects under the grant generation. APPLY
 requires the same preview and current consent under the commit lock.
 No platform URL, file name or original bytes in the admission ledger.
 This opt-in does not expose an endpoint on the public plugin.
+
+### Sydney AUTH V2 private Resource binding
+
+The Sydney Shared DEV Resource is served by the V2 Issuer host. Its
+optional file binding uses the existing Core gateway and the registered
+ChatGPT client. A Native session on /mcp/file-consent must pass bindLogin
+and match the synthetic account. Only one current Grant may supply the
+session and evidence. Use the Issuer's existing Grant and Consent locks in
+the same Core transaction and verify identity continuity. Never pass an
+opaque MCP credential as a Native session or consult legacy Hosted
+consents as a fallback. No public Resource or alternate issuer can opt in.
+The Native Backend and Resource use the same storage root and catalog.

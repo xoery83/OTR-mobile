@@ -1,3 +1,4 @@
+import { createIssuerFileCandidate } from "./fileCandidate.ts";
 import { assertPublicMcpBinding, publicMcpResource } from "./publicBinding.mjs";
 import {
   createMcpOperationApprovalHandler,
@@ -120,7 +121,7 @@ export function createMcpIssuerCandidate({
   const admittedClientIds = new Set(clients.map((client) => client.client_id));
   if (typeof approval?.connection?.withLease !== "function" || typeof approval.csrfSecret !== "string")
     throw new TypeError("Candidate operation approval connection and secret are required");
-  const verifyApproval = createMcpIssuerL3Authority({
+  const grantAuthority = {
     issuer,
     authIssuer,
     pin,
@@ -128,7 +129,16 @@ export function createMcpIssuerCandidate({
     readGrant: store.grantBindings.readByConsent,
     readConsent: consentStore.readBinding,
     checkIdentity: identity.check,
-  });
+  };
+  const verifyApproval = createMcpIssuerL3Authority(grantAuthority);
+  const privateFiles = resourcePorts?.attachmentConfig === undefined ? undefined :
+    createIssuerFileCandidate({
+      authority: grantAuthority,
+      clientId: nativeClients.chatgpt,
+      core: resourcePorts.attachmentCore,
+      config: resourcePorts.attachmentConfig,
+      state: persistence.pool,
+    });
   const approvalService = createMcpOperationApprovalService(
     {
       kind: "TRIP_DELETE_STANDING",
@@ -292,6 +302,7 @@ export function createMcpIssuerCandidate({
       issuer,
       resource,
       authorizer: authorize,
+      privateFiles,
       ...(isPublicResource && {
         publicCoreAccountReference: (tripId, readerAccountId, accountId) =>
           store.publicCoreAccountReference(resource, tripId, readerAccountId, accountId),

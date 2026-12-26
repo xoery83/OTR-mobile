@@ -1,3 +1,4 @@
+import { seedFileIssuer } from "./issuer.testHelper";
 // Isolated PG17 fixture. Use the actual gateway session, catalog, Core reader,
 // file authorization and conditional download. Only the platform, mount point,
 // scanner and non-document parent schemas are synthetic.
@@ -78,24 +79,14 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
  revoke execute on function public.trip_core_item_lifecycle_states(uuid,uuid),public.trip_import_scope_lock(uuid,uuid),public.trip_sustained_core_read_scope_allowed(uuid,uuid),public.trip_core_lock_actor_scope(uuid,uuid) from public;
  grant execute on function public.trip_core_item_lifecycle_states(uuid,uuid),public.trip_import_scope_lock(uuid,uuid),public.trip_sustained_core_read_scope_allowed(uuid,uuid),public.trip_core_lock_actor_scope(uuid,uuid) to otr_trip_core_v2_gateway;
  `);
-  const issuer = "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1";
-  await pool.query(
-    "insert into auth.sessions(id,user_id,oauth_client_id) values ($1,$2,$3)",
-    [sessionId, accountId, clientId],
-  );
-  await pool.query(
-    `insert into public.otr_mcp_managed_consents values
-    ($1,$2,$3,'{}','SESSION_OPEN',now()),
-    ($4,null,$5,$6,'APPROVED',now()+interval '2 minutes')`,
-    [
-      randomUUID(),
-      accountId + ":" + sessionId,
-      { accountId, sessionId },
-      evidenceId,
-      { accountId, sessionId, clientId, issuer, expiresAt },
-      { policyHash },
-    ],
-  );
+  const authority = await seedFileIssuer(pool, {
+    accountId,
+    clientId,
+    sessionId,
+    evidenceId,
+    policyHash,
+    expiresAt,
+  });
   const connection: CorePgConnection = {
     async withLease(work) {
       const db = await pool.connect();
@@ -149,8 +140,24 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
   vi.resetModules();
   try {
     const { createPrivateAttachmentRuntime } = await import("./runtime");
-    const runtime = createPrivateAttachmentRuntime(connection, JSON.stringify(input));
-    const files = runtime.privateAttachmentCandidate!;
+    const { createIssuerFileCandidate } = await import("../mcpIssuer/fileCandidate");
+    const assembly = {
+      authority,
+      clientId,
+      core: connection,
+      state: pool,
+      config: JSON.stringify(input),
+    };
+    const files = createIssuerFileCandidate(assembly);
+    expect(() =>
+      createIssuerFileCandidate({ ...assembly, clientId: randomUUID() }),
+    ).toThrow("PRIVATE_FILES_CLOSED");
+    expect(() =>
+      createIssuerFileCandidate({
+        ...assembly,
+        authority: { ...authority, issuer: "https://mcp-auth.xoery.art" },
+      }),
+    ).toThrow("PRIVATE_FILES_CLOSED");
     const signal = new AbortController().signal;
     const subject = {
       accountId,
@@ -161,10 +168,72 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       expiresAt,
       read: async () => Response.json({}),
     };
-    const approve = await files.firstParty!(
+    const { createMcpIssuerResourceHost } = await import("../mcpIssuer/resourceHost");
+    const authorize = vi.fn().mockResolvedValue(subject);
+    const bindLogin = vi
+      .fn()
+      .mockImplementation(async (token: string) =>
+        token === "native-test" ? { accountId } : null,
+      );
+    const host = createMcpIssuerResourceHost({
+      issuer: authority.issuer,
+      resource: subject.resource,
+      identity: { bindLogin },
+      authorizer: Object.assign(authorize, { observeSuccessfulRead: vi.fn() }),
+      connectionRevocation: { clients: { chatgpt: clientId }, revoke: vi.fn() },
+      operationApproval: { prepare: vi.fn(), check: vi.fn() },
+      riskAdmission: vi.fn(),
+      enabled: () => true,
+      readConnections: vi.fn(),
+      privateFiles: files,
+    });
+    const rpc = async (name?: string, args?: object) => {
+      const response = await host(
+        new Request(subject.resource, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: name ? "tools/call" : "tools/list",
+            params: name ? { name, arguments: args } : undefined,
+          }),
+        }),
+      );
+      expect(response?.status).toBe(200);
+      const raw = await response!.text();
+      const packet = JSON.parse(
+        raw
+          .split("\n")
+          .find((line) => line.startsWith("data:"))
+          ?.slice(5) ?? raw,
+      );
+      expect(packet.error).toBeUndefined();
+      if (!name) return packet.result.tools.map((tool: { name: string }) => tool.name);
+      return JSON.parse(packet.result.content[0].text);
+    };
+    expect(await rpc()).toContain("stage_trip_file");
+    authorize.mockResolvedValueOnce({ ...subject, accountId: randomUUID() });
+    expect(await rpc()).not.toContain("stage_trip_file");
+    expect(
+      (
+        await host(
+          new Request(subject.resource + "/file-consent", {
+            headers: { authorization: "Bearer opaque-mcp" },
+          }),
+        )
+      )?.status,
+    ).toBe(401);
+    const approve = await host(
       new Request("https://api-dev.xoery.art/mcp/file-consent", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer native-test",
+        },
         body: JSON.stringify({
           version: "otr.mcp.attachments/2.1",
           operationId: randomUUID(),
@@ -175,13 +244,8 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
           scopes: ["otr.files.read", "otr.files.write"],
         }),
       }),
-      {
-        accountId,
-        clientIds: [clientId],
-        grantedAt: new Date(Date.now() - 60000).toISOString(),
-      },
     );
-    expect(approve.status).toBe(200);
+    expect(approve?.status).toBe(200);
     const writer = await authorizeFile(
       subject,
       "otr.files.write",
@@ -202,7 +266,7 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF" as const,
       file: { file_id: "synthetic", download_url: "https://synthetic.invalid/test" },
     };
-    const uploaded = await files.tools.stage(writer, stage, signal);
+    const uploaded = await rpc("stage_trip_file", stage);
     expect(uploaded).toMatchObject({
       state: "VERIFIED",
       byteSize: sample.length,
@@ -215,12 +279,13 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       links: [],
       stagedRef: String(uploaded.stagedRef),
     };
-    const preview = await files.tools.save(writer, { ...save, mode: "PREVIEW" }, signal);
-    const bound = await files.tools.save(
-      writer,
-      { ...save, mode: "APPLY", previewDigest: String(preview.previewDigest) },
-      signal,
-    );
+    const preview = await rpc("save_trip_document", { ...save, mode: "PREVIEW" });
+    const bound = await rpc("save_trip_document", {
+      ...save,
+      mode: "APPLY",
+      previewDigest: preview.previewDigest,
+    });
+    expect(await rpc("get_file_operation", { operationId, target })).toEqual(bound);
     expect(bound).toMatchObject({ state: "BOUND", sha256: hash });
     expect(scanner).toHaveBeenCalledTimes(1);
     expect(fetchBytes).toHaveBeenCalledTimes(1);
@@ -228,7 +293,10 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       connection,
       JSON.stringify({ ...input, nativeWrites: false }),
     );
-    const pausedTools = paused.privateAttachmentCandidate!.tools;
+    const pausedTools = createIssuerFileCandidate({
+      ...assembly,
+      config: JSON.stringify({ ...input, nativeWrites: false }),
+    }).tools;
     expect(await pausedTools.status(reader, { operationId, target }, signal)).toEqual(
       bound,
     );
@@ -236,6 +304,14 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       pausedTools.stage(writer, { ...stage, operationId: randomUUID() }, signal),
     ).rejects.toThrow("ATTACHMENT_CLOSED");
     expect(fetchBytes).toHaveBeenCalledTimes(1);
+    // An active OAuth Grant alone cannot outlive a withdrawn first-party Consent.
+    await pool.query(
+      "update public.otr_mcp_managed_consents set state='REVOKED' where id=$1",
+      [evidenceId],
+    );
+    await expect(
+      pausedTools.status(reader, { operationId, target }, signal),
+    ).rejects.toThrow("PRIVATE_FILES_CLOSED");
     const core = createCorePgReader(
       connection,
       async (b) => createHash("sha256").update(b).digest("hex"),

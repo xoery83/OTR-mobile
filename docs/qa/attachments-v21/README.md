@@ -409,3 +409,40 @@ The live /mcp route terminates at the AUTH V2 Resource, separate from
 the Backend's older Hosted adapter. Never activate the older adapter as
 a substitute. Qualify both existing service images and the V2 locks before
 any real write.
+
+### AUTH V2 Resource
+
+[PR 773](https://github.com/xoery83/OTR-mobile/pull/773) merged normally
+at 09:37 UTC on 26 December. Both Actions runs succeeded, including
+[the reviewed head cbf3828c6](https://github.com/xoery83/OTR-mobile/actions/runs/51928264875).
+Main 14395af6573dab8596393c4d31a087ded4a37c4f is the base of
+codex/documents-storage-issuer-v21. a0addfe86 adds the previous rehearsal.
+
+The new optional resourcePorts.attachmentConfig is private to the Shared
+DEV AUTH V2 host. Use the same JSON string as the Native catalog with
+the one registered QA ChatGPT client and exact consent policy hash.
+Never provide it to the public issuer. The State pool locates one active
+candidate Grant. The existing transaction locks, Consent and identity
+continuity decide access. First-party decisions use bindLogin. No new
+OAuth scope is inferred and no V2 token is passed to the old adapter.
+
+At 09:40 UTC the [runtime exercise](../../../backend/src/attachments/runtime.testHelper.ts)
+passed with the actual SDK tools/list and tools/call on the V2 Resource.
+An excluded actor saw no stage tool. Real Grant and Consent lock functions
+from writeAuthority.sql ran on PG17 fixture tables with the Core gateway.
+An independent operation lookup matched the committed response. Revoking
+Consent blocked status. The Native owner could still retrieve the private
+copy until object revocation. OAuth bearer verification, Supabase identity
+continuity, platform transfer and scanner were fixture inputs. 677 tests
+in 43 suites and ten separate configuration and TLS tests passed.
+The [Native identity regression](../../../backend/src/mcpIssuer/identity.test.ts)
+also passed with a signed test session, opaque OAuth denial, origin rejection,
+public Resource exclusion and expiration.
+
+Only tool metadata and the account context were read from the connected
+Shared DEV client. It has the frozen 103-capability guide, no stage tool
+and did not match the registered Host QA account. The latter still has a
+profile and owns the registered test trip. No active V2 Grant was found
+for that test account. Do not use it as ordinary-member proof. No business
+data was queried through the connected plugin. The Owner queue remains
+limited to personal sign-in or private ChatGPT registration if required.
