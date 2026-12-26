@@ -1619,7 +1619,7 @@ it.each([103, 147])(
     state.mount = true;
     render(true);
     expect(state.setOptions.mock.lastCall?.[0].title).toBe("navigation.trip");
-    feed.presentation.onOffsetChange(92);
+    feed.presentation.onOffsetChange(91.67);
     state.mount = true;
     render(true);
     expect(state.setOptions.mock.lastCall?.[0].title).toBe("visible dates");

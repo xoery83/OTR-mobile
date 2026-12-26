@@ -1845,11 +1845,19 @@ function TripContent({
   }, [firstDay, activeToday]);
   const range = dayShell.visibleDates;
   const [shortcutDay, setShortcutDay] = useState<string | null>(null);
+  const lastMovement = useRef(0);
   const offscreen = showTodayShortcut(currentVisit, range);
   useEffect(() => {
-    const timer = setTimeout(() => setShortcutDay(offscreen ? activeToday : null), 200);
+    if (!activeToday && !shortcutDay) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const settle = () => {
+      const remaining = 200 - (Date.now() - lastMovement.current);
+      if (remaining > 0) timer = setTimeout(settle, remaining);
+      else setShortcutDay(offscreen ? activeToday : null);
+    };
+    timer = setTimeout(settle, 200);
     return () => clearTimeout(timer);
-  }, [activeToday, range?.first, range?.last, requested, offscreen]);
+  }, [activeToday, range?.first, range?.last, requested, offscreen, shortcutDay]);
   const showToday = !!activeToday && shortcutDay === activeToday && !moveActive && !calendarVisible;
   const todayAction = useMemo(() => showToday ? (
     <UiGlassSurface style={styles.todayIsland}>
@@ -2291,7 +2299,8 @@ function TripContent({
                   onLayout={({ nativeEvent }) => {
                     dayIntroductionBottom.current = Math.max(
                       0,
-                      nativeEvent.layout.height - dayTopInset,
+                      // Fractional UIKit offsets can land just below the measured boundary.
+                      nativeEvent.layout.height - dayTopInset - 0.5,
                     );
                     setDayPastIntroduction(
                       dayOrigin.current > 0 ||
@@ -2328,6 +2337,7 @@ function TripContent({
               onReadingMotion: dayShell.observeReadingMotion,
               onInteraction: () => { calendarRestore.current = null; },
               onOffsetChange: (value) => {
+                lastMovement.current = Date.now();
                 if (
                   dayIntroductionBottom.current !== null &&
                   (!move.active ||

@@ -1140,3 +1140,20 @@ it("does not animate a committed status-bar prefix after another drag cancels it
   flushFrames();
   expect(state.scrollToOffset).not.toHaveBeenCalled();
 });
+
+it("remeasures one late first-day overshoot but never takes over a reader gesture", () => {
+  const { rows, ref } = setup(100, 6, undefined, createElement("span", {}, "Trip"));
+  ref.current!.jumpToDayHeader(rows[0].date);
+  reach(rows[0], 0, 0, 100);
+  state.scrollToOffset.mockClear();
+  scroll(1200);
+  flushFrames();
+  expect(state.scrollToOffset).toHaveBeenCalledWith({ offset: 900, animated: false });
+  scroll(900);
+  flushFrames();
+  state.scrollToOffset.mockClear();
+  state.props.onScrollBeginDrag();
+  scroll(1350);
+  flushFrames();
+  expect(state.scrollToOffset).not.toHaveBeenCalled();
+});
