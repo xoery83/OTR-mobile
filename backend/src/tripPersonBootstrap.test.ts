@@ -313,3 +313,104 @@ describe("Trip Person complete snapshot and shared verification", () => {
     expect(requests.some((url) => url.pathname.endsWith("/ledger_changes"))).toBe(false);
   });
 });
+
+describe("Settlement name evidence during Ledger bootstrap", () => {
+  const id = "40000000-0000-4000-8000-000000000001";
+  function withSettlements(evidence: () => Response, empty = false) {
+    const { gateway } = fixture(active);
+    const original = globalThis.fetch;
+    const reads: URL[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/rpc/ledger_adjustment_source_7_2b"))
+        return Response.json({
+          journeyId: tripId, throughTimestamp: now, settlementCurrency: "NZD",
+          settlementScale: 2, settingsRevision: 1, expenses: [],
+          members: [{ memberId: personId, displayNameSnapshot: "Changed name" }],
+        });
+      if (url.pathname.endsWith("/settlements")) {
+        if (url.searchParams.has("root_settlement_id")) return Response.json([]);
+        reads.push(url);
+        if (url.searchParams.get("select")?.includes("settlement_member_name_evidence"))
+          return Response.json({ code: "PGRST200", message: "Missing relationship" }, { status: 400 });
+        return Response.json(empty ? [] : [{
+          id, journey_id: tripId, settlement_kind: "ROOT", status: "FINALIZED",
+          revision: 1, input_digest: "a".repeat(64), finalized_at: now,
+          finalized_by: userId, settlement_currency: "NZD", settlement_scale: 2,
+          settings_revision: 1, through_timestamp: now,
+        }]);
+      }
+      if (url.pathname.endsWith("/settlement_member_name_evidence")) {
+        reads.push(url);
+        return evidence();
+      }
+      if (url.pathname.endsWith("/settlement_member_balances"))
+        return Response.json([{ settlement_id: id, member_id: personId,
+          display_name_snapshot: "Saved name", paid_minor: 1200, owed_minor: 1200, net_minor: 0 }]);
+      return original(input);
+    });
+    return { reads, run: () => gateway.bootstrapLedger(userId, tripId) };
+  }
+
+  it("does not depend on an embedded relationship for a trip without settlements", async () => {
+    const { reads, run } = withSettlements(() => Response.error(), true);
+    expect((await run()).settlements).toEqual([]);
+    expect(reads).toHaveLength(1);
+    expect(reads[0].searchParams.get("journey_id")).toBe("eq." + tripId);
+    expect(reads[0].searchParams.get("algorithm_version")).toBe("eq.ledger-settlement-greedy-v1");
+  });
+
+  it("preserves historic balances when no evidence row was recorded", async () => {
+    const { run } = withSettlements(() => Response.json([]));
+    const result = (await run()).settlements![0];
+    expect(result.balances[0]).toMatchObject({ displayNameSnapshot: "Saved name", paidMinor: 1200 });
+    expect(result.memberNames).toBeUndefined();
+  });
+
+  it("rejects an evidence schema cache miss to avoid losing saved name sources on replay", async () => {
+    const { run } = withSettlements(() => Response.json({
+      code: "PGRST205",
+      message: "Could not find the table 'public.settlement_member_name_evidence' in the schema cache",
+    }, { status: 404 }));
+    await expect(run()).rejects.toThrow("Settlement aggregate read failed");
+  });
+
+  it("restores the immutable source and saved label only for the requested settlements", async () => {
+    const { reads, run } = withSettlements(() => Response.json([{
+      settlement_id: id, evidence: [{ memberId: personId, source: "ACCOUNT_PROFILE" }],
+    }]));
+    expect((await run()).settlements![0].memberNames).toEqual([
+      { memberId: personId, displayName: "Saved name", source: "ACCOUNT_PROFILE" },
+    ]);
+    expect(reads[1].searchParams.get("settlement_id")).toBe("in.(" + id + ")");
+  });
+
+  it.each([
+    ["42501", 403], ["PGRST205", 404], ["PGRST200", 400], ["XX000", 500],
+  ] as const)("does not ignore %s on the evidence read", async (code, status) => {
+    const { run } = withSettlements(() =>
+      Response.json({ code, message: "Missing or inaccessible unrelated table" }, { status }));
+    await expect(run()).rejects.toThrow();
+  });
+
+  it.each([404, 204, 200])("rejects empty or null evidence responses (%s)", async (status) => {
+    const { run } = withSettlements(() => new Response(status === 200 ? "null" : null, { status }));
+    await expect(run()).rejects.toThrow("Settlement aggregate read failed");
+  });
+
+  it("does not treat an empty HTTP response as a trip without settlements", async () => {
+    const { gateway } = fixture(active);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string) =>
+      new URL(input).pathname.endsWith("/settlements")
+        ? Promise.resolve(new Response(null, { status: 404 }))
+        : original(input),
+    );
+    await expect(gateway.bootstrapLedger(userId, tripId)).rejects.toThrow("Settlement read failed");
+  });
+
+  it("fails closed on malformed evidence", async () => {
+    const { run } = withSettlements(() => Response.json([{ settlement_id: id, evidence: [{}] }]));
+    await expect(run()).rejects.toThrow();
+  });
+});
