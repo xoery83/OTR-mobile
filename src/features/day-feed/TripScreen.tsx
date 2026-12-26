@@ -2320,10 +2320,9 @@ function TripContent({
           tripEnd={dayFacts?.endDate}
           visibleDates={dayShell.visibleDates}
           selectedDate={
-            dayShell.visibleDates?.first ??
-            (!today && resumeView?.tripId === requested && resumeView.generation === generation
+            !today && resumeView?.tripId === requested && resumeView.generation === generation
               ? resumeView.date
-              : dayContext.date)
+              : dayContext.date
           }
           dates={calendarDates}
           summaries={daySummaries}

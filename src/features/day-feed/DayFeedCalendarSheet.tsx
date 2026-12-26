@@ -219,8 +219,11 @@ export function DayFeedCalendarContent({
   const inViewport = (date: string | null | undefined) =>
     !!date && !!visibleFirst && !!visibleLast &&
     date >= visibleFirst && date <= visibleLast && coverage.dates.has(date);
-  const selectedMonth = months.includes(selectedDate?.slice(0, 7) ?? "")
-    ? selectedDate!.slice(0, 7)
+  const openingDate = visibleDates && coverage.dates.has(visibleDates.first)
+    ? visibleDates.first
+    : selectedDate;
+  const selectedMonth = months.includes(openingDate?.slice(0, 7) ?? "")
+    ? openingDate!.slice(0, 7)
     : months[0];
   const summaryByDate = useMemo(
     () => new Map(summaries.map((summary) => [summary.date, summary])),

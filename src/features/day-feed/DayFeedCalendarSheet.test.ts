@@ -333,6 +333,22 @@ it("labels Today outside the trip while keeping it unavailable as a jump destina
   expect(state.select).not.toHaveBeenCalled();
 });
 
+it("opens at an eligible viewport month and keeps a stale viewport date unavailable", () => {
+  const visibleDates = { first: "2027-02-03", last: "2027-02-03" };
+  render({ selectedDate: "2027-01-29", visibleDates });
+  const months = state.nodes.filter(
+    (p) => p.kind === "View" && p.onLayout && p.style.gap === 12,
+  );
+  months[1].onLayout({ nativeEvent: { layout: { y: 400 } } });
+  expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 400, animated: false });
+
+  state.nodes = [];
+  render({ tripEnd: "2027-02-02", selectedDate: "2027-01-29", visibleDates, dates: [] });
+  const stale = calendarCell("2027-02-03");
+  expect(stale.disabled).toBe(true);
+  expect(outline(stale)).toBeUndefined();
+});
+
 vi.mock("expo-router", () => ({
   router: { navigate: vi.fn(({ params }) => { state.invocation = params.invocation; }) },
   useLocalSearchParams: () => ({ invocation: state.invocation }),
