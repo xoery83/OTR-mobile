@@ -190,6 +190,18 @@ it.each(["P1", "P3"] as const)(
     });
   },
 );
+it.each(["P1", "P3"] as const)(
+  "keeps an unconfirmed provider draft out of %s destinations",
+  async (family) => {
+    const entry = authored("draft", family, root.startDate, root.endDate, "Town");
+    entry.place!.spatialProvenanceRefs = {
+      source: "APPLE_USER_SELECTED_DRAFT",
+      acceptance: "UNACCEPTED_PROVIDER_DRAFT",
+    };
+    expect(destinationEvidence(entry, root.id)?.area).toBeNull();
+    expect((await generateJourneyRecap(root, [entry], 7)).footprint.mode).toBe("none");
+  },
+);
 it("never combines partial sources or parses a free-text address", async () => {
   const entry = authored("one", "P3", root.startDate, root.endDate, "Town");
   entry.place!.authoredAddressCountry = " ";

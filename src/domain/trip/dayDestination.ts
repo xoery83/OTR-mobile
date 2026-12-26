@@ -11,6 +11,12 @@ const unresolvedDayHeaderDestination = { kind: "unresolved" } as const;
 function structuredArea(item: Item, source: "accepted" | "authored"): Area | null {
   const place = item.place;
   if (!place) return null;
+  // Unconfirmed provider suggestions also occupy the authored address columns.
+  if (
+    source === "authored" &&
+    place.spatialProvenanceRefs?.acceptance === "UNACCEPTED_PROVIDER_DRAFT"
+  )
+    return null;
   // Keep the three fields from one source. A partial address must never
   // acquire a country or locality from a different address.
   const locality = place[`${source}AddressLocality`]?.trim(),
