@@ -974,6 +974,8 @@ export async function readSettlement(
         dischargeMinor: payment.discharge?.amount.minor ?? null,
       })),
     );
+    if (options?.officialStatement && transfer.status !== "CANCELLED" && transfer.status !== amounts.status)
+      throw new Error("STATEMENT_SYNC_REQUIRED");
     const money = (minor: number) => ({
       minor,
       currency: transfer.currency,

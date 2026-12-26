@@ -103,6 +103,9 @@ it("retains partial payment amounts from SQLite and never reopens a cancelled tr
       awaiting: plan.awaitingAmount.minor,
     });
     expect(JSON.stringify(current)).not.toContain("PRIVATE payment note");
+    const awaiting = plan.payments.find(row => row.status === "AWAITING_CONFIRMATION")!;
+    sqlite.prepare("DELETE FROM ledger_settlement_payments WHERE id=?").run(awaiting.id);
+    await expect(repo.statement(context, request)).rejects.toThrow("STATEMENT_SYNC_REQUIRED");
     sqlite.prepare("UPDATE ledger_settlement_transfers SET status='CANCELLED' WHERE id=?").run(plan.id);
     current = await repo.statement(context, request);
     expect(current.transfers[0]).toMatchObject({ status: "CANCELLED", available: 0 });
