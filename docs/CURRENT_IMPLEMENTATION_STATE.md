@@ -1,3 +1,11 @@
+## Day Feed and consecutive Trip date edits · PR 771
+
+Local-only days account for the bottom shell. Mixed feeds remember expanded
+local rows on quick return. Deferred Trip date edits check their exact
+predecessor and revision through dispatch, even after a change and revert.
+757 focused tests, types, UI/SQL guards and lint on the review fixes pass.
+These follow-up fixes have synthetic coverage and postdate iPhone 1218.
+
 ## Day Feed · Active dates
 
 Floating navigation uses the calendar’s device date without assigning a time

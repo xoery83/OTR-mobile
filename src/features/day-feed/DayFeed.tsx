@@ -343,6 +343,14 @@ function AcceptedDayFeed({
       (projection.version !== 2 ||
         projection.items.some((item) => item.itemId === event.id && !item.hidden)),
   );
+  const localFocus = activeFocus && localManual && sections.some(({ localRows }) =>
+    localRows.some(row => JSON.stringify(row.rowKey) === activeFocus &&
+      ["P1", "P2", "P3", "P4", "P5", "P6"].includes(row.family) &&
+      localManual.items.some(item => item.itemId === row.itemRef &&
+        item.family === row.family && !item.hidden &&
+        !["cancelled", "skipped"].includes(String(item.status))),
+    ),
+  ) ? activeFocus : null;
   if (navigationContext !== viewContext) {
     setFocus(initialFocus);
     setImmersive(directItem?.itemId ?? null);
@@ -354,22 +362,7 @@ function AcceptedDayFeed({
       !sections.some(
         ({ stream }) => focus === stream.focus || focus === stream.suspendedFocus,
       ) &&
-      !sections.some((section) =>
-        localManual
-          ?.rows(section.date)
-          .some(
-            (row) =>
-              ["P1", "P2", "P3", "P4", "P5", "P6"].includes(row.family) &&
-              JSON.stringify(row.rowKey) === focus &&
-              localManual.items.some(
-                (item) =>
-                  item.itemId === row.itemRef &&
-                  ["P1", "P2", "P3", "P4", "P5", "P6"].includes(item.family) &&
-                  !item.hidden &&
-                  !["cancelled", "skipped"].includes(String(item.status)),
-              ),
-          ),
-      )
+      !localFocus
     )
       setFocus(null);
     if (immersive && !sections.some(({ stream }) => immersive === stream.immersive))
@@ -703,8 +696,11 @@ function AcceptedDayFeed({
             context={sectionContext(section)}
             date={section.date}
             onlyRow={row}
-            p1Focus={focus}
-            onP1Focus={setFocus}
+            p1Focus={activeFocus}
+            onP1Focus={next => {
+              setFocus(next);
+              remember(next);
+            }}
             move={presentation?.p1Move}
             onInsert={presentation?.onLocalInsert}
             onOpenItem={onOpenLocalItem}
@@ -809,7 +805,7 @@ function AcceptedDayFeed({
             }}
             onAnchorChange={(anchor) =>
               remember(
-                sections.find(({ stream }) => stream.focus)?.stream.focus ?? null,
+                sections.find(({ stream }) => stream.focus)?.stream.focus ?? localFocus,
                 anchor,
               )
             }

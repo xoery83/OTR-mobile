@@ -3,7 +3,9 @@ import {
   structuredTripMetadataSnapshotSchema,
   structuredTripMetadataReceiptSchema,
   type StructuredTripMetadata,
+  type StructuredTripMetadataSnapshot,
 } from "@/domain/trip/tripStructuredDestinationContract";
+import { metadataRequestFromReceipt } from "@/domain/trip/tripMetadataV2Contract";
 import { structuredTripCreateResultSchema } from "@/domain/trip/tripCreateWireContract";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 type Database = Pick<SQLite.SQLiteDatabase, "getFirstAsync" | "runAsync">;
@@ -82,6 +84,30 @@ export async function retainTripMetadataConfirmation(
     json(proof),
   );
 }
+// A later snapshot can have identical values after a change and revert. Only
+// the receipt for the exact preceding local operation can authorize this chain.
+export async function matchesMetadataPredecessor(
+  database: Pick<Database, "getFirstAsync">,
+  confirmed: StructuredTripMetadataSnapshot,
+  operationId: string,
+) {
+  const { actorAccountId, tripId, metadataRevision, metadata } = confirmed;
+  const row = await database.getFirstAsync<{ proof_json: string; payload_json: string }>(
+    `SELECT c.proof_json, op.payload_json FROM local_trip_metadata_confirmations c
+     JOIN sync_operations op ON op.id=c.operation_id AND op.owner_user_id=c.account_id
+       AND op.trip_id=c.trip_id AND op.entity_id=c.trip_id AND op.idempotency_key=op.id
+     WHERE c.account_id=? AND c.trip_id=? AND c.operation_id=? AND c.metadata_revision=?
+       AND c.source_kind='METADATA_RECEIPT' AND op.entity_type='TRIP'
+       AND op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED'`,
+    actorAccountId, tripId, operationId, metadataRevision,
+  );
+  if (!row) return false;
+  const receipt = structuredTripMetadataReceiptSchema.parse(JSON.parse(row.proof_json));
+  return receipt.operationId === operationId && receipt.actorAccountId === actorAccountId &&
+    receipt.tripId === tripId && receipt.resultMetadataRevision === metadataRevision &&
+    json(receipt.after) === json(metadata) && json(metadataRequestFromReceipt(receipt)) === row.payload_json;
+}
+
 export async function readTripMetadataConfirmation(
   database: Pick<Database, "getFirstAsync">,
   accountId: string,

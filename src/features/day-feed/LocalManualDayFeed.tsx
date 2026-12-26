@@ -166,6 +166,7 @@ export function LocalManualDayFeed({
       layoutRevision={read.source.fingerprint}
       initialAnchor={initialAnchor}
       topInset={presentation?.topInset ?? 0}
+      coveredBottom={presentation?.coveredBottom ?? bottomInset}
       bottomInset={visual.space.section + bottomInset}
       rowSpacing={presentation?.wrapDayRow ? 0 : visual.space.section}
       header={presentation?.header}

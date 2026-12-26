@@ -416,6 +416,27 @@ it("accepted plus local keeps the normal renderer, Focus/Immersive and a single 
   expect(openLocal).toHaveBeenCalledTimes(1);
   expect(reading).toHaveBeenCalled();
 });
+it("keeps local row Focus on quick return to a mixed itinerary and clears it on collapse", () => {
+  const local = localManual();
+  const reading = vi.fn();
+  const props = { localManual: local, dates: [syntheticDate], onReadingChange: reading };
+  const anchor = { key: "day:" + syntheticDate, date: syntheticDate, within: 45 };
+  const focus = JSON.stringify(local.rows(syntheticDate)[1].rowKey);
+  render(props);
+  const item = () => state.nodes.find(p => p.display?.id === "new-local");
+  item().onDepth("F");
+  expect(reading).toHaveBeenLastCalledWith(expect.objectContaining({ focus }));
+  render(props);
+  state.window.onAnchorChange(anchor);
+  expect(reading).toHaveBeenLastCalledWith(expect.objectContaining({ focus, anchor }));
+  state.hooks = [];
+  state.refs = [];
+  render({ ...props, entry: { revision: 2, kind: "RESUME", reading: reading.mock.lastCall![0] } });
+  expect(item().depth).toBe("F");
+  item().onDepth("B");
+  expect(reading).toHaveBeenLastCalledWith(expect.objectContaining({ focus: null }));
+});
+
 it("pending replacements remove accepted unresolved duplicates and suppress false empty copy", () => {
   const local = localManual();
   const query = itemsForLocalDate(fixture.day, syntheticDate, "UTC");
@@ -450,6 +471,7 @@ it.each(["accepted", "local"])(
   (kind) => {
     render({
       bottomInset: 94,
+      presentation: { coveredBottom: 20 },
       ...(kind === "local"
         ? { projection: undefined, localManual: localManual(), zone: "" }
         : {}),
@@ -462,6 +484,7 @@ it.each(["accepted", "local"])(
       ]),
     );
     expect(scrolls[0].scrollIndicatorInsets.bottom).toBeGreaterThanOrEqual(94);
+    expect(scrolls[0].coveredBottom).toBe(20);
   },
 );
 

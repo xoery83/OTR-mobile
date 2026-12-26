@@ -2249,7 +2249,7 @@ it("requires an owning v3 missing receipt before dispatch can proceed", async ()
   expect(post).not.toHaveBeenCalled();
 });
 
-it("keeps the next date edit when its own pending save confirms while the editor is open", async () => {
+it.each(["normal", "remote-revert", "local-revert"])("keeps the next date edit bound to its predecessor (%s)", async mode => {
   const f = await serverParentFixture();
   const repo = createTripMetadataRepository(f.db, f.readAccount, () => "2026-12-26T07:50:00Z");
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
@@ -2272,8 +2272,17 @@ it("keeps the next date edit when its own pending save confirms while the editor
     ...first, operationId: randomUUID(), expectedMetadataRevision: editor.snapshot.metadataRevision,
     before: editor.editMetadata, after: { ...editor.editMetadata, endDate: "2026-12-26" },
   };
-  await repo.acceptMetadataUpdate({ ...first, actorAccountId: f.account, resultMetadataRevision: 3 });
   const conflict = "TRIP_METADATA_CONFIRMED_BASE_REQUIRED";
+  if (mode === "local-revert") {
+    await saveServerParentTripMetadata(f.scope, { ...second, operationId: randomUUID() }, undefined, first.operationId);
+    const pending = await readServerParentMetadataEditBase(f.scope, true);
+    await saveServerParentTripMetadata(f.scope, {
+      ...second, operationId: randomUUID(), before: second.after, after: first.after,
+    }, undefined, pending.predecessorOperationId!);
+    await expect(saveServerParentTripMetadata(f.scope, second, undefined, first.operationId)).rejects.toThrow(conflict);
+    return;
+  }
+  await repo.acceptMetadataUpdate({ ...first, actorAccountId: f.account, resultMetadataRevision: 3 });
   await expect(saveServerParentTripMetadata(f.scope, second)).rejects.toThrow(conflict);
   await expect(saveServerParentTripMetadata(f.scope, second, undefined, randomUUID())).rejects.toThrow(conflict);
   await expect(saveServerParentTripMetadata(f.scope, {
@@ -2284,6 +2293,20 @@ it("keeps the next date edit when its own pending save confirms while the editor
   await save();
   await save();
   expect((await readServerParentMetadataEditBase(f.scope, true)).editMetadata).toEqual(second.after);
+  if (mode === "remote-revert") {
+    await repo.retainMetadataSnapshot({
+      formatVersion: 3, actorAccountId: f.account, tripId: f.trip, metadataRevision: 5, metadata: first.after,
+    }, randomUUID(), f.parent);
+    const { readyServerParentDeferredMetadata, serverParentQueueSql } = await import("../sync/tripNormalSync");
+    const actions = await f.db.getAllAsync<Parameters<typeof readyServerParentDeferredMetadata>[2]>(
+      serverParentQueueSql, f.account, "1970-01-01T00:00:00Z",
+    );
+    const row = actions.find(action => action.operation_type === "TRIP_METADATA_DEFERRED")!;
+    expect(await readyServerParentDeferredMetadata(f.db, f.account, row)).toBeNull();
+    await expect(repo.materializeDeferredMetadata(f.trip)).rejects.toThrow("TRIP_METADATA_CONFIRMED_BASE_CONFLICT");
+    expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(second.operationId)).toBeUndefined();
+    return;
+  }
   await repo.resumeMetadataUpdates({ accountId: f.account, tripId: f.trip, operationId: second.operationId });
   const queued = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?").get(second.operationId);
   const wire = { ...second, expectedMetadataRevision: 3 };

@@ -6,11 +6,11 @@ import { createTripDeferredMetadataRepository, enqueueDeferredTripMetadata } fro
 import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMetadata";
 import { createUuid } from "@/domain/localId";
 import {
+  matchesMetadataPredecessor,
   readTripMetadataConfirmation,
   retainTripMetadataConfirmation,
 } from "./tripMetadataConfirmation";
 import {
-  structuredTripMetadataReceiptSchema,
   structuredTripMetadataSnapshotSchema,
   type StructuredTripMetadataSnapshot,
 } from "@/domain/trip/tripStructuredDestinationContract";
@@ -570,26 +570,11 @@ export function createTripMetadataRepository(
               if (!edit || json(edit.metadata) !== json(request.before))
                 throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
               let predecessor = edit.predecessor;
+              if (predecessor && openedPredecessor && predecessor !== openedPredecessor)
+                throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
               if (!predecessor && base.confirmed.metadataRevision !== request.expectedMetadataRevision) {
-                // The exact local edit shown on open can finish while the user is typing.
-                // Continue its chain only with its matching receipt at the current revision.
-                if (!openedPredecessor || base.confirmed.metadataRevision < request.expectedMetadataRevision)
-                  throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
-                const row = await database.getFirstAsync<{ proof_json: string; payload_json: string }>(
-                  `SELECT c.proof_json, op.payload_json FROM local_trip_metadata_confirmations c
-                   JOIN sync_operations op ON op.id=c.operation_id AND op.owner_user_id=c.account_id
-                     AND op.trip_id=c.trip_id AND op.entity_id=c.trip_id AND op.idempotency_key=op.id
-                   WHERE c.account_id=? AND c.trip_id=? AND c.operation_id=? AND c.metadata_revision=?
-                     AND c.source_kind='METADATA_RECEIPT' AND op.entity_type='TRIP'
-                     AND op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED'`,
-                  scope.accountId, request.tripId, openedPredecessor, base.confirmed.metadataRevision,
-                );
-                const receipt = row && structuredTripMetadataReceiptSchema.parse(JSON.parse(row.proof_json));
-                if (!receipt || receipt.operationId !== openedPredecessor ||
-                    receipt.actorAccountId !== scope.accountId || receipt.tripId !== request.tripId ||
-                    receipt.resultMetadataRevision !== base.confirmed.metadataRevision ||
-                    json(receipt.after) !== json(request.before) ||
-                    json(metadataRequestFromReceipt(receipt)) !== row.payload_json)
+                if (!openedPredecessor || base.confirmed.metadataRevision < request.expectedMetadataRevision ||
+                    !(await matchesMetadataPredecessor(database, base.confirmed, openedPredecessor)))
                   throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
                 predecessor = openedPredecessor;
               }
