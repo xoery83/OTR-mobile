@@ -772,3 +772,17 @@ TypeScript and scoped lint passed. The probe requires explicit opt-in and
 exact Shared DEV targets. This is handler and controlled ingress evidence.
 Use the [runbook](../../mcp/MCP_AUTH_V2_CANDIDATE_RUNBOOK.md#optional-private-attachment-check)
 after private mounting. Do not use the unsigned baseline as a grant test.
+
+### Dedicated synthetic identities
+
+The registered Host QA trip has no eligible ordinary synthetic member or
+active V2 binding for one. The existing dedicated OTP receiving preflight
+passed without requesting an OTP. The attachment lane can prepare fresh
+synthetic accounts through the released normal DEV Email OTP path before
+activating the candidate. Reserve each synthetic recipient in its own
+private journal before sending. Verify the new identity through Auth
+`/user`, require independent local-session revocation, and retain the
+recipient and account ID for normal device sign-in. Never copy a Host
+session to iOS. An uncertain send or verify remains recorded for
+reconciliation. No automatic retries or account deletion. Use fresh
+synthetic Trip and membership operations through existing owning routes.
