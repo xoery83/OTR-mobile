@@ -680,3 +680,12 @@ Import recovery and Ledger receipts. Default private, with explicit selected
 members or Group sharing for bound Trip originals. Keep existing receipts
 readable. [Shared storage decision](adr/2026-12-26-attachment-storage.md).
 Photos, billing, general drive storage and expiry of originals remain outside scope.
+
+## Native Settlement PDF export
+
+Settlement can create a full group statement, group summary, or individual
+statement in Chinese or English. Full team detail requires the existing full
+Ledger read permission. Export grants no authority to manage Settlement or
+record payments. Preview and finalized documents identify their source version
+and time. The PDF uses a phone-width layout, local generation, a timestamped
+copy in private app Documents, and the iOS share sheet.

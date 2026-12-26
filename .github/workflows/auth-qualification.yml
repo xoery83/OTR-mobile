@@ -234,6 +234,12 @@ on:
       - "src/features/ledger/SpendingAnalysisSections.tsx"
       - "src/features/ledger/spendingAnalysisUI.test.ts"
       - "src/features/ledger/SettlementReadinessScreen.tsx"
+      - "src/features/ledger/SettlementStatementScreen.tsx"
+      - "src/features/ledger/SettlementPdfAction.tsx"
+      - "src/domain/ledger/statementPdf/**"
+      - "src/data/repositories/ledgerStatementPdfRepository*.ts"
+      - "src/native/settlementPdf.ts"
+      - "modules/settlement-pdf/**"
       - "src/features/ledger/expenseSearchModel*"
       - "src/features/ledger/LedgerSearchScreen.tsx"
       - "src/features/ledger/LedgerExpenseTargetContext.ts"
@@ -542,6 +548,17 @@ jobs:
           if ! git diff --quiet HEAD^1 HEAD -- src/data/db/migrations.ts src/data/auth/guestSqliteSchema.ts src/data/auth/guestLocalWorkspace.test.ts; then
             npm test -- src/data/auth/guestLocalWorkspace.test.ts
           fi
+      - name: Native Settlement PDF projection and authorization
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            src/features/ledger/SettlementPdfAction.tsx src/features/ledger/SettlementStatementScreen.tsx \
+            src/features/ledger/SettlementReadinessScreen.tsx src/domain/ledger/statementPdf \
+            'src/data/repositories/ledgerStatementPdfRepository*' \
+            src/data/repositories/ledgerSettlementRepository.ts src/data/repositories/ledgerReadRepository.ts \
+            src/data/sync/ledgerReportingCoordinator.ts src/native/settlementPdf.ts modules/settlement-pdf; then
+            exit 0
+          fi
+          npm test -- src/domain/ledger/statementPdf/statement.test.ts src/data/repositories/ledgerStatementPdfRepository.test.ts
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \

@@ -717,9 +717,10 @@ async function insertLocalSettlementPayment(
   );
 }
 
-async function readSettlement(
+export async function readSettlement(
   database: LedgerSettlementDatabase,
   id: string,
+  options?: { officialStatement: boolean },
 ): Promise<FinalizedSettlementDto> {
   const settlement = await database.getFirstAsync<{
     id: string;
@@ -962,6 +963,9 @@ async function readSettlement(
             : null,
         };
       });
+    if (options?.officialStatement && payments.some(payment =>
+      payment.syncStatus !== "SYNCED" || (payment.status === "CONFIRMED" && !payment.discharge)))
+      throw new Error("STATEMENT_SYNC_REQUIRED");
     const amounts = deriveTransferPaymentState(
       transfer.minor,
       payments.map((payment) => ({
@@ -970,6 +974,8 @@ async function readSettlement(
         dischargeMinor: payment.discharge?.amount.minor ?? null,
       })),
     );
+    if (options?.officialStatement && transfer.status !== "CANCELLED" && transfer.status !== amounts.status)
+      throw new Error("STATEMENT_SYNC_REQUIRED");
     const money = (minor: number) => ({
       minor,
       currency: transfer.currency,
@@ -984,7 +990,7 @@ async function readSettlement(
       confirmedRemaining: money(amounts.confirmedRemainingMinor),
       awaitingAmount: money(amounts.awaitingAmountMinor),
       availableToReport: money(amounts.availableToReportMinor),
-      status: amounts.status,
+      status: options?.officialStatement && transfer.status === "CANCELLED" ? transfer.status : amounts.status,
       revision: transfer.revision,
       payments,
     };

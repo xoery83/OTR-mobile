@@ -23,6 +23,7 @@ const repository = {
   getCursor: vi.fn(),
   applyBootstrap: vi.fn(),
   applyChanges: vi.fn(),
+  recordReadDenial: vi.fn(async () => undefined),
   hasUnverifiedHouseholdShares: vi.fn(),
   cacheMyLedger: vi.fn(),
 };
@@ -247,6 +248,9 @@ describe("Ledger pull recovery", () => {
     expect(repository.applyChanges).not.toHaveBeenCalled();
     expect(transport.bootstrap).not.toHaveBeenCalled();
     expect(isFocusedExpenseLedgerReadDenied("denied")).toBe(true);
+    expect(repository.recordReadDenial).toHaveBeenCalledWith(
+      expect.objectContaining({ tripId: "denied", accountId: accountScope.userId }),
+    );
     expect(isFocusedExpenseLedgerReadDenied("other")).toBe(false);
 
     accountScope.generation += 1;

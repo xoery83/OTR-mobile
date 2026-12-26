@@ -542,6 +542,24 @@ export function createLedgerReadRepository(
       });
     },
 
+    async recordReadDenial(context: AccountRequestContext) {
+      await withAccountApplyGate(async () => {
+        await assertAccountRequestContext(context, getActiveUserId);
+        await database.withTransactionAsync(async () => {
+          await database.runAsync(
+            `UPDATE ledger_actor_context SET capabilities_json=json_set(capabilities_json, '$.canRead', json('false'))
+             WHERE user_id=? AND journey_id=?`,
+            context.accountId, context.tripId,
+          );
+          // The next authorized read must receive a complete actor and cursor again.
+          await database.runAsync(
+            "UPDATE ledger_sync_cursors SET cursor=NULL WHERE user_id=? AND journey_id=?",
+            context.accountId, context.tripId,
+          );
+        });
+      });
+    },
+
     async getCursor(journeyId: string) {
       const userId = await getActiveUserId();
       return database.getFirstAsync<{ cursor: string | null }>(
