@@ -55,8 +55,6 @@ async function main() {
     throw Error("QA_EXECUTION_MODE_REQUIRED");
   const purpose = roles.parse(role);
   const published = parseEnv(readFileSync(file, "utf8"));
-  process.env.OTR_DEV_OTP_TEST = "1";
-  process.env.OTR_QA_RESEND_SCOPE = "dedicated-qa-team";
   process.env.EXPO_PUBLIC_OTR_DEV_SUPABASE_URL =
     published.EXPO_PUBLIC_OTR_DEV_SUPABASE_URL ?? "";
   process.env.EXPO_PUBLIC_OTR_DEV_SUPABASE_PUBLISHABLE_KEY =
@@ -131,7 +129,11 @@ async function main() {
       config,
       session.identity,
     ).catch((error: unknown) => {
-      if (error instanceof SupabaseDevAuthError && error.kind === "invalid_session")
+      if (
+        error instanceof SupabaseDevAuthError &&
+        error.kind === "invalid_session" &&
+        error.invalidSessionReason === "provider_refresh_rejected"
+      )
         return null;
       throw error;
     });
