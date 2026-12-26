@@ -18,7 +18,7 @@ type Limits = {
   sha256?: string;
   inspect: (bytes: Buffer) => Promise<string>;
   signal?: AbortSignal;
-  beforeLink?: () => void;
+  beforeLink?: () => void | Promise<void>;
 };
 const fail = () => {
   throw Error("ATTACHMENT_INTEGRITY");
@@ -208,8 +208,9 @@ export class PrivateVolume {
         size,
       };
       // link is atomic and fails on an existing destination, including racing publishers.
+      await limits.beforeLink?.();
+      limits.signal?.throwIfAborted();
       try {
-        limits.beforeLink?.();
         await link(temp, path);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;

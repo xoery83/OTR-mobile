@@ -472,6 +472,7 @@ export function createBetaMcpHandler(
     discoveryIdentity?: (request: Request) => DiscoveryIdentity | undefined;
     unapproved?: (request: Request, signal: AbortSignal) => Promise<Response | null>;
     attachmentTools?: FileTools;
+    fileAudience?: {accountId: string; clientId: string};
     fileDecision?: import("./managedAttachmentConsent").ManagedFiles["readDecision"];
     riskBasedWrites?: boolean;
     requireFirstPartyL3?: boolean;
@@ -497,7 +498,7 @@ export function createBetaMcpHandler(
     "For one ordinary non-destructive L1 write, use preview_otr_write when it is available in the client. When that helper is unavailable, use the original write tool in mode PREVIEW for the same server-validated preview and digest. Use the original write tool with the unchanged call, digest and operation for a subsequent APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow. " +
     operationIdentityHint;
   const isPublicResource = options.resource === publicMcpResource;
-  const files = !isPublicResource && ordinaryWritePreview ? options.attachmentTools : undefined;
+  const candidateFiles = !isPublicResource && ordinaryWritePreview ? options.attachmentTools : undefined;
   const publicPaymentInput = createLedgerPaymentRecordRequestSchema.safeExtend({
     instrumentLabel: z.null(),
     notes: z.null().default(null),
@@ -540,10 +541,9 @@ export function createBetaMcpHandler(
     : options.riskBasedWrites ? riskGuide : frozenGuide;
   const paymentInputGuide =
     "For Expense payment evidence in this plugin, provide the recorded amounts and dates. Set instrumentLabel to null and omit notes or set them to null.";
-  const guide = isPublicResource
+  const mainGuide = isPublicResource
     ? ordinaryGuide.replace("## FIELDS.EXPENSE", "## FIELDS.EXPENSE\n\n" + paymentInputGuide)
-    : files ? ordinaryGuide + "\n\n" + attachmentGuide : ordinaryGuide;
-  const sections = guideSections(guide);
+    : ordinaryGuide;
   const confirmationCodec = createBetaConfirmationCodec();
   const confirmationSchema = z.strictObject({ approve: z.boolean() });
   const resource = new URL(options.resource);
@@ -598,7 +598,12 @@ export function createBetaMcpHandler(
       observation.close();
     }
   };
-  const buildServer = () => {
+  const buildServer = (identity?: McpAuthorization) => {
+    const files = candidateFiles && identity &&
+      (!options.fileAudience || (identity.accountId === options.fileAudience.accountId &&
+        identity.clientId === options.fileAudience.clientId)) ? candidateFiles : undefined;
+    const guide = files ? mainGuide + "\n\n" + attachmentGuide : mainGuide;
+    const sections = guideSections(guide);
     const active = (requireUnexpiredGrant = true) => {
       const { auth, boundary } = requestContext();
       return (
@@ -1771,7 +1776,7 @@ export function createBetaMcpHandler(
             /* malformed negotiation evidence cannot change request handling */
           }
         }
-        const legacyResponse = await legacy.handle(wireRequest, transportIdentity, buildServer);
+        const legacyResponse = await legacy.handle(wireRequest, transportIdentity, () => buildServer(auth));
         if (legacyResponse) {
           retainedBoundary = true;
           const reader = legacyResponse.body?.getReader();
@@ -1808,7 +1813,7 @@ export function createBetaMcpHandler(
           });
         }
         if (request.method !== "POST") return reply(405, "METHOD_NOT_ALLOWED");
-        server = buildServer();
+        server = buildServer(auth);
         const sdkHandler = createSdkMcpHandler(() => server!, {
           responseMode: "auto",
           maxRequestBodySize: 1048576,

@@ -204,3 +204,34 @@ it.each(["REVOKED", "UNKNOWN"] as const)("fences stale GET evidence across a rev
     providers: { chatgpt: terminal, claude: "CONNECTED" },
   });
 });
+
+it("recovers a lost private file decision by operation and rejects stale readback or a different client", async () => {
+  const { fileConsentRepository } = await import("./mcpFileConsentRepository");
+  const tripId = "33333333-3333-4333-8333-333333333333";
+  vi.stubEnv("EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT", primary);
+  vi.stubEnv("EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP", tripId);
+  vi.stubEnv("EXPO_PUBLIC_OTR_ATTACHMENT_QA_CLIENT", secondary);
+  try {
+    const repo = fileConsentRepository(scope(), new AbortController().signal);
+    const prior = {
+      clientId: secondary, tripId, version: "otr.mcp.attachments/2.1", evidenceId: tripId,
+      generation: 0, scopes: [], expiresAt: Date.now() + 60000, lastOperation: null,
+    };
+    fixture.get.mockResolvedValue(prior);
+    const initial = await repo.inspect();
+    fixture.post.mockImplementationOnce(async (_, body) => {
+      fixture.get.mockResolvedValue({ ...prior, generation: 1, scopes: body.scopes, lastOperation: body.operationId });
+      throw Error("RESPONSE_LOST");
+    });
+    const granted = await repo.decide(initial, "UPLOAD");
+    expect(granted.scopes).toEqual(["otr.files.read", "otr.files.write"]);
+    expect(fixture.post).toHaveBeenCalledOnce();
+    fixture.post.mockRejectedValueOnce(Error("NO_CONFIRMATION"));
+    await expect(repo.decide(granted, "REVOKE")).rejects.toThrow("FILE_CONSENT_UNCONFIRMED");
+    fixture.get.mockResolvedValue({ ...prior, clientId: primary });
+    await expect(repo.inspect()).rejects.toThrow("FILE_CONSENT_MISMATCH");
+    fixture.accountId = secondary;
+    await expect(repo.decide(initial, "STATUS")).rejects.toThrow();
+    expect(fixture.post).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllEnvs(); }
+});

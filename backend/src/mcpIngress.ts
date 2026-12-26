@@ -24,6 +24,8 @@ const paths = [
 
 // Matches the owning MCP parser's 16KiB cap BEFORE Node buffers the body.
 export function mcpIngressBodyLimit(path: string, method: string, managedNative = false): number | null {
+  if (managedNative && path === "/mcp/file-consent")
+    return method === "POST" ? 2048 : method === "GET" ? 0 : null;
   if (managedNative && /^\/mcp\/operation-approvals\/[0-9a-f-]{36}$/.test(path))
     return method === "POST" ? 4096 : 0;
   if (managedNative && (path === mcpProviderCallbackPath || path === mcpConnectionsPath)) return 0;

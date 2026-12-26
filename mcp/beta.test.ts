@@ -49,7 +49,7 @@ const call = {
 function fixture(
   riskBasedWrites = false,
   resourceUrl = resource,
-  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "attachmentTools" | "publicCoreAccountReference" | "evidence" | "preserveCompletedWriteReceipt"> = {},
+  overrides: Pick<Parameters<typeof createBetaMcpHandler>[0], "attachmentTools" | "fileAudience" | "publicCoreAccountReference" | "evidence" | "preserveCompletedWriteReceipt"> = {},
 ) {
   const backend = vi.fn<BetaBackend>(async () =>
     Response.json(create.response, { status: 201 }),
@@ -1735,6 +1735,8 @@ it("private attachment tools require new managed consent and both file identity 
  expect(stage).not.toHaveBeenCalled()
  await f.tool(item.name,input)
  expect(stage).toHaveBeenCalledTimes(1)
+ const other=fixture(true,resource,{attachmentTools,fileAudience:{accountId:randomUUID(),clientId:"synthetic-client"}})
+ expect((await other.rpc("tools/list")).result.tools.some((t:{name:string})=>t.name===item.name)).toBe(false)
  const publicServer=fixture(true,publicMcpResource,{attachmentTools})
  expect((await publicServer.rpc("tools/list")).result.tools.some((t:{name:string})=>t.name===item.name)).toBe(false)
 })

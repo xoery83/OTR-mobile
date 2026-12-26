@@ -186,3 +186,16 @@ session, policy, expiry and generation. No capture of bearer credentials
 or reuse of the file scope by other tools. The active issuer has no file
 decision producer. The adapter must remain absent until that producer and
 transactional risk admission are qualified.
+
+For the private candidate, a downgrade may preserve operation status only
+through uninterrupted metadata permission on the same account, client,
+evidence, policy and Trip. A full revocation or evidence change breaks that
+chain. Submission always requires the original write generation.
+
+The existing L3 threshold concerns destructive effects. This increment
+admits none. As a separate private QA throttle, configure a finite budget
+per actor across clients, Trips and consent renewals over the existing
+900-second window. Charge one unit for a stage and one for a private
+Document plus each link at PREVIEW, charging identical retries only once.
+An exact APPLY consumes its prior reservation. A missing budget fails
+closed. The throttle conveys no authority to approve a destructive effect.

@@ -306,6 +306,11 @@ export function createFileTools(
       recheck: (signal: AbortSignal) => Promise<void>,
       expiresAt: number,
     ) => AsyncIterable<Uint8Array>;
+    statusGeneration?: (
+      auth: McpAuthorization,
+      operation: string,
+      signal: AbortSignal,
+    ) => Promise<number>;
     inspectPdf: (bytes: Buffer) => Promise<boolean>;
   },
 ): FileTools {
@@ -391,9 +396,9 @@ export function createFileTools(
         intentDigest(effect),
         signal,
       );
-      const recheck = async (boundary: AbortSignal) => {
+      const recheck = async (boundary: AbortSignal, db?: CorePgLease) => {
         boundary.throwIfAborted();
-        const current = await ports.authorize(auth, "STAGE", boundary);
+        const current = await ports.authorize(auth, "STAGE", boundary, db);
         boundary.throwIfAborted();
         if (auth.expiresAt <= Date.now() || base.actor.consent !== current)
           throw Error("STALE_CONSENT");
@@ -421,13 +426,23 @@ export function createFileTools(
             throw Error("INVALID_PDF");
           return "application/pdf";
         },
+        undefined,
+        (db) => recheck(signal, db),
       );
       await recheck(signal);
       return projection(row);
     },
     async status(auth, input, signal) {
       const base = await identify(auth, input, "STATUS", signal);
-      const row = await catalog.recover(base);
+      const consent =
+        (await ports.statusGeneration?.(auth, input.operationId, signal)) ??
+        base.actor.consent;
+      const row = await catalog.recover({ ...base, actor: { ...base.actor, consent } });
+      if (
+        (await ports.authorize(auth, "STATUS", signal)) !== base.actor.consent ||
+        auth.expiresAt <= Date.now()
+      )
+        throw Error("STALE_CONSENT");
       return row ? projection(row) : { state: "UNKNOWN" };
     },
     async save(auth, input, signal) {

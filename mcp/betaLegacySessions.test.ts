@@ -181,3 +181,84 @@ it("caps retained transport sessions and frees capacity on explicit close", asyn
     await sessions.close();
   }
 });
+
+it("keeps file discovery scoped across stateful SDK sessions and rechecks approval on every call", async () => {
+  const clientId = randomUUID(),
+    accountId = randomUUID(),
+    other = randomUUID();
+  const proof = {
+    sessionId: randomUUID(),
+    policyHash: "c".repeat(64),
+    evidenceId: randomUUID(),
+  };
+  let allowed = true;
+  const status = vi.fn(async () => ({ state: "UNKNOWN" }));
+  let handle: ReturnType<typeof createBetaMcpHandler>;
+  const host = loopbackServer((r) => handle(r));
+  await new Promise<void>((resolve) => host.listen(0, "127.0.0.1", resolve));
+  const address = host.address();
+  if (!address || typeof address === "string") throw Error("PORT_REQUIRED");
+  const resource = "http://127.0.0.1:" + address.port + "/mcp";
+  handle = createBetaMcpHandler({
+    resource,
+    riskBasedWrites: true,
+    fileAudience: { accountId, clientId },
+    attachmentTools: { stage: vi.fn(), save: vi.fn(), status },
+    authorize: async (r) => ({
+      resource,
+      accountId: r.headers.get("authorization") === "Bearer A" ? accountId : other,
+      clientId,
+      scopes: ["otr.trips.read"],
+      managedConsent: proof,
+      expiresAt: Date.now() + 60000,
+      read: async () => Response.json({}),
+    }),
+    fileDecision: async () =>
+      allowed
+        ? {
+            version: "otr.mcp.attachments/2.1",
+            accountId,
+            clientId,
+            resource,
+            ...proof,
+            generation: 1,
+            explicit: true,
+            expiresAt: Date.now() + 60000,
+            scopes: ["otr.files.read"],
+          }
+        : null,
+  });
+  const clients = ["A", "B"].map((token) => ({
+    client: new Client({ name: "test-" + token, version: "1" }),
+    transport: new StreamableHTTPClientTransport(new URL(resource), {
+      requestInit: { headers: { Authorization: "Bearer " + token } },
+    }),
+  }));
+  try {
+    for (const { client, transport } of clients) {
+      await client.connect(transport);
+      expect(transport.sessionId).toBeTypeOf("string");
+      const tools = (await client.listTools()).tools.map((t) => t.name);
+      for (const name of ["stage_trip_file", "save_trip_document", "get_file_operation"])
+        expect(tools.includes(name)).toBe(client === clients[0].client);
+    }
+    const call = () =>
+      clients[0].client.callTool({
+        name: "get_file_operation",
+        arguments: {
+          operationId: randomUUID(),
+          target: { kind: "TRIP", tripId: randomUUID() },
+        },
+      });
+    expect((await call()).isError).not.toBe(true);
+    allowed = false;
+    expect((await call()).isError).toBe(true);
+    expect(status).toHaveBeenCalledOnce();
+  } finally {
+    for (const { client, transport } of clients) {
+      if (transport.sessionId) await transport.terminateSession().catch(() => undefined);
+      await client.close();
+    }
+    host.close();
+  }
+});

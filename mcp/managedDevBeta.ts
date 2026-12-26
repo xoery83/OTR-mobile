@@ -165,14 +165,23 @@ export function createManagedDevConfiguredHost(
     service: approval,
     authenticate: native.operationApprover,
   });
+  const candidate = dependencies.privateAttachmentCandidate;
+  const redirect = candidate && (principal.clients
+    ? principal.clients.find((c) => c.clientId === candidate.audience.clientId)?.redirectUri
+    : principal.clientId === candidate.audience.clientId ? principal.redirectUri : undefined);
+  const privateFiles = candidate && mcpConsentPlatform(redirect) === "ChatGPT" &&
+    (principal.accountId === null || principal.accountId === candidate.audience.accountId) &&
+    (!statusClients?.chatgpt || statusClients.chatgpt === candidate.audience.clientId)
+    ? candidate : undefined;
   const handler =
     native &&
     createBetaMcpHandler({
       resource: managedDevBetaResource,
       authorize: native.authorize,
-      ...(standing && approvalConnection && dependencies.privateAttachmentCandidate && {
-        attachmentTools: dependencies.privateAttachmentCandidate.tools,
-        fileDecision: dependencies.privateAttachmentCandidate.readDecision,
+      ...(standing && approvalConnection && privateFiles && {
+        fileAudience: privateFiles.audience,
+        attachmentTools: privateFiles.tools,
+        fileDecision: privateFiles.readDecision,
       }),
       unapproved: native.unapproved,
       discoveryIdentity: native.discoveryIdentity,
@@ -206,6 +215,14 @@ export function createManagedDevConfiguredHost(
         headers: { "Cache-Control": "no-store" },
       });
     const external = new Request(new URL(url.pathname + url.search, origin), request);
+    if (url.pathname === "/mcp/file-consent") {
+      const port = standing && approvalConnection && privateFiles?.firstParty;
+      const bearer = /^Bearer ([^\s,]+)$/i.exec(request.headers.get("authorization") ?? "");
+      if (!port || !privateFiles || !bearer || url.search || request.headers.has("origin"))
+        return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+      const actor = await native.operationApprover(bearer[1], request.signal, privateFiles.audience.clientId);
+      return port(external, actor);
+    }
     if (url.pathname === mcpConnectionsPath) return native.connections(external);
     if (operationHandler) {
       const response = await operationHandler(external);

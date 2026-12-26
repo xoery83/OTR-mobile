@@ -3,6 +3,7 @@ import { Alert, AppState, Clipboard, Linking, Platform, Pressable, Image, View, 
 import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { useNetworkState } from "expo-network";
+import { PrivateFileConsent } from "./PrivateFileConsent";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { UiButton, UiText } from "@/ui/controls";
@@ -49,7 +50,7 @@ function AiConnectionOptions({ sheet }: { sheet?: AiConnectionsSheetOptions }) {
   const network = useNetworkState();
   const online = network.isConnected !== false && network.isInternetReachable !== false;
   const onlineRef = useRef(online);
-  onlineRef.current = online;
+  useEffect(() => { onlineRef.current = online; }, [online]);
   const [request, setRequest] = useState<{ generation: number; index: number } | null>(null);
   const refreshIndex = request?.generation === generation ? request.index : 0;
   const refresh = useCallback(() => {
@@ -323,6 +324,11 @@ function AiConnectionOptions({ sheet }: { sheet?: AiConnectionsSheetOptions }) {
           );
         })}
       </View>
+      {current?.accountId && current.accountId === process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT &&
+        process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_CLIENT && process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP &&
+        online && !currentRevocation ? (
+        <PrivateFileConsent key={generation} scope={{ generation, accountId: current.accountId }} />
+      ) : null}
       {currentRevocation?.state === "unconfirmed" && (
         <UiText accessibilityRole="alert" style={styles.detail}>
           {t("capture.connections.revokeUnconfirmed")}

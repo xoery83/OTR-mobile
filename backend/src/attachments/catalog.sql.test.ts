@@ -1,3 +1,4 @@
+import { exerciseManagedFiles } from "./managed.testHelper";
 import { getAccountGeneration } from "../../../src/data/auth/accountGeneration";
 import { createDocumentUploadWorker } from "../../../src/data/sync/documentUploadWorker";
 import { createNativeUploadPort } from "./native";
@@ -23,6 +24,7 @@ vi.mock("../../../src/data/auth/sessionAccessToken", () => ({
 const host = process.env.OTR_ATTACHMENT_FIXTURE_SOCKET;
 it.skipIf(!host)(
   "PG17 reservation, atomic binding, rollback, lost response, CAS, consent and balance",
+  { timeout: process.env.OTR_ATTACHMENT_SSD_DRILL === "yes" ? 120000 : 15000 },
   async () => {
     if (
       !host ||
@@ -211,6 +213,7 @@ it.skipIf(!host)(
       const trip = String(seeded.trip_id),
         id = randomUUID();
       await pool.query("insert into public.trips values ($1)", [trip]);
+      await exerciseManagedFiles(pool, transaction, actor.account, trip);
       const key = trip + "/" + id + "/original";
       const receipt = receiptStorage(
         catalog,
@@ -272,6 +275,7 @@ it.skipIf(!host)(
       let permission = 1,
         expireOnCheck = 0;
       const approvals = new Set<string>();
+      let withdraw = false;
       let refuseStage = true,
         downloads = 0;
       const tools = createFileTools(catalog, "test", {
@@ -293,6 +297,7 @@ it.skipIf(!host)(
         async *download() {
           downloads++;
           yield sample.subarray(0, 64);
+          if (withdraw) permission++;
           yield sample.subarray(64);
         },
         inspectPdf: async (b) => b.equals(sample),
@@ -339,6 +344,32 @@ it.skipIf(!host)(
       expect((await tools.status(auth, { operationId, target }, signal)).state).toBe(
         "RESERVED",
       );
+      withdraw = true;
+      await expect(
+        tools.stage(
+          auth,
+          {
+            operationId,
+            target,
+            purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF",
+            file: {
+              file_id: "one",
+              download_url: "https://synthetic.invalid/revoke-stream",
+            },
+          },
+          signal,
+        ),
+      ).rejects.toThrow("STALE_CONSENT");
+      expect(
+        (
+          await pool.query(
+            "select state from otr_attachment.objects where operation_id=$1",
+            [operationId],
+          )
+        ).rows,
+      ).toEqual([{ state: "RESERVED" }]);
+      permission--;
+      withdraw = false;
       const staged = await tools.stage(
         auth,
         {
@@ -349,7 +380,7 @@ it.skipIf(!host)(
         },
         signal,
       );
-      expect(downloads).toBe(1);
+      expect(downloads).toBe(2);
       expect(staged).toMatchObject({
         state: "VERIFIED",
         sha256: hash,

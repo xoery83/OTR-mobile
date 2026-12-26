@@ -269,3 +269,109 @@ upgrade baselines. The fix in 42586bf79 registers version 97. Both CI
 suites passed locally with 64 tests, including an added 96 to 97 baseline
 and denial of an unknown migration marker. Independent review accepted
 03fa325b4 for default-off integration only. Recheck the new remote head.
+
+## Managed private candidate
+
+The opt-in [SQL increment](../../../backend/sql/attachment_mcp_v21_candidate.sql)
+is separate from the earlier two-script package. Use only after the base
+schema. Roll back by disabling the managed attachment configuration, leaving
+all consent and admission records in place. The earlier empty-only inverse
+must not be applied while this extension is installed.
+
+The extra Native decision uses the managed host's existing first-party
+operation approver, a registered ChatGPT client and an open session with
+one approved evidence row. Native QA pins EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT,
+EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP and EXPO_PUBLIC_OTR_ATTACHMENT_QA_CLIENT.
+Configure the server's optional managed block only with matching synthetic
+IDs, approved policy hash, finite expiry and verified platform pins.
+No platform origin or credential is included. Legacy grants confer no file
+permissions by themselves. The private increment accepts only a single
+L1 synthetic hotel PDF and additive owner links. It refuses other effects
+and does not extend the destructive plan or L3 approval path.
+
+The DEV gateway has column-level access to the fields read and locked in
+the managed table. The status observation column is outside those grants.
+The fixture now enforces column grants and scoped RLS on synthetic sessions.
+[PG17 exercise](../../../backend/src/attachments/managed.testHelper.ts)
+checks concurrent decision replay, stale replacement, issuer/session revoke,
+preview mismatch and an immutable operation digest. 562 targeted tests
+in 32 suites including clean restore and 120 MCP tests in four suites.
+Both typechecks, scoped lint, SQL and UI guards passed. No actual grant
+was issued. The Native consent screen has no on-device acceptance yet.
+
+Use sh scripts/attachments/build-candidate.sh ABSOLUTE_NEW_DIRECTORY from
+the root with matching lockfiles. The managed host needs both guides,
+the registry, planning schema, the existing Ajv runtime and consent JS.
+The script imports the standalone host and prints SHA-256 per file.
+The [smoke Dockerfile](../../../scripts/attachments/Dockerfile.candidate)
+requires only that isolated output and the Sydney local Node image.
+Never include the source checkout, env files or credentials in the context.
+
+### Sydney candidate qualification
+
+[PR 772](https://github.com/xoery83/OTR-mobile/pull/772) merged normally
+at 09:17 UTC on 26 December 2026. Head 0d031df31 passed independent
+engineering review and [CI](https://github.com/xoery83/OTR-mobile/actions/runs/51925714107).
+Main 9bf6d44e2a19713f4b19a8a330cf3386259a648f has the identical tree.
+Resume on codex/documents-storage-managed-v21.
+
+At 09:15 UTC Sydney reported 165,539,434,496 bytes free. Built
+1c2204a4f21050ed4e42fc801acc3d57ea4fb592 as a local disposable candidate
+`sha256:200a812118a750f3c0f81d8c3de1ae584e323d813fc2627170feabeebfd346ca`.
+The local Node 24 base was pinned and the build used no network. Stream
+only Dockerfile.candidate as Dockerfile and the nine output files with
+ustar, excluding macOS ACLs and extended attributes. No buildx installed.
+A read-only, no-network container under UID 10001 and GID 999 verified
+all nine SHA-256 values and loaded createManagedDevConfiguredHost with
+Node v24.24.0. A second disposable instance read the same 600-byte
+synthetic PDF via the read-only bind and probe script. This did not
+exercise a configured OAuth host or a database-backed Backend service.
+The running Backend remained b4d460f18922. No port, traffic, identity,
+grant, database or application configuration changed.
+
+### Managed review corrections
+
+Independent review accepted 1c2204a4f as closed code only. The image above
+predates the fixes. Keep it isolated. Current source also checks live
+first-party grant time with mcp_managed_connection_is_current. The isolated
+rehearsal uses that function from the existing migration with synthetic
+sessions. Ambiguous sessions and more recent OAuth grants reject issuance.
+A write downgrade preserves metadata recovery within uninterrupted read
+authority only. Revocation breaks that chain. Staging rechecks before
+link and in the transaction marking VERIFIED. Revocation during the stream
+leaves the operation reserved. A file linked before transaction failure
+remains inaccessible and reserved for reconciliation.
+
+Set the mandatory managed.windowUnits only for the synthetic cohort.
+The isolated budget of three exercised exact retry and one winner for
+the last unit. Unregistered and destructive actions are excluded.
+Legacy SDK initialization now constructs the file descriptors for the
+authorized identity. A loopback SDK session verified discovery, an excluded
+second account and revocation on a live session. 128 MCP tests in seven
+suites and 562 tests in 32 local suites passed, including a fresh PG17
+restore. Actual ChatGPT and Native have not exercised this path yet.
+
+### Grant deadline and paired SSD rehearsal
+
+Follow-up [PR 773](https://github.com/xoery83/OTR-mobile/pull/773).
+Independent review of 4ed51358b accepted the five corrections for closed
+integration and identified a renewal gap. Each decision now stores its
+own immutable deadline. A longer deployment window cannot revive expired
+scopes. Reauthorizing after the gap cannot recover the earlier operation
+through the later generation. PG17 checks both read and write denial and
+the need for a new explicit decision.
+
+At 09:27 UTC on 26 December, 562 tests in 32 suites passed with
+OTR_ATTACHMENT_RESTORE_DRILL=yes and OTR_ATTACHMENT_SSD_DRILL=yes on the
+isolated socket fixture. The [SSD drill](../../../scripts/attachments/ssd-drill.py)
+used an ephemeral AES-256 sparsebundle on the existing external SSD.
+The PG17 snapshot, manifest and four immutable objects were separately
+sealed with authenticated encryption. Sealing and snapshot took 58 ms.
+Writing six files took 687 ms including mount and detach. A fresh read-only
+mount and copy took 438 ms. The full SSD round trip, empty database restore,
+object verification and replay took 2434 ms. All four objects matched and
+three remained available after one simulated post-snapshot revocation.
+Document receipts, item links, file decisions and admission digests matched.
+The disposable test image and key were not retained. This measures one
+synthetic sample only. Live backup retention, post-snapshot deletion,
+legacy receipt access and production RPO/RTO remain unverified.

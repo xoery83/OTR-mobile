@@ -34,13 +34,15 @@ export async function rehearse(
       { mode: 0o600, flag: "wx" },
     );
   }
+  let restoreSource = destination;
   async function unseal(id: string) {
-    const payload = await readFile(join(destination, id));
+    const payload = await readFile(join(restoreSource, id));
     const decipher = createDecipheriv("aes-256-gcm", key, payload.subarray(0, 12));
     decipher.setAuthTag(payload.subarray(12, 28));
     decipher.setAAD(Buffer.from(id));
     return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]);
   }
+  const started = Date.now();
   const source = await pool.connect();
   const database = "restore_" + randomUUID().replaceAll("-", "");
   const flags = [
@@ -78,6 +80,18 @@ export async function rehearse(
     )
   ).rows;
   expect(changes).toHaveLength(1);
+  const restoreStart = Date.now();
+  let imageProof: string | undefined;
+  if (process.env.OTR_ATTACHMENT_SSD_DRILL === "yes") {
+    const { stdout } = await run(
+      "python3",
+      ["-B", "scripts/attachments/ssd-drill.py", destination],
+      { env },
+    );
+    restoreSource = join(dir, "reattached");
+    imageProof = stdout.trim();
+    expect(imageProof).toMatch(/^SSD_SEALED 6 [0-9.]+\nSSD_READ_ONLY 6 [0-9.]+$/);
+  }
   await pool.query("create database " + database);
   const archive = join(dir, "restore.dump");
   await writeFile(archive, await unseal("database"), { flag: "wx", mode: 0o600 });
@@ -120,9 +134,23 @@ export async function rehearse(
     for (const sql of [
       "select id,receipt_sha256 from trip_core_command_receipts order by id",
       "select item_id,document_id from trip_item_document_links order by item_id",
+      "select operation_id,generation,valid_until,scopes from otr_attachment.file_decisions order by generation",
+      "select operation_id,phase,digest from otr_attachment.file_admissions order by operation_id,phase",
     ]) {
       expect((await clean.query(sql)).rows).toEqual((await pool.query(sql)).rows);
     }
+    if (imageProof)
+      await writeFile(
+        join(host, database + ".json"),
+        JSON.stringify({
+          imageProof,
+          objects: rows.length,
+          afterRevoke: allowed.length,
+          snapshotMs: restoreStart - started,
+          roundTripAndRestoreMs: Date.now() - restoreStart,
+        }),
+        { mode: 0o600, flag: "wx" },
+      );
   } finally {
     await clean.end();
     key.fill(0);

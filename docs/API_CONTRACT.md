@@ -2170,3 +2170,28 @@ opt in with X-OTR-Document-Copies and local Document metadata. Existing
 original GET rechecks authority, version, size and SHA-256. The configured
 Trip runtime admits PDF up to 10 MiB. The generic 12 MiB envelope is not
 an active decoder promise. Personal operations remain closed in this runtime.
+
+### Private Shared DEV attachment consent increment
+
+The private managed host may opt into /mcp/file-consent. Each immutable
+decision records the earlier of the configuration and base grant deadlines
+at issuance. Extending either deadline cannot renew a decision. Access
+after expiry requires an explicit new decision. Historical status requires
+continuous read permission through every intervening decision. Only a first-party
+session verified by the existing operation approver with an active registered
+OAuth client grant can inspect or decide. Bind one synthetic account,
+client, Trip, policy, approval evidence and session. GET returns the proposed
+read and write permissions and current decision revision. POST supplies a
+fresh operation ID, inspected evidence, Trip and expected revision, with
+an explicit scope set or an empty set to revoke. Same operation and identical
+intent recover the recorded decision. A stale revision or changed intent
+cannot replace a newer decision. Keep credential and session IDs out of
+the response. A base session revocation or expiry always takes precedence.
+
+Only synthetic private PDF staging and additive owner links qualify as L1
+under the existing risk rules. Destructive, sharing, financial, bulk command
+plans and unregistered effects cannot use this route. Persist hashes of
+the exact staging and preview effects under the grant generation. APPLY
+requires the same preview and current consent under the commit lock.
+No platform URL, file name or original bytes in the admission ledger.
+This opt-in does not expose an endpoint on the public plugin.
