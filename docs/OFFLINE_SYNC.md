@@ -819,3 +819,13 @@ account match. Protect sole Import originals by keeping them out of this
 store. Clear a cache reference before removing its bytes. The first private
 rollout only caches owner downloads. Shared leases stay disabled until
 authenticated grant expiry, revocation and membership generation are available.
+
+### Document promotion replay
+
+New explicit promotions derive an operation ID from the existing private
+Import document identity and the canonical upload descriptor digest. Two
+devices starting from the same accepted revision reconcile one operation.
+Previously queued IDs stay unchanged. A changed request or an independent
+collision must stop in conflict without replacing a bound original.
+An existing shared, hidden, foreign or otherwise incompatible deterministic
+Import document cannot serve as the target of a new private import.

@@ -1733,3 +1733,28 @@ it("retains the first original Results Task only for an existing local submissio
   await expect(readUniversalV3ReviewExecution(f.model)).resolves.toEqual(original);
   expect(native.retainTask).toHaveBeenCalledExactlyOnceWith(f.model, original, expect.any(Function));
 });
+
+it.each([
+  { visibility: "GROUP" },
+  { visibility: "SELECTED_PERSONS" },
+  { hidden_at: stamp },
+  { trip_id: randomUUID() },
+  { owner_account_id: randomUUID() },
+])("rejects deterministic private re-import into an incompatible prior document %j", (changed) => {
+  const f = fixture();
+  const plan = (graph: ReturnType<typeof emptyCoreGraph>) =>
+    planUniversalV3Review({ ...f, snapshot: f.snapshot(graph), decision: { action: "NEW" } });
+  const original = plan(emptyCoreGraph());
+  const graph = original.commands.reduce(
+    (g, command) => applyCoreCommand(g, command, f.actor, stamp, true).graph, emptyCoreGraph(),
+  );
+  expect(graph.trip_operational_documents).toHaveLength(1);
+  expect(plan(graph).commands.some((c) => c.command === "CREATE_DOCUMENT_METADATA")).toBe(false);
+  const doc = graph.trip_operational_documents[0];
+  Object.assign(doc, changed);
+  const before = JSON.stringify(graph);
+  expect(() => plan(graph)).toThrow("UNIVERSAL_V3_DOCUMENT_SCOPE");
+  expect(JSON.stringify(graph)).toBe(before);
+  graph.trip_item_document_links = [];
+  expect(() => plan(graph)).toThrow("UNIVERSAL_V3_DOCUMENT_SCOPE");
+});

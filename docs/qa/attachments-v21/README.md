@@ -468,3 +468,23 @@ seconds, and checks the signed login deadline before and after the
 decision under lock. Isolated PG17 with 678 tests in 43 suites and 128
 MCP tests in seven suites passed. The above smoke image predates these
 corrections. Keep it offline.
+
+### Concurrent uploads and private Import
+
+Independent review accepted the corrected 06da8dd47 for closed merge.
+Its offline Sydney issuer image
+`sha256:6b3ad7642bfb4c62916902f7396b3fd73e8ef939df8d22789878e5a10f05c199`
+passed all eight hashes, import, synthetic PDF read, scanner and malformed
+input rejection as UID 10001 and GID 999. No active mounts or services changed.
+
+The next local PG17 rehearsal exercised concurrent Native HTTP reservations,
+two uploads and commits, one receipt and binding, a changed digest and
+a previous client with a different operation. Both conflicts returned 409.
+New explicit private Import promotions derive the same operation for the
+same document and canonical request. Existing queued IDs are untouched.
+The isolated login test used valid decisions padded to 2048 and 2049 bytes.
+The latter was rejected and the former accepted. The three focused Native
+and Import suites passed 102 tests. A shared, hidden, wrong-owner or wrong-Trip
+deterministic document now stops private Import planning, including when the
+link already exists. A new private replacement identity and source mapping
+still need end-to-end qualification. No dual-device transfer was run.

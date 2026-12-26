@@ -1,3 +1,4 @@
+import { describeUpload } from "../../../src/data/api/documentUpload";
 import { seedFileIssuer } from "./issuer.testHelper";
 // Isolated PG17 fixture. Use the actual gateway session, catalog, Core reader,
 // file authorization and conditional download. Only the platform, mount point,
@@ -397,6 +398,88 @@ export async function exerciseAttachmentRuntime(pool: Pool, dir: string) {
       [operationId],
     );
     expect((await download(accountId)).status).toBe(404);
+    const uploads = createPrivateAttachmentRuntime(
+      connection,
+      JSON.stringify(input),
+    ).documentUploads;
+    const dest = {
+      version: 1 as const,
+      documentId: randomUUID(),
+      contentVersion: 1,
+      title: "Twin hotel.pdf",
+      mediaType: "application/pdf" as const,
+      sha256: hash,
+      byteSize: sample.length,
+      links: [],
+    };
+    const transfer = randomUUID();
+    function send(
+      method: string,
+      path = "",
+      sessionId?: string,
+      operation = transfer,
+      data = dest,
+    ) {
+      return uploads(
+        new Request(
+          subject.resource.replace("/mcp", "/v2/trips/" + tripId + "/document-uploads/") +
+            operation +
+            path,
+          {
+            method,
+            headers: {
+              "X-OTR-Document-Upload": JSON.stringify(describeUpload(data)),
+              "Content-Type": method === "PUT" ? "application/pdf" : "application/json",
+              ...(sessionId && { "X-OTR-Upload": sessionId }),
+            },
+            body:
+              method === "GET"
+                ? undefined
+                : method === "PUT"
+                  ? Uint8Array.from(sample).buffer
+                  : JSON.stringify(data),
+          },
+        ),
+        accountId,
+      );
+    }
+    const peers = await Promise.all([send("POST"), send("POST")]);
+    const sessions = await Promise.all(
+      peers.map(async (r) => (await r.json()).sessionId),
+    );
+    expect(sessions[0]).toEqual(expect.any(String));
+    expect(new Set(sessions).size).toBe(1);
+    const sends = await Promise.all(sessions.map((s) => send("PUT", "/content", s)));
+    expect(sends.some((r) => r.ok)).toBe(true);
+    for (const r of sends) if (!r.ok) expect(r.status).toBe(503);
+    expect((await (await send("GET")).json()).state).toBe("VERIFIED");
+    const commits = await Promise.all(sessions.map((s) => send("POST", "/commit", s)));
+    const proofs = await Promise.all(commits.map((r) => r.json()));
+    expect(proofs[0]).toEqual(proofs[1]);
+    expect(proofs[0]).toMatchObject({
+      state: "BOUND",
+      sha256: hash,
+      receiptId: expect.any(String),
+    });
+    expect(
+      (await send("POST", "", undefined, transfer, { ...dest, sha256: "a".repeat(64) }))
+        .status,
+    ).toBe(409);
+    // A previous app version can have a different pending operation ID.
+    const independent = randomUUID();
+    const older = (await (await send("POST", "", undefined, independent)).json())
+      .sessionId;
+    expect((await send("PUT", "/content", older, independent)).status).toBe(200);
+    expect((await send("POST", "/commit", older, independent)).status).toBe(409);
+    expect((await (await send("GET")).json()).receiptId).toBe(proofs[0].receiptId);
+    expect(
+      (
+        await pool.query(
+          "select receipt_id from otr_attachment.objects where resource_id=$1 and state='BOUND'",
+          [dest.documentId],
+        )
+      ).rows,
+    ).toEqual([{ receipt_id: proofs[0].receiptId }]);
   } finally {
     vi.doUnmock("./volume");
     vi.doUnmock("./platform");

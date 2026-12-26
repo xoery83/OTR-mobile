@@ -11,7 +11,7 @@ import type {
   CoreDatabase,
   CoreAcceptedSnapshot,
 } from "../repositories/tripCoreV2Repository";
-import { documentTransfers } from "./documentUploadQueue";
+import { documentTransfers, documentPromotionOperation } from "./documentUploadQueue";
 import { createSyncEngine } from "./syncEngine";
 import { createSyncOperationRepository } from "./syncOperationRepository";
 import type { createDocumentUploadWorker } from "./documentUploadWorker";
@@ -103,6 +103,12 @@ it("preserves one explicit upload over SQLite reopen, blocks another account and
     vi.stubEnv("EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP", scope.tripId);
     const [one, two] = await Promise.all([queue().enqueue(id), queue().enqueue(id)]);
     expect(one).toBe(two);
+    const same = await queue().current(id);
+    expect(documentPromotionOperation({ ...same! })).toBe(one);
+    expect(documentPromotionOperation({ ...same!, expectedRevision: 4 })).not.toBe(one);
+    expect(documentPromotionOperation({ ...same!, sha256: "b".repeat(64) })).not.toBe(
+      one,
+    );
     expect(sql.prepare("select status from sync_operations").all()).toEqual([
       { status: "PENDING" },
     ]);

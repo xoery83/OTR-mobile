@@ -1,6 +1,12 @@
-import { createUuid } from "../../domain/localId";
-import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
-import { uploadRequest, type DocumentUpload } from "../api/documentUpload";
+import {
+  localImportDocumentId,
+  universalP1Identity,
+} from "../../domain/trip/universalImportIdentity";
+import {
+  describeUpload,
+  uploadRequest,
+  type DocumentUpload,
+} from "../api/documentUpload";
 import {
   assertAccountRequestContext,
   withAccountApplyGate,
@@ -14,6 +20,14 @@ import { createSyncEngine, SyncConflictError } from "./syncEngine";
 import { createSyncOperationRepository } from "./syncOperationRepository";
 import type { createDocumentUploadWorker } from "./documentUploadWorker";
 const kind = "DOCUMENT_ORIGINAL_V21";
+export function documentPromotionOperation(request: DocumentUpload) {
+  if (!request.expectedRevision) throw Error("UPLOAD_REVISION_REQUIRED");
+  return universalP1Identity(
+    request.documentId,
+    describeUpload(request).metadataDigest,
+    "document-promotion/v1",
+  );
+}
 export function admitsTransfer(scope: AccountRequestContext) {
   return (
     process.env.EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT === scope.accountId &&
@@ -122,7 +136,7 @@ export function documentTransfers(scope: AccountRequestContext, ports: Ports) {
           throw Error("UPLOAD_CONFLICT");
         return prior.id;
       }
-      const operationId = createUuid();
+      const operationId = documentPromotionOperation(request);
       await createSyncOperationRepository(db, account, undefined, {
         accountId,
         tripId,
