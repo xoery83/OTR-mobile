@@ -1,5 +1,31 @@
 # Documents & Storage Beta V2.1
 
+## 27 December live synthetic fixture
+
+[PR 779](https://github.com/xoery83/OTR-mobile/pull/779) merged after
+independent review and [CI 51988847508](https://github.com/xoery83/OTR-mobile/actions/runs/51988847508)
+on eacb11573. Main is `ed6a057279188cd30780182e2a19be75eeca6932`.
+Continue in `codex/documents-storage-pilot-v21`.
+
+Shared DEV Auth independently verified all three synthetic accounts.
+The organizer used the normal Backend profile bootstrap. A legacy Trip
+create request returned 400 and original receipt GET 404. A separate DB
+read confirmed both the Trip and operation receipt were absent. The
+sustained runtime requires V2. After reconciliation, the corrected V2
+request kept the Trip and original operation, represented Sydney as a
+structured destination, and succeeded. The individual receipt GET and
+a separate TLS-verified read-only SQL query matched the Trip, organizer
+and receipt. The temporary Host session was revoked. At this checkpoint
+the Trip has zero ordinary members. The account labels are planned roles.
+
+The standard DEV backup login reached the explicit session pooler using
+verify-full with the pinned CA. Client introspection confirmed TLS and
+the server confirmed a PostgreSQL 17.6 read-only transaction. This is
+transport preflight. Retained paired backup and recovery qualification
+remain outstanding. No attachment DDL has been applied and the private
+candidate is inactive. A02 and B08 remain blocked pending the real client,
+the attachment storage route and authenticated device verification.
+
 ## 27 December candidate preparation
 
 [PR 778](https://github.com/xoery83/OTR-mobile/pull/778) merged at 18:10 UTC from reviewed head 0640ad44c.
