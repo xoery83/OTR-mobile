@@ -79,3 +79,18 @@ volumes, late delivery, authorization expiry, independent reads and rollback.
 Then test stage, receipt replay, Core and Ledger isolation, SQLite cold open
 and real clients separately. Until verified, keep new writes off. No deletion
 of active bytes, unconfirmed local originals or uncertain operations.
+
+## Owner amendment · Sydney Shared DEV
+
+Use the current host filesystem and an isolated persistent directory at
+`/srv/tripxo/attachments/dev-v1`. Bind only this directory to the candidate
+Backend at `/var/lib/tripxo/attachments/dev-v1`. Require a verified marker,
+owner 10001, private modes and a read-only container root. Keep the provider
+and migration boundary. No new volume, partition, server or paid resource.
+The initial hard budget is 10 GiB (10,737,418,240 bytes). Reserve at least
+32 GiB and 1,000,000 free inodes for the host, reducing the budget if needed.
+Use the existing external SSD encrypted image procedure for database and
+object recovery. A separate disk on the server is no longer a prerequisite.
+Activation is limited to synthetic Shared DEV principals and Trips after
+independent review, safety checks and successful restoration. Public Beta
+and existing production services stay unchanged.

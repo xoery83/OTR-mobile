@@ -2453,6 +2453,10 @@ export async function uploadReceiptContent(
   const updated = await service
     .from("receipt_assets")
     .update({ uploaded_size_bytes: bytes.byteLength, uploaded_sha256: actual })
+    .eq("journey_id", tripId)
+    .eq("created_by", userId)
+    .eq("storage_provider", row.storage_provider)
+    .is("deleted_at", null)
     .eq("id", receiptId)
     .select(receiptColumns)
     .single();
@@ -2504,6 +2508,10 @@ async function completeReceipt(
   const updated = await service
     .from("receipt_assets")
     .update({ upload_status: "UPLOADED" })
+    .eq("journey_id", tripId)
+    .eq("created_by", userId)
+    .eq("storage_provider", row.storage_provider)
+    .is("deleted_at", null)
     .eq("id", receiptId)
     .select(receiptColumns)
     .single();

@@ -234,13 +234,13 @@ export function CoreDocumentDetail({
     }
   }, [claimInitialPreview, entry.id, generation, tripId]);
   useEffect(() => {
-    if (!available || !claimInitialPreview) return;
+    if ((!available && !entry.cloud) || !claimInitialPreview) return;
     let active = true;
     void Promise.resolve().then(() => {
       if (active && claimInitialPreview()) return openOriginal(false, "PREVIEW");
     });
     return () => { active = false; };
-  }, [available, claimInitialPreview, openOriginal]);
+  }, [available, entry.cloud, claimInitialPreview, openOriginal]);
   const at = (date: string) =>
     formatUiDate(new Date(date), { dateStyle: "medium", timeStyle: "short" });
   const submittedText = t("capture.ai.submittedText");
@@ -343,7 +343,7 @@ export function CoreDocumentDetail({
   ) : null;
   const actions = (
     <DocumentActions
-      available={available && entry.canOpenOriginal !== false}
+      available={(available || !!entry.cloud) && entry.canOpenOriginal !== false}
       informationInitially={informationInitially}
       informationOnly={informationOnly}
       openInformation={openInformation}
@@ -514,12 +514,12 @@ export function CoreDocumentDetail({
           <View style={styles.section}>
             <UiButton
               label={t(
-                available ? "importDocuments.openOriginal" : "documents.locateOriginal",
+                available ? "importDocuments.openOriginal" : entry.cloud ? "documents.downloadOriginal" : "documents.locateOriginal",
               )}
               disabled={opening}
-              onPress={() => void openOriginal(!available)}
+              onPress={() => void openOriginal(!available && !entry.cloud)}
             />
-            {!available ? (
+            {!available && !entry.cloud ? (
               <UiText style={styles.meta}>
                 {t("documents.originalMissingHelp", { name: displayTitle })}
               </UiText>

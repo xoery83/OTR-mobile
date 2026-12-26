@@ -491,6 +491,7 @@ export async function coreHttpBoundary(
           orderVersion === "1" ? 1 : undefined,
           request.headers.get("X-OTR-Core-Local-Document") === "1",
           request.headers.get("X-OTR-Core-Flight-Journey") === "1" ? 1 : undefined,
+          ...(request.headers.get("X-OTR-Document-Copies") === "1" ? [true] as const : []),
         ),
       );
       if (
@@ -513,6 +514,7 @@ export async function coreHttpBoundary(
         request.headers.get("X-OTR-Core-Local-Document") === "1",
         request.headers.get("X-OTR-Core-Flight-Journey") === "1" ? 1 : undefined,
         request.signal,
+        ...(request.headers.get("X-OTR-Document-Copies") === "1" ? [true] as const : []),
       );
       await validateCoreReadCollection(
         result.manifest,

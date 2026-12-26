@@ -84,7 +84,7 @@ export function receiptStorage(
             throw Error("RECEIPT_WRITE_CLOSED");
           const intent = intentDigest({ file, media, ...expected });
           const input = { actor, file, operation: receipt, intent, max: expected.size };
-          await catalog.reserve(input);
+          await catalog.reserve(input, true);
           await catalog.receive(
             input,
             async () => [bytes],

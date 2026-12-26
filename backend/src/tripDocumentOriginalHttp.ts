@@ -63,7 +63,7 @@ export async function tripDocumentOriginalBoundary(
       result.sha256 !== sha256 ||
       !(result.bytes instanceof Uint8Array) ||
       result.byteSize !== result.bytes.byteLength ||
-      result.byteSize > 10 * 1024 * 1024 ||
+      result.byteSize > 12 * 1024 * 1024 ||
       createHash("sha256").update(result.bytes).digest("hex") !== sha256
     )
       return unavailable();

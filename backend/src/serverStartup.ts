@@ -1,3 +1,4 @@
+import { uploadPath } from "./attachments/native";
 import { accountDeletionBodyRejection } from "./accountDeletion";
 import { accountDeletionPath } from "../../src/data/api/accountDeletionContracts";
 import { aiFormDevKey, createAiFormProvider } from "./aiFormProvider";
@@ -84,6 +85,7 @@ export function startDevBackend(
     | "managedMcpApprovalConnection"
     | "guestAdoptionRuntime"
     | "documentOriginalReader"
+    | "documentUploads"
     | "captureMaterialCustody"
     | "captureRemoteProcessing"
     | "universalImportPort"
@@ -179,6 +181,7 @@ export function startDevBackend(
     managedMcpApprovalConnection: startOptions.managedMcpApprovalConnection,
     guestAdoptionRuntime: startOptions.guestAdoptionRuntime,
     documentOriginalReader: startOptions.documentOriginalReader,
+    documentUploads: startOptions.documentUploads,
     universalImportPort: startOptions.universalImportPort,
     universalV3Intake: startOptions.universalV3Intake,
     universalV3Execution: startOptions.universalV3Execution,
@@ -240,7 +243,8 @@ export function startDevBackend(
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);
       const v3File = incoming.method === "PUT" && !!v3?.[2];
       const aiFormPost = incoming.method === "POST" && aiFormPath.test(incomingUrl.pathname);
-      const streamBody = v3File || aiFormPost;
+      const documentUpload = uploadPath.exec(incomingUrl.pathname);
+      const streamBody = v3File || aiFormPost || (incoming.method === "PUT" && documentUpload?.[4] === "content");
       const chunks: Buffer[] = [];
       const textSourceRoute =
         /^\/v2\/trips\/[^/]+\/(?:sources\/(?:acquire|runs\/publish)|universal-source-originals\/(?:acquire|result))(?:\?|$)/.test(
@@ -283,6 +287,10 @@ export function startDevBackend(
       const bufferedInput = accountDeletion ? incoming.iterator({ destroyOnReturn: false }) : incoming;
       for await (const chunk of streamBody ? [] : bufferedInput) {
         byteCount += chunk.length;
+        if (documentUpload && byteCount > 8192) {
+          outgoing.writeHead(413, { "Cache-Control": "private, no-store" }).end();
+          return;
+        }
         const deletionStatus = deletionRejection(byteCount);
         if (deletionStatus) {
           rejectDeletion(deletionStatus);

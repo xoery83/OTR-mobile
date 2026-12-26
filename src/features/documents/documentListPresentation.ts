@@ -18,6 +18,7 @@ export type DocumentListEntry = {
   tripTitle?: string;
   sha256?: string;
   canOpenOriginal?: boolean;
+  cloud?: { contentVersion: number; receipt: string; revision: number; owner: boolean; retainedSource: boolean };
   source?: "files" | "photos" | "camera" | "magic_input" | "clipboard" | null;
   retainedText?: string | null;
   captureId?: string;
@@ -133,7 +134,7 @@ export function searchDocumentRows(rows: readonly DocumentListEntry[], query: st
     )
       continue;
     const key =
-      row.sha256 && row.byteCount
+      !row.cloud && row.visibility === "PRIVATE" && row.sha256 && row.byteCount
         ? `${row.sha256}:${row.byteCount}:${row.mediaType}`
         : `${row.origin}:${row.tripId ?? ""}:${row.id}`;
     const group = groups.get(key) ?? [];
@@ -159,6 +160,7 @@ export function mergeDocumentRows(
     ...core.map((row) => {
       const original = captured.find(
         (candidate) =>
+          !row.cloud && row.visibility === "PRIVATE" && row.canOpenOriginal !== false &&
           row.sha256 &&
           candidate.sha256 === row.sha256 &&
           candidate.byteCount === row.byteCount &&
@@ -178,6 +180,7 @@ export function mergeDocumentRows(
       (row) =>
         !core.some(
           (accepted) =>
+            !accepted.cloud && accepted.visibility === "PRIVATE" && accepted.canOpenOriginal !== false &&
             row.sha256 &&
             accepted.sha256 === row.sha256 &&
             accepted.byteCount === row.byteCount &&

@@ -24,7 +24,7 @@ export function createCorePgHttpConnection(
   documentStorage?: SupabaseClient["storage"],
   gateMode?: CoreGateMode,
   readUniversalP1?: PublishedUniversalP1Reader,
-  options: { memberAccess?: true; retainedPng?: RetainedPngReader } = {},
+  options: { memberAccess?: true; retainedPng?: RetainedPngReader; attachmentDirectory?: ReturnType<typeof import("./attachments/runtime").createPrivateAttachmentRuntime>["directory"] } = {},
 ): CoreHttpConnection & { documentOriginalReader?: DocumentOriginalReader } {
   const authority = createCoreSourcePgAuthority(connection, hash, { readUniversalP1 });
   const baseReader = createCorePgReader(connection, hash, undefined, gateMode);
@@ -46,8 +46,8 @@ export function createCorePgHttpConnection(
         },
       }
     : undefined;
-  const read = readAuthority
-    ? createCorePgReader(connection, hash, readAuthority, gateMode)
+  const read = readAuthority || options.attachmentDirectory
+    ? createCorePgReader(connection, hash, readAuthority, gateMode, { attachmentDirectory: options.attachmentDirectory })
     : baseReader;
   async function documentGraph(lease: CorePgLease, tripId: string) {
     const role = (await lease.query("SELECT current_user AS role")).rows[0]?.role;

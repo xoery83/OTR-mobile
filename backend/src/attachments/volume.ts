@@ -88,6 +88,19 @@ export class PrivateVolume {
     )
       throw Error("PRIVATE_VOLUME_REQUIRED");
   }
+  async assertCapacity(reserved: number, count: number) {
+    const { root, reserveBytes, reserveInodes, readOnly } = this.config;
+    await this.check();
+    const space = await statfs(root);
+    if (
+      readOnly ||
+      !Number.isSafeInteger(reserved) ||
+      !Number.isSafeInteger(count) ||
+      space.bavail * space.bsize < reserved + reserveBytes ||
+      space.ffree < reserveInodes + 6 * count
+    )
+      throw Error("VOLUME_FULL");
+  }
   private async check() {
     const { root, id } = this.config;
     const s = await lstat(root);
@@ -141,7 +154,7 @@ export class PrivateVolume {
     source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
     limits: Limits,
   ): Promise<Location> {
-    const { root, id, readOnly, reserveBytes, reserveInodes } = this.config;
+    const { root, id, readOnly } = this.config;
     if (
       readOnly ||
       !Number.isSafeInteger(limits.max) ||
@@ -153,12 +166,7 @@ export class PrivateVolume {
     const staging = join(root, "staging");
     await this.directory(staging, dev);
     await this.directory(join(root, "quarantine"), dev);
-    const space = await statfs(root);
-    if (
-      space.bavail * space.bsize < limits.max + reserveBytes ||
-      space.ffree < reserveInodes + 6
-    )
-      throw Error("VOLUME_FULL");
+    await this.assertCapacity(limits.max, 1);
     const temp = join(staging, randomUUID());
     const handle = await open(temp, "wx", 0o600);
     let size = 0;

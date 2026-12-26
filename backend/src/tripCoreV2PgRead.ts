@@ -150,7 +150,7 @@ export function createCorePgReader(
   hash: ImportHash,
   authority?: CorePgReadAuthority,
   gateMode?: CoreGateMode,
-  options: { publicMcpProjection?: true } = {},
+  options: { publicMcpProjection?: true; attachmentDirectory?: ReturnType<typeof import("./attachments/runtime").createPrivateAttachmentRuntime>["directory"] } = {},
 ) {
   async function withCoreReadState<T>(
     actorAccountId: string,
@@ -203,6 +203,7 @@ export function createCorePgReader(
     includeCapabilities = false,
     flightJourneyVersion?: 1,
     signal?: AbortSignal,
+    privateCopies = false,
   ) {
     return withCoreReadState(actorAccountId, tripId, async (lease, actor, state) => {
       const readFlightJourney =
@@ -273,6 +274,10 @@ export function createCorePgReader(
             ledgerExpenseIds: [],
             sourceEvidenceRefs: [],
           };
+      if (privateCopies && localDocumentMetadata && !options.publicMcpProjection && options.attachmentDirectory) {
+        const copies = await options.attachmentDirectory(lease, actor.accountId, actor.tripId);
+        rights.originalDocumentIds = [...rights.originalDocumentIds, ...copies.map(row => coreUuid.parse(row.id))];
+      }
       if (expenseRelations)
         rights.ledgerExpenseIds = expenseRelations.authorizedExpenseIds;
       const readGraph = options.publicMcpProjection === true
@@ -710,6 +715,7 @@ export function createCorePgReader(
       localDocumentMetadata = false,
       flightJourneyVersion?: 1,
       signal?: AbortSignal,
+      privateCopies = false,
     ) {
       return (
         await snapshot(
@@ -721,6 +727,7 @@ export function createCorePgReader(
           false,
           flightJourneyVersion,
           signal,
+          privateCopies,
         )
       ).collection;
     },
@@ -730,6 +737,7 @@ export function createCorePgReader(
       ordinaryOrderVersion?: 1,
       localDocumentMetadata = false,
       flightJourneyVersion?: 1,
+      privateCopies = false,
     ) {
       const { collection } = await snapshot(
         actorAccountId,
@@ -739,6 +747,8 @@ export function createCorePgReader(
         false,
         false,
         flightJourneyVersion,
+        undefined,
+        privateCopies,
       );
       return authorizedTripVersionFromCollection(
         collection,

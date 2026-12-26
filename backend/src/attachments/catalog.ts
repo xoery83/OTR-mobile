@@ -7,7 +7,7 @@ import {
 } from "../../../src/domain/attachmentPolicy";
 import { canonicalCoreJson, type Json } from "../../../src/domain/trip/tripCoreV2Json";
 import type { CorePgLease } from "../tripCoreV2PgStorage";
-import { scopeDigest, type Location, type PrivateVolume } from "./volume";
+import { moveObject, scopeDigest, type Location, type PrivateVolume } from "./volume";
 
 export const intentDigest = (value: Json) =>
   createHash("sha256").update(canonicalCoreJson(value)).digest("hex");
@@ -17,7 +17,7 @@ export type Authorize = (
   actor: Principal,
   file: FileRef,
   action: "WRITE" | "READ",
-) => Promise<void>;
+) => Promise<string>;
 export type Transaction = <T>(run: (lease: CorePgLease) => Promise<T>) => Promise<T>;
 const rowSchema = z.object({
   id: z.uuid(),
@@ -31,6 +31,7 @@ const rowSchema = z.object({
   commit_intent: z.string().nullable(),
   receipt_id: z.uuid().nullable(),
   reserved: z.number(),
+  expires_at: z.date(),
   sha256: z.string().nullable(),
   size_bytes: z.number().nullable(),
   media_type: z.string().nullable(),
@@ -94,7 +95,37 @@ export function createAttachmentCatalog(config: {
     );
     return rows.length ? assertScope(rowSchema.parse(rows[0]), input) : null;
   }
-  async function reserve(input: Upload) {
+  async function capacity(
+    db: CorePgLease,
+    store: string,
+    additional: number,
+    exclude?: string,
+  ) {
+    await db.query("select pg_advisory_xact_lock(hashtextextended($1,1))", [store]);
+    const { rows } = await db.query(
+      `with allocated as (
+       select coalesce(size_bytes,reserved) bytes,state in ('RESERVED','RECEIVING') pending
+       from otr_attachment.objects where store=$1 and id is distinct from $3::uuid
+         and (state<>'RESERVED' or expires_at>clock_timestamp())
+       union all
+       select o.size_bytes,true from otr_attachment.copies c
+       join otr_attachment.objects o on o.id=c.object_id
+       where c.store=$1 and o.store<>c.store and o.id is distinct from $3::uuid
+      )
+      select coalesce(sum(bytes) filter(where pending),0) pending,
+       count(bytes) filter(where pending) tasks
+       from otr_attachment.stores s left join allocated on true
+       where s.id=$1 and s.writable group by s.id,s.budget
+       having s.budget>=coalesce(sum(bytes),0)+$2`,
+      [store, additional, exclude ?? null],
+    );
+    if (!rows.length) throw Error("CAPACITY");
+    await volumes[store].assertCapacity(
+      Number(rows[0].pending) + additional,
+      Number(rows[0].tasks) + 1,
+    );
+  }
+  async function reserve(input: Upload, renew = false) {
     const { file, actor } = input;
     requireRegistered(file);
     if (
@@ -108,7 +139,22 @@ export function createAttachmentCatalog(config: {
       await db.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [
         actor.account + input.operation,
       ]);
-      const existing = await lookup(db, input);
+      const existing = await lookup(db, input, true);
+      if (
+        existing &&
+        renew &&
+        existing.state !== "BOUND" &&
+        existing.expires_at.getTime() <= Date.now()
+      ) {
+        await capacity(db, existing.store, input.max, existing.id);
+        const { rows } = await db.query(
+          `update otr_attachment.objects set expires_at=clock_timestamp()+$2*interval '1 second'
+          where id=$1 and expires_at<=clock_timestamp() and (lease_until is null or lease_until<=clock_timestamp()) returning *`,
+          [existing.id, config.sessionSeconds],
+        );
+        if (!rows.length) throw Error("BUSY_OR_EXPIRED");
+        return rowSchema.parse(rows[0]);
+      }
       if (existing) return existing;
       const scope = scopeDigest(file);
       await db.query(
@@ -124,13 +170,7 @@ export function createAttachmentCatalog(config: {
         ).rows[0]?.store,
       );
       if (!volumes[store]) throw Error("STORE_CLOSED");
-      await db.query("select pg_advisory_xact_lock(hashtextextended($1,1))", [store]);
-      const capacity = await db.query(
-        `select id from otr_attachment.stores s where s.id=$1 and writable
- and s.budget>=(select coalesce(sum(coalesce(size_bytes,reserved)),0) from otr_attachment.objects where store=s.id)+$2`,
-        [store, input.max],
-      );
-      if (!capacity.rows.length) throw Error("CAPACITY");
+      await capacity(db, store, input.max);
       const { rows } = await db.query(
         `insert into otr_attachment.objects
  (actor,client_id,consent_generation,operation_id,intent,scope,domain,file_role,spec,trip_id,owner_id,resource_id,source_version,store,reserved,expires_at,state)
@@ -169,6 +209,7 @@ export function createAttachmentCatalog(config: {
       const current = await lookup(db, input, true);
       if (!current) throw Error("UNKNOWN_OPERATION");
       if (["VERIFIED", "BOUND"].includes(current.state)) return current;
+      await capacity(db, current.store, input.max, current.id);
       const { rows } = await db.query(
         `update otr_attachment.objects set state='RECEIVING',lease=$2,lease_until=clock_timestamp()+interval '2 minutes'
  where id=$1 and expires_at>clock_timestamp() and (state='RESERVED' or lease_until<=clock_timestamp()) returning *`,
@@ -205,6 +246,7 @@ export function createAttachmentCatalog(config: {
   async function bind(input: Upload, commitIntent: string, commit: Callback) {
     const first = await transaction((db) => lookup(db, input));
     if (!first) throw Error("UNKNOWN_OPERATION");
+    if (first.state !== "VERIFIED" && first.state !== "BOUND") throw Error("UNVERIFIED");
     if (first.state === "VERIFIED") await volumes[first.store].read(location(first));
     return transaction(async (db) => {
       const row = await lookup(db, input, true);
@@ -229,7 +271,8 @@ export function createAttachmentCatalog(config: {
     requireRegistered(file);
     if (file.kind === "INBOX" && actor.account !== file.id) throw Error("UNAVAILABLE");
     return transaction(async (db) => {
-      await authorize(db, actor, file, "READ");
+      const generation = await authorize(db, actor, file, "READ");
+      if (!generation) throw Error("UNAVAILABLE");
       const { rows } = await db.query(
         `select * from otr_attachment.objects where scope=$1 and domain=$2 and resource_id=$3 and source_version=$4 and file_role=$5 and spec=$6 and state='BOUND'`,
         [
@@ -241,7 +284,7 @@ export function createAttachmentCatalog(config: {
           file.spec,
         ],
       );
-      return rows.length ? rowSchema.parse(rows[0]) : null;
+      return rows.length ? { ...rowSchema.parse(rows[0]), generation } : null;
     });
   }
   async function read(actor: Principal, file: FileRef) {
@@ -249,15 +292,65 @@ export function createAttachmentCatalog(config: {
     if (!before) throw Error("UNAVAILABLE");
     const bytes = await volumes[before.store].read(location(before));
     const after = await resolve(actor, file);
-    if (after?.receipt_id !== before.receipt_id) throw Error("UNAVAILABLE");
+    if (
+      after?.receipt_id !== before.receipt_id ||
+      after?.generation !== before.generation
+    )
+      throw Error("UNAVAILABLE");
     return { bytes, location: location(before) };
   }
+  // Operator only. A failed or interrupted copy retains its reservation.
+  async function relocate(id: string, revision: number, target: string) {
+    if (!Object.hasOwn(volumes, target)) throw Error("STORE_CLOSED");
+    const previous = await transaction(async (db) => {
+      const { rows } = await db.query(
+        "select * from otr_attachment.objects where id=$1 and state='BOUND' and location_revision=$2 for update",
+        [id, revision],
+      );
+      if (!rows.length || rows[0].store === target) throw Error("STALE_LOCATION");
+      const from = location(rowSchema.parse(rows[0]));
+      await capacity(db, target, from.size, id);
+      await db.query(
+        "insert into otr_attachment.copies(object_id,store) values ($1,$2),($1,$3) on conflict do nothing",
+        [id, target, from.store],
+      );
+      return from;
+    });
+    return moveObject(previous, volumes, target, (from, to) =>
+      transaction(async (db) => {
+        const row = await db.query(
+          "select id from otr_attachment.objects where id=$1 and store=$2 and location_revision=$3 and state='BOUND' for update",
+          [id, from.store, revision],
+        );
+        if (!row.rows.length) return false;
+        await capacity(db, target, from.size, id);
+        const updated = await db.query(
+          "update otr_attachment.objects set store=$2,location_revision=$3 where id=$1 and sha256=$4 and size_bytes=$5 returning id",
+          [id, target, to.revision, from.sha256, from.size],
+        );
+        return updated.rows.length === 1;
+      }),
+    );
+  }
   return {
+    relocate,
     reserve,
     receive,
     bind,
     resolve,
     read,
+    async recover(base: Omit<Upload, "intent">) {
+      requireRegistered(base.file);
+      return transaction(async (db) => {
+        const { rows } = await db.query(
+          "select intent from otr_attachment.objects where actor=$1 and operation_id=$2 and client_id=$3 and consent_generation=$4",
+          [base.actor.account, base.operation, base.actor.client, base.actor.consent],
+        );
+        return rows.length
+          ? lookup(db, { ...base, intent: String(rows[0].intent) })
+          : null;
+      });
+    },
     status: (input: Upload) => transaction((db) => lookup(db, input)),
   };
 }

@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 export type AttachmentScope = { environment: string; kind: "TRIP" | "INBOX"; id: string };
 export type FileRef = AttachmentScope & {
   domain: string;
@@ -7,6 +9,8 @@ export type FileRef = AttachmentScope & {
   spec: string;
 };
 export type FileGrant = {
+  objectId: string;
+  sha256: string;
   subject: string;
   file: FileRef;
   action: string;
@@ -53,17 +57,22 @@ export function placement(
 export function cacheKey(g: FileGrant) {
   return JSON.stringify([
     g.subject,
+    g.objectId,
+    g.sha256,
     logicalKey(g.file),
     g.action,
     g.generation,
     g.accountGeneration,
   ]);
 }
-export async function authorizeDelivery<T>(
+export async function authorizeDelivery(
   request: FileGrant,
   current: () => FileGrant | null | Promise<FileGrant | null>,
   now: () => number,
-  read: () => Promise<T | null>,
+  read: (
+    file: FileRef,
+    objectId: string,
+  ) => Promise<{ file: FileRef; objectId: string; bytes: Uint8Array } | null>,
 ) {
   const key = cacheKey(request);
   async function check() {
@@ -78,10 +87,16 @@ export async function authorizeDelivery<T>(
       throw Error("ATTACHMENT_UNAVAILABLE");
   }
   await check();
-  const bytes = await read();
+  const result = await read({ ...request.file }, request.objectId);
   await check();
-  if (bytes == null) throw Error("ATTACHMENT_UNAVAILABLE");
-  return bytes;
+  if (
+    !result ||
+    logicalKey(result.file) !== logicalKey(request.file) ||
+    request.objectId !== result.objectId ||
+    bytesToHex(sha256(result.bytes)) !== request.sha256
+  )
+    throw Error("ATTACHMENT_UNAVAILABLE");
+  return result.bytes;
 }
 export function cacheDisposition(
   kind: "PINNED" | "SOURCE" | "CACHE",

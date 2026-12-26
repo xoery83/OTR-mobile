@@ -122,6 +122,7 @@ export function createCoreV2Transport(
   const headers = {
     "X-OTR-Core-Contract-Version": "2",
     "X-OTR-Core-Local-Document": "1",
+    "X-OTR-Document-Copies": "1",
     "X-OTR-Core-Flight-Journey": "1",
   };
   const path = (ctx: AccountRequestContext) =>

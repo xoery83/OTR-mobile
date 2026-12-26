@@ -1,3 +1,4 @@
+import { uploadPath, type NativeUploadPort } from "./attachments/native";
 import { projectPublicMcpPersonalSettlementReview } from "./mcpPublicSettlementProjection";
 import { projectPublicMcpPersonalPaymentRecord, projectPublicMcpPersonalPaymentFx } from "./mcpPublicPaymentProjection";
 import { isTargetedMemberLinkRoute, targetedMemberLinkBoundary } from "./tripTargetedMemberLinkHttp";
@@ -796,6 +797,7 @@ export type BackendDependencies = {
   tripBetaRuntimeAvailability?: TripBetaRuntimeAvailability;
   tripLifecyclePort?: TripLifecyclePort;
   documentOriginalReader?: DocumentOriginalReader;
+  documentUploads?: NativeUploadPort;
   coreConnection?: CoreHttpConnection;
   guestAdoptionRuntime?: GuestAdoptionRuntime;
   flightTextSourceConnection?: FlightTextSourceConnection;
@@ -2742,6 +2744,7 @@ export function createDevBackendHandler({
   tripBetaRuntimeAvailability,
   tripLifecyclePort,
   documentOriginalReader,
+  documentUploads,
   flightTextSourceConnection,
   coreConnection,
   guestAdoptionRuntime,
@@ -3278,6 +3281,12 @@ export function createDevBackendHandler({
           request.method === "GET" && /^\/v2\/trips\/[^/]+\/create-receipt$/.test(url.pathname)
             ? await runSourcePdfTimings(requestId, "parent-receipt-read", execute)
             : await execute();
+      } else if (uploadPath.test(url.pathname)) {
+        route = "/v2/:scope/document-uploads/:operation";
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = documentUploads && !managedWriteAdmission
+          ? await documentUploads(request, actor.id)
+          : new Response(null, {status:404,headers:{"Cache-Control":"private, no-store"}});
       } else if (/^\/v2\/trips\/[^/]+\/documents\/[^/]+\/original$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/documents/:documentId/original";
         const actor = await authenticate(request, gateway);

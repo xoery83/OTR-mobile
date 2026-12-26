@@ -9,7 +9,7 @@ import {
 import { sessionAccessToken } from "../auth/sessionAccessToken";
 import { createRequestBoundary, type RequestBoundary } from "./requestBoundary";
 
-const MAX_ORIGINAL_BYTES = 10 * 1024 * 1024;
+const MAX_ORIGINAL_BYTES = 12 * 1024 * 1024;
 
 export type DocumentOriginalIdentity = {
   tripId: string;
@@ -19,7 +19,7 @@ export type DocumentOriginalIdentity = {
   byteSize: number;
 };
 
-async function readBytes(response: Response, boundary: RequestBoundary) {
+async function readBytes(response: Response, boundary: RequestBoundary, expected: number) {
   const reader = response.body?.getReader?.();
   if (!reader) throw new Error("DOCUMENT_ORIGINAL_STREAM_UNAVAILABLE");
   const chunks: Uint8Array[] = [];
@@ -30,7 +30,7 @@ async function readBytes(response: Response, boundary: RequestBoundary) {
       const { done, value } = await boundary.run(() => reader.read());
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_ORIGINAL_BYTES) throw new Error("DOCUMENT_ORIGINAL_SIZE_LIMIT");
+      if (size > expected) throw new Error("DOCUMENT_ORIGINAL_SIZE_LIMIT");
       digest.update(value);
       chunks.push(value.slice());
     }
@@ -59,7 +59,7 @@ async function readBytes(response: Response, boundary: RequestBoundary) {
   }
 }
 
-/** Dormant binary transport. The Backend's current ACL and custody ports remain required. */
+/** Authenticated binary transport. The Backend's current ACL and custody ports remain required. */
 export function createTripDocumentOriginalTransport(
   account: () => Promise<string>,
   options: {
@@ -139,7 +139,7 @@ export function createTripDocumentOriginalTransport(
             length !== input.byteSize
           )
             throw new Error("DOCUMENT_ORIGINAL_RESPONSE_INVALID");
-          const body = await readBytes(response, boundary);
+          const body = await readBytes(response, boundary, input.byteSize);
           if (body.bytes.byteLength !== input.byteSize || body.sha256 !== input.sha256)
             throw new Error("DOCUMENT_ORIGINAL_RESPONSE_INVALID");
           await assertAccountRequestContext(scope, account);

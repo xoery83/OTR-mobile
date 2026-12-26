@@ -63,6 +63,14 @@ create table otr_attachment.objects (
 create unique index unique_attachment_role on otr_attachment.objects
  (scope,domain,resource_id,source_version,file_role,spec) where state in ('BOUND','REVOKED');
 create index attachment_store_bytes on otr_attachment.objects(store);
+-- Pending copies and retained previous locations count against the target.
+-- Only a verified CAS changes the active pointer. No online deletion privilege.
+create table otr_attachment.copies (
+ object_id uuid not null references otr_attachment.objects,
+ store text not null references otr_attachment.stores,
+ created_at timestamptz not null default clock_timestamp(),
+ primary key(store,object_id)
+);
 create table otr_attachment.inbox (
  id uuid primary key,
  account_id uuid not null references public.profiles(id),
@@ -79,6 +87,9 @@ begin
   if new.state<>'RESERVED' or new.actor<>new.owner_id then raise exception 'RESERVATION_REQUIRED'; end if;
   return new;
  end if;
+ if old.state in ('RESERVED','RECEIVING','VERIFIED') and old.expires_at<=clock_timestamp() and
+    new.expires_at>clock_timestamp() and (old.lease_until is null or old.lease_until<=clock_timestamp()) and
+    to_jsonb(old)-'expires_at'=to_jsonb(new)-'expires_at' then return new;end if;
  if (to_jsonb(old)-array['state','lease','lease_until','size_bytes','sha256','media_type','verified_at','bound_at','receipt_id','commit_intent','store','location_revision'])
    is distinct from (to_jsonb(new)-array['state','lease','lease_until','size_bytes','sha256','media_type','verified_at','bound_at','receipt_id','commit_intent','store','location_revision'])
  then raise exception 'ATTACHMENT_IDENTITY';end if;
@@ -97,15 +108,28 @@ begin
 end $$;
 create trigger attachment_state before insert or update on otr_attachment.objects
  for each row execute function otr_attachment.guard_object();
+create function otr_attachment.guard_inbox() returns trigger language plpgsql set search_path=pg_catalog as $$
+begin
+ if tg_op='UPDATE' and (new.id,new.account_id,new.object_id) is distinct from (old.id,old.account_id,old.object_id)
+ then raise exception 'INBOX_IDENTITY';end if;
+ if not exists(select 1 from otr_attachment.objects o where o.id=new.object_id and o.state='BOUND'
+   and o.domain='DOCUMENT' and o.trip_id is null and o.resource_id=new.id
+   and o.actor=new.account_id and o.owner_id=new.account_id)
+ then raise exception 'INBOX_CUSTODY';end if;
+ return new;
+end $$;
+revoke all on function otr_attachment.guard_inbox() from public;
+create trigger inbox_scope before insert or update on otr_attachment.inbox
+ for each row execute function otr_attachment.guard_inbox();
 revoke all on all tables in schema otr_attachment from public,anon,authenticated,service_role,otr_trip_core_v2_gateway;
 revoke all on function otr_attachment.guard_object() from public;
 grant select on all tables in schema otr_attachment to otr_trip_core_v2_writer;
-grant insert on otr_attachment.placements to otr_trip_core_v2_writer;
+grant insert on otr_attachment.copies,otr_attachment.placements to otr_trip_core_v2_writer;
 grant insert,update on otr_attachment.objects,otr_attachment.inbox to otr_trip_core_v2_writer;
 do $$
 declare t text;
 begin
- foreach t in array array['stores','placements','objects','inbox'] loop
+ foreach t in array array['stores','placements','objects','copies','inbox'] loop
  execute format('alter table otr_attachment.%I enable row level security',t);
  execute format('create policy backend on otr_attachment.%I to otr_trip_core_v2_writer using(true) with check(true)',t);
  end loop;

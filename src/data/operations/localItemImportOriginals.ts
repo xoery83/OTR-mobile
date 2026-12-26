@@ -42,12 +42,18 @@ function localItemImportDocuments(
     : null;
   return graph.trip_operational_documents.flatMap((row) => {
     const { id, title, sha256, media_type: mediaType, byte_size: byteCount } = row;
+    const cloud = row.custody === "AUTHORIZED_COPY" && row.source_representation_id === null &&
+      typeof row.custody_receipt_id === "string" && typeof row.storage_object_key === "string" &&
+      row.storage_object_key === "attachment:" + row.custody_receipt_id &&
+      typeof row.content_version === "number" && Number.isSafeInteger(row.content_version) &&
+      row.content_version > 0 && typeof row.revision === "number" && row.revision > 0;
+    const owner = row.owner_account_id === scope.accountId;
     if (
       (linked !== null && !linked.has(id)) ||
       row.trip_id !== scope.tripId ||
-      row.custody !== "LOCAL_ONLY" ||
+      (!cloud && row.custody !== "LOCAL_ONLY") ||
       row.hidden_at ||
-      (!metadataOnly && row.owner_account_id !== scope.accountId) ||
+      (!metadataOnly && !owner && !cloud) ||
       typeof row.owner_account_id !== "string" ||
       !coreCanRead(graph, actor, "DOCUMENT", row) ||
       typeof id !== "string" ||
@@ -66,7 +72,7 @@ function localItemImportDocuments(
         mediaType !== "image/heif" &&
         mediaType !== "image/webp" &&
         mediaType !== "image/gif") ||
-      id !== localImportDocumentId(row.owner_account_id, scope.tripId, sha256)
+      (!cloud && id !== localImportDocumentId(row.owner_account_id, scope.tripId, sha256))
     )
       return [];
     return [
@@ -93,7 +99,16 @@ function localItemImportDocuments(
                 link.item_id === item.id,
             ),
         ).length,
-        canOpenOriginal: row.owner_account_id === scope.accountId,
+        canOpenOriginal: owner || cloud,
+        ...(cloud && {
+          cloud: {
+            contentVersion: row.content_version as number,
+            receipt: row.custody_receipt_id as string,
+            revision: row.revision as number,
+            owner,
+            retainedSource: owner && id === localImportDocumentId(scope.accountId, scope.tripId, sha256),
+          },
+        }),
         recordedAt: typeof row.created_at === "string" ? row.created_at : null,
         visibility:
           row.visibility === "GROUP"
@@ -196,8 +211,8 @@ export async function localItemImportOriginals(
       documentRevision: number; itemRevision: number; accessRevision: number;
     }) => repository.enqueueDocumentUnlink(scope, itemId, id, expected),
     async list() {
-      const available = (await documents()).filter(({ sha256, byteCount }) =>
-        hasImportOriginal(scope.accountId, sha256, byteCount),
+      const available = (await documents()).filter((row) =>
+        ("cloud" in row && !!row.cloud) || hasImportOriginal(scope.accountId, row.sha256, row.byteCount),
       );
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       return available;
@@ -208,7 +223,7 @@ export async function localItemImportOriginals(
       return rows.map((row) => ({
         ...row,
         localAvailable:
-          row.canOpenOriginal &&
+          row.canOpenOriginal && (!("cloud" in row) || !row.cloud || row.cloud.retainedSource) &&
           hasImportOriginal(scope.accountId, row.sha256, row.byteCount),
       }));
     },
@@ -255,7 +270,7 @@ export async function localItemImportOriginals(
     },
     async batches(id: string) {
       const document = (await documents()).find((row) => row.id === id);
-      if (!document) return [];
+      if (!document || ("cloud" in document && document.cloud)) return [];
       const { getDefaultCaptureSubmissionRepository } =
         await import("./defaultCaptureSubmission");
       const submissions = await getDefaultCaptureSubmissionRepository();
@@ -282,7 +297,7 @@ export async function localItemImportOriginals(
       const result = [];
       for (const job of jobs) {
         const linkedDocuments = authorized.filter((row) =>
-          job.inputs.some(
+          (!("cloud" in row) || !row.cloud) && job.inputs.some(
             (input) =>
               input.state === "ACCEPTED" &&
               input.contentSha256 === row.sha256 &&
@@ -492,7 +507,7 @@ export async function localItemImportOriginals(
     },
     async restoreOriginalFromUri(id: string, uri: string | null) {
       const document = (await documents()).find((row) => row.id === id);
-      if (!document) throw Error("IMPORT_ORIGINAL_UNAVAILABLE");
+      if (!document || ("cloud" in document && document.cloud)) throw Error("IMPORT_ORIGINAL_UNAVAILABLE");
       const { openCaptureUriReader } = await import("../../native/captureUriReader");
       const { readCapturePayload } = await import("../files/capturePayloadReader");
       const payload = await readCapturePayload(
@@ -511,14 +526,28 @@ export async function localItemImportOriginals(
     async original(id: string) {
       const document = (await documents()).find((entry) => entry.id === id);
       if (!document) return null;
-      const bytes = await readImportOriginal(
-        scope.accountId,
-        document.sha256,
-        document.byteCount,
-      );
+      const cloud = "cloud" in document ? document.cloud : undefined;
+      // Only a verified, pre-existing owner import has a local provenance edge.
+      // Shared bytes never enter the account/hash based Import source store.
+      let bytes: Uint8Array | null = !cloud || cloud.retainedSource
+        ? await readImportOriginal(scope.accountId, document.sha256, document.byteCount)
+        : null;
+      if (!bytes && cloud) {
+        const { createTripDocumentOriginalTransport } = await import("../api/tripDocumentOriginalTransport");
+        await assertAccountRequestContext(scope, requireAdoptedUserId);
+        bytes = await createTripDocumentOriginalTransport(requireAdoptedUserId).read({
+          tripId, documentId: id, contentVersion: cloud.contentVersion,
+          sha256: document.sha256, byteSize: document.byteCount,
+        });
+        await assertAccountRequestContext(scope, requireAdoptedUserId);
+      }
       if (!bytes) return null;
-      const filename = await retainedFilename(document);
+      const filename = cloud ? document.title : await retainedFilename(document);
       const current = (await documents()).find((entry) => entry.id === id);
+      await assertAccountRequestContext(scope, requireAdoptedUserId);
+      const after = current && "cloud" in current ? current.cloud : undefined;
+      if (cloud?.receipt !== after?.receipt || cloud?.revision !== after?.revision ||
+          cloud?.contentVersion !== after?.contentVersion) return null;
       if (!current || current.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
         return null;
       return {

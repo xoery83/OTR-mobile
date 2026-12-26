@@ -1,3 +1,4 @@
+import { registerAttachmentTools, attachmentGuide, type FileTools } from "./attachmentTools";
 import { projectPublicTripResult, publicTripResultSchema } from "./publicTripResult";
 import { projectPublicCoreReceipt, publicCoreReceiptSchema } from "./publicCoreReceipt";
 import { projectPublicLifecycle, publicLifecycleSchema } from "./publicLifecycle";
@@ -470,6 +471,7 @@ export function createBetaMcpHandler(
     legacyTripRead?: boolean;
     discoveryIdentity?: (request: Request) => DiscoveryIdentity | undefined;
     unapproved?: (request: Request, signal: AbortSignal) => Promise<Response | null>;
+    attachmentTools?: FileTools;
     riskBasedWrites?: boolean;
     requireFirstPartyL3?: boolean;
     riskAdmission?: RiskAdmission;
@@ -494,6 +496,7 @@ export function createBetaMcpHandler(
     "For one ordinary non-destructive L1 write, use preview_otr_write when it is available in the client. When that helper is unavailable, use the original write tool in mode PREVIEW for the same server-validated preview and digest. Use the original write tool with the unchanged call, digest and operation for a subsequent APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow. " +
     operationIdentityHint;
   const isPublicResource = options.resource === publicMcpResource;
+  const files = !isPublicResource && ordinaryWritePreview ? options.attachmentTools : undefined;
   const publicPaymentInput = createLedgerPaymentRecordRequestSchema.safeExtend({
     instrumentLabel: z.null(),
     notes: z.null().default(null),
@@ -538,7 +541,7 @@ export function createBetaMcpHandler(
     "For Expense payment evidence in this plugin, provide the recorded amounts and dates. Set instrumentLabel to null and omit notes or set them to null.";
   const guide = isPublicResource
     ? ordinaryGuide.replace("## FIELDS.EXPENSE", "## FIELDS.EXPENSE\n\n" + paymentInputGuide)
-    : ordinaryGuide;
+    : files ? ordinaryGuide + "\n\n" + attachmentGuide : ordinaryGuide;
   const sections = guideSections(guide);
   const confirmationCodec = createBetaConfirmationCodec();
   const confirmationSchema = z.strictObject({ approve: z.boolean() });
@@ -613,6 +616,9 @@ export function createBetaMcpHandler(
           "Read get_otr_operating_guide (OPERATING, FIELDS, CAPABILITIES) before planning. Plan is intent, never approval. Execute only concrete validated calls. Preserve original operations after UNKNOWN; obtain original receipts and independent readback. Settlement, Personal Payment and Personal Review are read-only.",
       },
     );
+    if (files) registerAttachmentTools(server, files, () => ({
+      auth: requestContext().auth, signal: requestContext().boundary.signal, active: active(),
+    }));
     options.inChatProbe?.register(server, () => ({
       auth: requestContext().auth,
       signal: requestContext().boundary.signal,

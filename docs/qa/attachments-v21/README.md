@@ -13,10 +13,15 @@ No dedicated attachment mount in either service. /srv shares ext4 root
 This is no allocation or backup guarantee. No live changes. The connected
 Trip.XO tool inventory has no stage_trip_file. No real client or device evidence.
 
-## Integration delta
 
-Owner of engineering follow-up · Documents & Storage. Activate only after
-review, schema qualification, encrypted persistent volume, explicit capacity
-reserve, independent backup and restore drill, client-specific consent and
-synthetic client evidence. No approved disk budget, backup destination or
-verified private file origin yet. Do not infer permission from other tasks.
+## Owner amendment and operating boundary
+
+At 08:16 UTC the current Sydney host reported 165,540,040,704 bytes
+available and 24,991,144 free inodes. The Backend UID/GID is 10001/999,
+with a read-only root. The approved 10 GiB budget fits with 32 GiB host
+headroom. Use a persistent private host directory and bind mount. The
+external APFS volume reports no volume encryption. Its 15 December Shared
+DEV sparsebundle reports encryption enabled. Always use a verified private
+encrypted image on this SSD. The existing PostgreSQL backup alone does not
+contain any new attachment bytes. See the [Owner decision](../../adr/2026-12-26-attachment-storage.md)
+and [backup procedure](../../ops/DEV_BACKEND_RUNBOOK.md#standard-shared-dev-postgresql-backup).

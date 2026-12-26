@@ -37,7 +37,11 @@ const [original, preview, thumbnail] = f.renditions.map((r) => ({
 }));
 const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const bytes = Buffer.from(f.renditions[0].contentSeed);
+const previewBytes = Buffer.from(f.renditions[1].contentSeed);
+const payload = { file: preview, objectId: preview.role, bytes: previewBytes };
 const ref = (r: FileRef) => ({
+  objectId: r.role,
+  sha256: digest(r.role === "PREVIEW" ? previewBytes : bytes),
   subject: "C",
   file: r,
   action: "VIEW",
@@ -108,10 +112,33 @@ it("X02 pins by role, moves by CAS and verifies rollback", async () => {
   expect(await stores.V2.read(current)).toEqual(bytes);
 });
 it("X03 no implicit fallback or extra rights", async () => {
-  const loc = await put("V1");
-  const read = vi.fn(() => stores.V1.read(loc));
+  const loc = await put("V1", previewBytes);
+  const source = await put("V2");
+  const read = vi.fn(async (file: FileRef, objectId: string) => ({
+    file,
+    objectId,
+    bytes: await stores.V1.read(loc),
+  }));
   const decide = () => ref(preview);
-  expect(await authorizeDelivery(ref(preview), decide, () => 1, read)).toEqual(bytes);
+  expect(await authorizeDelivery(ref(preview), decide, () => 1, read)).toEqual(
+    previewBytes,
+  );
+  await expect(
+    authorizeDelivery(
+      ref(preview),
+      decide,
+      () => 1,
+      async () => ({ ...payload, bytes: await stores.V2.read(source) }),
+    ),
+  ).rejects.toThrow();
+  await expect(
+    authorizeDelivery(
+      ref(preview),
+      decide,
+      () => 1,
+      async () => ({ ...payload, file: original }),
+    ),
+  ).rejects.toThrow();
   for (const request of [
     ref(original),
     { ...ref(preview), action: "EXPORT" },
@@ -139,7 +166,7 @@ it("X04 late derivatives fail on source or spec change", async () => {
         ref(file),
         () => ref(next),
         () => 1,
-        async () => bytes,
+        async () => payload,
       ),
     ).rejects.toThrow();
   }
@@ -163,9 +190,9 @@ it("X06 re-evaluates independent grants and account switch after transfer", asyn
       ref(preview),
       decision,
       () => 1,
-      async () => bytes,
+      async () => payload,
     ),
-  ).toBe(bytes);
+  ).toBe(previewBytes);
   await expect(
     authorizeDelivery(
       ref(preview),
@@ -173,7 +200,7 @@ it("X06 re-evaluates independent grants and account switch after transfer", asyn
       () => 1,
       async () => {
         grants.clear();
-        return bytes;
+        return payload;
       },
     ),
   ).rejects.toThrow();
@@ -185,7 +212,7 @@ it("X06 re-evaluates independent grants and account switch after transfer", asyn
       () => 1,
       async () => {
         current = { ...current, subject: "D", accountGeneration: 6 };
-        return bytes;
+        return payload;
       },
     ),
   ).rejects.toThrow();
@@ -211,7 +238,7 @@ it("X07 meter by resource and location independent of links and payer", async ()
       { ...ref(original), subject: "D" },
       () => null,
       () => 1,
-      async () => bytes,
+      async () => payload,
     ),
   ).rejects.toThrow();
 });
