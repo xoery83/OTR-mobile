@@ -85,6 +85,7 @@ export function startDevBackend(
     | "managedMcpApprovalConnection"
     | "guestAdoptionRuntime"
     | "documentOriginalReader"
+    | "privateAttachmentCandidate"
     | "documentUploads"
     | "captureMaterialCustody"
     | "captureRemoteProcessing"
@@ -181,6 +182,7 @@ export function startDevBackend(
     managedMcpApprovalConnection: startOptions.managedMcpApprovalConnection,
     guestAdoptionRuntime: startOptions.guestAdoptionRuntime,
     documentOriginalReader: startOptions.documentOriginalReader,
+    privateAttachmentCandidate: startOptions.privateAttachmentCandidate,
     documentUploads: startOptions.documentUploads,
     universalImportPort: startOptions.universalImportPort,
     universalV3Intake: startOptions.universalV3Intake,

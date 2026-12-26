@@ -1,0 +1,8 @@
+# Closed Sydney smoke image. Use only the dedicated build-candidate.sh output.
+FROM node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --chown=10001:999 server.mjs server-capture.mjs ./
+COPY --chown=10001:999 mcp/ ./mcp/
+USER 10001:999
+CMD ["node","server-capture.mjs"]

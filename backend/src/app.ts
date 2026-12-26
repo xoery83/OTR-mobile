@@ -798,6 +798,7 @@ export type BackendDependencies = {
   tripLifecyclePort?: TripLifecyclePort;
   documentOriginalReader?: DocumentOriginalReader;
   documentUploads?: NativeUploadPort;
+  privateAttachmentCandidate?: import("../../mcp/managedAttachmentConsent").ManagedFiles;
   coreConnection?: CoreHttpConnection;
   guestAdoptionRuntime?: GuestAdoptionRuntime;
   flightTextSourceConnection?: FlightTextSourceConnection;

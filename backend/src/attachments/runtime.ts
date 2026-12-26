@@ -9,7 +9,8 @@ import { readCoreLifecycleState } from "../tripCoreLifecycleState";
 import { createHash } from "node:crypto";
 import { PrivateVolume, scopeDigest } from "./volume";
 import { createAttachmentCatalog, type Transaction } from "./catalog";
-import { originalReader } from "./archive";
+import { managedFileConfig, managedFileAuthority } from "./managed";
+import { createFileTools, originalReader } from "./archive";
 import { createNativeUploadPort } from "./native";
 
 // A bounded private DEV rollout. No default volume or implicit production path.
@@ -30,6 +31,7 @@ const configSchema = z.strictObject({
   reserveInodes: z.number().int().min(1000000).safe(),
   sessionSeconds: z.number().int().positive().max(3600),
   nativeWrites: z.boolean(),
+  managed: managedFileConfig.optional(),
   importPromotion: z.boolean().default(false),
 });
 export function attachmentTransaction(connection: CorePgConnection): Transaction {
@@ -92,6 +94,8 @@ export function createPrivateAttachmentRuntime(
       await db.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
     }
   }
+  const qa = config.managed;
+  if (qa && !active(qa.accountId, qa.tripId)) throw Error("ATTACHMENT_SCOPE");
   const catalog = createAttachmentCatalog({
     transaction: attachmentTransaction(connection),
     sessionSeconds: config.sessionSeconds,
@@ -102,7 +106,13 @@ export function createPrivateAttachmentRuntime(
         file.environment !== environment ||
         file.domain !== "DOCUMENT" ||
         file.kind !== "TRIP" ||
-        who.client !== "native" ||
+        (who.client !== "native" &&
+          (!qa ||
+            who.client !== qa.clientId ||
+            who.account !== qa.accountId ||
+            file.id !== qa.tripId ||
+            !who.consent ||
+            action === "READ")) ||
         !active(who.account, file.id) ||
         (action === "WRITE" && !config.nativeWrites)
       )
@@ -150,7 +160,27 @@ export function createPrivateAttachmentRuntime(
     undefined,
     { sustainedDev: true, betaLifecycle: true },
   );
+  const managed = qa && managedFileAuthority(attachmentTransaction(connection), qa);
+  const privateAttachmentCandidate = managed && qa
+    ? {
+        audience: { accountId: qa.accountId, clientId: qa.clientId },
+        readDecision: managed.readDecision,
+        firstParty: managed.firstParty,
+        tools: createFileTools(catalog, environment, {
+          authorize: managed.authorize,
+          admit: managed.admit,
+          download: managed.download,
+          async inspectPdf(bytes) {
+            if (bytes.length > 10 * 1024 * 1024) return false;
+            const { extractUniversalV3Pdf } = await import("../universalV3Decoders");
+            await extractUniversalV3Pdf(bytes);
+            return true;
+          },
+        }),
+      }
+    : undefined;
   return {
+    privateAttachmentCandidate,
     directory,
     active,
     documentOriginalReader: originalReader(

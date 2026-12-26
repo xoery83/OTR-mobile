@@ -1,3 +1,4 @@
+import { exerciseManagedFiles } from "./managed.testHelper";
 import { getAccountGeneration } from "../../../src/data/auth/accountGeneration";
 import { createDocumentUploadWorker } from "../../../src/data/sync/documentUploadWorker";
 import { createNativeUploadPort } from "./native";
@@ -211,6 +212,7 @@ it.skipIf(!host)(
       const trip = String(seeded.trip_id),
         id = randomUUID();
       await pool.query("insert into public.trips values ($1)", [trip]);
+      await exerciseManagedFiles(pool, transaction, actor.account, trip);
       const key = trip + "/" + id + "/original";
       const receipt = receiptStorage(
         catalog,

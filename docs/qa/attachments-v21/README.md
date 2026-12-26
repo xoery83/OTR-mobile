@@ -269,3 +269,40 @@ upgrade baselines. The fix in 42586bf79 registers version 97. Both CI
 suites passed locally with 64 tests, including an added 96 to 97 baseline
 and denial of an unknown migration marker. Independent review accepted
 03fa325b4 for default-off integration only. Recheck the new remote head.
+
+## Managed private candidate
+
+The opt-in [SQL increment](../../../backend/sql/attachment_mcp_v21_candidate.sql)
+is separate from the earlier two-script package. Use only after the base
+schema. Roll back by disabling the managed attachment configuration, leaving
+all consent and admission records in place. The earlier empty-only inverse
+must not be applied while this extension is installed.
+
+The extra Native decision uses the managed host's existing first-party
+operation approver, a registered ChatGPT client and an open session with
+one approved evidence row. Native QA pins EXPO_PUBLIC_OTR_ATTACHMENT_QA_ACCOUNT,
+EXPO_PUBLIC_OTR_ATTACHMENT_QA_TRIP and EXPO_PUBLIC_OTR_ATTACHMENT_QA_CLIENT.
+Configure the server's optional managed block only with matching synthetic
+IDs, approved policy hash, finite expiry and verified platform pins.
+No platform origin or credential is included. Legacy grants grant no file
+permissions by themselves. The private increment accepts only a single
+L1 synthetic hotel PDF and additive owner links. It refuses other effects
+and does not extend the destructive plan or L3 approval path.
+
+The DEV gateway has column-level access to the fields read and locked in
+the managed table. The status observation column is outside those grants.
+The fixture now enforces column grants and scoped RLS on synthetic sessions.
+[PG17 exercise](../../../backend/src/attachments/managed.testHelper.ts)
+checks concurrent decision replay, stale replacement, issuer/session revoke,
+preview mismatch and an immutable operation digest. 562 targeted tests
+in 32 suites including clean restore and 120 MCP tests in four suites.
+Both typechecks, scoped lint, SQL and UI guards passed. No actual grant
+was issued. The Native consent screen has no on-device acceptance yet.
+
+Use sh scripts/attachments/build-candidate.sh ABSOLUTE_NEW_DIRECTORY from
+the root with matching lockfiles. The managed host needs both guides,
+the registry, planning schema, the existing Ajv runtime and consent JS.
+The script imports the standalone host and prints SHA-256 per file.
+The [smoke Dockerfile](../../../scripts/attachments/Dockerfile.candidate)
+requires only that isolated output and the Sydney local Node image.
+Never include the source checkout, env files or credentials in the context.

@@ -54,3 +54,19 @@ for file in ["supabase/migrations/20261014000200_trip_document_private_reference
              "supabase/migrations/20261110000100_trip_document_local_only_metadata.sql",
              "backend/sql/attachment_core_v21_candidate.sql"]:
     print(read(file))
+
+# Only the isolated parent schema. The deployment uses existing AUTH V2 rows.
+print("""
+create table public.otr_mcp_managed_consents(
+ id uuid primary key,session_key text unique,oauth_session jsonb,policy jsonb,
+ state text,consent_expires_at timestamptz);
+alter table public.otr_mcp_managed_consents add column status_bearer_expires_ms bigint;
+grant select(id,session_key,oauth_session,policy,state,consent_expires_at),
+ update(state) on public.otr_mcp_managed_consents to otr_trip_core_v2_gateway;
+alter table public.otr_mcp_managed_consents enable row level security;
+create policy gateway_session on public.otr_mcp_managed_consents to otr_trip_core_v2_gateway
+ using(session_user='otr_trip_core_v2_gateway' and current_user='otr_trip_core_v2_gateway'
+ and ((session_key is null and oauth_session->>'issuer'='https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1')
+ or (session_key is not null and state in ('SESSION_OPEN','REVOKED') and not oauth_session?'issuer')));
+""")
+print(read("backend/sql/attachment_mcp_v21_candidate.sql"))

@@ -23,7 +23,9 @@ const decision = z.strictObject({
 // An Auth-owned file decision is required in addition to the ordinary binding.
 // Only the three file tools may consume it. Never widen the original grant.
 export type ManagedFiles = {
+  audience: { accountId: string; clientId: string };
   tools: FileTools;
+  firstParty?: (request: Request, actor: { accountId: string; clientIds: readonly string[] } | null) => Promise<Response>;
   readDecision: (
     subject: Pick<
       McpAuthorization,

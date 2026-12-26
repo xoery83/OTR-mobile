@@ -1,0 +1,163 @@
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { expect } from "vitest";
+import { authorizeFile } from "../../../mcp/managedAttachmentConsent";
+import { documentRef } from "./archive";
+import { intentDigest, type Transaction } from "./catalog";
+import { managedFileAuthority } from "./managed";
+
+export async function exerciseManagedFiles(
+  pool: Pool,
+  transaction: Transaction,
+  accountId: string,
+  tripId: string,
+) {
+  const clientId = randomUUID(),
+    sessionId = randomUUID(),
+    evidenceId = randomUUID();
+  const policyHash = "a".repeat(64),
+    expiresAt = Date.now() + 60000;
+  const issuer = "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1";
+  const subject = {
+    resource: "https://api-dev.xoery.art/mcp",
+    accountId,
+    clientId,
+    managedConsent: { sessionId, evidenceId, policyHash },
+    scopes: ["otr.trips.read", "otr.trips.write"],
+    expiresAt,
+    read: async () => Response.json({}),
+  };
+  const authority = managedFileAuthority(transaction, {
+    accountId,
+    tripId,
+    clientId,
+    policyHash,
+    expiresAt,
+    origins: [{ host: "synthetic.invalid", pins: ["8.8.8.8"] }],
+  });
+  const signal = new AbortController().signal;
+  const actor = { accountId, clientIds: [clientId] };
+  const request = (change?: object, user = actor) =>
+    authority.firstParty(
+      new Request(
+        "https://api-dev.xoery.art/mcp/file-consent",
+        change
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(change),
+            }
+          : {},
+      ),
+      user,
+    );
+  const scopes = ["otr.files.read", "otr.files.write"];
+  const allow = {
+    version: "otr.mcp.attachments/2.1",
+    operationId: randomUUID(),
+    clientId,
+    tripId,
+    evidenceId,
+    expectedGeneration: 0,
+    scopes,
+  };
+  expect((await request()).status).toBe(403);
+  await pool.query(
+    `insert into public.otr_mcp_managed_consents values
+    ($1,$2,$3,'{}','SESSION_OPEN',now()),
+    ($4,null,$5,$6,'APPROVED',now()+interval '2 minutes')`,
+    [
+      randomUUID(),
+      accountId + ":" + sessionId,
+      JSON.stringify({ accountId, sessionId }),
+      evidenceId,
+      JSON.stringify({ accountId, sessionId, clientId, issuer }),
+      JSON.stringify({ policyHash }),
+    ],
+  );
+  const lookup = () =>
+    authorizeFile(subject, "otr.files.write", signal, authority.readDecision);
+  await expect(lookup()).rejects.toThrow();
+  expect((await request(allow, { ...actor, accountId: randomUUID() })).status).toBe(403);
+  expect((await request({ ...allow, evidenceId: randomUUID() })).status).toBe(403);
+  expect(await (await request()).json()).toMatchObject({ generation: 0, scopes: [] });
+  const [a, b] = await Promise.all([request(allow), request(allow)]);
+  expect([a.status, b.status]).toEqual([200, 200]);
+  const accepted = await a.json();
+  expect(accepted).toEqual(await b.json());
+  expect(JSON.stringify(accepted)).not.toContain(sessionId);
+  expect((await request({ ...allow, scopes: [] })).status).toBe(403);
+  const generation = accepted.generation;
+  const auth = await lookup();
+  expect(auth.fileConsentGeneration).toBe(generation);
+  const file = documentRef("shared-dev", tripId, accountId, randomUUID());
+  const base = {
+    actor: { account: accountId, client: clientId, consent: generation },
+    file,
+    operation: randomUUID(),
+    max: 12582912,
+    mediaType: "application/pdf",
+  };
+  const stage = {
+    ...base,
+    stage: "b".repeat(64),
+    purpose: "ARCHIVE_SYNTHETIC_HOTEL_PDF",
+  };
+  const save = {
+    ...base,
+    sha256: "c".repeat(64),
+    dest: { title: "Synthetic", links: [] },
+    visibility: "PRIVATE",
+    stagedRef: randomUUID(),
+    byteSize: 600,
+  };
+  const apply = (body: typeof save) =>
+    transaction((tx) =>
+      authority.admit(auth, "APPLY", body, intentDigest(body), signal, tx),
+    );
+  await authority.admit(auth, "STAGE", stage, intentDigest(stage), signal);
+  await expect(apply(save)).rejects.toThrow();
+  await authority.admit(auth, "PREVIEW", save, intentDigest(save), signal);
+  await expect(apply({ ...save, visibility: "GROUP" })).rejects.toThrow();
+  await expect(
+    apply({ ...save, dest: { ...save.dest, title: "Replaced" } }),
+  ).rejects.toThrow();
+  await apply(save);
+  expect(
+    (
+      await pool.query(
+        "select phase from otr_attachment.file_admissions where actor=$1",
+        [accountId],
+      )
+    ).rows,
+  ).toHaveLength(3);
+  const revoke = {
+    ...allow,
+    operationId: randomUUID(),
+    scopes: [],
+    expectedGeneration: generation,
+  };
+  expect((await request(revoke)).status).toBe(200);
+  expect(await (await request(allow)).json()).toMatchObject({
+    scopes: [],
+    lastOperation: revoke.operationId,
+  });
+  await expect(apply(save)).rejects.toThrow();
+  await expect(lookup()).rejects.toThrow();
+  const rev = await (await request()).json();
+  expect(
+    (
+      await request({
+        ...allow,
+        operationId: randomUUID(),
+        expectedGeneration: rev.generation,
+      })
+    ).status,
+  ).toBe(200);
+  await expect(authority.authorize(auth, "APPLY", signal)).rejects.toThrow();
+  await pool.query(
+    "update public.otr_mcp_managed_consents set state='REVOKED' where session_key=$1",
+    [accountId + ":" + sessionId],
+  );
+  await expect(lookup()).rejects.toThrow();
+}
