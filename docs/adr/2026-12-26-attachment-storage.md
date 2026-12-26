@@ -94,3 +94,14 @@ object recovery. A separate disk on the server is no longer a prerequisite.
 Activation is limited to synthetic Shared DEV principals and Trips after
 independent review, safety checks and successful restoration. Public Beta
 and existing production services stay unchanged.
+
+## Private Backend standby
+
+Keep the incumbent host listener on `127.0.0.1:8787`. The attachment
+candidate first needs to load and verify its own Native endpoints on an
+unused loopback listener while incumbent traffic continues. Only a Shared
+DEV standby with the attachment ports configured can bind
+`127.0.0.1:8788`. It omits the legacy MCP runtime and background rate
+scanner. The existing Auth V2 Resource remains the MCP entry point. The
+edge configuration controls the synthetic Trip's exact candidate paths
+separately. A standby launch alone conveys no route or write permission.

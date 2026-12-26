@@ -75,6 +75,7 @@ beforeEach(() => {
   vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", undefined);
   vi.stubEnv("OTR_DEV_BACKEND_PORT", "8787");
   vi.stubEnv("OTR_DEV_MCP_CURRENCY_RECOVERY", undefined);
+  vi.stubEnv("OTR_DEV_BACKEND_ATTACHMENT_STANDBY", undefined);
   fixtures.validateAccessToken.mockImplementation(async (token: string) =>
     token === "valid" ? { id: actor, accountClass: "NORMAL_ACCOUNT" as const } : null,
   );
@@ -573,4 +574,66 @@ it("bounds chunked AI POSTs on the real HTTP mount before Provider dispatch", as
     body: { error: { code: "REQUEST_TOO_LARGE", execution: "NOT_STARTED" } },
   });
   expect(providerFetch).not.toHaveBeenCalled();
+});
+it("keeps the incumbent port fixed and requires a qualified loopback standby", async () => {
+  const { startDevBackend } = await import("./serverStartup");
+  vi.stubEnv("OTR_DEV_BACKEND_NETWORK_MODE", "host");
+  vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", "127.0.0.1");
+  vi.stubEnv("OTR_DEV_BACKEND_PORT", "8788");
+  expect(() => startDevBackend()).toThrow("DEV host mode requires port 8787");
+  vi.stubEnv("OTR_DEV_BACKEND_NETWORK_MODE", "bridge");
+  vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", undefined);
+  expect(() => startDevBackend()).toThrow("Port 8788 is reserved");
+  vi.stubEnv("OTR_DEV_BACKEND_NETWORK_MODE", "host");
+  vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", "127.0.0.1");
+  vi.stubEnv("OTR_DEV_BACKEND_ATTACHMENT_STANDBY", "1");
+  expect(() => startDevBackend()).toThrow("ATTACHMENT_STANDBY_RUNTIME_UNAVAILABLE");
+  vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", "0.0.0.0");
+  expect(() => startDevBackend()).toThrow("Expected exact 127.0.0.1");
+  vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", "127.0.0.1");
+  vi.stubEnv("OTR_DEV_SUPABASE_URL", "https://other.invalid");
+  expect(() => startDevBackend()).toThrow("Attachment standby requires Shared DEV");
+  expect(fixtures.servers).toHaveLength(0);
+  expect(fixtures.createGateway).not.toHaveBeenCalled();
+});
+
+it("serves pilot attachment paths on loopback without starting other lanes", async () => {
+  const { startDevBackend } = await import("./serverStartup");
+  vi.stubEnv("OTR_DEV_BACKEND_NETWORK_MODE", "host");
+  vi.stubEnv("OTR_DEV_BACKEND_BIND_ADDRESS", "127.0.0.1");
+  vi.stubEnv("OTR_DEV_BACKEND_PORT", "8788");
+  vi.stubEnv("OTR_DEV_BACKEND_ATTACHMENT_STANDBY", "1");
+  const trip = randomUUID();
+  const op = randomUUID();
+  const documentUploads = vi.fn(async () => new Response(null, { status: 204 }));
+  const server = startDevBackend({
+    attachmentStandbyTrips: [trip],
+    coreConnection: createCorePgHttpConnection(
+      { withLease: vi.fn() },
+      async () => "a".repeat(64),
+    ),
+    documentUploads,
+    documentOriginalReader: { read: vi.fn(async () => ({ status: "UNAVAILABLE" as const })) },
+  });
+  const base = await address(server);
+  expect(server.listen).toHaveBeenCalledWith(8788, "127.0.0.1", expect.any(Function));
+  expect(fixtures.scannerCreate).not.toHaveBeenCalled();
+  expect(fixtures.mcpRuntime).not.toHaveBeenCalled();
+  expect((await fetch(base + "/health")).status).toBe(200);
+  const auth = { headers: { Authorization: "Bearer valid" } };
+  for (const path of [
+    "/mcp",
+    "/v2/trips/" + randomUUID() + "/document-uploads/" + op,
+    "/v2/trips/" + trip + "/core/commands",
+  ]) {
+    const denied = await fetch(base + path, auth);
+    expect(denied.status).toBe(404);
+    expect(denied.headers.get("cache-control")).toContain("no-store");
+  }
+  expect(await chunked(base, "GET", ["x"], "/health")).toBe(400);
+  expect(documentUploads).not.toHaveBeenCalled();
+  expect(fixtures.validateAccessToken).not.toHaveBeenCalled();
+  const path = "/v2/trips/" + trip + "/document-uploads/" + op;
+  expect((await fetch(base + path, { headers: { ...auth.headers, Host: "api-dev.xoery.art" } })).status).toBe(204);
+  expect(documentUploads).toHaveBeenCalledWith(expect.objectContaining({ url: "http://127.0.0.1" + path }), actor);
 });

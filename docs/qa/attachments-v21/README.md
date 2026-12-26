@@ -1,5 +1,93 @@
 # Documents & Storage Beta V2.1
 
+## 27 December live synthetic fixture
+
+[PR 779](https://github.com/xoery83/OTR-mobile/pull/779) merged after
+independent review and [CI 51988847508](https://github.com/xoery83/OTR-mobile/actions/runs/51988847508)
+on eacb11573. Main is `ed6a057279188cd30780182e2a19be75eeca6932`.
+Continue in `codex/documents-storage-pilot-v21`.
+
+Shared DEV Auth independently verified all three synthetic accounts.
+The organizer used the normal Backend profile bootstrap. A legacy Trip
+create request returned 400 and original receipt GET 404. A separate DB
+read confirmed both the Trip and operation receipt were absent. The
+sustained runtime requires V2. After reconciliation, the corrected V2
+request kept the Trip and original operation, represented Sydney as a
+structured destination, and succeeded. The individual receipt GET and
+a separate TLS-verified read-only SQL query matched the Trip, organizer
+and receipt. The temporary Host session was revoked. At this checkpoint
+the Trip has zero ordinary members. The account labels are planned roles.
+
+The standard DEV backup login reached the explicit session pooler using
+verify-full with the pinned CA. Client introspection confirmed TLS and
+the server confirmed a PostgreSQL 17.6 read-only transaction. This is
+transport preflight. Retained paired backup and recovery qualification
+remain outstanding. No attachment DDL has been applied and the private
+candidate is inactive. A02 and B08 remain blocked pending the real client,
+the attachment storage route and authenticated device verification.
+
+### Retained preactivation backup and roster
+
+Both synthetic Person slots were authored by the organizer through the
+ordinary parent-bound V1 Person path and independently read back as
+unlinked. No Trip member binding has yet been claimed from these receipts.
+
+The SSD retained `attachments-dev-preactivation-20261226T183344Z.sparsebundle`
+using AES-256 with a separate Keychain entry. It contains a consistent
+Shared DEV public schema-only snapshot while the attachment catalog was
+absent, the forward and empty-only inverse SQL, and the exact 600-byte
+synthetic Sydney probe. No user rows were exported. The CLI Keychain read
+timed out. The OS Keychain API then retrieved the original key with UI
+interaction disabled, and a new process reopened the **same** archive
+read-only, verified all four hashes and inspected its schema-only TOC.
+
+A separate temporary PG17 Unix-only fixture installed the archived
+forward SQL, applied the archived inverse, checked the four original
+function fingerprints through the inverse guard, and confirmed the
+attachment namespace was removed. It restored the probe independently
+and matched length and SHA-256. The fixture shut down normally. This is
+paired empty preactivation rollback and synthetic original recovery. The
+full post-activation operational restore, deletion and retention evidence
+remain open. Keep the exact archive and its Keychain reference separate.
+
+### Membership and dormant Shared DEV installation
+
+Both planned ordinary members independently read their linked Person
+bindings and original claim receipts. A check of the owning
+`journey_members` roster verified each synthetic account, matching Person,
+`group_member` role and no removal marker. Both have their own profiles.
+The one test invitation was limited to two uses and twenty minutes.
+All three temporary sessions passed server-side revocation checks.
+
+The managed forward package was applied once after rechecking the four
+original function fingerprints and the absent namespace. Independent
+readback verified the seven empty RLS relations, four installed
+fingerprints and five restrictive authenticated SELECT policies. The
+existing writer gained the expected storage schema grants. There are no
+store registrations, persisted attachment bytes bound to business
+records or new file grants. The schema is installed in Shared DEV.
+The two live service images and the private file routing arrangement
+are still in their pre-candidate state.
+
+### P3 target and standby qualification
+
+The ordinary synthetic uploader created a private, SELF P3 hotel Item
+through the existing Core V2 transport. The normal Backend returned an
+APPLIED original-operation receipt. A separate read-only check matched
+the canonical intent and its SHA-256 domain digest, the created Item,
+its owner, PRIVATE visibility and revision 1. The short-lived login
+passed local-scope logout and provider refresh refusal. This Item is the
+intended attachment target.
+
+The incumbent Backend uses the required 8787 host port. Port 8788 was
+free in Sydney and is reserved by the new explicit Shared DEV standby
+profile. The listener canonicalizes its allowed routes once, declines
+GET bodies and serves only health and the selected pilot Trip's necessary
+attachment and Core read paths. Standby starts only the owning Trip
+runtime. It leaves ordinary background work and the legacy MCP host to
+the incumbent. Five local suites passed 108 tests. TypeScript and scoped
+ESLint passed. The standby is not mounted or routed yet.
+
 ## 27 December candidate preparation
 
 [PR 778](https://github.com/xoery83/OTR-mobile/pull/778) merged at 18:10 UTC from reviewed head 0640ad44c.

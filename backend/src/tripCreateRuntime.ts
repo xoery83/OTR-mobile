@@ -400,7 +400,7 @@ export async function loadDevTripCreateRuntime(
     };
     return {
       ...sustained,
-      ...(attachments && { documentUploads: attachments.documentUploads, documentOriginalReader: attachments.documentOriginalReader,
+      ...(attachments && { attachmentStandbyTrips: attachments.standbyTripIds, documentUploads: attachments.documentUploads, documentOriginalReader: attachments.documentOriginalReader,
         privateAttachmentCandidate: managedNativeConsent && managedMcpApprovalConnection ? attachments.privateAttachmentCandidate : undefined }),
       managedNativeConsent,
       managedMcpApprovalConnection,

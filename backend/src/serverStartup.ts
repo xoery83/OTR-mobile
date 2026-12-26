@@ -35,6 +35,7 @@ const environmentSchema = z
     OTR_DEV_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
     OTR_DEV_SUPABASE_SECRET_KEY: z.string().min(1),
     OTR_DEV_BACKEND_PORT: z.coerce.number().int().positive().default(8787),
+    OTR_DEV_BACKEND_ATTACHMENT_STANDBY: z.enum(["0", "1"]).default("0"),
     OTR_DEV_RECEIPT_OCR_ACCEPTANCE_FIXTURE: z.enum(["0", "1"]).default("0"),
     OTR_DEV_MCP_CURRENCY_RECOVERY: z.enum(["0", "1"]).default("0"),
   })
@@ -51,7 +52,28 @@ const environmentSchema = z
         message: `Expected exact ${address} for the selected DEV network mode.`,
       });
     }
-    if (hostMode && environment.OTR_DEV_BACKEND_PORT !== 8787) {
+    const standby = environment.OTR_DEV_BACKEND_ATTACHMENT_STANDBY === "1";
+    if (
+      standby &&
+      (!hostMode ||
+        environment.OTR_DEV_BACKEND_PORT !== 8788 ||
+        environment.OTR_DEV_SUPABASE_URL !== "https://tuqigdxrvrerfewsxqgm.supabase.co" ||
+        environment.OTR_DEV_MCP_CURRENCY_RECOVERY === "1")
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["OTR_DEV_BACKEND_ATTACHMENT_STANDBY"],
+        message: "Attachment standby requires Shared DEV host mode on port 8788.",
+      });
+    }
+    if (!standby && !hostMode && environment.OTR_DEV_BACKEND_PORT === 8788) {
+      context.addIssue({
+        code: "custom",
+        path: ["OTR_DEV_BACKEND_PORT"],
+        message: "Port 8788 is reserved for the loopback attachment standby.",
+      });
+    }
+    if (!standby && hostMode && environment.OTR_DEV_BACKEND_PORT !== 8787) {
       context.addIssue({
         code: "custom",
         path: ["OTR_DEV_BACKEND_PORT"],
@@ -59,6 +81,26 @@ const environmentSchema = z
       });
     }
   });
+
+function isAttachmentStandbyRequest(
+  trips: readonly string[],
+  method: string | undefined,
+  path: string,
+) {
+  if (method === "GET" && path === "/health") return true;
+  const route = /^\/v2\/trips\/([^/]+)(\/.*)$/.exec(path);
+  if (!route || !trips.includes(route[1])) return false;
+  const upload = uploadPath.exec(path);
+  if (upload) {
+    if (upload[4] === "content") return method === "PUT";
+    if (upload[4] === "commit") return method === "POST";
+    return method === "GET" || method === "POST";
+  }
+  return method === "GET" &&
+    (route[2] === "/core/authorized-version" ||
+      route[2] === "/core/collection" ||
+      /^\/documents\/[^/]+\/original$/.test(route[2]));
+}
 
 export function startDevBackend(
   startOptions: Pick<
@@ -101,14 +143,27 @@ export function startDevBackend(
     | "flightEnrichmentEnabled"
     | "flightEnrichmentAvailable"
   > & {
+    attachmentStandbyTrips?: readonly string[];
     publicationCatalogConnection?: PublicationCatalogConnection & {
       close(): Promise<void>;
     };
   } = {},
 ) {
   const environment = environmentSchema.parse(process.env);
+  const standby = environment.OTR_DEV_BACKEND_ATTACHMENT_STANDBY === "1";
+  const standbyTrips = startOptions.attachmentStandbyTrips ?? [];
+  if (
+    standby &&
+    (!standbyTrips.length ||
+      !standbyTrips.every((trip) => z.uuid().safeParse(trip).success) ||
+      !startOptions.documentUploads ||
+      !startOptions.documentOriginalReader ||
+      !startOptions.coreConnection?.read ||
+      startOptions.universalV3Intake)
+  )
+    throw Error("ATTACHMENT_STANDBY_RUNTIME_UNAVAILABLE");
   // Backend-private, unprovisioned and CLOSED. No HTTP route, polling or provider call.
-  void initializeDevFlightLiveHost((key) => process.env[key]).catch(() => {
+  if (!standby) void initializeDevFlightLiveHost((key) => process.env[key]).catch(() => {
     console.info(
       JSON.stringify({ level: "warn", event: "dev_flight_host", status: "CLOSED" }),
     );
@@ -118,10 +173,10 @@ export function startDevBackend(
   let lastCurrencyRecoveryScan: number | undefined;
   const publicationCatalogConnection =
     startOptions.publicationCatalogConnection ??
-    loadDevPublicationCatalog(
+    (standby ? undefined : loadDevPublicationCatalog(
       environment.OTR_DEV_BACKEND_NETWORK_MODE,
       environment.OTR_DEV_SUPABASE_URL,
-    );
+    ));
   const gateway = createSupabaseDevGateway({
     publicationCatalogConnection,
     url: environment.OTR_DEV_SUPABASE_URL,
@@ -141,7 +196,7 @@ export function startDevBackend(
         }),
       ),
   });
-  scanner = createRateDemandScanner(
+  if (!standby) scanner = createRateDemandScanner(
     () => gateway.acquirePendingRateQuotes!(),
     (event) => {
       if (currencyRecovery)
@@ -206,7 +261,7 @@ export function startDevBackend(
       console.info(JSON.stringify({ level: "info", event: "request", ...event }));
     },
   };
-  const mcpReady = loadMcpQaRuntime(
+  const mcpReady = standby ? undefined : loadMcpQaRuntime(
     process.env, gateway, startOptions.coreConnection, undefined, dependencies,
   ).catch(() => { console.info("MCP_QA_RUNTIME_CLOSED"); return undefined; });
   const handle = createDevBackendHandler({
@@ -221,7 +276,27 @@ export function startDevBackend(
     };
     outgoing.on("close", onClose);
     try {
-      const incomingUrl = new URL(incoming.url ?? "/", "http://127.0.0.1");
+      const target = incoming.url ?? "/";
+      const loopback = "http://127.0.0.1";
+      const incomingUrl = standby ? URL.parse(target, loopback) : new URL(target, loopback);
+      if (
+        !incomingUrl ||
+        (standby &&
+          (!target.startsWith("/") ||
+            target.startsWith("//") ||
+            incomingUrl.origin !== loopback ||
+            incomingUrl.hash ||
+            (incoming.method === "GET" &&
+              (incoming.headers["transfer-encoding"] !== undefined ||
+                Number(incoming.headers["content-length"] ?? 0) > 0))))
+      ) {
+        outgoing.writeHead(400, { "Cache-Control": "private, no-store", Connection: "close" }).end();
+        return;
+      }
+      if (standby && !isAttachmentStandbyRequest(standbyTrips, incoming.method, incomingUrl.pathname)) {
+        outgoing.writeHead(404, { "Cache-Control": "private, no-store", Connection: "close" }).end();
+        return;
+      }
       const invitationLanding = incomingUrl.pathname === tripInvitationPath ||
         incomingUrl.pathname === compactTripInvitationPath ||
         incomingUrl.pathname === brandedTripInvitationPath ||
@@ -410,7 +485,7 @@ export function startDevBackend(
         ? Readable.from(incoming.iterator({ destroyOnReturn: false }), { objectMode: false })
         : incoming;
       const request = new Request(
-        `http://${incoming.headers.host ?? "127.0.0.1"}${incoming.url ?? "/"}`,
+        standby ? incomingUrl.href : `http://${incoming.headers.host ?? "127.0.0.1"}${target}`,
         {
           method: incoming.method,
           headers: incoming.headers as HeadersInit,
