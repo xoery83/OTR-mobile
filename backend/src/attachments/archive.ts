@@ -303,6 +303,8 @@ export function createFileTools(
       url: string,
       signal: AbortSignal,
       max: number,
+      recheck: (signal: AbortSignal) => Promise<void>,
+      expiresAt: number,
     ) => AsyncIterable<Uint8Array>;
     inspectPdf: (bytes: Buffer) => Promise<boolean>;
   },
@@ -403,7 +405,13 @@ export function createFileTools(
         async (deadline) => {
           const boundary = AbortSignal.any([signal, deadline]);
           await recheck(boundary);
-          return ports.download(input.file.download_url, boundary, binaryLimit);
+          return ports.download(
+            input.file.download_url,
+            boundary,
+            binaryLimit,
+            recheck,
+            auth.expiresAt,
+          );
         },
         async (bytes) => {
           if (

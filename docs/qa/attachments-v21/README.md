@@ -255,3 +255,10 @@ Its member checks must also enforce any selected grant generation.
 The hosted itinerary table has 14 non-internal triggers, including
 aggregate and lifecycle guards absent from the minimal fixture. No business
 rows were requested. The private candidate remains disabled.
+
+42586bf79 passed the closed-candidate follow-up review. A delayed
+generator can wait for disk and DNS after the initial permission check.
+The download adapter now rechecks after DNS immediately before HTTPS
+dispatch and bounds the in-flight signal by authorization expiry.
+Two platform tests passed using mocked DNS and HTTPS, with zero requests
+on late revocation and expiry. No real platform URL or credential used.

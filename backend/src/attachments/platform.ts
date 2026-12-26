@@ -42,9 +42,16 @@ export function platformSource(
   return { url: u, address: addresses[0] };
 }
 export function createPlatformDownload(pins: ReadonlyMap<string, readonly string[]>) {
-  return async function* download(raw: string, signal: AbortSignal, max: number) {
+  return async function* download(
+    raw: string,
+    parent: AbortSignal,
+    max: number,
+    recheck: (signal: AbortSignal) => Promise<void>,
+    expiresAt: number,
+  ) {
     let response: IncomingMessage | undefined;
     try {
+      parent.throwIfAborted();
       const host = new URL(raw).hostname;
       if (!pins.has(host)) throw Error("SOURCE_REJECTED");
       const resolved = await lookup(host, { all: true, family: 4 });
@@ -53,7 +60,15 @@ export function createPlatformDownload(pins: ReadonlyMap<string, readonly string
         pins,
         resolved.map((a) => a.address),
       );
-      signal.throwIfAborted();
+      await recheck(parent);
+      parent.throwIfAborted();
+      const remaining = expiresAt - Date.now();
+      if (!Number.isSafeInteger(remaining) || remaining <= 0)
+        throw Error("SOURCE_REJECTED");
+      const signal = AbortSignal.any([
+        parent,
+        AbortSignal.timeout(Math.min(remaining, 90000)),
+      ]);
       response = await new Promise<IncomingMessage>((resolve, reject) => {
         const req = get(
           url,
@@ -77,7 +92,9 @@ export function createPlatformDownload(pins: ReadonlyMap<string, readonly string
         throw Error("SOURCE_REJECTED");
       let length = 0;
       for await (const bytes of response) {
-        if ((length += bytes.length) > max) throw Error("SOURCE_REJECTED");
+        signal.throwIfAborted();
+        if (Date.now() >= expiresAt || (length += bytes.length) > max)
+          throw Error("SOURCE_REJECTED");
         yield bytes as Buffer;
       }
       if (!response.complete || !length) throw Error("SOURCE_REJECTED");
