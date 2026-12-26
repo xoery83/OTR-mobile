@@ -262,3 +262,10 @@ The download adapter now rechecks after DNS immediately before HTTPS
 dispatch and bounds the in-flight signal by authorization expiry.
 Two platform tests passed using mocked DNS and HTTPS, with zero requests
 on late revocation and expiry. No real platform URL or credential used.
+
+[CI 51924499713](https://github.com/xoery83/OTR-mobile/actions/runs/51924499713)
+on 1af2eb13a failed the Guest layout assertion on all five existing SQLite
+upgrade baselines. The fix in 42586bf79 registers version 97. Both CI
+suites passed locally with 64 tests, including an added 96 to 97 baseline
+and denial of an unknown migration marker. Independent review accepted
+03fa325b4 for default-off integration only. Recheck the new remote head.
