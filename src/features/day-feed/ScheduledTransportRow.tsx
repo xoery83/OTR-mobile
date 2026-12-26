@@ -12,6 +12,7 @@ import {
 import { PendingSyncDot } from "./PendingSyncDot";
 import { AppIcon } from "@/components/AppIcon";
 import {
+  transportMode,
   transportMapUrl,
   transportPlaceLabel as endpointLabel,
 } from "./transportReadPresentation";
@@ -27,7 +28,7 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import type { DayRowRendererProps } from "./rendererContribution";
 import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
-export { transportMapUrl } from "./transportReadPresentation";
+export { transportMapUrl, transportMode } from "./transportReadPresentation";
 
 type Endpoint = Readonly<{
   date?: string;
@@ -131,39 +132,6 @@ export function transportDayOffset(
     b = Date.parse(`${destination}T00:00:00Z`);
   return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86400000) : 0;
 }
-export function transportMode(subtype: string | undefined) {
-  switch (subtype) {
-    case "TRAIN":
-      return { key: "p5.mode.train", icon: "tram.fill" } as const;
-    case "BUS":
-    case "COACH":
-      return { key: "p5.mode.bus", icon: "bus.fill" } as const;
-    case "FERRY":
-      return { key: "p5.mode.ferry", icon: "ferry.fill" } as const;
-    case "WATER_TAXI":
-      return { key: "p5.mode.waterTaxi", icon: "ferry" } as const;
-    case "SHUTTLE":
-      return { key: "p5.mode.shuttle", icon: "bus" } as const;
-    case "TRANSFER":
-    case "PRIVATE_TRANSFER":
-      return { key: "p5.mode.privateTransfer", icon: "car.fill" } as const;
-    case "TAXI":
-    case "RIDESHARE":
-      return {
-        key: "p5.mode.taxi",
-        icon: "car.side.fill",
-      } as const;
-    case "CABLE_CAR":
-    case "GONDOLA":
-      return { key: "p5.mode.cableCar", icon: "cablecar.fill" } as const;
-    default:
-      return {
-        key: "p5.mode.other",
-        icon: "point.topleft.down.to.point.bottomright.curvepath",
-      } as const;
-  }
-}
-
 const unique = (entries: readonly Openable[] | undefined) => [
   ...new Map(entries?.map((entry) => [entry.id, entry]) ?? []).values(),
 ];

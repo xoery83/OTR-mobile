@@ -16,6 +16,7 @@ export type SearchResult = {
   title: string;
   date: string | null;
   family: string | null;
+  transportSubtype?: string;
   rank: number;
 };
 export type SearchTrip = {
@@ -141,6 +142,7 @@ export function matchSearchItem(
       const value = (service as Record<string, unknown>)[key];
       if (typeof value === "string") fields.push(value);
     }
+  const subtype = item.family === "P5" ? services[0]?.transportSubtype : undefined;
   const literals =
     item.family === "P2" && typeof item.details.flightNumberLiteral === "string"
       ? [item.details.flightNumberLiteral]
@@ -163,6 +165,9 @@ export function matchSearchItem(
         title: String(item.title),
         date: searchDate(itemSearchBoundary(item)?.localDate),
         family: item.family,
+        ...(typeof subtype === "string" && subtype.trim()
+          ? { transportSubtype: subtype.trim() }
+          : {}),
         rank: score,
       };
 }

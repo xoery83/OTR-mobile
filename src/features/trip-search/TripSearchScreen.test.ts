@@ -81,7 +81,9 @@ vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "div" }));
 vi.mock("expo-network", () => ({
   useNetworkState: () => ({ isConnected: !state.offline }),
 }));
-vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
+vi.mock("@/components/AppIcon", () => ({
+  AppIcon: ({ name }: { name: string }) => createElement("i", { "data-symbol": name }),
+}));
 vi.mock("@/data/repositories/searchRecentRepository", () => ({
   searchRecentRepository: state.recents,
 }));
@@ -628,3 +630,33 @@ it.each([false, true])(
     }
   },
 );
+
+it("renders the authorized family and transport symbols even for identical titles", async () => {
+  const rows = [
+    ["P1", undefined, "mappin.and.ellipse", "Plan"],
+    ["P2", undefined, "airplane", "Flight"],
+    ["P3", undefined, "bed.double", "Stay"],
+    ["P4", undefined, "car", "Rental"],
+    ["P5", undefined, "tram", "Transport"],
+    ["P5", "WATER_TAXI", "ferry", "Water taxi"],
+    ["P5", "TRAIN", "tram.fill", "Train"],
+    ["P6", undefined, "ticket", "Activity"],
+    [null, undefined, "list.bullet", "Itinerary"],
+  ] as const;
+  state.reader.page.mockResolvedValue({
+    ...page,
+    results: rows.map(([family, transportSubtype], index) => ({
+      ...result,
+      id: String(index),
+      family,
+      transportSubtype,
+    })),
+  });
+  await query();
+  const html = render();
+  const labels = state.actions.filter((action) => action.label === "Museum");
+  for (const [index, [, , icon, label]] of rows.entries()) {
+    expect(html).toContain(`data-symbol="${icon}"`);
+    expect(labels[index].accessibilityLabel).toContain(`Museum, ${label},`);
+  }
+});
